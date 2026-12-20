@@ -11,13 +11,13 @@ struct ClassTrackerApp: App {
     }
 }
 
-/// Setup first; once it is finished the test home screen.
+/// Setup first; once it is finished the tab shell.
 struct RootView: View {
     @AppStorage(SetupView.doneKey) private var setupDone = false
 
     var body: some View {
         if setupDone {
-            HomeView()
+            MainTabView()
         } else {
             SetupView { setupDone = true }
         }

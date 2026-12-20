@@ -8,6 +8,10 @@ options:
   createIntermediateGroups: true
   developmentLanguage: en
 
+packages:
+  ClassDomain:
+    path: Packages/ClassDomain
+
 settings:
   base:
     # Swift 5 language mode: the tracking code keeps its @MainActor / nonisolated design
@@ -26,6 +30,11 @@ targets:
       - path: Tracking
       - path: Features
       - path: Debug
+    dependencies:
+      - package: ClassDomain
+        product: ClassDomain
+      - package: ClassDomain
+        product: ClassSync
     info:
       path: Generated/Info.plist
       properties:
@@ -41,6 +50,7 @@ targets:
           - location
         NSLocationWhenInUseUsageDescription: Class Tracker logs when you arrive at and leave your classes.
         NSLocationAlwaysAndWhenInUseUsageDescription: Always lets Class Tracker log your classes without you opening the app.
+        NSCameraUsageDescription: Class Tracker takes in-class check-in photos with the in-app camera.
         # Deliberately NOT setting NSLocationRequireExplicitServiceSession: the classic APIs rely on the implicit session.
     entitlements:
       path: Generated/ClassTracker.entitlements
