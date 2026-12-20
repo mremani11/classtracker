@@ -1,0 +1,41 @@
+import UIKit
+import UserNotifications
+
+/// Launch wiring. `ClassTrackerApp` attaches this with `@UIApplicationDelegateAdaptor`.
+///
+/// UIKit always calls these delegate methods on the main thread, so the class is `@MainActor`
+/// and calls the (main-actor) tracking engine directly.
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // FIRST, before anything else: re-take the location session and resume services.
+        TrackingEngine.shared.bootstrap(launchOptions: launchOptions)
+
+        UNUserNotificationCenter.current().delegate = self
+        BackupReminders.registerCategory()
+        BackupReminders.rescheduleWeek(schedule: TrackingEngine.shared.schedule)
+
+        // Test build A/B: re-create the CLMonitor on every launch so it can deliver its events.
+        CLMonitorAB.shared.start()
+        return true
+    }
+
+    func applicationWillTerminate(_ application: UIApplication) {
+        TrackingEngine.shared.appWillTerminate()
+    }
+
+    // Backup reminder tapped (either the body or the "I'm here" button).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        guard let occID = response.notification.request.content.userInfo["occurrenceID"] as? String else { return }
+        await MainActor.run { TrackingEngine.shared.lateCheckIn(occurrenceID: occID) }
+    }
+
+    // Show alerts even while the app is open.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+}
