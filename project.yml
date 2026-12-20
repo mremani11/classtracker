@@ -1,0 +1,81 @@
+# XcodeGen spec. CI runs `xcodegen generate` to produce ClassTracker.xcodeproj (not committed).
+# Never hand-edit a .pbxproj: change this file instead.
+name: ClassTracker
+options:
+  bundleIdPrefix: com.classtracker
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    # Swift 5 language mode: the tracking code keeps its @MainActor / nonisolated design
+    # without Swift 6 strict-concurrency errors.
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+
+targets:
+  ClassTracker:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Tracking
+      - path: Features
+      - path: Debug
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Class Tracker
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # Phase 1: location only (phase 2 adds remote-notification).
+        UIBackgroundModes:
+          - location
+        NSLocationWhenInUseUsageDescription: Class Tracker logs when you arrive at and leave your classes.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Always lets Class Tracker log your classes without you opening the app.
+        # Deliberately NOT setting NSLocationRequireExplicitServiceSession: the classic APIs rely on the implicit session.
+    entitlements:
+      path: Generated/ClassTracker.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.classtracker.app
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.classtracker.app
+        PRODUCT_NAME: ClassTracker
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_PREVIEWS: YES
+
+  ClassTrackerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/ClassTrackerTests
+    dependencies:
+      - target: ClassTracker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.classtracker.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  ClassTracker:
+    build:
+      targets:
+        ClassTracker: all
+        ClassTrackerTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - ClassTrackerTests
+    archive:
+      config: Release

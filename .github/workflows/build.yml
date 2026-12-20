@@ -1,0 +1,136 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+
+jobs:
+  archive:
+    name: Archive unsigned .ipa
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        run: |
+          echo "Installed:"; ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=/Applications/Xcode.app; fi
+          echo "Selecting $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Archive (signing off)
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild archive \
+            -project ClassTracker.xcodeproj \
+            -scheme ClassTracker \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/ClassTracker.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build/archive.log | xcbeautify --renderer github-actions
+
+      - name: Package ClassTracker.ipa
+        run: |
+          APP=build/ClassTracker.xcarchive/Products/Applications/ClassTracker.app
+          test -d "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          # Ad-hoc signature that only carries the entitlements (App Group), so SideStore /
+          # Sideloadly can see and re-sign them. They replace this signature on install.
+          codesign --force --sign - --entitlements Generated/ClassTracker.entitlements Payload/ClassTracker.app \
+            || echo "::warning::ad-hoc entitlement signing failed; the ipa has no entitlements"
+          codesign -d --entitlements - Payload/ClassTracker.app || true
+          zip -qry ClassTracker.ipa Payload
+          ls -lh ClassTracker.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClassTracker-ipa
+          path: ClassTracker.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: archive-log
+          path: build/archive.log
+          if-no-files-found: ignore
+
+  test:
+    name: Unit tests (simulator)
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=/Applications/Xcode.app; fi
+          echo "Selecting $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          # Newest iOS runtime, first available iPhone on it. Nothing hardcoded.
+          UDID=$(xcrun simctl list devices available -j | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | sort_by(.key | capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a|tonumber), (.b|tonumber)])
+            | reverse
+            | map(.value[] | select(.name | startswith("iPhone")))
+            | first | .udid // empty')
+          if [ -z "$UDID" ]; then echo "No available iPhone simulator"; xcrun simctl list devices available; exit 1; fi
+          xcrun simctl list devices available | grep "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test \
+            -project ClassTracker.xcodeproj \
+            -scheme ClassTracker \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath build/Tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee build/test.log | xcbeautify --renderer github-actions
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-log
+          path: build/test.log
+          if-no-files-found: ignore

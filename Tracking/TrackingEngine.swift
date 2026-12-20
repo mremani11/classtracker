@@ -27,7 +27,11 @@ final class TrackingEngine: NSObject {
     private var sampleTimer: Timer?
     private var stopTimer: Timer?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var servicesStarted = false
     private(set) var isTrackingContinuously = false
+
+    /// Posted (on the main actor) whenever location authorization or accuracy changes.
+    static let authorizationChanged = Notification.Name("TrackingEngine.authorizationChanged")
 
     var schedule: Schedule {
         get {
@@ -58,23 +62,34 @@ final class TrackingEngine: NSObject {
         manager.showsBackgroundLocationIndicator = false
         manager.activityType = .other
 
+        let reason = launchOptions?[.location] != nil ? "location" : "other"
+        TrackingLog.write("launch", ["reason": reason, "appState": UIApplication.shared.applicationState.rawValue,
+                                     "auth": manager.authorizationStatus.rawValue,
+                                     "appGroup": AppGroup.isAvailable])
+
         guard manager.authorizationStatus != .notDetermined else {
             TrackingLog.write("launch.skipped_not_authorized")
             return
         }
+        startServices(trigger: "launch")
+    }
 
-        manager.startMonitoringSignificantLocationChanges()
-        manager.startMonitoringVisits()
-
-        let reason = launchOptions?[.location] != nil ? "location" : "other"
-        TrackingLog.write("launch", ["reason": reason, "appState": UIApplication.shared.applicationState.rawValue])
+    /// Resumes every background service. Runs at launch, and again when setup grants permission
+    /// (otherwise a first install would only start tracking after the next relaunch).
+    private func startServices(trigger: String) {
+        if !servicesStarted {
+            manager.startMonitoringSignificantLocationChanges()
+            manager.startMonitoringVisits()
+            servicesStarted = true
+            TrackingLog.write("services.start", ["trigger": trigger])
+        }
         VisitStore.heartbeat()
 
         // 3. Everything else: keep ~30 s of runtime for it (DTS: the wake window can be near zero).
         beginBackgroundWindow()
         refreshRegions()
         HealthCheck.run(manager: manager)
-        evaluate(trigger: "launch")
+        evaluate(trigger: trigger)
         reconcile()
     }
 
@@ -86,6 +101,23 @@ final class TrackingEngine: NSObject {
 
     func requestAlwaysUpgrade() {
         manager.requestAlwaysAuthorization()
+    }
+
+    // MARK: Read-only state for the test UI (screens never touch CoreLocation directly)
+
+    var authorizationStatus: CLAuthorizationStatus { manager.authorizationStatus }
+    var accuracyAuthorization: CLAccuracyAuthorization { manager.accuracyAuthorization }
+    var lastKnownLocation: CLLocation? { manager.location }
+    var monitoredRegionIdentifiers: [String] { manager.monitoredRegions.map(\.identifier).sorted() }
+
+    /// One-shot reading (the result arrives through the delegate and updates `lastKnownLocation`).
+    func requestOneLocation() {
+        manager.requestLocation()
+    }
+
+    /// Re-runs the health checks (the app calls this when it comes to the foreground).
+    func runHealthCheck() {
+        HealthCheck.run(manager: manager)
     }
 
     // MARK: Decision point (runs on every wake and every location reading)
@@ -160,7 +192,10 @@ final class TrackingEngine: NSObject {
         let t = location.timestamp
         var rec = VisitStore.get(occ.id) ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
                                                        scheduledStart: occ.start, scheduledEnd: occ.end)
-        if location.sourceInformation?.isSimulatedBySoftware == true { rec.usedSimulatedLocation = true }
+        let simulated = location.sourceInformation?.isSimulatedBySoftware == true
+        if simulated { rec.usedSimulatedLocation = true }
+        TrackingLog.write("presence", ["class": occ.meeting.className, "dist": Int(distance), "inside": inside,
+                                       "acc": Int(location.horizontalAccuracy), "simulated": simulated])
 
         if inside {
             if rec.arrival == nil {
@@ -270,7 +305,7 @@ final class TrackingEngine: NSObject {
         let soon = Set(sched.occurrences(from: today, days: 2).map(\.meeting.placeID))
         let rings = sched.places.filter { $0.kind != .building }
         let buildings = sched.places.filter { $0.kind == .building }
-        let budget = Self.maxRegions - rings.count
+        let budget = max(0, Self.maxRegions - rings.count)   // prefix() traps on a negative count
         let chosen = rings + (buildings.count <= budget ? buildings : buildings.filter { soon.contains($0.id) }.prefix(budget).map { $0 })
 
         let wanted = Set(chosen.map(\.regionIdentifier))
@@ -286,7 +321,7 @@ final class TrackingEngine: NSObject {
             r.notifyOnExit = true
             manager.startMonitoring(for: r)
         }
-        TrackingLog.write("regions", ["count": chosen.count])
+        TrackingLog.write("regions", ["count": chosen.count, "ids": chosen.map(\.regionIdentifier)])
     }
 
     // MARK: Swipe-away warning
@@ -324,7 +359,18 @@ extension TrackingEngine: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
             VisitStore.heartbeat()
-            for loc in locations { self.evaluate(trigger: "reading", location: loc) }
+            for loc in locations {
+                // Every reading is logged with the simulated-location flag (GeoPort/pymobiledevice3 tests).
+                TrackingLog.write("reading", [
+                    "lat": (loc.coordinate.latitude * 100_000).rounded() / 100_000,
+                    "lon": (loc.coordinate.longitude * 100_000).rounded() / 100_000,
+                    "acc": Int(loc.horizontalAccuracy),
+                    "age": Int(-loc.timestamp.timeIntervalSinceNow),
+                    "simulated": loc.sourceInformation?.isSimulatedBySoftware == true,
+                    "continuous": self.isTrackingContinuously,
+                ])
+                self.evaluate(trigger: "reading", location: loc)
+            }
         }
     }
 
@@ -332,7 +378,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
         Task { @MainActor in
             TrackingLog.write("region.enter", ["id": region.identifier])
             self.beginBackgroundWindow()
-            manager.requestLocation()
+            self.manager.requestLocation()
             self.evaluate(trigger: "enter:\(region.identifier)")
         }
     }
@@ -371,9 +417,16 @@ extension TrackingEngine: CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
-            TrackingLog.write("auth", ["status": manager.authorizationStatus.rawValue,
-                                       "precise": manager.accuracyAuthorization == .fullAccuracy])
-            HealthCheck.run(manager: manager)
+            let status = self.manager.authorizationStatus
+            TrackingLog.write("auth", ["status": status.rawValue,
+                                       "precise": self.manager.accuracyAuthorization == .fullAccuracy])
+            // iOS also calls this right after bootstrap sets the delegate; only start once.
+            if !self.servicesStarted, status == .authorizedAlways || status == .authorizedWhenInUse {
+                self.startServices(trigger: "auth")
+            } else {
+                HealthCheck.run(manager: self.manager)
+            }
+            NotificationCenter.default.post(name: TrackingEngine.authorizationChanged, object: nil)
         }
     }
 }

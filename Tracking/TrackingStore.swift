@@ -1,13 +1,24 @@
 import Foundation
 
 /// Shared App Group so the app, the widget and (phase 2) the location push extension
-/// read and write the same files. Change this to your own group id.
+/// read and write the same files. Must match the App Group in project.yml.
 enum AppGroup {
-    static let id = "group.com.example.classtracker"
+    static let id = "group.com.classtracker.app"
+
+    /// False when the signing tool dropped or renamed the group (e.g. SideStore); storage then
+    /// falls back to the app's own Application Support folder.
+    static var isAvailable: Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil
+    }
 
     static var containerURL: URL {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
+            return group
+        }
+        // Application Support does not exist on a fresh install: create it, or every write fails.
+        let local = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        return local
     }
 
     static var defaults: UserDefaults { UserDefaults(suiteName: id) ?? .standard }
@@ -38,6 +49,21 @@ enum TrackingLog {
     }
 
     static func exportURL() -> URL { url }
+
+    /// Every line written so far (waits for pending writes, so the newest line is included).
+    static func readAll() -> String {
+        queue.sync {
+            guard let data = try? Data(contentsOf: url) else { return "" }
+            return String(decoding: data, as: UTF8.self)
+        }
+    }
+
+    /// Test build only: empties the log.
+    static func clear() {
+        queue.sync {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
 }
 
 /// One stretch of time the app saw you inside a class's place.
