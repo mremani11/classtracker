@@ -1,0 +1,181 @@
+import Foundation
+
+/// One member's score over a period.
+public struct ScoreLine: Codable, Sendable, Hashable {
+    public var memberID: String
+    /// Counted sessions attended (numerator).
+    public var attendedCount: Int
+    /// Counted sessions (denominator): not cancelled, not test, not pending.
+    public var countedCount: Int
+    /// Unverified sessions still inside their 48 h window (shown, not scored).
+    public var pendingCount: Int
+    /// Minutes present across all counted sessions (the tiebreak).
+    public var minutesPresent: Int
+
+    public init(memberID: String, attendedCount: Int = 0, countedCount: Int = 0,
+                pendingCount: Int = 0, minutesPresent: Int = 0) {
+        self.memberID = memberID
+        self.attendedCount = attendedCount
+        self.countedCount = countedCount
+        self.pendingCount = pendingCount
+        self.minutesPresent = minutesPresent
+    }
+
+    /// Attendance in percent (0–100), or nil when nothing counted yet.
+    public var attendancePercent: Double? {
+        countedCount == 0 ? nil : Double(attendedCount) / Double(countedCount) * 100
+    }
+
+    public var hours: Double { Double(minutesPresent) / 60 }
+}
+
+public struct LeaderboardEntry: Codable, Sendable, Hashable {
+    /// Gap to the person directly above (the nearest entry with a better rank).
+    public struct Gap: Codable, Sendable, Hashable {
+        /// Attendance points behind (≥ 0). Members with nothing counted are treated as 0 %.
+        public var percentPoints: Double
+        /// Minutes behind, given only when tied on attendance % (so hours decided the order).
+        public var minutes: Int?
+
+        public init(percentPoints: Double, minutes: Int? = nil) {
+            self.percentPoints = percentPoints
+            self.minutes = minutes
+        }
+
+        public var hours: Double? { minutes.map { Double($0) / 60 } }
+    }
+
+    /// Competition ranking: ties on both % and hours share a rank (1, 1, 3).
+    public var rank: Int
+    public var score: ScoreLine
+    /// nil for rank 1.
+    public var gapToAbove: Gap?
+
+    public init(rank: Int, score: ScoreLine, gapToAbove: Gap? = nil) {
+        self.rank = rank
+        self.score = score
+        self.gapToAbove = gapToAbove
+    }
+
+    public var memberID: String { score.memberID }
+}
+
+/// Weekly and yearly scores and leaderboards.
+public enum Scoring {
+    /// The Mon 00:00 – next Mon 00:00 local week containing `date`, in `calendar`'s time zone.
+    /// Ignores `calendar.firstWeekday`: rounds always start on Monday. DST weeks are 167 or
+    /// 169 hours long.
+    public static func weekInterval(containing date: Date, calendar: Calendar) -> DateInterval {
+        let day = calendar.startOfDay(for: date)
+        let weekday = calendar.component(.weekday, from: day) // 1 = Sunday … 7 = Saturday
+        let daysBack = (weekday + 5) % 7                     // Monday → 0, Sunday → 6
+        let start = calendar.date(byAdding: .day, value: -daysBack, to: day) ?? day
+        let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// Score for one member over `[interval.start, interval.end)`, by scheduled start.
+    public static func score(
+        for memberID: String,
+        sessions: [SessionSummary],
+        in interval: DateInterval,
+        at now: Date
+    ) -> ScoreLine {
+        var line = ScoreLine(memberID: memberID)
+        for s in sessions where s.memberID == memberID
+            && interval.start <= s.scheduledStart && s.scheduledStart < interval.end {
+            switch s.scoringState(at: now) {
+            case .cancelled, .test: continue
+            case .pending: line.pendingCount += 1
+            case .counted(let attended):
+                line.countedCount += 1
+                line.minutesPresent += max(0, s.minutesPresent)
+                if attended { line.attendedCount += 1 }
+            }
+        }
+        return line
+    }
+
+    /// Ranked leaderboard over any period: attendance % first, then total hours.
+    /// Members with nothing counted rank below everyone with a percentage.
+    public static func leaderboard(
+        memberIDs: [String],
+        sessions: [SessionSummary],
+        in interval: DateInterval,
+        at now: Date
+    ) -> [LeaderboardEntry] {
+        let lines = memberIDs.map { score(for: $0, sessions: sessions, in: interval, at: now) }
+        return rank(lines)
+    }
+
+    /// The weekly round containing `date`.
+    public static func weeklyLeaderboard(
+        memberIDs: [String],
+        sessions: [SessionSummary],
+        weekContaining date: Date,
+        calendar: Calendar,
+        at now: Date
+    ) -> [LeaderboardEntry] {
+        leaderboard(memberIDs: memberIDs, sessions: sessions,
+                    in: weekInterval(containing: date, calendar: calendar), at: now)
+    }
+
+    /// Yearly score over an arbitrary range (an academic year rarely matches a calendar year).
+    public static func yearlyLeaderboard(
+        memberIDs: [String],
+        sessions: [SessionSummary],
+        range: DateInterval,
+        at now: Date
+    ) -> [LeaderboardEntry] {
+        leaderboard(memberIDs: memberIDs, sessions: sessions, in: range, at: now)
+    }
+
+    /// Who holds the title: everyone at rank 1 who has at least one counted session.
+    public static func titleHolders(_ entries: [LeaderboardEntry]) -> [String] {
+        entries.filter { $0.rank == 1 && $0.score.countedCount > 0 }.map(\.memberID)
+    }
+
+    /// Orders and ranks score lines. Exposed for callers that build lines themselves.
+    public static func rank(_ lines: [ScoreLine]) -> [LeaderboardEntry] {
+        let sorted = lines.sorted { a, b in
+            let c = compare(a, b)
+            return c != 0 ? c < 0 : a.memberID < b.memberID
+        }
+        var entries: [LeaderboardEntry] = []
+        var groupStart = 0 // index of the first entry of the current rank group
+        for (i, line) in sorted.enumerated() {
+            if i > 0 && compare(sorted[i - 1], line) != 0 { groupStart = i }
+            let gap: LeaderboardEntry.Gap? = groupStart == 0 ? nil : {
+                let above = sorted[groupStart - 1]
+                let points = (above.attendancePercent ?? 0) - (line.attendancePercent ?? 0)
+                let tiedOnPercent = samePercent(above, line)
+                return .init(percentPoints: points,
+                             minutes: tiedOnPercent ? above.minutesPresent - line.minutesPresent : nil)
+            }()
+            entries.append(LeaderboardEntry(rank: groupStart + 1, score: line, gapToAbove: gap))
+        }
+        return entries
+    }
+
+    /// Exact (integer) comparison: negative when `a` ranks above `b`, 0 when tied on both.
+    static func compare(_ a: ScoreLine, _ b: ScoreLine) -> Int {
+        switch (a.countedCount > 0, b.countedCount > 0) {
+        case (true, false): return -1
+        case (false, true): return 1
+        case (true, true):
+            let lhs = a.attendedCount * b.countedCount, rhs = b.attendedCount * a.countedCount
+            if lhs != rhs { return lhs > rhs ? -1 : 1 }
+        case (false, false): break
+        }
+        if a.minutesPresent != b.minutesPresent { return a.minutesPresent > b.minutesPresent ? -1 : 1 }
+        return 0
+    }
+
+    static func samePercent(_ a: ScoreLine, _ b: ScoreLine) -> Bool {
+        switch (a.countedCount > 0, b.countedCount > 0) {
+        case (true, true): return a.attendedCount * b.countedCount == b.attendedCount * a.countedCount
+        case (false, false): return true
+        default: return false
+        }
+    }
+}
