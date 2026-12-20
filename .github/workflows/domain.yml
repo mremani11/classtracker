@@ -1,0 +1,33 @@
+name: Domain tests
+
+# Pure-Swift scoring/sync package: runs on a cheap Linux runner, not macOS.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Packages/**'
+      - '.github/workflows/domain.yml'
+  pull_request:
+    paths:
+      - 'Packages/**'
+      - '.github/workflows/domain.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: domain-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Packages/ClassDomain
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Test
+        run: swift test
