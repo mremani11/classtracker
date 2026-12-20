@@ -43,6 +43,9 @@ final class TrackingEngine: NSObject {
             if let data = try? JSONEncoder().encode(newValue) { AppGroup.defaults.set(data, forKey: "schedule.v1") }
             refreshRegions()
             BackupReminders.rescheduleWeek(schedule: newValue)
+            // A class saved for "soon" should start approach mode now, not at the next wake
+            // (iOS sends no region entry if you are already inside the zone when it is registered).
+            if servicesStarted { evaluate(trigger: "schedule") }
         }
     }
 
