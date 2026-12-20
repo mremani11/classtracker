@@ -22,7 +22,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Select newest stable Xcode
         run: |
@@ -66,14 +66,14 @@ jobs:
           zip -qry ClassTracker.ipa Payload
           ls -lh ClassTracker.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ClassTracker-ipa
           path: ClassTracker.ipa
           if-no-files-found: error
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: archive-log
@@ -85,7 +85,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Select newest stable Xcode
         run: |
@@ -128,7 +128,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/test.log | xcbeautify --renderer github-actions
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: test-log
