@@ -273,9 +273,11 @@ service cloud.firestore {
       }
     }
 
-    // An update of map `after` (from `before`) that only adds my own key.
+    // An update of map `after` (from `before`) that adds my own key, which wasn't there, and
+    // touches nothing else.
     function onlyAddsMine(after, before) {
       return after is map
+        && !(me() in before)
         && after.diff(before).affectedKeys().hasOnly([me()])
         && after.diff(before).addedKeys().hasOnly([me()]);
     }
