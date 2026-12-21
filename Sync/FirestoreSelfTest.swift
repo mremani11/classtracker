@@ -18,10 +18,11 @@ enum FirestoreSelfTest {
             .document(FirestoreLayout.summaryDocID(memberID: summary.memberID, occurrenceID: summary.id))
         var fields = FirestoreLayout.summaryFields(summary)
         fields["updatedAt"] = FieldValue.serverTimestamp()
-        summaryRef.setData(fields) // never acknowledged offline; visible in the local cache at once
+        summaryRef.setData(fields, completion: { _ in }) // never acknowledged offline; visible in the local cache at once
 
         let photoRef = group.collection(FirestoreLayout.photos).document("selftest-photo")
-        photoRef.setData(FirestoreLayout.photoFields(memberID: summary.memberID, jpeg: photo, metadata: metadata))
+        photoRef.setData(FirestoreLayout.photoFields(memberID: summary.memberID, jpeg: photo, metadata: metadata),
+                         completion: { _ in })
 
         let readSummary = try await summaryRef.getDocument(source: .cache).data().map(FirebaseSync.plain)
         let readPhoto = try await photoRef.getDocument(source: .cache).data().map(FirebaseSync.plain)
