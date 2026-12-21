@@ -37,9 +37,9 @@ public struct SettingProposal: Codable, Sendable, Hashable, Identifiable {
     }
 
     public enum Outcome: String, Codable, Sendable, Hashable {
-        /// Waiting for everyone to accept.
+        /// Waiting for every voter to accept.
         case open
-        /// Every current member accepted. Takes effect at `effectiveFrom`.
+        /// Every voter accepted (everyone in the bet, or every member). Takes effect at `effectiveFrom`.
         case agreed
         /// A member declined it.
         case declined
@@ -82,7 +82,7 @@ public struct SettingProposal: Codable, Sendable, Hashable, Identifiable {
     /// When it became agreed.
     public var agreedAt: Date? { outcome == .agreed ? closedAt : nil }
 
-    /// Current members who have not accepted yet.
+    /// Voters (or current members) who have not accepted yet.
     public func waitingOn(memberIDs: [String]) -> [String] {
         memberIDs.filter { !acceptedBy.contains($0) }
     }
@@ -116,10 +116,13 @@ public struct GroupSettings: Sendable, Hashable {
 ///
 /// Rules, precisely:
 /// 1. Any member proposes. The proposer counts as having accepted.
-/// 2. A proposal is **agreed** at the moment the last current member (`FriendGroup.memberIDs`
-///    at that moment) accepts. Acceptances from people who left the group are ignored; a
-///    member who joined while it was open must accept too. A group of one agrees on proposing.
-/// 3. Any member can **decline** an open proposal; it then can never apply.
+/// 2. A proposal is **agreed** at the moment the last of its **voters** accepts. Voters are the
+///    current members whose say it needs (`voters`, default every member; the Crew passes
+///    `Bet.voters`: everyone in the bet when there is a bet). Acceptances from people who left
+///    are ignored; a voter who arrived while it was open (joined, or signed the Agreement) must
+///    accept too. A single voter agrees on proposing.
+/// 3. Any voter can **decline** an open proposal (the proposer can always withdraw it); it then
+///    can never apply. Members who aren't voters can neither accept nor decline.
 /// 4. **Week lock.** The settings in force during a Mon–Sun week (local time) are fixed when
 ///    the week starts at Monday 00:00. A proposal agreed at instant `t` therefore takes effect
 ///    at the start of the *next* week: `effectiveFrom = Scoring.weekInterval(containing: t).end`.
@@ -148,8 +151,9 @@ public enum Proposals {
 
     /// A new proposal plus the open ones on the same subject it supersedes (closed now).
     /// Returns every proposal that changed, the new one first.
+    /// - Parameter voters: whose acceptance it needs (nil = every member; see `Bet.voters`).
     public static func propose(id: String, change: SettingProposal.Change, by memberID: String,
-                               memberIDs: [String], existing: [SettingProposal],
+                               memberIDs: [String], voters: [String]? = nil, existing: [SettingProposal],
                                at now: Date, calendar: Calendar) throws -> [SettingProposal] {
         guard memberIDs.contains(memberID) else { throw SocialError.notAMember(memberID) }
         let validChange: SettingProposal.Change
@@ -161,7 +165,7 @@ public enum Proposals {
         }
         var proposal = SettingProposal(id: id, proposerID: memberID, createdAt: now, change: validChange,
                                        acceptedBy: [memberID])
-        closeIfAgreed(&proposal, memberIDs: memberIDs, at: now, calendar: calendar)
+        closeIfAgreed(&proposal, voters: resolvedVoters(voters, memberIDs: memberIDs), at: now, calendar: calendar)
         let superseded = existing.filter { $0.isOpen && $0.subject == validChange.subject && $0.id != id }.map { old in
             var p = old
             p.outcome = .superseded
@@ -174,20 +178,25 @@ public enum Proposals {
     /// Records `memberID`'s acceptance; agrees the proposal when everyone has accepted.
     /// Accepting twice is a no-op.
     public static func accept(_ proposal: SettingProposal, by memberID: String, memberIDs: [String],
-                              at now: Date, calendar: Calendar) throws -> SettingProposal {
+                              voters: [String]? = nil, at now: Date, calendar: Calendar) throws -> SettingProposal {
         guard memberIDs.contains(memberID) else { throw SocialError.notAMember(memberID) }
         guard proposal.isOpen else { throw SocialError.proposalClosed(proposal.id) }
+        let required = resolvedVoters(voters, memberIDs: memberIDs)
+        guard required.contains(memberID) else { throw SocialError.notInTheBet }
         var p = proposal
         if !p.acceptedBy.contains(memberID) { p.acceptedBy.append(memberID) }
-        closeIfAgreed(&p, memberIDs: memberIDs, at: now, calendar: calendar)
+        closeIfAgreed(&p, voters: required, at: now, calendar: calendar)
         return p
     }
 
     /// Any member, the proposer included (that withdraws it), can decline an open proposal.
     public static func decline(_ proposal: SettingProposal, by memberID: String, memberIDs: [String],
-                               at now: Date) throws -> SettingProposal {
+                               voters: [String]? = nil, at now: Date) throws -> SettingProposal {
         guard memberIDs.contains(memberID) else { throw SocialError.notAMember(memberID) }
         guard proposal.isOpen else { throw SocialError.proposalClosed(proposal.id) }
+        guard proposal.proposerID == memberID || resolvedVoters(voters, memberIDs: memberIDs).contains(memberID) else {
+            throw SocialError.notInTheBet
+        }
         var p = proposal
         p.outcome = .declined
         p.declinedBy = memberID
@@ -195,8 +204,18 @@ public enum Proposals {
         return p
     }
 
-    static func closeIfAgreed(_ p: inout SettingProposal, memberIDs: [String], at now: Date, calendar: Calendar) {
-        guard p.isOpen, !memberIDs.isEmpty, memberIDs.allSatisfy(p.acceptedBy.contains) else { return }
+    /// The voters who are current members (nil = every member).
+    static func resolvedVoters(_ voters: [String]?, memberIDs: [String]) -> [String] {
+        (voters ?? memberIDs).filter(memberIDs.contains)
+    }
+
+    /// True when every voter accepted (and there is at least one).
+    public static func isAgreed(_ p: SettingProposal, voters: [String]) -> Bool {
+        !voters.isEmpty && voters.allSatisfy(p.acceptedBy.contains)
+    }
+
+    static func closeIfAgreed(_ p: inout SettingProposal, voters: [String], at now: Date, calendar: Calendar) {
+        guard p.isOpen, isAgreed(p, voters: voters) else { return }
         p.outcome = .agreed
         p.closedAt = now
         p.effectiveFrom = effectiveDate(agreedAt: now, calendar: calendar)

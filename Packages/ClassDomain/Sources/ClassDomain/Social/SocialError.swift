@@ -42,6 +42,10 @@ public enum SocialError: Error, Sendable, Hashable {
     case invalidAgreement(AgreementTextError)
     /// A proposed season must end after it starts.
     case invalidSeason
+    /// Only people in the bet (who signed the Agreement) accept or decline its changes.
+    case notInTheBet
+    /// There is no Agreement to sign yet.
+    case noAgreementToSign
     case cancellationNotFound(String)
     /// This member already posted a cancellation for that session.
     case duplicateCancellation(String)
@@ -71,6 +75,8 @@ public enum SocialError: Error, Sendable, Hashable {
         case .proposalClosed: return "That proposal is already settled."
         case .invalidAgreement(let e): return e.message
         case .invalidSeason: return "A season must end after it starts."
+        case .notInTheBet: return "Only people in the bet vote on its changes. Sign the Agreement first."
+        case .noAgreementToSign: return "There's no Agreement to sign yet. Propose one first."
         case .cancellationNotFound: return "That cancellation is gone."
         case .duplicateCancellation: return "You already posted that cancellation."
         case .cancellationPostWindowClosed:

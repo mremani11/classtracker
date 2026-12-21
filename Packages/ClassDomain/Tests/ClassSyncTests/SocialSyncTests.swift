@@ -36,11 +36,17 @@ final class SeedSocialTests: XCTestCase {
         XCTAssertTrue(snap.comments.contains { $0.isDeleted })
         XCTAssertTrue(snap.comments.contains { $0.isReported })
 
-        // Pending agreement proposal, waiting on Alex and Jordan.
+        // The bet: Sam, Riley and Casey are in; Jordan signed this week (in from Monday); Alex
+        // hasn't signed. The pending agreement proposal waits on Jordan, the one signer left.
         let settings = snap.settings(at: now)
         XCTAssertEqual(settings.agreement.text, seed.group.agreement)
+        XCTAssertEqual(snap.inTheBet(at: now), ["sam", "riley", "casey"])
+        XCTAssertEqual(snap.signers, ["sam", "riley", "casey", "jordan"])
+        XCTAssertNil(snap.signature("alex"))
+        XCTAssertEqual(snap.inTheBet(at: Scoring.weekInterval(containing: now, calendar: calendar).end),
+                       ["sam", "riley", "casey", "jordan"])
         XCTAssertEqual(settings.open.map(\.id), ["seed-proposal-agreement"])
-        XCTAssertEqual(settings.open[0].waitingOn(memberIDs: snap.group.memberIDs), ["alex", "jordan"])
+        XCTAssertEqual(snap.waitingOn(settings.open[0]), ["jordan"])
         // The agreed season starts next Monday.
         let nextMonday = Scoring.weekInterval(containing: now, calendar: calendar).end
         XCTAssertNil(settings.season)
@@ -65,19 +71,27 @@ final class SeedSocialTests: XCTestCase {
             let seed = SeedData.generate(now: t, calendar: calendar)
             let snap = seed.snapshot
             let visible = Set(snap.feedItems(at: t, calendar: calendar).map(\.id))
-            for c in snap.comments {
+            // Last week's posts (for the recap) are kept but out of this week's feed.
+            let lastWeek = Set(snap.posts.filter { $0.createdAt < monday }.map(\.id))
+            for c in snap.comments where !lastWeek.contains(c.itemID) {
                 XCTAssertEqual(try Comments.validate(c.text), c.text, "\(t)")
                 XCTAssertTrue(visible.contains(c.itemID), "comment on a visible item at \(t)")
                 XCTAssertLessThanOrEqual(c.createdAt, t)
             }
-            for r in snap.reactions {
+            for c in snap.comments where lastWeek.contains(c.itemID) {
+                XCTAssertEqual(try Comments.validate(c.text), c.text, "\(t)")
+                XCTAssertLessThan(c.createdAt, monday)
+            }
+            for r in snap.reactions where !lastWeek.contains(r.itemID) {
                 XCTAssertEqual(try Reactions.validate(emoji: r.emoji), r.emoji)
                 XCTAssertTrue(visible.contains(r.itemID), "reaction on a visible item at \(t)")
                 XCTAssertLessThanOrEqual(r.createdAt, t)
             }
             XCTAssertEqual(Set(snap.reactions.map(\.id)).count, snap.reactions.count)
             XCTAssertEqual(Set(snap.comments.map(\.id)).count, snap.comments.count)
-            for p in snap.posts { XCTAssertTrue(visible.contains(p.id), "photo post visible at \(t)") }
+            for p in snap.posts where !lastWeek.contains(p.id) {
+                XCTAssertTrue(visible.contains(p.id), "photo post visible at \(t)")
+            }
             for c in snap.cancellations {
                 XCTAssertNoThrow(try Cancellations.post(
                     id: c.id, sessionID: c.sessionID, classID: c.classID, classLabel: c.classLabel,
@@ -170,12 +184,21 @@ final class FakeSyncSocialTests: XCTestCase {
         await expect(.commentNotFound("nope")) { try await sync.reportComment("nope") }
     }
 
-    func testAgreementNeedsEveryoneThenWaitsForMonday() async throws {
+    func testAgreementNeedsEveryoneInTheBetThenWaitsForMonday() async throws {
         let sync = makeSync()
         let now = self.now, calendar = self.calendar
-        // Alex accepts the seeded proposal; Jordan still has to.
-        try await sync.acceptProposal("seed-proposal-agreement")
+        // Alex hasn't signed: not in the bet, so no vote.
+        await expect(.notInTheBet) { try await sync.acceptProposal("seed-proposal-agreement") }
+        await expect(.notInTheBet) { try await sync.declineProposal("seed-proposal-agreement") }
+        // Alex signs (in from next Monday) and becomes a voter, so the proposal now waits on Alex too.
+        try await sync.signAgreement()
+        try await sync.signAgreement() // no-op
         var snap = await sync.snapshot()
+        XCTAssertEqual(snap.signature("alex")?.effectiveFrom, Scoring.weekInterval(containing: now, calendar: calendar).end)
+        XCTAssertFalse(snap.inTheBet(at: now).contains("alex"))
+        XCTAssertEqual(snap.waitingOn(snap.proposal("seed-proposal-agreement")!), ["jordan", "alex"])
+        try await sync.acceptProposal("seed-proposal-agreement")
+        snap = await sync.snapshot()
         XCTAssertEqual(snap.proposal("seed-proposal-agreement")?.outcome, .open)
         _ = try await sync.simulateRemote {
             try $0.acceptProposal("seed-proposal-agreement", by: "jordan", at: now, calendar: calendar)

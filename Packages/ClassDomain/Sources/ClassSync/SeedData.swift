@@ -19,10 +19,13 @@ public enum SeedData {
         public var comments: [Comment]
         public var cancellations: [Cancellation]
         public var proposals: [SettingProposal]
+        /// Who signed the Agreement (see `SeedData+Recap.swift`).
+        public var signatures: [AgreementSignature]
 
         public init(group: FriendGroup, members: [Member], summaries: [SessionSummary], terms: [TermRange],
                     season: Season, posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
-                    cancellations: [Cancellation] = [], proposals: [SettingProposal] = []) {
+                    cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
+                    signatures: [AgreementSignature] = []) {
             self.group = group
             self.members = members
             self.summaries = summaries
@@ -33,13 +36,14 @@ public enum SeedData {
             self.comments = comments
             self.cancellations = cancellations
             self.proposals = proposals
+            self.signatures = signatures
         }
 
         /// The seed as the group stream delivers it (cancellations applied, sorted).
         public var snapshot: GroupSnapshot {
             var snap = GroupSnapshot(group: group, members: members, summaries: summaries, posts: posts,
                                      reactions: reactions, comments: comments, cancellations: cancellations,
-                                     proposals: proposals)
+                                     proposals: proposals, signatures: signatures)
             snap.normalise()
             return snap
         }
@@ -64,7 +68,8 @@ public enum SeedData {
     }
 
     static let classes: [ClassDef] = [
-        ClassDef(id: "calc2", label: "Calculus II", weekdays: [2, 4, 6], startMinute: 9 * 60, endMinute: 9 * 60 + 50),
+        // An 8 a.m. class, for the early-class badges (8 a.m. Warrior, Sleep-in Specialist).
+        ClassDef(id: "calc2", label: "Calculus II", weekdays: [2, 4, 6], startMinute: 8 * 60, endMinute: 8 * 60 + 50),
         ClassDef(id: "psych", label: "Intro Psych", weekdays: [3, 5], startMinute: 10 * 60, endMinute: 11 * 60 + 15),
         ClassDef(id: "span", label: "Spanish 201", weekdays: [2, 4, 6], startMinute: 11 * 60, endMinute: 11 * 60 + 50),
         ClassDef(id: "orgo", label: "Organic Chem", weekdays: [2, 4], startMinute: 13 * 60, endMinute: 14 * 60 + 15),
@@ -188,7 +193,9 @@ public enum SeedData {
             summaries[i].photoID = nil
         }
 
+        shapeHistory(&summaries, firstMonday: firstMonday, now: now, calendar: calendar)
         let social = social(summaries: &summaries, now: now, calendar: calendar, firstPhotoNumber: photoNumber)
+        let lastWeek = lastWeekSocial(summaries: &summaries, now: now, calendar: calendar)
 
         let blockBStart = calendar.date(byAdding: .day, value: 21, to: firstMonday)!
         let terms = [
@@ -210,8 +217,10 @@ public enum SeedData {
                             end: calendar.date(byAdding: .day, value: 12 * 7, to: blockBStart)!)
         return Output(group: group, members: members,
                       summaries: summaries.sorted { ($0.scheduledStart, $0.memberID) < ($1.scheduledStart, $1.memberID) },
-                      terms: terms, season: season, posts: social.posts, reactions: social.reactions,
-                      comments: social.comments, cancellations: social.cancellations, proposals: social.proposals)
+                      terms: terms, season: season, posts: lastWeek.posts + social.posts,
+                      reactions: lastWeek.reactions + social.reactions,
+                      comments: lastWeek.comments + social.comments, cancellations: social.cancellations,
+                      proposals: social.proposals, signatures: signatures(now: now, calendar: calendar))
     }
 
     /// Profile pins: up to two photos a week (the week's first ones), pinned two hours after

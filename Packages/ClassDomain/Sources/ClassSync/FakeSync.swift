@@ -23,12 +23,13 @@ public actor FakeSync: SyncService {
     public init(currentMember: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary] = [],
                 posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                 cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
+                signatures: [AgreementSignature] = [],
                 calendar: Calendar, now: @escaping @Sendable () -> Date) {
         self.meID = currentMember.id
         self.fallbackMe = currentMember
         var state = GroupSnapshot(group: group, members: members, summaries: [], posts: posts,
                                   reactions: reactions, comments: comments, cancellations: cancellations,
-                                  proposals: proposals)
+                                  proposals: proposals, signatures: signatures)
         state.upsert(summaries)
         self.state = state
         self.calendar = calendar
@@ -43,7 +44,7 @@ public actor FakeSync: SyncService {
         self.init(currentMember: me, group: seed.group, members: seed.members, summaries: seed.summaries,
                   posts: seed.posts, reactions: seed.reactions, comments: seed.comments,
                   cancellations: seed.cancellations, proposals: seed.proposals,
-                  calendar: calendar, now: now)
+                  signatures: seed.signatures, calendar: calendar, now: now)
     }
 
     public func currentMember() async throws -> Member {
@@ -126,6 +127,11 @@ public actor FakeSync: SyncService {
 
     public func declineProposal(_ proposalID: String) async throws {
         _ = try state.declineProposal(proposalID, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func signAgreement() async throws {
+        try state.signAgreement(by: meID, at: clock(), calendar: calendar)
         broadcast()
     }
 
