@@ -14,9 +14,14 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 
 - **Comments:** ≤ 10 words; a word is a whitespace-separated token with a letter or digit that
   isn't part of an emoji (emoji and punctuation are free); ≤ 160 characters; no links (any
-  `scheme://`, `www.`, or a bare domain like `foo.com`, any two-letter TLD included). Only the
-  author deletes (a tombstone); anyone in the group reports, once each.
-- **Reactions:** exactly one emoji; one of each emoji per member per item; tapping again removes it.
+  `scheme://`, `www.`, or a bare domain like `foo.com`, any two-letter TLD included). **One
+  comment per person per post**, ever (deleting doesn't free the slot); the photo's author may
+  reply **once to each comment** (same text rules; system posts take no replies). Only the author
+  edits or deletes (a tombstone); anyone in the group reports, once each. Typed errors:
+  `SocialError.alreadyCommented`, `.notPostAuthor`, `.cannotReplyToThat`, `.alreadyReplied`.
+- **Photo captions:** optional, one line, same rules as a comment (`Captions.validate`).
+- **Reactions:** exactly one emoji (any emoji, on any kind of post: teasing ones like 😂 are fine);
+  one of each emoji per member per item; tapping again removes it.
 - **Agreement and season:** one proposal type for both. Applies when every current member has
   accepted; anyone can decline. Week lock: a proposal agreed at `t` takes effect at the Monday
   00:00 after the week containing `t` (local time), so nothing changes mid-week.
@@ -25,9 +30,13 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
   member except the poster. Overturned only by a strict majority of those voters within 48 h of
   the challenge; ties, abstentions and timeouts keep it. Not overturned = excluded from scoring
   (`Cancellations.apply` sets `SessionSummary.isCancelled`).
-- **Feed:** shows only items created in the current Mon–Sun local week. Missed-class posts and
-  lost-streak posts (streaks of 3+) are derived from summaries, unless the member opted out
-  (`Member.optedOutOfMissedPosts`, shown on the leaderboard).
+- **Feed:** shows only items created in the current Mon–Sun local week. **Missed classes are
+  never posted** (the board shows them), and neither are lost streaks.
+- **How a class counts** (`SessionSummary.scoringState`, `AttendanceProof`): location (half the
+  minutes) counts it as attended; an in-app photo taken in the photo window (5 min before start
+  to 5 min after end) counts it as attended even with no location; both give the **Verified ✓
+  seal** (`hasVerifiedSeal`). Late check-in and the 24 h Unverified rule are unchanged. Hours
+  come only from measured location minutes, so a photo-only class adds 0 hours.
 - Servers are not trusted: every `SyncService` runs commands through the `GroupSnapshot`
   reducer, which calls these rules, before writing anything.
 

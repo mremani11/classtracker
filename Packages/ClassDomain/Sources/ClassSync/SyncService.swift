@@ -9,7 +9,6 @@ import ClassDomain
 /// `cancellationStatus(_:at:)` …), which call the pure rules in `ClassDomain`.
 public struct GroupSnapshot: Codable, Sendable, Hashable {
     public var group: FriendGroup
-    /// Members, with their `optedOutOfMissedPosts` flag (show it on the leaderboard).
     public var members: [Member]
     /// Every member's summaries, sorted by scheduled start, then member, then id, **with posted
     /// cancellations applied** (`Cancellations.apply`): a standing cancellation sets
@@ -44,11 +43,14 @@ public struct PhotoMetadata: Codable, Sendable, Hashable {
     public var sessionID: String?
     public var classID: String?
     public var takenAt: Date
+    /// One-line caption for the feed post (≤ 10 words, no links; see `Captions`). Nil = none.
+    public var caption: String?
 
-    public init(sessionID: String? = nil, classID: String? = nil, takenAt: Date) {
+    public init(sessionID: String? = nil, classID: String? = nil, takenAt: Date, caption: String? = nil) {
         self.sessionID = sessionID
         self.classID = classID
         self.takenAt = takenAt
+        self.caption = caption
     }
 }
 
@@ -105,7 +107,8 @@ public protocol SyncService: Sendable {
     func publish(_ summaries: [SessionSummary]) async throws
 
     /// Stores an in-app camera photo, shares it to the circle feed (a `photo` post dated
-    /// `metadata.takenAt`) and returns its photo id.
+    /// `metadata.takenAt`, with `metadata.caption`) and returns its photo id. An invalid caption
+    /// throws `SocialError.invalidCaption` before anything is stored.
     func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String
 
     /// Group state as it changes. The current state is delivered first.
@@ -120,9 +123,14 @@ public protocol SyncService: Sendable {
 
     // MARK: Comments
 
-    /// Posts a comment (≤ 10 words, emoji free, no links) on an item in this week's feed.
+    /// Posts my one comment (≤ 10 words, emoji free, no links) on an item in this week's feed.
+    /// A second one throws `SocialError.alreadyCommented`, even after deleting the first.
     func comment(_ text: String, on itemID: String) async throws -> Comment
-    /// Deletes my own comment (tombstone).
+    /// Replies to a comment on my own photo post: one reply per comment.
+    func reply(_ text: String, to commentID: String) async throws -> Comment
+    /// Edits my own comment or reply (same text rules).
+    func editComment(_ commentID: String, text: String) async throws
+    /// Deletes my own comment or reply (tombstone). The slot stays used.
     func deleteComment(_ commentID: String) async throws
     /// Reports any comment. Reporting twice is a no-op.
     func reportComment(_ commentID: String) async throws
@@ -146,11 +154,6 @@ public protocol SyncService: Sendable {
     func challengeCancellation(_ cancellationID: String, reason: String?) async throws
     /// Votes on a challenged cancellation: `keep` true = it really was cancelled.
     func voteOnCancellation(_ cancellationID: String, keep: Bool) async throws
-
-    // MARK: Settings
-
-    /// Opts me out of (or back into) missed-class auto-posts. Opting out shows on the leaderboard.
-    func setMissedClassPostsOptOut(_ optedOut: Bool) async throws
 
     // MARK: Photos and profile
 
