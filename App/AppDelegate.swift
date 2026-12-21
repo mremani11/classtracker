@@ -29,6 +29,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     // Backup reminder tapped (either the body or the "I'm here" button).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
+        // Hook (Step 2 photos): a photo-nudge tap opens the camera for that class. The nudge uses its
+        // own userInfo key, so backup-reminder taps below behave exactly as before.
+        if let nudgeOccID = response.notification.request.content.userInfo[PhotoNudgeNotification.occurrenceKey] as? String {
+            await MainActor.run { PhotoRouter.shared.openCamera(occurrenceID: nudgeOccID) }
+            return
+        }
         guard let occID = response.notification.request.content.userInfo["occurrenceID"] as? String else { return }
         await MainActor.run { TrackingEngine.shared.lateCheckIn(occurrenceID: occID) }
     }

@@ -7,6 +7,7 @@ struct ClassTrackerApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .photoNudgeRouting()   // Hook (Step 2 photos): photo-nudge tap → camera, full screen
         }
     }
 }
