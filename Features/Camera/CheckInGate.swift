@@ -6,16 +6,23 @@ import Foundation
 /// (`Tests/ClassTrackerTests/CheckInGateTests.swift`). Screens use `CheckInStatus.current(...)`, which
 /// feeds it the live schedule and records.
 ///
-/// Open only when ALL hold:
-/// 1. a class is on now (inside its grace window: 10 min before start to 5 min after end),
-///    and, if the caller asked for a specific occurrence, it is that one;
-/// 2. the tracker logged an arrival for that occurrence;
-/// 3. it has not confirmed you left (and has no pending "outside" reading after the last inside one);
-/// 4. the last inside reading is recent (`freshness`).
+/// Open when a class is on now (camera window: 5 min before start to 5 min after end; if the caller
+/// asked for a specific occurrence, it must be that one) and EITHER:
+/// - you tapped "I'm here" on that class's backup reminder (owner's rule: the tap opens the camera,
+///   even before the tracker has logged an arrival), OR
+/// - the tracker logged an arrival, has not confirmed you left (and has no pending "outside" reading
+///   after the last inside one), and the last inside reading is recent (`freshness`).
 enum CheckInGate {
     /// How old the last inside reading may be. The engine samples every 5 minutes in class, and the
     /// camera screen asks for a fresh fix whenever this is the only reason for refusing.
     static let freshness: TimeInterval = 10 * 60
+    /// Camera window around the class (owner's rule): 5 minutes before start to 5 minutes after end.
+    static let opensBefore: TimeInterval = 5 * 60
+    static let closesAfter: TimeInterval = 5 * 60
+
+    static func isInCameraWindow(_ occ: ClassOccurrence, now: Date) -> Bool {
+        occ.start.addingTimeInterval(-opensBefore) <= now && now <= occ.end.addingTimeInterval(closesAfter)
+    }
 
     enum Refusal: String, Equatable, CaseIterable {
         case noClassNow
@@ -40,9 +47,9 @@ enum CheckInGate {
         /// One line of explanation under the message.
         var detail: String {
             switch self {
-            case .noClassNow: return "Check-in photos work only during a class, from 10 minutes before it starts."
+            case .noClassNow: return "Check-in photos work only during a class, from 5 minutes before it starts to 5 minutes after it ends."
             case .notThisClass: return "Photos can only be taken for the class that's on now."
-            case .arrivalNotLogged: return "The camera opens once Class Tracker has seen you arrive at the class building."
+            case .arrivalNotLogged: return "The camera opens once Class Tracker has seen you arrive at the class building, or when you tap \"I'm here\" on the class reminder."
             case .leftClass: return "Go back into the class area to take a photo."
             case .notInside: return "Your last location reading was outside the class area."
             case .staleLocation: return "Waiting for a fresh location reading inside the class area."
@@ -59,10 +66,10 @@ enum CheckInGate {
         var refusal: Refusal? { if case .refused(let r) = self { return r } else { return nil } }
     }
 
-    /// The class (or classes) on now, inside their grace window. Classes crossing midnight are not supported
+    /// The class (or classes) on now, inside the camera window. Classes crossing midnight are not supported
     /// (the schedule has none: start and end are minutes of one day).
     static func currentOccurrences(schedule: Schedule, now: Date, calendar: Calendar) -> [ClassOccurrence] {
-        schedule.occurrences(on: now, calendar: calendar).filter { $0.watchStart <= now && now <= $0.watchEnd }
+        schedule.occurrences(on: now, calendar: calendar).filter { isInCameraWindow($0, now: now) }
     }
 
     /// Finds the occurrence and checks it. `occurrenceID == nil` means "whichever class is on now".
@@ -84,7 +91,9 @@ enum CheckInGate {
 
     /// Checks one occurrence against its visit record.
     static func evaluate(occurrence occ: ClassOccurrence, record: VisitRecord?, now: Date) -> Result {
-        guard occ.watchStart <= now, now <= occ.watchEnd else { return .refused(.noClassNow) }
+        guard isInCameraWindow(occ, now: now) else { return .refused(.noClassNow) }
+        // "I'm here" tapped on this class's reminder: the camera opens even without a logged arrival.
+        if record?.checkInTappedAt != nil, record?.arrival == nil { return .open(occ) }
         guard let record, record.arrival != nil else { return .refused(.arrivalNotLogged) }
         if record.leftAt != nil { return .refused(.leftClass) }
         if let out = record.outsideSince, out >= (record.lastInside ?? .distantPast) { return .refused(.notInside) }

@@ -36,7 +36,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             return
         }
         guard let occID = response.notification.request.content.userInfo["occurrenceID"] as? String else { return }
-        await MainActor.run { TrackingEngine.shared.lateCheckIn(occurrenceID: occID) }
+        await MainActor.run {
+            TrackingEngine.shared.lateCheckIn(occurrenceID: occID)
+            // Owner's rule: tapping "I'm here" also opens the camera for that class.
+            PhotoRouter.shared.openCamera(occurrenceID: occID)
+        }
     }
 
     // Show alerts even while the app is open.

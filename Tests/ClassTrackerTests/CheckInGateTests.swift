@@ -57,9 +57,20 @@ final class CheckInGateTests: XCTestCase {
         XCTAssertEqual(gate(rec, at: date(13, 10, 10)).occurrence?.meeting.className, "Bio 101")
     }
 
-    func testOpenInGraceWindowBeforeStart() {
-        let rec = record(arrival: date(13, 9, 51), lastInside: date(13, 9, 51))
-        XCTAssertTrue(gate(rec, at: date(13, 9, 52)).isOpen)
+    func testCameraWindowIsFiveMinutesEachSide() {
+        let early = record(arrival: date(13, 9, 51), lastInside: date(13, 9, 54))
+        XCTAssertEqual(gate(early, at: date(13, 9, 54)), .refused(.noClassNow), "6 minutes before start")
+        XCTAssertTrue(gate(early, at: date(13, 9, 55)).isOpen, "exactly 5 minutes before start")
+        let late = record(arrival: date(13, 10, 0), lastInside: date(13, 10, 50))
+        XCTAssertTrue(gate(late, at: date(13, 10, 55)).isOpen, "exactly 5 minutes after end")
+        XCTAssertEqual(gate(late, at: date(13, 10, 56)), .refused(.noClassNow), "6 minutes after end")
+    }
+
+    func testImHereTapOpensCameraWithoutArrival() {
+        var rec = record(arrival: nil, lastInside: nil)
+        rec.checkInTappedAt = date(13, 10, 10)
+        XCTAssertEqual(gate(rec, at: date(13, 10, 11)), .open(occurrence))
+        XCTAssertEqual(gate(rec, at: date(13, 11, 0)), .refused(.noClassNow), "still limited to the class window")
     }
 
     func testStaleLastReading() {
