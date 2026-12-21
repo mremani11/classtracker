@@ -33,11 +33,40 @@ jobs:
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
 
+      # Firebase config is not in the repo (public). With the secret set, it goes into App/ before
+      # the project is generated, so it ships in the app bundle; without it, the app builds the same
+      # and says "Sync not set up". See docs/firebase.md.
+      - name: Add Firebase config if the secret exists
+        id: firebase
+        env:
+          GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICE_INFO_PLIST_B64" ]; then
+            echo "No GOOGLE_SERVICE_INFO_PLIST_B64 secret: building without Firebase (Settings shows 'Sync not set up')."
+            echo "included=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_B64" | tr -d ' \r\n' | base64 --decode > App/GoogleService-Info.plist
+          if ! plutil -lint App/GoogleService-Info.plist; then
+            echo "::error::GOOGLE_SERVICE_INFO_PLIST_B64 does not decode to a valid plist. Redo the PowerShell step in docs/firebase.md."
+            exit 1
+          fi
+          echo "Firebase project: $(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' App/GoogleService-Info.plist)"
+          echo "Plist bundle id:  $(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' App/GoogleService-Info.plist)"
+          echo "included=true" >> "$GITHUB_OUTPUT"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Generate project
         run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/ClassDomain/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
 
       - name: Archive (signing off)
         run: |
@@ -49,6 +78,7 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/ClassTracker.xcarchive \
+            -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             2>&1 | tee build/archive.log | xcbeautify --renderer github-actions
 
@@ -63,6 +93,13 @@ jobs:
           codesign --force --sign - --entitlements Generated/ClassTracker.entitlements Payload/ClassTracker.app \
             || echo "::warning::ad-hoc entitlement signing failed; the ipa has no entitlements"
           codesign -d --entitlements - Payload/ClassTracker.app || true
+          if [ -f "$APP/GoogleService-Info.plist" ]; then
+            echo "Firebase config: included"
+          elif [ "${{ steps.firebase.outputs.included }}" = "true" ]; then
+            echo "::error::The secret was decoded but GoogleService-Info.plist is not in the app bundle"; exit 1
+          else
+            echo "Firebase config: not included (no secret)"
+          fi
           zip -qry ClassTracker.ipa Payload
           ls -lh ClassTracker.ipa
 
@@ -101,6 +138,13 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/ClassDomain/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+
       - name: Pick a simulator
         id: sim
         run: |
@@ -125,6 +169,7 @@ jobs:
             -scheme ClassTracker \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/Tests.xcresult \
+            -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee build/test.log | xcbeautify --renderer github-actions
 

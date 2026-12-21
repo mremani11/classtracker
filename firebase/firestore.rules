@@ -1,0 +1,328 @@
+rules_version = '2';
+
+// Class Tracker, friends test week. Paste this whole file into
+// Firebase console → Firestore Database → Rules → Publish (docs/firebase.md, step 5).
+//
+// Layout (docs/firebase.md has the full field list):
+//   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
+//   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, optedOutOfMissedPosts?, pinnedPhotos? }
+//   groups/{groupId}/summaries/{uid_occurrenceId}
+//   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes
+//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's)
+//   groups/{groupId}/reactions/{uid_sha256}    one per member, item and emoji
+//   groups/{groupId}/comments/{uid_uuid}       reports: { uid: time }
+//   groups/{groupId}/proposals/{uid_uuid}      acceptances: { uid: time }
+//   groups/{groupId}/cancellations/{uid_uuid}  challenge, votes: { uid: { keep, at } }
+//
+// Pattern: a doc you author has your uid as its id prefix and in its author field. What others
+// add to it (a report, an acceptance, a vote) is a map entry keyed by their own uid, and an update
+// may touch only that entry. The game rules (who may vote, deadlines, word limits…) run in the
+// app before every write; docs/firebase.md lists what these rules can't check.
+// Text limits here are 4x the app's (the app counts characters, rules may count UTF-8 bytes,
+// and an emoji is up to 4): they stop abuse, the app enforces the real limit.
+//
+// Membership = "a members/{uid} doc exists". Anything not allowed below is denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function memberPath(groupId, uid) { return /databases/$(database)/documents/groups/$(groupId)/members/$(uid); }
+    function isMember(groupId) { return signedIn() && exists(memberPath(groupId, me())); }
+    function incoming() { return request.resource.data; }
+
+    // Same limits as CircleNames in the app.
+    function validName(n) { return n is string && n.size() >= 1 && n.size() <= 24; }
+    function validGroupName(n) { return n is string && n.size() >= 1 && n.size() <= 40; }
+    // Same alphabet as InviteCode in the app: no I, L, O, 0, 1.
+    function validCode(c) { return c is string && c.matches('^[A-HJKMNP-Z2-9]{6}$'); }
+
+    // ---- Invite codes -------------------------------------------------------------------
+    // Anyone signed in may read ONE code they already know (get), never list them, so the code
+    // itself is the secret. Written once, together with its group, by the group's creator.
+    match /inviteCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && validCode(code)
+        && incoming().keys().hasOnly(['groupId', 'createdBy', 'createdAt'])
+        && incoming().createdBy == me()
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.createdBy == me()
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.inviteCode == code;
+      allow update, delete: if false;
+    }
+
+    // ---- Groups ---------------------------------------------------------------------------
+    match /groups/{groupId} {
+      // Members read their group. No listing groups at all.
+      allow get: if isMember(groupId);
+      allow list: if false;
+
+      // Created in one batch with its invite code and the creator's member doc.
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['name', 'inviteCode', 'createdBy', 'createdAt', 'agreement', 'schemaVersion'])
+        && incoming().createdBy == me()
+        && validGroupName(incoming().name)
+        && validCode(incoming().inviteCode)
+        && incoming().agreement == ''
+        && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.groupId == groupId
+        && existsAfter(memberPath(groupId, me()));
+
+      // The creator may rename it. The agreement changes only through proposals (proposals/), never here.
+      allow update: if isMember(groupId)
+        && resource.data.createdBy == me()
+        && incoming().diff(resource.data).affectedKeys().hasOnly(['name'])
+        && validGroupName(incoming().name);
+      allow delete: if false;
+
+      // ---- Members ----------------------------------------------------------------------
+      match /members/{uid} {
+        allow read: if isMember(groupId);
+
+        // Joining: you add only yourself, and only with a code that points at this group.
+        // (The creator's first member doc is checked the same way, inside the create batch.)
+        allow create: if signedIn()
+          && uid == me()
+          && incoming().keys().hasOnly(['displayName', 'joinCode', 'joinedAt'])
+          && validName(incoming().displayName)
+          && validCode(incoming().joinCode)
+          && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
+
+        // Rename yourself, opt out of missed-class posts or change your profile pins; nothing else.
+        // Pins are a list of { photoId, classLabel, takenAt, pinnedAt }, newest first, at most 200
+        // (rules can't loop over a list; the app checks each entry and the weekly pin cap).
+        allow update: if uid == me()
+          && isMember(groupId)
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'optedOutOfMissedPosts', 'pinnedPhotos'])
+          && validName(incoming().displayName)
+          && (!('optedOutOfMissedPosts' in incoming()) || incoming().optedOutOfMissedPosts is bool)
+          && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200));
+
+        // Leave. Nobody can remove someone else (yet).
+        allow delete: if signedIn() && uid == me();
+      }
+
+      // ---- Session summaries (what leaves the phone: no GPS) -----------------------------
+      match /summaries/{summaryId} {
+        allow read: if isMember(groupId);
+
+        allow create, update: if isMember(groupId)
+          && summaryId.matches(me() + '_.+')
+          && incoming().memberId == me()
+          && validSummary(incoming());
+
+        allow delete: if isMember(groupId) && resource.data.memberId == me();
+      }
+
+      // ---- Photos (~60 KB JPEG inside the doc; Cloud Storage needs the paid plan) -------
+      match /photos/{photoId} {
+        allow read: if isMember(groupId);
+
+        allow create: if isMember(groupId)
+          && photoId.matches(me() + '_.+')
+          && incoming().keys().hasOnly(['memberId', 'jpeg', 'takenAt', 'sessionId', 'classId', 'createdAt', 'schemaVersion'])
+          && incoming().memberId == me()
+          && incoming().jpeg is bytes
+          && incoming().jpeg.size() > 0
+          && incoming().jpeg.size() <= 150000
+          && incoming().takenAt is timestamp;
+
+        allow update: if false;
+        allow delete: if isMember(groupId) && resource.data.memberId == me();
+      }
+
+      // ---- Feed posts (photos only: every other feed item is derived on each phone) ------
+      // Written in one batch with the photo; the post's id is the photo's id.
+      match /feed/{postId} {
+        allow read: if isMember(groupId);
+
+        allow create: if isMember(groupId)
+          && postId.matches(me() + '_.+')
+          && incoming().keys().hasOnly(['authorId', 'type', 'photoId', 'sessionId', 'createdAt', 'schemaVersion'])
+          && incoming().authorId == me()
+          && incoming().type == 'photo'
+          && incoming().photoId == postId
+          && incoming().createdAt is timestamp
+          && optionalString(incoming(), 'sessionId', 200)
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/photos/$(postId));
+
+        allow update: if false;
+        allow delete: if isMember(groupId) && resource.data.authorId == me();
+      }
+
+      // ---- Reactions: one doc per member, item and emoji, keyed by the member -----------
+      match /reactions/{reactionId} {
+        allow read: if isMember(groupId);
+
+        allow create, update: if isMember(groupId)
+          && reactionId.matches(me() + '_[0-9a-f]{64}')
+          && incoming().keys().hasOnly(['itemId', 'memberId', 'emoji', 'createdAt', 'schemaVersion'])
+          && incoming().memberId == me()
+          && incoming().itemId is string && incoming().itemId.size() <= 400
+          && incoming().emoji is string && incoming().emoji.size() >= 1 && incoming().emoji.size() <= 64
+          && incoming().createdAt is timestamp;
+
+        allow delete: if isMember(groupId) && resource.data.memberId == me();
+      }
+
+      // ---- Comments -------------------------------------------------------------------------
+      match /comments/{commentId} {
+        allow read: if isMember(groupId);
+
+        allow create: if isMember(groupId)
+          && commentId.matches(me() + '_.+')
+          && incoming().keys().hasOnly(['itemId', 'authorId', 'text', 'createdAt', 'reports', 'schemaVersion'])
+          && incoming().authorId == me()
+          && incoming().itemId is string && incoming().itemId.size() <= 400
+          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 640
+          && incoming().createdAt is timestamp
+          && incoming().reports is map && incoming().reports.size() == 0;
+
+        allow update: if isMember(groupId) && !('deletedAt' in resource.data) && (
+          // Delete (tombstone): the author only, once; nothing else changes.
+          (resource.data.authorId == me()
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['deletedAt'])
+            && incoming().deletedAt is timestamp)
+          ||
+          // Report: any member appends their own entry, once; nothing else changes.
+          (incoming().diff(resource.data).affectedKeys().hasOnly(['reports'])
+            && onlyAddsMine(incoming().reports, resource.data.reports)
+            && incoming().reports[me()] is timestamp));
+
+        // Tombstones only, so every phone converges on "deleted".
+        allow delete: if false;
+      }
+
+      // ---- Agreement and season proposals ----------------------------------------------
+      match /proposals/{proposalId} {
+        allow read: if isMember(groupId);
+
+        // The proposer accepts by proposing. 'agreed' at once only makes sense in a circle of one.
+        allow create: if isMember(groupId)
+          && proposalId.matches(me() + '_.+')
+          && incoming().keys().hasOnly(['proposerId', 'createdAt', 'type', 'text', 'season', 'acceptances',
+                                        'outcome', 'closedAt', 'effectiveFrom', 'schemaVersion'])
+          && incoming().proposerId == me()
+          && incoming().createdAt is timestamp
+          && incoming().acceptances is map && incoming().acceptances.keys().hasOnly([me()])
+          && incoming().acceptances.size() == 1
+          && incoming().outcome in ['open', 'agreed']
+          && validChange(incoming());
+
+        // Only open proposals change, and each change closes nothing twice.
+        allow update: if isMember(groupId) && resource.data.outcome == 'open' && (
+          // Accept: add my own acceptance; the last acceptor also closes it as agreed.
+          (incoming().diff(resource.data).affectedKeys().hasOnly(['acceptances', 'outcome', 'closedAt', 'effectiveFrom'])
+            && onlyAddsMine(incoming().acceptances, resource.data.acceptances)
+            && incoming().acceptances[me()] is timestamp
+            && (incoming().outcome == 'open'
+                || (incoming().outcome == 'agreed' && incoming().closedAt is timestamp
+                    && incoming().effectiveFrom is timestamp)))
+          ||
+          // Decline (the proposer: withdraw), recorded under my uid.
+          (incoming().diff(resource.data).affectedKeys().hasOnly(['outcome', 'declinedBy', 'closedAt'])
+            && incoming().outcome == 'declined'
+            && incoming().declinedBy == me()
+            && incoming().closedAt is timestamp)
+          ||
+          // Superseded by a newer proposal on the same subject (written by its proposer).
+          (incoming().diff(resource.data).affectedKeys().hasOnly(['outcome', 'closedAt'])
+            && incoming().outcome == 'superseded'
+            && incoming().closedAt is timestamp));
+
+        allow delete: if false;
+      }
+
+      // ---- Cancellations, their challenge and votes ------------------------------------
+      match /cancellations/{cancellationId} {
+        allow read: if isMember(groupId);
+
+        allow create: if isMember(groupId)
+          && cancellationId.matches(me() + '_.+')
+          && incoming().keys().hasOnly(['posterId', 'sessionId', 'classId', 'classLabel', 'scheduledStart',
+                                        'scheduledEnd', 'postedAt', 'note', 'schemaVersion'])
+          && incoming().posterId == me()
+          && incoming().sessionId is string && incoming().sessionId.size() <= 200
+          && incoming().classId is string && incoming().classId.size() <= 200
+          && incoming().classLabel is string && incoming().classLabel.size() <= 100
+          && incoming().scheduledStart is timestamp
+          && incoming().scheduledEnd is timestamp
+          && incoming().scheduledEnd > incoming().scheduledStart
+          && incoming().postedAt is timestamp
+          && optionalString(incoming(), 'note', 640);
+
+        // The poster never challenges or votes on their own cancellation.
+        allow update: if isMember(groupId) && resource.data.posterId != me() && (
+          // Challenge: once, carrying the challenger's own vote to overturn.
+          (!('challenge' in resource.data)
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['challenge', 'votes'])
+            && incoming().challenge.keys().hasOnly(['challengerId', 'challengedAt', 'reason'])
+            && incoming().challenge.challengerId == me()
+            && incoming().challenge.challengedAt is timestamp
+            && optionalString(incoming().challenge, 'reason', 640)
+            && incoming().votes is map && incoming().votes.keys().hasOnly([me()])
+            && validVote(incoming().votes[me()])
+            && incoming().votes[me()].keep == false)
+          ||
+          // Vote, or change my vote: only my own entry.
+          (('challenge' in resource.data)
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['votes'])
+            && incoming().votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
+            && validVote(incoming().votes[me()])));
+
+        allow delete: if false;
+      }
+    }
+
+    // An update of map `after` (from `before`) that adds my own key, which wasn't there, and
+    // touches nothing else.
+    function onlyAddsMine(after, before) {
+      return after is map
+        && !(me() in before)
+        && after.diff(before).affectedKeys().hasOnly([me()])
+        && after.diff(before).addedKeys().hasOnly([me()]);
+    }
+
+    function optionalString(d, key, limit) {
+      return !(key in d) || (d[key] is string && d[key].size() <= limit);
+    }
+
+    function validVote(v) {
+      return v is map && v.keys().hasOnly(['keep', 'at']) && v.keep is bool && v.at is timestamp;
+    }
+
+    function validChange(d) {
+      return (d.type == 'agreement' && !('season' in d)
+              && d.text is string && d.text.size() >= 1 && d.text.size() <= 2000)
+        || (d.type == 'season' && !('text' in d)
+            && (d.season == null || validSeason(d.season)));
+    }
+
+    function validSeason(s) {
+      return s is map && s.keys().hasOnly(['id', 'name', 'start', 'end'])
+        && s.id is string && s.id.size() <= 200
+        && s.name is string && s.name.size() <= 100
+        && s.start is timestamp && s.end is timestamp && s.end > s.start;
+    }
+
+    function validSummary(d) {
+      return d.keys().hasOnly(['memberId', 'occurrenceId', 'classId', 'classLabel', 'scheduledStart',
+                               'scheduledEnd', 'minutesPresent', 'status', 'isTest', 'isCancelled',
+                               'photoId', 'resolutionNote', 'schemaVersion', 'updatedAt'])
+        && d.occurrenceId is string && d.occurrenceId.size() <= 200
+        && d.classId is string && d.classId.size() <= 200
+        && d.classLabel is string && d.classLabel.size() <= 100
+        && d.scheduledStart is timestamp
+        && d.scheduledEnd is timestamp
+        && d.scheduledEnd > d.scheduledStart
+        && d.minutesPresent is int && d.minutesPresent >= 0 && d.minutesPresent <= 1440
+        && d.status in ['verified', 'estimated', 'lateCheckIn', 'unverified', 'missed']
+        && d.isTest is bool
+        && d.isCancelled is bool
+        && (!('resolutionNote' in d) || (d.resolutionNote is string && d.resolutionNote.size() <= 500))
+        && (!('photoId' in d) || (d.photoId is string && d.photoId.size() <= 200));
+    }
+  }
+}

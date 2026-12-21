@@ -14,16 +14,18 @@ import ClassSync
 /// Which service:
 /// - "Use fake data" on: a `FakeSync` seeded with the social week (`SeedData`), on the real
 ///   clock, signed in as the seed's first member. Re-seeded when the day changes.
-/// - Off: `SocialModel.liveSync()`, the real circle (`FirebaseSync` once Settings → Your circle
-///   exists), or nil when there is no circle yet: the screens then say how to join one.
+/// - Off: `SocialModel.liveSync()`, the joined circle's `FirebaseSync` (the same instance Home
+///   observes, so the circle has one set of Firestore listeners), or nil when Firebase isn't in the
+///   build or this phone hasn't joined a circle: the screens then say how to join one.
 @MainActor
 @Observable
 final class SocialModel {
     static let shared = SocialModel()
 
-    /// The live circle's service, or nil when not in one. Wire `SyncProvider.shared.firebaseSync`
-    /// here when FirebaseSync lands.
-    static var liveSync: @MainActor () -> (any SyncService)? = { nil }
+    /// The live circle's service, or nil when not in one. `SyncProvider` caches one `FirebaseSync`
+    /// per circle and AppDataModel observes that same instance, so both share its listeners
+    /// (`SnapshotHub`). Replaceable for tests.
+    static var liveSync: @MainActor () -> (any SyncService)? = { SyncProvider.shared.firebaseSync }
 
     private(set) var snapshot: GroupSnapshot?
     /// Me, as the circle sees me (opt-out flag and pins included).

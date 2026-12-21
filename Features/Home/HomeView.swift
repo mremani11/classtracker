@@ -29,6 +29,16 @@ struct HomeView: View {
                     Text("Weekly (Mon–Sun) and monthly winners are automatic. The season is a date range you choose, with its own leaderboard and title.")
                 }
 
+                Section {
+                    NavigationLink {
+                        CircleView()
+                    } label: {
+                        LabeledContent("Your circle", value: SyncProvider.shared.statusText)
+                    }
+                } header: {
+                    Text("Circle")
+                }
+
                 Section("Test") {
                     NavigationLink("Test classes and today's records") { TestClassView() }
                     NavigationLink("Tracking log") { LogView() }
