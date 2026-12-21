@@ -150,6 +150,13 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
+    public func photoData(_ photoID: String) async throws -> Data? { photos[photoID]?.data }
+
+    public func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws {
+        _ = try state.setPinnedPhotos(pins, for: meID)
+        broadcast()
+    }
+
     // MARK: - Fake-only helpers (debug screens, tests)
 
     /// The state as observers see it.

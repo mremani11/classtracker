@@ -176,6 +176,14 @@ extension GroupSnapshot {
         return members[i]
     }
 
+    /// Replaces a member's profile pins (one per photo, newest first).
+    public mutating func setPinnedPhotos(_ pins: [PinnedPhoto], for memberID: String) throws -> Member {
+        try requireMember(memberID)
+        guard let i = members.firstIndex(where: { $0.id == memberID }) else { throw SocialError.notAMember(memberID) }
+        members[i].pinnedPhotos = ProfilePins.normalised(pins)
+        return members[i]
+    }
+
     // MARK: Helpers
 
     func requireMember(_ id: String) throws {

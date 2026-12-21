@@ -1,0 +1,275 @@
+import Foundation
+import Observation
+import UIKit
+import ClassDomain
+import ClassSync
+
+/// The circle's social state for every social screen (Feed, Agreement, Profile, cancellations).
+///
+/// Screens read one `GroupSnapshot` (from `SyncService.observeGroup()`) and derive what they show
+/// through its helpers (`feed(at:calendar:)`, `settings(at:)`, `cancellationStatus(_:at:)`,
+/// `optedOutMemberIDs`). Every write goes through the `SyncService` protocol, never a concrete
+/// implementation, and comes back as the user-facing message of the rule it broke (or nil).
+///
+/// Which service:
+/// - "Use fake data" on: a `FakeSync` seeded with the social week (`SeedData`), on the real
+///   clock, signed in as the seed's first member. Re-seeded when the day changes.
+/// - Off: `SocialModel.liveSync()`, the real circle (`FirebaseSync` once Settings → Your circle
+///   exists), or nil when there is no circle yet: the screens then say how to join one.
+@MainActor
+@Observable
+final class SocialModel {
+    static let shared = SocialModel()
+
+    /// The live circle's service, or nil when not in one. Wire `SyncProvider.shared.firebaseSync`
+    /// here when FirebaseSync lands.
+    static var liveSync: @MainActor () -> (any SyncService)? = { nil }
+
+    private(set) var snapshot: GroupSnapshot?
+    /// Me, as the circle sees me (opt-out flag and pins included).
+    private(set) var me: Member?
+    private(set) var isFake = DataFlags.useFakeData
+    /// Bumped whenever a snapshot arrives (lets views re-run time-based logic).
+    private(set) var revision = 0
+
+    @ObservationIgnored private var sync: (any SyncService)?
+    @ObservationIgnored private var fake: (sync: FakeSync, day: Date)?
+    @ObservationIgnored private var observeTask: Task<Void, Never>?
+    @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
+    @ObservationIgnored private var pushedPins = false
+    @ObservationIgnored private let images = NSCache<NSString, UIImage>()
+
+    var calendar: Calendar { .current }
+
+    /// True when I'm a member of a circle whose state has arrived.
+    var inGroup: Bool {
+        guard let snapshot, let me else { return false }
+        return snapshot.group.memberIDs.contains(me.id)
+    }
+
+    var circleName: String? { snapshot?.group.name }
+
+    /// Display names by member id ("Alex" for me too: screens add "you" where it reads better).
+    var names: [String: String] {
+        Dictionary((snapshot?.members ?? []).map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    func name(_ memberID: String) -> String { names[memberID] ?? "Someone" }
+
+    // MARK: - Source
+
+    /// Picks the service for the current mode; re-attaches only when it changed. Cheap: call it
+    /// on every appearance (AppDataModel.reload does).
+    func refresh(now: Date = .now) {
+        let wantFake = DataFlags.useFakeData
+        let next: (any SyncService)?
+        if wantFake {
+            let day = calendar.startOfDay(for: now)
+            if fake?.day != day {
+                let calendar = self.calendar
+                let seed = SeedData.generate(now: now, calendar: calendar)
+                fake = (FakeSync(seed: seed, calendar: calendar, now: { Date() }), day)
+            }
+            next = fake?.sync
+        } else {
+            fake = nil
+            next = Self.liveSync()
+        }
+        isFake = wantFake
+        if !Self.same(next, sync) { attach(next) }
+    }
+
+    private static func same(_ a: (any SyncService)?, _ b: (any SyncService)?) -> Bool {
+        switch (a, b) {
+        case (nil, nil): return true
+        case let (x?, y?): return (x as AnyObject) === (y as AnyObject)
+        default: return false
+        }
+    }
+
+    private func attach(_ service: (any SyncService)?) {
+        observeTask?.cancel()
+        observeTask = nil
+        sync = service
+        snapshot = nil
+        me = nil
+        pushedPins = false
+        images.removeAllObjects()
+        guard let service else {
+            didChange()
+            return
+        }
+        observeTask = Task { [weak self] in
+            let member = try? await service.currentMember()
+            for await snap in await service.observeGroup() {
+                guard let self, !Task.isCancelled else { return }
+                self.snapshot = snap
+                self.me = member.flatMap { snap.member($0.id) } ?? member
+                self.revision += 1
+                self.didChange()
+            }
+        }
+    }
+
+    /// Home depends on cancellations, opt-out flags and the season: reload it when they change.
+    private func didChange() {
+        let key = snapshot.map(HomeSocialOverlay.Key.init)
+        if key != homeKey {
+            homeKey = key
+            AppDataModel.shared.reload()
+        }
+        if !pushedPins, inGroup {
+            pushedPins = true
+            Task { await syncPins() }
+        }
+    }
+
+    /// For Home: the overlay when the circle Home shows is the one I'm social in.
+    func homeOverlay(groupID: String, at now: Date) -> HomeSocialOverlay? {
+        guard let snapshot, snapshot.group.id == groupID else { return nil }
+        return HomeSocialOverlay(snapshot: snapshot, at: now)
+    }
+
+    // MARK: - Reading
+
+    func feed(at now: Date) -> [FeedEntry] {
+        snapshot?.feed(at: now, calendar: calendar).filter {
+            if case .unknown = $0.item.kind { return false }
+            return true
+        } ?? []
+    }
+
+    func settings(at now: Date) -> GroupSettings? { snapshot?.settings(at: now) }
+
+    func member(_ id: String) -> Member? { snapshot?.member(id) }
+
+    /// "Calculus II" for a photo post: from the member's session, else from my own archive.
+    func photoCaption(memberID: String, photoID: String, sessionID: String?) -> String {
+        if let sessionID,
+           let s = snapshot?.summaries.first(where: { $0.memberID == memberID && $0.id == sessionID }) {
+            return s.classLabel
+        }
+        if let local = PhotoStore.shared.record(sharedPhotoID: photoID) { return local.className }
+        if memberID == me?.id, let sessionID,
+           let local = PhotoStore.shared.photos(forOccurrence: sessionID).first {
+            return local.className
+        }
+        return "In class"
+    }
+
+    /// My own cancellation of a session, if I posted one.
+    func myCancellation(sessionID: String) -> Cancellation? {
+        guard let me else { return nil }
+        return snapshot?.cancellations.first { $0.posterID == me.id && $0.sessionID == sessionID }
+    }
+
+    // MARK: - Writing (nil = done, otherwise the message to show)
+
+    @discardableResult
+    func run(_ action: @escaping @Sendable (any SyncService) async throws -> Void) async -> String? {
+        guard let sync else { return SocialErrorText.notInCircle }
+        do {
+            try await action(sync)
+            return nil
+        } catch {
+            TrackingLog.write("social.command_failed", ["err": "\(error)"])
+            return SocialErrorText.message(for: error)
+        }
+    }
+
+    func toggleReaction(_ emoji: String, on entry: FeedEntry) async -> String? {
+        guard let me else { return SocialErrorText.notInCircle }
+        let itemID = entry.item.id
+        if ReactionBarModel.tapRemoves(emoji, counts: entry.reactions, me: me.id) {
+            return await run { try await $0.unreact(emoji, from: itemID) }
+        }
+        return await run { try await $0.react(emoji, to: itemID) }
+    }
+
+    func comment(_ text: String, on itemID: String) async -> String? {
+        await run { _ = try await $0.comment(text, on: itemID) }
+    }
+
+    func deleteComment(_ id: String) async -> String? { await run { try await $0.deleteComment(id) } }
+    func reportComment(_ id: String) async -> String? { await run { try await $0.reportComment(id) } }
+
+    func proposeAgreement(_ text: String) async -> String? { await run { _ = try await $0.proposeAgreement(text) } }
+    func proposeSeason(_ season: Season?) async -> String? { await run { _ = try await $0.proposeSeason(season) } }
+    func accept(_ proposalID: String) async -> String? { await run { try await $0.acceptProposal(proposalID) } }
+    func decline(_ proposalID: String) async -> String? { await run { try await $0.declineProposal(proposalID) } }
+
+    func postCancellation(_ request: CancellationRequest) async -> String? {
+        await run { _ = try await $0.postCancellation(request) }
+    }
+
+    func challenge(_ cancellationID: String, reason: String?) async -> String? {
+        await run { try await $0.challengeCancellation(cancellationID, reason: reason) }
+    }
+
+    func vote(_ cancellationID: String, keep: Bool) async -> String? {
+        await run { try await $0.voteOnCancellation(cancellationID, keep: keep) }
+    }
+
+    func setMissedPostsOptOut(_ optedOut: Bool) async -> String? {
+        await run { try await $0.setMissedClassPostsOptOut(optedOut) }
+    }
+
+    // MARK: - Photos
+
+    /// Posts a photo's ~60 KB share variant to the circle feed.
+    func publishPhoto(_ record: PhotoRecord) async -> String? {
+        guard let sync, inGroup else { return SocialErrorText.notInCircle }
+        guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
+            return "The photo file is missing."
+        }
+        do {
+            let id = try await sync.publishPhoto(data, metadata: record.syncMetadata)
+            // Fake ids are in-memory only; remember real ones (for profile pins).
+            if !isFake { PhotoStore.shared.markShared(record.id, photoID: id) }
+            if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }
+            TrackingLog.write("social.photo_posted", ["photo": id, "bytes": data.count])
+            return nil
+        } catch {
+            TrackingLog.write("social.photo_post_failed", ["err": "\(error)"])
+            return SocialErrorText.message(for: error)
+        }
+    }
+
+    func cachedImage(_ photoID: String) -> UIImage? { images.object(forKey: photoID as NSString) }
+
+    /// A shared photo: from this phone when it's mine, else downloaded. Nil = draw a placeholder.
+    func image(_ photoID: String) async -> UIImage? {
+        if let cached = cachedImage(photoID) { return cached }
+        if let local = PhotoStore.shared.record(sharedPhotoID: photoID),
+           let image = PhotoStore.shared.thumbnail(for: local) {
+            images.setObject(image, forKey: photoID as NSString)
+            return image
+        }
+        guard let sync, let data = try? await sync.photoData(photoID), let image = UIImage(data: data) else { return nil }
+        images.setObject(image, forKey: photoID as NSString)
+        return image
+    }
+
+    /// Sends my archive pins (shared photos only) to my circle profile. Not in fake mode: the
+    /// fake circle's ids don't survive a relaunch.
+    func syncPins() async {
+        guard !isFake, inGroup, let me else { return }
+        let pins = PinSync.pins(from: PhotoStore.shared.library.photos)
+        guard pins != ProfilePins.normalised(me.pinnedPhotos) else { return }
+        await run { try await $0.setPinnedPhotos(pins) }
+    }
+
+    // MARK: - Fake circle helpers (fake data mode only)
+
+    /// Fake data: every fake friend accepts a proposal, so the whole flow can be tried alone.
+    func fakeFriendsAccept(_ proposalID: String) async {
+        guard isFake, let fake = fake?.sync, let me else { return }
+        let others = (snapshot?.group.memberIDs ?? []).filter { $0 != me.id }
+        let calendar = self.calendar
+        await fake.simulateRemote { snap in
+            for id in others {
+                _ = try? snap.acceptProposal(proposalID, by: id, at: Date(), calendar: calendar)
+            }
+        }
+    }
+}

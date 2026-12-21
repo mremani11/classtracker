@@ -90,21 +90,27 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
     /// leaderboard shows it (read this flag next to their standing). While it is on, the feed
     /// derives no missed-class and no lost-streak items for them (see `Feed`).
     public var optedOutOfMissedPosts: Bool
+    /// Photos pinned to the member's profile (see `ProfilePins`), newest pin first.
+    public var pinnedPhotos: [PinnedPhoto]
 
-    public init(id: String, displayName: String, optedOutOfMissedPosts: Bool = false) {
+    public init(id: String, displayName: String, optedOutOfMissedPosts: Bool = false,
+                pinnedPhotos: [PinnedPhoto] = []) {
         self.id = id
         self.displayName = displayName
         self.optedOutOfMissedPosts = optedOutOfMissedPosts
+        self.pinnedPhotos = pinnedPhotos
     }
 
-    enum CodingKeys: String, CodingKey { case id, displayName, optedOutOfMissedPosts }
+    enum CodingKeys: String, CodingKey { case id, displayName, optedOutOfMissedPosts, pinnedPhotos }
 
-    /// Tolerates documents written before the opt-out existed (missing key = opted in).
+    /// Tolerates documents written before the opt-out or pins existed (missing key = opted in,
+    /// no pins).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         displayName = try c.decode(String.self, forKey: .displayName)
         optedOutOfMissedPosts = try c.decodeIfPresent(Bool.self, forKey: .optedOutOfMissedPosts) ?? false
+        pinnedPhotos = try c.decodeIfPresent([PinnedPhoto].self, forKey: .pinnedPhotos) ?? []
     }
 }
 

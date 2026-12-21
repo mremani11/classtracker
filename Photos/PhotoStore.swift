@@ -16,6 +16,9 @@ struct PhotoRecord: Codable, Hashable, Identifiable {
     var pinnedAt: Date?
     var archiveBytes: Int
     var shareBytes: Int
+    /// Set once the share variant was posted to the circle (`SyncService.publishPhoto`'s id).
+    /// Only shared photos can show on the circle profile when pinned.
+    var sharedPhotoID: String?
 
     /// What `SyncService.publishPhoto` takes, for the friends week.
     var syncMetadata: PhotoMetadata { PhotoMetadata(sessionID: occurrenceID, classID: classID, takenAt: takenAt) }
@@ -119,6 +122,17 @@ final class PhotoStore: ObservableObject {
         TrackingLog.write("photo.saved", ["class": occurrence.meeting.className, "occurrence": occurrence.id,
                                           "archiveBytes": photo.archive.count, "shareBytes": photo.share.count])
         return record
+    }
+
+    /// Remembers the circle's id for a photo once it was posted.
+    func markShared(_ id: String, photoID: String) {
+        guard let index = library.photos.firstIndex(where: { $0.id == id }) else { return }
+        library.photos[index].sharedPhotoID = photoID
+        try? save()
+    }
+
+    func record(sharedPhotoID: String) -> PhotoRecord? {
+        library.photos.first { $0.sharedPhotoID == sharedPhotoID }
     }
 
     // MARK: Pins (3 new per Mon–Sun week, see PinPolicy)

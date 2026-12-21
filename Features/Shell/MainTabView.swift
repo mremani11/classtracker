@@ -7,6 +7,8 @@ struct MainTabView: View {
         TabView {
             HomeTab()
                 .tabItem { Label("Home", systemImage: "house") }
+            FeedTab()
+                .tabItem { Label("Feed", systemImage: "bubble.left.and.bubble.right.fill") }
             TimetableTab()
                 .tabItem { Label("Timetable", systemImage: "calendar") }
             ArchiveTab()

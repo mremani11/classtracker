@@ -11,7 +11,8 @@
 //       The camera screen itself, if you present it yourself (sheet/fullScreenCover). It re-checks
 //       the gate every few seconds and again at the shutter, asks for camera permission at first
 //       use, stamps class + date/time, compresses (~200 KB archive + ~60 KB share variant) and saves
-//       to `PhotoStore.shared`.
+//       to `PhotoStore.shared`. After the shot, "Post to <circle>" (on by default, shown when in a circle)
+//       publishes the ~60 KB share variant through `SyncService.publishPhoto` (via `SocialModel`) on Done.
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
 //   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
@@ -42,6 +43,10 @@ struct CameraCheckInView: View {
     @State private var gate: CheckInGate.Result = .refused(.staleLocation)
     @State private var phase: Phase = .live
     @State private var requestedFix = Date.distantPast
+    /// Share the photo to the circle feed on Done (default on).
+    @State private var postToCircle = true
+    @State private var posting = false
+    @State private var postError: String?
 
     private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
@@ -177,13 +182,54 @@ struct CameraCheckInView: View {
             Label("Saved to your archive", systemImage: "checkmark.circle.fill")
                 .font(.headline)
                 .foregroundStyle(.white)
-            Button("Done") { dismiss() }
-                .buttonStyle(.borderedProminent)
+            let social = SocialModel.shared
+            if social.inGroup {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Post to \(social.circleName ?? "your circle")", isOn: $postToCircle)
+                        .tint(.green)
+                    Text(postToCircle ? "Your circle sees it in this week's feed." : "Only you will see it, in your archive.")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24)
+            }
+            if let postError {
+                Text(postError).font(.footnote).foregroundStyle(.red).padding(.horizontal, 24)
+            }
+            Button {
+                finish(record)
+            } label: {
+                if posting { ProgressView() } else { Text(social.inGroup && postToCircle ? "Post" : "Done") }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(posting)
             Spacer()
         }
     }
 
     // MARK: Actions
+
+    /// Done: post the share variant when asked (and in a circle), then close. A failed post keeps
+    /// the screen open with the reason; the photo is in the archive either way.
+    private func finish(_ record: PhotoRecord) {
+        guard postToCircle, SocialModel.shared.inGroup else {
+            dismiss()
+            return
+        }
+        posting = true
+        postError = nil
+        Task {
+            let message = await SocialModel.shared.publishPhoto(record)
+            posting = false
+            if let message {
+                postError = "Not posted: \(message)"
+                postToCircle = false
+            } else {
+                dismiss()
+            }
+        }
+    }
 
     private func refreshGate() {
         let wasOpen = gate.isOpen

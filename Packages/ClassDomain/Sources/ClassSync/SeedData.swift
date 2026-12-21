@@ -199,6 +199,7 @@ public enum SeedData {
         let members = profiles.map { p in
             var m = p.member
             m.optedOutOfMissedPosts = social.optedOut.contains(m.id)
+            m.pinnedPhotos = seededPins(for: m.id, summaries: summaries, now: now, calendar: calendar)
             return m
         }
         let group = FriendGroup(
@@ -211,6 +212,26 @@ public enum SeedData {
                       summaries: summaries.sorted { ($0.scheduledStart, $0.memberID) < ($1.scheduledStart, $1.memberID) },
                       terms: terms, season: season, posts: social.posts, reactions: social.reactions,
                       comments: social.comments, cancellations: social.cancellations, proposals: social.proposals)
+    }
+
+    /// Profile pins: up to two photos a week (the week's first ones), pinned two hours after
+    /// the class ended (never after `now`). Under the 3-a-week cap, so they pass `PinPolicy`.
+    static func seededPins(for memberID: String, summaries: [SessionSummary], now: Date,
+                           calendar: Calendar) -> [PinnedPhoto] {
+        let photos = summaries
+            .filter { $0.memberID == memberID && $0.photoID != nil && !$0.isCancelled }
+            .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+        var perWeek: [Date: Int] = [:]
+        var pins: [PinnedPhoto] = []
+        for s in photos {
+            let week = Scoring.weekInterval(containing: s.scheduledStart, calendar: calendar).start
+            guard perWeek[week, default: 0] < 2 else { continue }
+            perWeek[week, default: 0] += 1
+            let takenAt = s.scheduledStart.addingTimeInterval(17 * 60)
+            pins.append(PinnedPhoto(photoID: s.photoID!, classLabel: s.classLabel, takenAt: takenAt,
+                                    pinnedAt: max(takenAt, min(now, s.scheduledEnd.addingTimeInterval(2 * 3600)))))
+        }
+        return ProfilePins.normalised(pins)
     }
 
     static func minutes(_ intervals: [PresenceInterval], _ openSince: Date?,

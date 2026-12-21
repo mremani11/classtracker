@@ -2,7 +2,11 @@ import SwiftUI
 import ClassDomain
 
 /// Set, change or remove the scoring season: a name and a date range. Reachable from Home
-/// ("Set a season" / "Edit season") and from the Settings tab. Saved locally (`SeasonStore`).
+/// ("Set a season" / "Edit season"), the Agreement screen and the Settings tab.
+///
+/// One source of truth: in a circle the season is a circle setting, so Save sends a proposal
+/// (everyone accepts, it applies from the next Monday). With no circle it is saved on this phone
+/// (`SeasonStore`).
 struct SeasonEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -11,8 +15,13 @@ struct SeasonEditorView: View {
     @State private var lastDay = Calendar.current.date(byAdding: .month, value: 4, to: .now) ?? .now
     @State private var existing: Season?
     @State private var didLoad = false
+    @State private var error: String?
+    @State private var sending = false
 
     private var calendar: Calendar { .current }
+    private var social: SocialModel { SocialModel.shared }
+    /// In a circle: proposals, not local saves.
+    private var proposes: Bool { social.inGroup }
 
     private var draft: Season? {
         SeasonStore.season(id: existing?.id ?? UUID().uuidString, name: name,
@@ -35,24 +44,29 @@ struct SeasonEditorView: View {
 
             if existing != nil {
                 Section {
-                    Button("Remove season", role: .destructive) {
-                        SeasonStore.shared.clear()
-                        AppDataModel.shared.reload()
-                        dismiss()
-                    }
+                    Button(proposes ? "Propose no season" : "Remove season", role: .destructive) { remove() }
                 }
             }
 
             Section {
-                Text("For now the season is saved on this phone only. Later it becomes a circle setting everyone agrees on, like the Agreement.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                if proposes {
+                    Label("This is a circle setting. Saving sends a proposal: it applies only when everyone in \(social.circleName ?? "your circle") accepts, from the Monday after.",
+                          systemImage: "person.3.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No circle yet, so the season is saved on this phone only. Once you're in a circle, the season becomes a circle setting everyone agrees on, like the Agreement.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                InlineError(message: error)
             }
         }
-        .navigationTitle(existing == nil ? "Set a season" : "Edit season")
+        .navigationTitle(proposes ? "Propose a season" : (existing == nil ? "Set a season" : "Edit season"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }.disabled(draft == nil)
+                Button(proposes ? "Propose" : "Save") { save() }.disabled(draft == nil || sending)
             }
         }
         .onAppear(perform: load)
@@ -61,17 +75,49 @@ struct SeasonEditorView: View {
     private func load() {
         guard !didLoad else { return }
         didLoad = true
-        guard let saved = SeasonStore.shared.get() else { return }
-        existing = saved
-        name = saved.name
-        firstDay = saved.start
-        lastDay = SeasonStore.lastDay(of: saved, calendar: calendar)
+        let current = proposes ? social.settings(at: .now)?.season : SeasonStore.shared.get()
+        guard let current else { return }
+        existing = current
+        name = current.name
+        firstDay = current.start
+        lastDay = SeasonStore.lastDay(of: current, calendar: calendar)
     }
 
     private func save() {
-        guard let season = draft, SeasonStore.shared.set(season) else { return }
+        guard let season = draft else { return }
+        if proposes {
+            propose(season)
+            return
+        }
+        guard SeasonStore.shared.set(season) else { return }
         TrackingLog.write("season.set", ["name": season.name])
         AppDataModel.shared.reload()
         dismiss()
+    }
+
+    private func remove() {
+        if proposes {
+            propose(nil)
+            return
+        }
+        SeasonStore.shared.clear()
+        AppDataModel.shared.reload()
+        dismiss()
+    }
+
+    private func propose(_ season: Season?) {
+        sending = true
+        Task {
+            let message = await social.proposeSeason(season)
+            sending = false
+            if let message {
+                error = message
+                Haptics.warning()
+            } else {
+                TrackingLog.write("season.proposed", ["name": season?.name ?? "none"])
+                Haptics.success()
+                dismiss()
+            }
+        }
     }
 }

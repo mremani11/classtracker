@@ -191,7 +191,10 @@ struct PhotoDetailView: View {
         let remaining = store.remainingPins()
         VStack(spacing: 6) {
             if photo.pinned {
-                Button { store.unpin(photo.id) } label: {
+                Button {
+                    store.unpin(photo.id)
+                    Task { await SocialModel.shared.syncPins() }
+                } label: {
                     Label("Unpin from profile", systemImage: "pin.slash")
                 }
                 .buttonStyle(.bordered)
@@ -210,12 +213,19 @@ struct PhotoDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.5))
             }
+            Text(photo.sharedPhotoID == nil
+                 ? "Not posted to your circle: your circle profile can't show it."
+                 : "Posted to your circle: pinned, it shows on your circle profile.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.5))
         }
     }
 
     private func pin(_ photo: PhotoRecord) {
         if case .limitReached(let next) = store.pin(photo.id) {
             refusal = "You've used this week's \(PinPolicy.weeklyLimit) pins. New pins open \(next.formatted(date: .abbreviated, time: .shortened))."
+        } else {
+            Task { await SocialModel.shared.syncPins() }
         }
     }
 }

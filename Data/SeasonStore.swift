@@ -4,9 +4,9 @@ import ClassDomain
 /// The user's scoring season ("Second semester", 6 Jan – 30 Apr), stored locally as JSON.
 /// Default: no season.
 ///
-/// TODO(step 3 screens): the season is now a group setting in the domain (`SyncService.proposeSeason`,
-/// `GroupSnapshot.settings(at:).season`). Switch the season editor and Home to it, then retire
-/// this per-phone store.
+/// Used only when there is no circle. In a circle the season is a circle setting
+/// (`SyncService.proposeSeason`, `GroupSnapshot.settings(at:).season`): Home and the season
+/// editor switch to it (see `HomeSocialOverlay.season` and `SeasonEditorView`).
 final class SeasonStore {
     static let shared = SeasonStore()
 
