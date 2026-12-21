@@ -61,7 +61,8 @@ enum FirestoreLayout {
     }
 
     static func member(id: String, fields: [String: Any]) -> Member {
-        Member(id: id, displayName: fields["displayName"] as? String ?? "Someone")
+        Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
+               optedOutOfMissedPosts: (fields["optedOutOfMissedPosts"] as? NSNumber)?.boolValue ?? false)
     }
 
     // MARK: - groups/{groupId}/summaries/{uid_occurrenceId}
@@ -118,17 +119,31 @@ enum FirestoreLayout {
 
     // MARK: - Snapshot
 
-    /// What `observeGroup` yields, sorted like `FakeSync` (start, member, id).
-    /// Summaries of people who left stay in Firestore but are dropped here.
+    /// What `observeGroup` yields, normalised like `FakeSync` (`GroupSnapshot.normalise()`: sorted by
+    /// start, member, id, with cancellations applied). Summaries and photo posts of people who left
+    /// stay in Firestore but are dropped here. `proposalAcceptedAt` (proposal id → latest acceptance)
+    /// settles proposals whose last two acceptances raced (`settleRacedAcceptances`).
     static func snapshot(groupID: String, groupFields: [String: Any], members: [Member],
-                         summaries: [SessionSummary]) -> GroupSnapshot {
+                         summaries: [SessionSummary], posts: [FeedItem] = [], reactions: [Reaction] = [],
+                         comments: [Comment] = [], proposals: [SettingProposal] = [],
+                         proposalAcceptedAt: [String: Date] = [:], cancellations: [Cancellation] = [],
+                         calendar: Calendar = .current) -> GroupSnapshot {
         let sortedMembers = members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
-        let ids = Set(sortedMembers.map(\.id))
-        let kept = summaries.filter { ids.contains($0.memberID) }.sorted {
-            ($0.scheduledStart, $0.memberID, $0.id) < ($1.scheduledStart, $1.memberID, $1.id)
-        }
-        return GroupSnapshot(group: group(id: groupID, fields: groupFields, memberIDs: sortedMembers.map(\.id)),
-                             members: sortedMembers, summaries: kept)
+        let memberIDs = sortedMembers.map(\.id)
+        let ids = Set(memberIDs)
+        let settled = settleRacedAcceptances(proposals, memberIDs: memberIDs, acceptedAt: proposalAcceptedAt,
+                                             calendar: calendar)
+        var snap = GroupSnapshot(
+            group: group(id: groupID, fields: groupFields, memberIDs: memberIDs),
+            members: sortedMembers,
+            summaries: summaries.filter { ids.contains($0.memberID) },
+            posts: posts.filter { ids.contains($0.memberID) }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
+            reactions: reactions.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
+            comments: comments.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
+            cancellations: cancellations.sorted { ($0.postedAt, $0.id) < ($1.postedAt, $1.id) },
+            proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) })
+        snap.normalise()
+        return snap
     }
 }
 

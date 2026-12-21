@@ -54,6 +54,8 @@ The rules decide who can read and write what. Without them the app can't do anyt
 3. Select everything in the editor (**Ctrl+A**), paste (**Ctrl+V**), click **Publish**.
 
 Whenever a pull request changes `firebase/firestore.rules`, repeat this step after merging it.
+If you forget, sessions still sync, but the feed, reactions, comments, proposals and cancellations
+stay empty and every social action fails (the log shows `sync.listen_failed` / `sync.write_failed`).
 
 ### 6. Turn the plist into one line of text (PowerShell)
 
@@ -120,9 +122,10 @@ You do **not** need to register the changed bundle ids as extra apps in Firebase
 Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
 
 - A phone only re-sends sessions that changed (it remembers what it already sent), so a normal day is a few
-  writes per person.
+  writes per person. Each reaction, comment, vote or proposal is one write.
 - Opening the app keeps one live connection; the first time it reads every session in the circle once
-  (a few hundred reads for 5 friends over a term), then only changes.
+  (a few hundred reads for 5 friends over a term), then only changes. Feed posts, reactions and comments
+  are read for the current week only; cancellations and proposals (a handful) are read whole.
 - A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos.
 
 Usage is in the Firebase console under **Firestore Database → Usage**. If a limit is hit, sync pauses until
@@ -164,19 +167,45 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | File | What |
 | --- | --- |
 | `Sync/FirebaseBootstrap.swift` | Configure only when the plist exists |
-| `Sync/FirebaseSync.swift` | `SyncService` on Firestore; anonymous auth (`FirebaseIdentity`); snapshot assembler |
+| `Sync/FirebaseSync.swift` | `SyncService` on Firestore; anonymous auth (`FirebaseIdentity`); the listeners; every command |
+| `Sync/SnapshotHub.swift` | Pure: `SnapshotAssembler` (joins the listeners) and `SnapshotHub` (latest snapshot, observers, commands) |
+| `Sync/FirestoreSocialLayout.swift` | Pure: social doc ids, field mapping, minimal updates |
 | `Sync/CircleService.swift` | Create / join / leave / rename; members listener |
 | `Sync/SyncProvider.swift` | Which sync to use; circle state for the UI |
 | `Sync/FirestoreLayout.swift` | Pure: collection names, doc ids, field mapping, publish ledger, `CircleStore` |
 | `Sync/CircleNames.swift` | Pure: invite codes, name rules |
-| `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trip, run by the unit tests |
+| `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trips (sessions, photos, social), run by the unit tests |
 | `Features/Circle/CircleView.swift` | Settings → Your circle |
 | `firebase/firestore.rules` | Security rules (pasted by hand, Part A step 5) |
 
-Writes (`publish`, `publishPhoto`, leave, rename) are offline-first: they go into Firestore's local cache
-at once and are sent when online; the methods don't wait for the server. `PublishLedger` remembers what was
+Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
+Firestore's local cache at once and are sent when online; the methods don't wait for the server. `PublishLedger` remembers what was
 written so Home's frequent reloads don't rewrite unchanged sessions. Create and join need the network (they
 check the code with the server first).
+
+### Social commands: rules run on the phone
+
+The server enforces nothing but the security rules, so every social command in `FirebaseSync` runs
+through the same reducer as `FakeSync` (`GroupSnapshot+Social.swift` in ClassSync, which calls the
+pure rules in ClassDomain):
+
+1. Sign in, and wait for the first snapshot of the circle (from the cache this is instant; only a phone
+   that never synced the circle and is offline waits, up to 15 s, then gets "The circle hasn't loaded
+   yet").
+2. Apply the command to the latest snapshot (`SnapshotHub.apply`, under a lock), as me, at the phone's
+   clock and calendar. A broken rule throws `SocialError` and nothing is written.
+3. Write only the objects the reducer returned, as the smallest change: a new doc, a delete, or an
+   update of single fields and map entries (`commentUpdate`, `proposalUpdate`, `cancellationUpdate` in
+   `FirestoreSocialLayout`). So a vote touches only `votes.<my uid>`, never anyone else's vote.
+
+`publishPhoto` writes the photo and its feed post in one batch; the post goes through the reducer's
+`addPost` first. `observeGroup()` and the commands share one listener pipeline per circle
+(`SnapshotHub`); every observer gets the same snapshots.
+
+**Concurrent acceptances.** If the last two members accept a proposal at the same moment, each phone
+sees the other missing and neither closes it. Phones read such a proposal (open, but accepted by
+every current member) as agreed at its latest acceptance, so all compute the same `effectiveFrom`
+(`FirestoreLayout.settleRacedAcceptances`).
 
 ### Data layout (schemaVersion 1)
 
@@ -191,7 +220,7 @@ groups/{groupId}                         auto id
   inviteCode: string
   createdBy: uid
   createdAt: timestamp
-  agreement: string                      "" until the proposals flow exists
+  agreement: string                      baseline, always ""; changes go through proposals/
   schemaVersion: 1
 
 groups/{groupId}/members/{uid}           membership = this doc exists
@@ -222,41 +251,122 @@ groups/{groupId}/photos/{uid}_{uuid}
 
 Only summaries and photos leave the phone. No GPS, no place names or coordinates.
 
-**Planned** (social layer, Step 3; rules to be added with it), all under `groups/{groupId}`, members-only,
-each person writing only their own docs:
+Social layer, all under `groups/{groupId}`. Times are the writer's clock (the reducer's `now`), not
+server timestamps, so every phone replays the same rules on the same values.
 
 ```
-feed/{itemId}                            photo posts, events ("lost their streak", missed class), cleared weekly
-  authorId, kind, createdAt, weekStart, photoId?, sessionKey?, text?
-feed/{itemId}/reactions/{uid}            one reaction per person per item: { emoji }
-feed/{itemId}/comments/{commentId}       { authorId, text (≤ 10 words, no links), createdAt, reportedBy[] }
-proposals/{proposalId}                   agreement changes: { authorId, text, createdAt, weekStart }
-proposals/{proposalId}/votes/{uid}       { agree: bool }  applies when all members agree
-challenges/{challengeId}                 cancellation challenges: { summaryKey, authorId, createdAt }
-challenges/{challengeId}/votes/{uid}     { keep: bool }   majority within 48 h, ties keep it
+feed/{uid}_{uuid}                        photo posts only; doc id = the photo's doc id
+  authorId: uid
+  type: "photo"                          other feed items are derived on each phone (FeedItem docs)
+  photoId: string                        = the doc id
+  sessionId?: string
+  createdAt: timestamp                   when the photo was taken (decides its feed week)
+  schemaVersion: 1
+
+reactions/{uid}_{sha256(itemId \n emoji)}  one doc per member, item and emoji, keyed by the member
+  itemId: string                         FeedItem.id ("photo:…", "missed:uid|occurrence", …)
+  memberId: uid
+  emoji: string
+  createdAt: timestamp
+  schemaVersion: 1
+
+comments/{uid}_{uuid}
+  itemId: string
+  authorId: uid
+  text: string                           ≤ 10 words, ≤ 160 characters, no links (checked in the app)
+  createdAt: timestamp
+  deletedAt?: timestamp                  tombstone, set once by the author
+  reports: { <uid>: timestamp }          each reporter adds only their own entry, once
+  schemaVersion: 1
+
+proposals/{uid}_{uuid}                   agreement and season changes
+  proposerId: uid
+  createdAt: timestamp
+  type: "agreement" | "season"
+  text?: string                          type agreement
+  season?: { id, name, start, end } | null   type season; null = no season
+  acceptances: { <uid>: timestamp }      each member adds only their own entry; the proposer's is there at creation
+  outcome: "open" | "agreed" | "declined" | "superseded"   changes once, from open
+  closedAt?, effectiveFrom?: timestamp   set when it closes (effectiveFrom: agreed only, next Monday 00:00)
+  declinedBy?: uid
+  schemaVersion: 1
+
+cancellations/{uid}_{uuid}
+  posterId: uid
+  sessionId, classId, classLabel: string   the poster's own session
+  scheduledStart, scheduledEnd, postedAt: timestamp
+  note?: string
+  challenge?: { challengerId, challengedAt, reason? }   set once, by someone else than the poster
+  votes?: { <uid>: { keep: bool, at: timestamp } }     each voter writes only their own entry
+  schemaVersion: 1
+
+members/{uid}
+  optedOutOfMissedPosts?: bool           missed-class auto-posts opt-out (shown on the leaderboard)
 ```
+
+Reads (`observeGroup`): eight listeners feeding one assembler, attached once per circle.
+
+| Listener | Reads | Why |
+| --- | --- | --- |
+| group doc, members | all | small |
+| summaries | all | scoring covers the whole term |
+| cancellations | all | a cancellation excludes its session from scoring forever, not just for 48 h |
+| proposals | all | the settings in force are the baseline plus every agreed proposal |
+| feed, reactions, comments | `createdAt` ≥ this Monday 00:00 − 2 days | the feed shows only this week; reacting and commenting need the item in this week's feed |
+
+The two-day slack covers friends a time zone or two away. A listener started last week keeps its
+older start, which only means a few extra docs. If a social listener fails (rules not re-pasted), it
+counts as empty so sessions still sync.
 
 ### What the rules enforce, and what they can't
 
 Enforced:
 
-- Only signed-in members (a `members/{uid}` doc exists) can read a group, its members, summaries, photos.
+- Only signed-in members (a `members/{uid}` doc exists) can read a group and everything under it.
 - A non-member can read exactly one `inviteCodes/{code}` doc if they know the code; listing codes or groups
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name only), summaries and photos (doc id starts with your uid,
-  `memberId` is you). Summary fields are type- and range-checked; photos are capped at 150 000 bytes.
+- You write only your own member doc (name and missed-posts opt-out), summaries and photos (doc id starts
+  with your uid, `memberId` is you). Summary fields are type- and range-checked; photos are capped at
+  150 000 bytes.
+- **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
+  created only with your uid as the id prefix and in the author field, and only you can delete your
+  feed posts and reactions. A feed post must point at your own photo, written in the same batch.
+- **Reactions are keyed by member:** you can only add, change or remove docs `{your uid}_…`.
+- **Comments:** only the author can delete (a tombstone, once); nobody can edit the text; nobody can
+  hard-delete. A report is an append: any member adds only `reports.<their uid>`, once.
+- **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
+  proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
+  or superseded. Agreement text and season are shape-checked.
+- **Cancellations:** the poster never challenges or votes. A challenge is set once, by someone else,
+  carrying only their own vote to overturn; after that each member writes only `votes.<their uid>`.
 - Invite codes and groups can't be deleted; codes can't be changed or reused.
 
-Not enforced (and can't be with rules alone):
+Not enforced (and can't be with rules alone; the app enforces them through the shared reducer, so only a
+modified app could break them):
 
 - **Honesty of summaries.** A member can write any status and minutes for themselves. The data is only as
   true as the phone that sent it. (The same is true for CloudKit later.)
+- **Time windows.** Rules can't trust the phone's clock, and offline writes legitimately arrive late, so
+  they don't check: the 48 h challenge and voting windows, posting a cancellation from 7 days before to
+  24 h after the class, that a reaction or comment is on an item in *this week's* feed, or the Monday
+  `effectiveFrom`. Timestamps in social docs are the writer's clock.
+- **"Everyone accepted."** Rules can't list the members, so a modified app could mark a proposal agreed
+  before everyone accepted, or supersede one without proposing a newer one.
+- **Item existence.** Rules don't check that a reaction's or comment's `itemId` is a real feed item
+  (most items are derived on the phone and have no doc).
+- **Text and emoji rules** (comments: 10 words, no links; reactions: one emoji): only length
+  caps, set 4× the app's limits because rules may count UTF-8 bytes where the app counts characters.
+- **Vote eligibility beyond the poster.** Ex-members' votes and acceptances stay in the docs; the app
+  ignores them (the domain counts current members only).
+- **Concurrent closes.** Two phones closing the same proposal at once: the server takes the first and
+  rejects the second (it is no longer open). Two last acceptances at once: settled when reading (above).
 - **The code is the only gate.** Anyone who gets the code can join. There is no approval or kicking
   (the owner can delete member docs in the console).
-- **Ex-members' data stays.** Leaving deletes only the member doc. Old summaries/photos stay in Firestore;
-  the app hides them because it shows current members only. Rules can't cascade deletes.
+- **Ex-members' data stays.** Leaving deletes only the member doc. Old summaries, photos and social docs
+  stay in Firestore; the app hides their sessions and photo posts because it shows current members only.
+  Rules can't cascade deletes.
 - **No rate limits.** A member (or someone with the plist creating their own circle) can spend the free
   quota. Spark has no billing, so the worst case is sync pausing until the next day.
 - **Display names** aren't unique and aren't verified.

@@ -31,6 +31,66 @@ enum FirestoreSelfTest {
                 readPhoto?["takenAt"] as? Date)
     }
 
+    struct SocialResult {
+        var post: FeedItem?
+        var reaction: Reaction?
+        var comment: Comment?
+        var proposal: SettingProposal?
+        var proposalAcceptedAt: Date?
+        var cancellation: Cancellation?
+    }
+
+    /// Writes each social doc the way `FirebaseSync` does (full doc on create, then the dotted-path
+    /// update a second member's command produces) and decodes what the offline cache returns.
+    static func socialRoundTrip(post: FeedItem, reaction: Reaction,
+                                comment: (created: Comment, reported: Comment),
+                                proposal: (created: SettingProposal, accepted: SettingProposal, at: Date),
+                                cancellation: (posted: Cancellation, challenged: Cancellation))
+        async throws -> SocialResult {
+        let db = try await offlineFirestore()
+        let group = db.collection(FirestoreLayout.groups).document("selftest-group")
+        func read(_ ref: DocumentReference) async throws -> [String: Any]? {
+            try await ref.getDocument(source: .cache).data().map(FirebaseSync.plain)
+        }
+
+        guard case .photo(let photoID, _) = post.kind, let postFields = FirestoreLayout.postFields(post) else {
+            return SocialResult()
+        }
+        let postRef = group.collection(FirestoreLayout.feed).document(photoID)
+        postRef.setData(postFields, completion: { _ in })
+
+        let reactionRef = group.collection(FirestoreLayout.reactions).document(FirestoreLayout.reactionDocID(reaction))
+        reactionRef.setData(FirestoreLayout.reactionFields(reaction), completion: { _ in })
+
+        let commentRef = group.collection(FirestoreLayout.comments).document(comment.created.id)
+        commentRef.setData(FirestoreLayout.commentFields(comment.created), completion: { _ in })
+        commentRef.updateData(FirestoreLayout.commentUpdate(from: comment.created, to: comment.reported),
+                              completion: { _ in })
+
+        let proposalRef = group.collection(FirestoreLayout.proposals).document(proposal.created.id)
+        proposalRef.setData(FirestoreLayout.proposalFields(proposal.created), completion: { _ in })
+        proposalRef.updateData(FirestoreLayout.proposalUpdate(from: proposal.created, to: proposal.accepted,
+                                                              at: proposal.at), completion: { _ in })
+
+        let cancellationRef = group.collection(FirestoreLayout.cancellations).document(cancellation.posted.id)
+        cancellationRef.setData(FirestoreLayout.cancellationFields(cancellation.posted), completion: { _ in })
+        cancellationRef.updateData(FirestoreLayout.cancellationUpdate(from: cancellation.posted,
+                                                                      to: cancellation.challenged),
+                                   completion: { _ in })
+
+        var out = SocialResult()
+        out.post = try await read(postRef).flatMap { FirestoreLayout.post(id: photoID, fields: $0) }
+        out.reaction = try await read(reactionRef).flatMap { FirestoreLayout.reaction(fields: $0) }
+        out.comment = try await read(commentRef).flatMap { FirestoreLayout.comment(id: comment.created.id, fields: $0) }
+        let proposalFields = try await read(proposalRef)
+        out.proposal = proposalFields.flatMap { FirestoreLayout.proposal(id: proposal.created.id, fields: $0) }
+        out.proposalAcceptedAt = proposalFields.flatMap { FirestoreLayout.lastAcceptance(fields: $0) }
+        out.cancellation = try await read(cancellationRef).flatMap {
+            FirestoreLayout.cancellation(id: cancellation.posted.id, fields: $0)
+        }
+        return out
+    }
+
     private static func offlineFirestore() async throws -> Firestore {
         let name = "selftest"
         let app: FirebaseApp

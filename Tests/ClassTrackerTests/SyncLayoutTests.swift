@@ -170,11 +170,16 @@ final class FirestoreLayoutTests: XCTestCase {
         XCTAssertEqual(snap.summaries.map(\.memberID), ["uidA", "uidB"])
     }
 
-    func testAssemblerWaitsForAllThreeListeners() {
+    func testAssemblerYieldsOnceEveryListenerAnswered() {
         let a = SnapshotAssembler(groupID: "g1")
         XCTAssertNil(a.update(groupFields: ["name": "Flat 4"]))
         XCTAssertNil(a.update(members: [Member(id: "uidA", displayName: "Alex")]))
-        let snap = a.update(summaries: [summary()])
+        XCTAssertNil(a.update(summaries: [summary()]))
+        XCTAssertNil(a.update(posts: []))
+        XCTAssertNil(a.update(reactions: []))
+        XCTAssertNil(a.update(comments: []))
+        XCTAssertNil(a.update(proposals: []))
+        let snap = a.update(cancellations: [])
         XCTAssertEqual(snap?.summaries.count, 1)
         XCTAssertEqual(a.update(summaries: [])?.summaries.count, 0)
     }
