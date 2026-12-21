@@ -91,14 +91,13 @@ struct SessionDetailView: View {
             }
             .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            // TODO(camera): hook the in-app camera here. Taking a photo inside the class region
-            // should call `ResolutionStore.shared.attachPhoto(photoID, to: s.id)` and then
-            // `AppDataModel.shared.reload()`; a photo alone resolves the session.
-            Button {
-            } label: {
-                Label("Add photo (coming soon)", systemImage: "camera")
+            // In-app camera only. The gate opens only inside the class region during class, and its
+            // caption explains why when it is locked. A photo alone resolves the session.
+            CheckInButton(occurrenceID: s.id) { photo in
+                ResolutionStore.shared.attachPhoto(photo.id, to: s.id)
+                AppDataModel.shared.reload()
+                savedMessage = "Photo saved. This class is resolved."
             }
-            .disabled(true)
 
             if !savedMessage.isEmpty {
                 Text(savedMessage).font(.footnote).foregroundStyle(.green)

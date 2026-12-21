@@ -226,6 +226,9 @@ final class TrackingEngine: NSObject {
             }
         }
         VisitStore.put(rec)
+        // Hook (Step 2 photos): random in-class photo nudge, posted at most once per class,
+        // only after an arrival. Pure timing logic in Photos/PhotoNudge.swift.
+        PhotoNudgeService.evaluate(occurrence: occ, record: rec)
     }
 
     private func extendLastInterval(_ rec: inout VisitRecord, to t: Date, from last: Date) {

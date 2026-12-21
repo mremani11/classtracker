@@ -1,0 +1,161 @@
+import Foundation
+import UIKit
+import UserNotifications
+import ClassSync
+
+/// One in-app camera photo. Every photo stays in the private archive forever.
+struct PhotoRecord: Codable, Hashable, Identifiable {
+    var id: String
+    /// The class session it was taken in (`ClassOccurrence.id`, same key as `VisitRecord`).
+    var occurrenceID: String
+    /// `ClassMeeting.id`.
+    var classID: String
+    var className: String
+    var takenAt: Date
+    var pinned: Bool = false
+    var pinnedAt: Date?
+    var archiveBytes: Int
+    var shareBytes: Int
+
+    /// What `SyncService.publishPhoto` takes, for the friends week.
+    var syncMetadata: PhotoMetadata { PhotoMetadata(sessionID: occurrenceID, classID: classID, takenAt: takenAt) }
+}
+
+/// Everything persisted besides the JPEG files.
+struct PhotoLibrary: Codable {
+    var photos: [PhotoRecord] = []
+    var pinEvents: [PinEvent] = []
+}
+
+/// The photo archive: JPEG files plus one small JSON index in app storage
+/// (`AppGroup.containerURL/Photos/`, which falls back to app-local storage under SideStore).
+///
+/// Why JSON and not SwiftData: the index is a few hundred small rows, always read whole, written
+/// rarely; it follows the same pattern as `VisitStore`, needs no model container shared with the
+/// data layer being built in parallel, and has no schema migration to get wrong without a debugger.
+/// It can move into SwiftData later without changing this API.
+@MainActor
+final class PhotoStore: ObservableObject {
+    static let shared = PhotoStore()
+
+    enum Variant { case archive, share }
+
+    enum StoreError: Error { case writeFailed }
+
+    @Published private(set) var library: PhotoLibrary
+    let directory: URL
+    private var indexURL: URL { directory.appendingPathComponent("photos.json") }
+    private let thumbnails = NSCache<NSString, UIImage>()
+
+    init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true)) {
+        self.directory = directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let index = directory.appendingPathComponent("photos.json")
+        if let data = try? Data(contentsOf: index),
+           let decoded = try? JSONDecoder().decode(PhotoLibrary.self, from: data) {
+            library = decoded
+        } else {
+            library = PhotoLibrary()
+        }
+    }
+
+    // MARK: Reading
+
+    /// The private archive, newest first.
+    var photos: [PhotoRecord] { library.photos.sorted { $0.takenAt > $1.takenAt } }
+
+    /// What the profile shows: pinned photos only, most recently pinned first.
+    var pinnedPhotos: [PhotoRecord] {
+        library.photos.filter(\.pinned).sorted { ($0.pinnedAt ?? $0.takenAt) > ($1.pinnedAt ?? $1.takenAt) }
+    }
+
+    func record(id: String) -> PhotoRecord? { library.photos.first { $0.id == id } }
+
+    /// Photos taken during one class session (e.g. evidence on the session detail screen).
+    func photos(forOccurrence occurrenceID: String) -> [PhotoRecord] {
+        library.photos.filter { $0.occurrenceID == occurrenceID }.sorted { $0.takenAt < $1.takenAt }
+    }
+
+    func hasPhoto(occurrenceID: String) -> Bool { library.photos.contains { $0.occurrenceID == occurrenceID } }
+
+    func fileURL(for record: PhotoRecord, variant: Variant) -> URL {
+        directory.appendingPathComponent(variant == .archive ? "\(record.id).jpg" : "\(record.id)-share.jpg")
+    }
+
+    func data(for record: PhotoRecord, variant: Variant) -> Data? {
+        try? Data(contentsOf: fileURL(for: record, variant: variant))
+    }
+
+    /// Small variant for grids (cached).
+    func thumbnail(for record: PhotoRecord) -> UIImage? {
+        if let cached = thumbnails.object(forKey: record.id as NSString) { return cached }
+        guard let data = data(for: record, variant: .share), let image = UIImage(data: data) else { return nil }
+        thumbnails.setObject(image, forKey: record.id as NSString)
+        return image
+    }
+
+    func image(for record: PhotoRecord) -> UIImage? {
+        data(for: record, variant: .archive).flatMap(UIImage.init(data:))
+    }
+
+    // MARK: Writing
+
+    /// Saves both JPEGs and the metadata. Called by the camera after the gate let it capture.
+    @discardableResult
+    func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now) throws -> PhotoRecord {
+        let record = PhotoRecord(id: UUID().uuidString, occurrenceID: occurrence.id, classID: occurrence.meeting.id,
+                                 className: occurrence.meeting.className, takenAt: takenAt,
+                                 archiveBytes: photo.archive.count, shareBytes: photo.share.count)
+        do {
+            try photo.archive.write(to: fileURL(for: record, variant: .archive), options: .atomic)
+            try photo.share.write(to: fileURL(for: record, variant: .share), options: .atomic)
+        } catch {
+            TrackingLog.write("photo.save_failed", ["err": "\(error)"])
+            throw StoreError.writeFailed
+        }
+        library.photos.append(record)
+        try save()
+        PhotoNudgeNotification.clear(occurrenceID: occurrence.id)
+        TrackingLog.write("photo.saved", ["class": occurrence.meeting.className, "occurrence": occurrence.id,
+                                          "archiveBytes": photo.archive.count, "shareBytes": photo.share.count])
+        return record
+    }
+
+    // MARK: Pins (3 new per Mon–Sun week, see PinPolicy)
+
+    func remainingPins(now: Date = .now, calendar: Calendar = .current) -> Int {
+        PinPolicy.remaining(library.pinEvents, at: now, calendar: calendar)
+    }
+
+    func pinDecision(for id: String, now: Date = .now, calendar: Calendar = .current) -> PinPolicy.Decision {
+        PinPolicy.canPin(photoID: id, isPinned: record(id: id)?.pinned ?? false,
+                         events: library.pinEvents, at: now, calendar: calendar)
+    }
+
+    /// Pins if the weekly cap allows; returns the decision either way.
+    @discardableResult
+    func pin(_ id: String, now: Date = .now, calendar: Calendar = .current) -> PinPolicy.Decision {
+        let decision = pinDecision(for: id, now: now, calendar: calendar)
+        guard case .allowed = decision, let index = library.photos.firstIndex(where: { $0.id == id }) else { return decision }
+        library.photos[index].pinned = true
+        library.photos[index].pinnedAt = now
+        library.pinEvents.append(PinEvent(photoID: id, at: now))
+        try? save()
+        TrackingLog.write("photo.pin", ["photo": id, "remaining": remainingPins(now: now, calendar: calendar)])
+        return decision
+    }
+
+    /// Unpinning never gives the week's slot back.
+    func unpin(_ id: String) {
+        guard let index = library.photos.firstIndex(where: { $0.id == id }), library.photos[index].pinned else { return }
+        library.photos[index].pinned = false
+        library.photos[index].pinnedAt = nil
+        try? save()
+        TrackingLog.write("photo.unpin", ["photo": id])
+    }
+
+    private func save() throws {
+        let data = try JSONEncoder().encode(library)
+        try data.write(to: indexURL, options: .atomic)
+    }
+}

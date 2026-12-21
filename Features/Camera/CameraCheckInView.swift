@@ -1,0 +1,282 @@
+// Camera check-in: public API for other screens
+// ---------------------------------------------
+//
+//   CheckInButton(occurrenceID: occ.id) { photo in ... }
+//       A button plus a one-line caption showing the gate state ("Arrival not logged yet", ...).
+//       Enabled only when `CheckInGate` is open for that class; tapping opens `CameraCheckInView`
+//       full screen. `occurrenceID: nil` means "whichever class is on now". The closure (optional)
+//       runs after a photo is saved, with its `PhotoRecord`.
+//
+//   CameraCheckInView(occurrenceID: occ.id, onSaved: { photo in ... })
+//       The camera screen itself, if you present it yourself (sheet/fullScreenCover). It re-checks
+//       the gate every few seconds and again at the shutter, asks for camera permission at first
+//       use, stamps class + date/time, compresses (~200 KB archive + ~60 KB share variant) and saves
+//       to `PhotoStore.shared`.
+//
+//   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
+//   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
+//
+// Occurrence ids are `ClassOccurrence.id` (the same key as `VisitRecord.occurrenceID`).
+
+import SwiftUI
+import UIKit
+
+struct CameraCheckInView: View {
+    let occurrenceID: String?
+    var onSaved: ((PhotoRecord) -> Void)? = nil
+
+    init(occurrenceID: String? = nil, onSaved: ((PhotoRecord) -> Void)? = nil) {
+        self.occurrenceID = occurrenceID
+        self.onSaved = onSaved
+    }
+
+    private enum Phase {
+        case live
+        case processing
+        case saved(PhotoRecord, UIImage?)
+        case failed(String)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var camera = CameraController()
+    @State private var gate: CheckInGate.Result = .refused(.staleLocation)
+    @State private var phase: Phase = .live
+    @State private var requestedFix = Date.distantPast
+
+    private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            content
+        }
+        .overlay(alignment: .topLeading) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(.black.opacity(0.4), in: Circle())
+            }
+            .padding()
+            .accessibilityLabel("Close")
+        }
+        .onAppear {
+            refreshGate()
+            TrackingLog.write("camera.open", ["occurrence": occurrenceID ?? "current",
+                                              "gate": gate.refusal?.rawValue ?? "open"])
+        }
+        .onDisappear { camera.stop() }
+        .onReceive(tick) { _ in
+            if case .live = phase { refreshGate() }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch phase {
+        case .processing:
+            VStack(spacing: 12) {
+                ProgressView().tint(.white)
+                Text("Saving…").foregroundStyle(.white)
+            }
+        case .saved(let record, let image):
+            savedView(record, image)
+        case .failed(let message):
+            messageView(icon: "exclamationmark.triangle", title: "Couldn't save the photo", detail: message)
+        case .live:
+            if let refusal = gate.refusal {
+                messageView(icon: refusal == .staleLocation ? "location.circle" : "lock.fill",
+                            title: refusal.message, detail: refusal.detail)
+            } else if camera.permission == .denied {
+                deniedView
+            } else if let failure = camera.failure {
+                messageView(icon: "camera", title: "Camera unavailable", detail: failure)
+            } else {
+                liveView
+            }
+        }
+    }
+
+    private var liveView: some View {
+        VStack(spacing: 0) {
+            Text(gate.occurrence?.meeting.className ?? "")
+                .font(.headline)
+                .foregroundStyle(.white)
+                .padding(.top, 20)
+                .frame(maxWidth: .infinity)
+            CameraPreview(session: camera.session)
+                .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 8)
+                .padding(.top, 12)
+            Spacer()
+            HStack {
+                Spacer().frame(width: 56)
+                Spacer()
+                Button(action: shoot) {
+                    Circle()
+                        .strokeBorder(.white, lineWidth: 4)
+                        .background(Circle().fill(.white.opacity(camera.isRunning ? 0.9 : 0.3)).padding(8))
+                        .frame(width: 76, height: 76)
+                }
+                .disabled(!camera.isRunning)
+                .accessibilityLabel("Take photo")
+                Spacer()
+                Button { camera.flip() } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath.camera")
+                        .font(.title2)
+                        .foregroundStyle(.white)
+                        .frame(width: 56, height: 56)
+                }
+                .accessibilityLabel("Switch camera")
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 32)
+        }
+    }
+
+    private var deniedView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "camera.fill").font(.system(size: 44)).foregroundStyle(.white)
+            Text("Camera access is off").font(.title3.bold()).foregroundStyle(.white)
+            Text("Check-in photos come only from the in-app camera. Turn on Camera for Class Tracker in Settings.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.8))
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                Link("Open Settings", destination: url)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(32)
+    }
+
+    private func messageView(icon: String, title: String, detail: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: icon).font(.system(size: 44)).foregroundStyle(.white)
+            Text(title).font(.title3.bold()).foregroundStyle(.white).multilineTextAlignment(.center)
+            Text(detail).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.8))
+            Button("Close") { dismiss() }
+                .buttonStyle(.bordered)
+                .tint(.white)
+        }
+        .padding(32)
+    }
+
+    private func savedView(_ record: PhotoRecord, _ image: UIImage?) -> some View {
+        VStack(spacing: 16) {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .padding(.horizontal, 8)
+                    .padding(.top, 60)
+            }
+            Label("Saved to your archive", systemImage: "checkmark.circle.fill")
+                .font(.headline)
+                .foregroundStyle(.white)
+            Button("Done") { dismiss() }
+                .buttonStyle(.borderedProminent)
+            Spacer()
+        }
+    }
+
+    // MARK: Actions
+
+    private func refreshGate() {
+        let wasOpen = gate.isOpen
+        gate = CheckInStatus.current(occurrenceID: occurrenceID)
+        if gate.refusal == .staleLocation, Date().timeIntervalSince(requestedFix) > 15 {
+            // The only thing missing is a recent reading: ask for one (arrives through the engine).
+            requestedFix = Date()
+            TrackingEngine.shared.requestOneLocation()
+        }
+        if gate.isOpen, !wasOpen || !camera.isRunning, camera.permission != .denied, camera.failure == nil {
+            camera.requestAccessAndStart()
+        } else if !gate.isOpen, camera.isRunning {
+            camera.stop()
+        }
+    }
+
+    private func shoot() {
+        // Re-check at the shutter: the class may have ended or you may have walked out.
+        refreshGate()
+        guard let occ = gate.occurrence else { return }
+        phase = .processing
+        let takenAt = Date()
+        camera.capture { image in
+            guard let image else {
+                phase = .failed("The camera didn't return a photo. Try again.")
+                return
+            }
+            camera.stop()
+            let className = occ.meeting.className
+            Task { @MainActor in
+                let processed = await Task.detached(priority: .userInitiated) {
+                    PhotoProcessing.process(image, className: className, takenAt: takenAt)
+                }.value
+                guard let processed else {
+                    phase = .failed("The photo couldn't be compressed.")
+                    return
+                }
+                do {
+                    let record = try PhotoStore.shared.add(processed, occurrence: occ, takenAt: takenAt)
+                    phase = .saved(record, UIImage(data: processed.archive))
+                    onSaved?(record)
+                } catch {
+                    phase = .failed("Storage error: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+}
+
+/// Small embeddable entry point: button + gate caption. See the header of this file.
+struct CheckInButton: View {
+    var occurrenceID: String? = nil
+    var onSaved: ((PhotoRecord) -> Void)? = nil
+
+    init(occurrenceID: String? = nil, onSaved: ((PhotoRecord) -> Void)? = nil) {
+        self.occurrenceID = occurrenceID
+        self.onSaved = onSaved
+    }
+
+    @ObservedObject private var store = PhotoStore.shared
+    @State private var gate: CheckInGate.Result = .refused(.noClassNow)
+    @State private var showCamera = false
+    private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { showCamera = true } label: {
+                Label("Check in with a photo", systemImage: "camera.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!gate.isOpen)
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .onAppear { gate = CheckInStatus.current(occurrenceID: occurrenceID) }
+        .onReceive(tick) { _ in gate = CheckInStatus.current(occurrenceID: occurrenceID) }
+        .fullScreenCover(isPresented: $showCamera, onDismiss: {
+            gate = CheckInStatus.current(occurrenceID: occurrenceID)
+        }) {
+            CameraCheckInView(occurrenceID: occurrenceID, onSaved: onSaved)
+        }
+    }
+
+    private var caption: String {
+        switch gate {
+        case .open(let occ):
+            return store.hasPhoto(occurrenceID: occ.id)
+                ? "Photo saved for \(occ.meeting.className). You can take another."
+                : "You're in \(occ.meeting.className). Camera ready."
+        case .refused(let refusal):
+            return refusal.message
+        }
+    }
+}
