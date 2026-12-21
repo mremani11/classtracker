@@ -92,15 +92,20 @@ final class TimetableConversionTests: XCTestCase {
         XCTAssertEqual(again.places, schedule.places)
     }
 
-    // MARK: Edits apply to future sessions only
+    // MARK: Edits apply from the next session that hasn't started
 
-    func testEditMidTermRetiresOldMeetingsAndStartsNewOnesToday() {
-        let today = date(2026, 2, 10, 14)   // a Tuesday afternoon
+    private func movedToEleven() -> TimetableEntry {
         var edited = bio()
         edited.startMinute = 660
         edited.endMinute = 710
-        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, today: today, calendar: calendar)
+        return edited
+    }
 
+    func testEditBeforeTodaysSessionStartsTheNewMeetingToday() {
+        let now = date(2026, 2, 10, 9, 49)   // a Tuesday; Bio starts 10:00, its grace at 9:50
+        let result = TimetableConversion.applyEdit(old: bio(), edited: movedToEleven(), now: now, calendar: calendar)
+
+        XCTAssertEqual(TimetableConversion.cutoverDay(bio(), now: now, calendar: calendar), date(2026, 2, 10))
         XCTAssertEqual(result.revision, 1)
         XCTAssertEqual(result.effectiveFrom, date(2026, 2, 10))
         XCTAssertEqual(result.retired.map(\.id), ["bio#r0#d3", "bio#r0#d5"])
@@ -114,16 +119,62 @@ final class TimetableConversionTests: XCTestCase {
         XCTAssertEqual(past.map(\.meeting.id), ["bio#r0#d3"])
         XCTAssertEqual(past.first?.start, date(2026, 2, 3, 10))
         // Today and later: only the new meeting.
-        let todayOccs = schedule.occurrences(on: today, calendar: calendar)
+        let todayOccs = schedule.occurrences(on: now, calendar: calendar)
         XCTAssertEqual(todayOccs.map(\.meeting.id), ["bio#r1#d3"])
         XCTAssertEqual(todayOccs.first?.start, date(2026, 2, 10, 11))
         XCTAssertEqual(schedule.occurrences(on: date(2026, 2, 12), calendar: calendar).map(\.meeting.id), ["bio#r1#d5"])
     }
 
+    func testEditAfterTodaysSessionStartedKeepsTodayOnTheOldMeeting() {
+        // 9:50 is the start of the grace window: today's session has begun. 14:00 is after it ended.
+        for now in [date(2026, 2, 10, 9, 50), date(2026, 2, 10, 10, 20), date(2026, 2, 10, 14)] {
+            XCTAssertEqual(TimetableConversion.cutoverDay(bio(), now: now, calendar: calendar), date(2026, 2, 11))
+            let result = TimetableConversion.applyEdit(old: bio(), edited: movedToEleven(), now: now, calendar: calendar)
+            XCTAssertEqual(result.revision, 1)
+            XCTAssertEqual(result.effectiveFrom, date(2026, 2, 11), "new revision starts tomorrow")
+            XCTAssertTrue(result.retired.allSatisfy { $0.termEnd >= date(2026, 2, 10) && $0.termEnd < date(2026, 2, 11) },
+                          "old meetings run through today")
+
+            let schedule = TimetableConversion.schedule(entries: [result], places: [science], preserving: Schedule(), calendar: calendar)
+            let todayOccs = schedule.occurrences(on: now, calendar: calendar)
+            XCTAssertEqual(todayOccs.map(\.meeting.id), ["bio#r0#d3"], "today's session keeps its visit record's meeting")
+            XCTAssertEqual(todayOccs.first?.start, date(2026, 2, 10, 10))
+            XCTAssertEqual(todayOccs.first?.id, "bio#r0#d3:20260210")
+            XCTAssertEqual(schedule.occurrences(on: date(2026, 2, 12), calendar: calendar).map(\.meeting.id), ["bio#r1#d5"])
+            XCTAssertEqual(schedule.occurrences(on: date(2026, 2, 17), calendar: calendar).first?.start, date(2026, 2, 17, 11))
+        }
+    }
+
+    func testEditOnADayWithoutTheClassStartsToday() {
+        let wednesday = date(2026, 2, 11, 20)   // Bio meets Tue and Thu
+        XCTAssertEqual(TimetableConversion.cutoverDay(bio(), now: wednesday, calendar: calendar), date(2026, 2, 11))
+        let result = TimetableConversion.applyEdit(old: bio(), edited: movedToEleven(), now: wednesday, calendar: calendar)
+        XCTAssertEqual(result.effectiveFrom, date(2026, 2, 11))
+    }
+
+    func testEditOnTheFirstDayAfterTheFirstSessionStartedStillKeepsIt() {
+        // Term starts today; without the started session there would be nothing to keep.
+        var firstDay = bio()
+        firstDay.termStart = date(2026, 2, 10)
+        var edited = movedToEleven()
+        edited.termStart = date(2026, 2, 10)
+        let now = date(2026, 2, 10, 10, 30)
+        let result = TimetableConversion.applyEdit(old: firstDay, edited: edited, now: now, calendar: calendar)
+        XCTAssertEqual(result.revision, 1)
+        XCTAssertEqual(result.effectiveFrom, date(2026, 2, 11))
+        let schedule = TimetableConversion.schedule(entries: [result], places: [science], preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual(schedule.occurrences(on: now, calendar: calendar).map(\.meeting.id), ["bio#r0#d3"])
+
+        // Before the first session started: replaced in place, as before.
+        let early = TimetableConversion.applyEdit(old: firstDay, edited: edited, now: date(2026, 2, 10, 8), calendar: calendar)
+        XCTAssertEqual(early.revision, 0)
+        XCTAssertTrue(early.retired.isEmpty)
+    }
+
     func testEditBeforeTermStartReplacesInPlace() {
         var edited = bio()
         edited.weekdays = [2]
-        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, today: date(2026, 1, 2), calendar: calendar)
+        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, now: date(2026, 1, 2), calendar: calendar)
         XCTAssertEqual(result.revision, 0)
         XCTAssertTrue(result.retired.isEmpty)
         XCTAssertEqual(TimetableConversion.allMeetings(result, calendar: calendar).map(\.id), ["bio#r0#d2"])
@@ -132,7 +183,7 @@ final class TimetableConversionTests: XCTestCase {
     func testRenameOnlyKeepsMeetingIDs() {
         var edited = bio()
         edited.name = "Biology 101"
-        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, today: date(2026, 2, 10), calendar: calendar)
+        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, now: date(2026, 2, 10), calendar: calendar)
         XCTAssertEqual(result.revision, 0)
         XCTAssertTrue(result.retired.isEmpty)
         XCTAssertEqual(TimetableConversion.currentMeetings(result, calendar: calendar).first?.className, "Biology 101")
@@ -143,10 +194,10 @@ final class TimetableConversionTests: XCTestCase {
         first.startMinute = 660
         first.endMinute = 710
         let today = date(2026, 2, 10, 9)
-        let once = TimetableConversion.applyEdit(old: bio(), edited: first, today: today, calendar: calendar)
+        let once = TimetableConversion.applyEdit(old: bio(), edited: first, now: today, calendar: calendar)
         var second = first
         second.placeID = "lib"
-        let twice = TimetableConversion.applyEdit(old: once, edited: second, today: today.addingTimeInterval(3600), calendar: calendar)
+        let twice = TimetableConversion.applyEdit(old: once, edited: second, now: today.addingTimeInterval(3600), calendar: calendar)
         XCTAssertEqual(twice.revision, 1)
         XCTAssertEqual(twice.retired.count, 2)
         XCTAssertEqual(TimetableConversion.currentMeetings(twice, calendar: calendar).map(\.placeID), ["lib", "lib"])

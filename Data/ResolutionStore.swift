@@ -4,8 +4,10 @@ import Foundation
 struct SessionResolution: Codable, Hashable {
     /// Free-text explanation ("phone died, I was there").
     var note: String?
-    /// "How long were you there", in minutes. Used as minutes present for an Unverified session.
-    var claimedMinutes: Int?
+    /// Legacy: "how long were you there" from the first resolve screen. Kept only so older saved
+    /// resolutions still decode; never written and never used for scoring (a resolved Unverified
+    /// session counts as attended, its minutes stay what the tracker measured).
+    var claimedMinutes: Int? = nil
     /// An in-app camera photo id (set by the camera flow).
     var photoID: String?
     var updatedAt: Date
@@ -35,11 +37,11 @@ final class ResolutionStore {
 
     func get(_ occurrenceID: String) -> SessionResolution? { all()[occurrenceID] }
 
-    /// Resolves with a note and the minutes the user says they were there (keeps any photo).
-    func resolve(_ occurrenceID: String, note: String, claimedMinutes: Int, at now: Date = .now) {
+    /// Resolves with a note (keeps any photo). A resolved Unverified session counts as attended.
+    func resolve(_ occurrenceID: String, note: String, at now: Date = .now) {
         var r = get(occurrenceID) ?? SessionResolution(updatedAt: now)
         r.note = note
-        r.claimedMinutes = claimedMinutes
+        r.claimedMinutes = nil
         r.updatedAt = now
         put(occurrenceID, r)
     }

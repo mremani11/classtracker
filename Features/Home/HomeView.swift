@@ -15,6 +15,18 @@ struct HomeView: View {
                     .listRowBackground(Color.red)
                 }
 
+                Section {
+                    NavigationLink {
+                        SeasonEditorView()
+                    } label: {
+                        LabeledContent("Season", value: AppDataModel.shared.savedSeason?.name ?? "Not set")
+                    }
+                } header: {
+                    Text("Scoring")
+                } footer: {
+                    Text("Weekly (Mon–Sun) and monthly winners are automatic. The season is a date range you choose, with its own leaderboard and title.")
+                }
+
                 Section("Test") {
                     NavigationLink("Test classes and today's records") { TestClassView() }
                     NavigationLink("Tracking log") { LogView() }

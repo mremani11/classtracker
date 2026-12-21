@@ -11,6 +11,9 @@ import ClassSync
 /// - live: my sessions from the tracker (`VisitStore` + `Schedule`, via `SessionAdapter`), published
 ///   into a `FakeSync` circle whose other members come from `SeedData`.
 /// Local resolutions (`ResolutionStore`) are applied to my sessions in both.
+///
+/// Season: the one saved in `SeasonStore`, if any. With fake data on and no season saved, the seed's
+/// sample season is shown (tagged as a sample) so all three leaderboards render.
 @MainActor
 @Observable
 final class AppDataModel {
@@ -21,6 +24,8 @@ final class AppDataModel {
     private(set) var stats: HomeStats?
     private(set) var isFake = DataFlags.useFakeData
     private(set) var group: FriendGroup?
+    /// The season the user saved (nil = none set, even when a fake-data sample is shown).
+    private(set) var savedSeason: Season?
     /// All my sessions (not just the recent ones), by occurrence id.
     private(set) var mySessions: [String: SessionSummary] = [:]
     private(set) var lastLoaded: Date = .now
@@ -28,8 +33,11 @@ final class AppDataModel {
     private var generation = 0
     private let resolutions: ResolutionStore
 
-    init(resolutions: ResolutionStore = .shared) {
+    private let seasons: SeasonStore
+
+    init(resolutions: ResolutionStore = .shared, seasons: SeasonStore = .shared) {
         self.resolutions = resolutions
+        self.seasons = seasons
     }
 
     func session(id: String) -> SessionSummary? { mySessions[id] }
@@ -42,6 +50,7 @@ final class AppDataModel {
         let seed = SeedData.generate(now: now, calendar: calendar)
         let saved = resolutions.all()
         isFake = DataFlags.useFakeData
+        savedSeason = seasons.get()
 
         if isFake {
             let me = seed.members[0]
@@ -49,7 +58,7 @@ final class AppDataModel {
                 s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: s) : s
             }
             publish(me: me, group: seed.group, members: seed.members, summaries: summaries,
-                    terms: seed.terms, now: now, calendar: calendar)
+                    terms: seed.terms, sampleSeason: seed.season, now: now, calendar: calendar)
             return
         }
 
@@ -76,16 +85,19 @@ final class AppDataModel {
             let snapshot = await sync.snapshot()
             guard let self, token == self.generation else { return }
             self.publish(me: me, group: snapshot.group, members: snapshot.members, summaries: snapshot.summaries,
-                         terms: terms, now: now, calendar: calendar)
+                         terms: terms, sampleSeason: nil, now: now, calendar: calendar)
         }
     }
 
+    /// `sampleSeason` is shown only when no season is saved (fake data mode).
     private func publish(me: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary],
-                         terms: [TermRange], now: Date, calendar: Calendar) {
+                         terms: [TermRange], sampleSeason: Season?, now: Date, calendar: Calendar) {
         self.group = group
         mySessions = Dictionary(summaries.filter { $0.memberID == me.id }.map { ($0.id, $0) },
                                 uniquingKeysWith: { a, _ in a })
+        let season = savedSeason ?? sampleSeason
         stats = HomeStats.compute(me: me, members: members, summaries: summaries, terms: terms,
+                                  season: season, seasonIsSample: savedSeason == nil && season != nil,
                                   now: now, calendar: calendar)
         lastLoaded = now
     }

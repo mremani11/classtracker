@@ -38,11 +38,21 @@ struct HomeStats {
     var aboveName: String?
     var gapToAbove: LeaderboardEntry.Gap?
 
-    // Year
-    var yearRange: DateInterval
-    var yearly: [Row]
-    var myYearlyRank: Int?
-    var yearTitleHolders: [String]
+    // Month (calendar month, same scoring and tiebreaks as the week)
+    var monthInterval: DateInterval
+    var monthly: [Row]
+    var myMonthlyRank: Int?
+    /// Names of this month's leaders so far.
+    var monthTitleHolders: [String]
+
+    // Season (user-set date range; nil when none is set)
+    var season: Season?
+    /// True when `season` is the fake-data sample, not one the user set.
+    var seasonIsSample: Bool
+    var seasonal: [Row]
+    var mySeasonRank: Int?
+    /// Names of the season's title holders so far.
+    var seasonTitleHolders: [String]
 
     /// My sessions, newest first.
     var recent: [SessionSummary]
@@ -53,6 +63,7 @@ struct HomeStats {
     var bestEverStreak: Int { classStreaks.map(\.streak.best).max() ?? 0 }
 
     static func compute(me: Member, members: [Member], summaries: [SessionSummary], terms: [TermRange],
+                        season: Season? = nil, seasonIsSample: Bool = false,
                         now: Date, calendar: Calendar, recentLimit: Int = 20) -> HomeStats {
         let names = Dictionary(members.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         let ids = members.map(\.id)
@@ -67,8 +78,13 @@ struct HomeStats {
             aboveName = weekly.last { $0.rank < mineEntry.rank }.flatMap { names[$0.memberID] }
         }
 
-        let yearRange = academicYear(containing: now, calendar: calendar)
-        let yearly = Scoring.yearlyLeaderboard(memberIDs: ids, sessions: summaries, range: yearRange, at: now)
+        let monthInterval = Scoring.monthInterval(containing: now, calendar: calendar)
+        let monthly = Scoring.monthlyLeaderboard(memberIDs: ids, sessions: summaries,
+                                                 monthContaining: now, calendar: calendar, at: now)
+        let validSeason = season.flatMap { $0.isValid ? $0 : nil }
+        let seasonal = validSeason.map {
+            Scoring.seasonLeaderboard(memberIDs: ids, sessions: summaries, season: $0, at: now)
+        } ?? []
 
         let labels = Dictionary(mine.map { ($0.classID, $0.classLabel) }, uniquingKeysWith: { _, b in b })
         let streaks = Streaks.classStreaks(for: me.id, sessions: summaries, at: now)
@@ -92,19 +108,13 @@ struct HomeStats {
             badges: Array(Badges.earned(by: me.id, sessions: summaries, terms: terms, calendar: calendar, at: now).reversed()),
             weekly: rows(weekly), myWeeklyRank: myWeekly?.rank,
             aboveName: aboveName, gapToAbove: myWeekly?.gapToAbove,
-            yearRange: yearRange, yearly: rows(yearly),
-            myYearlyRank: yearly.first { $0.memberID == me.id }?.rank,
-            yearTitleHolders: Scoring.titleHolders(yearly).map { names[$0] ?? $0 },
+            monthInterval: monthInterval, monthly: rows(monthly),
+            myMonthlyRank: monthly.first { $0.memberID == me.id }?.rank,
+            monthTitleHolders: Scoring.titleHolders(monthly).map { names[$0] ?? $0 },
+            season: validSeason, seasonIsSample: validSeason != nil && seasonIsSample,
+            seasonal: rows(seasonal),
+            mySeasonRank: seasonal.first { $0.memberID == me.id }?.rank,
+            seasonTitleHolders: Scoring.titleHolders(seasonal).map { names[$0] ?? $0 },
             recent: Array(mine.sorted { ($0.scheduledStart, $0.id) > ($1.scheduledStart, $1.id) }.prefix(recentLimit)))
-    }
-
-    /// Academic year: 1 August to the next 1 August.
-    static func academicYear(containing date: Date, calendar: Calendar) -> DateInterval {
-        let year = calendar.component(.year, from: date)
-        let month = calendar.component(.month, from: date)
-        let startYear = month >= 8 ? year : year - 1
-        let start = calendar.date(from: DateComponents(year: startYear, month: 8, day: 1)) ?? date
-        let end = calendar.date(from: DateComponents(year: startYear + 1, month: 8, day: 1)) ?? date
-        return DateInterval(start: start, end: end)
     }
 }

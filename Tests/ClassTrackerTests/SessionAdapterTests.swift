@@ -87,38 +87,46 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(Scoring.score(for: "me", sessions: hidden, in: DateInterval(start: t(-60), end: t(600)), at: t(600)).countedCount, 0)
     }
 
-    func testResolutionAppliedToUnverified() {
+    func testResolvingUnverifiedWithANoteCountsAsAttended() {
         let rec = record(.unverified, intervals: [])
         let unresolved = adapt([rec])[0]
         XCTAssertEqual(unresolved.minutesPresent, 0)
         XCTAssertTrue(unresolved.isPending(at: t(60)))
 
-        let res = SessionResolution(note: "Phone died, I was there", claimedMinutes: 40, photoID: nil, updatedAt: t(60))
+        let res = SessionResolution(note: "Phone died, I was there", photoID: nil, updatedAt: t(60))
         let resolved = adapt([rec], resolutions: [rec.occurrenceID: res])[0]
         XCTAssertEqual(resolved.resolutionNote, "Phone died, I was there")
-        XCTAssertEqual(resolved.minutesPresent, 40)
+        XCTAssertEqual(resolved.minutesPresent, 0, "no claimed minutes: hours stay what the tracker measured")
         XCTAssertTrue(resolved.isResolved)
         XCTAssertFalse(resolved.isPending(at: t(60)))
         XCTAssertEqual(resolved.scoringState(at: t(60)), .counted(attended: true))
+        XCTAssertEqual(resolved.scoringState(at: t(60 * 24 * 30)), .counted(attended: true), "never turns Missed")
     }
 
-    func testClaimedMinutesCappedAndIgnoredForOtherStatuses() {
-        let unverified = record(.unverified, intervals: [])
-        let tooMany = SessionResolution(note: "there", claimedMinutes: 500, photoID: nil, updatedAt: t(0))
-        XCTAssertEqual(adapt([unverified], resolutions: [unverified.occurrenceID: tooMany])[0].minutesPresent, 50)
+    func testLegacyClaimedMinutesAreIgnored() throws {
+        // A resolution saved by the old screen still decodes, and its minutes change nothing.
+        let json = #"{"note":"there","claimedMinutes":40,"updatedAt":0}"#
+        let legacy = try JSONDecoder().decode(SessionResolution.self, from: Data(json.utf8))
+        XCTAssertEqual(legacy.claimedMinutes, 40)
+
+        let unverified = record(.unverified, intervals: [(20, 32)])
+        let s = adapt([unverified], resolutions: [unverified.occurrenceID: legacy])[0]
+        XCTAssertEqual(s.minutesPresent, 12, "measured minutes only")
+        XCTAssertEqual(s.scoringState(at: t(60)), .counted(attended: true), "attended although under half")
 
         let verified = record(.verified)
-        let s = adapt([verified], resolutions: [verified.occurrenceID: tooMany])[0]
-        XCTAssertEqual(s.minutesPresent, 45, "a verified session's minutes come from the tracker only")
-        XCTAssertEqual(s.resolutionNote, "there")
+        let v = adapt([verified], resolutions: [verified.occurrenceID: legacy])[0]
+        XCTAssertEqual(v.minutesPresent, 45, "a verified session's minutes come from the tracker only")
+        XCTAssertEqual(v.resolutionNote, "there")
     }
 
     func testPhotoAloneResolves() {
         let rec = record(.unverified, intervals: [])
-        let res = SessionResolution(note: nil, claimedMinutes: nil, photoID: "photo-1", updatedAt: t(0))
+        let res = SessionResolution(note: nil, photoID: "photo-1", updatedAt: t(0))
         let s = adapt([rec], resolutions: [rec.occurrenceID: res])[0]
         XCTAssertEqual(s.photoID, "photo-1")
         XCTAssertTrue(s.isResolved)
+        XCTAssertEqual(s.scoringState(at: t(60)), .counted(attended: true))
     }
 
     func testResolutionStoreRoundTrip() {
@@ -126,11 +134,11 @@ final class SessionAdapterTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ResolutionStore(defaults: defaults)
-        store.resolve("a:1", note: "there", claimedMinutes: 30, at: t(0))
+        store.resolve("a:1", note: "there", at: t(0))
         store.attachPhoto("p1", to: "a:1", at: t(1))
         let r = store.get("a:1")
         XCTAssertEqual(r?.note, "there")
-        XCTAssertEqual(r?.claimedMinutes, 30)
+        XCTAssertNil(r?.claimedMinutes, "never written any more")
         XCTAssertEqual(r?.photoID, "p1")
         store.remove("a:1")
         XCTAssertNil(store.get("a:1"))

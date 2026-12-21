@@ -11,7 +11,7 @@ enum SessionAdapter {
     /// - Minutes from `ClassDomain.Attendance` on the presence intervals (grace windows, no
     ///   double-counted overlaps).
     /// - `isTest` from the meeting, unless `countTestClasses` (then always false).
-    /// - Local resolutions applied (note, claimed minutes, photo).
+    /// - Local resolutions applied (note, photo).
     static func summaries(records: [VisitRecord], schedule: Schedule, memberID: String,
                           resolutions: [String: SessionResolution], countTestClasses: Bool) -> [SessionSummary] {
         let meetings = Dictionary(schedule.meetings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -33,16 +33,14 @@ enum SessionAdapter {
         .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
-    /// Applies a local resolution: note and photo always; claimed minutes only to an Unverified
-    /// session (the only status whose minutes the user may state).
+    /// Applies a local resolution: note and photo. Minutes are never touched: a resolved
+    /// Unverified session counts as attended (see `SessionSummary.scoringState`) and its minutes
+    /// stay what the tracker measured. A legacy `claimedMinutes` is ignored.
     static func apply(_ resolution: SessionResolution?, to summary: SessionSummary) -> SessionSummary {
         guard let r = resolution else { return summary }
         var s = summary
         if let note = r.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty { s.resolutionNote = note }
         if let photo = r.photoID { s.photoID = photo }
-        if s.status == .unverified, let claimed = r.claimedMinutes, s.isResolved {
-            s.minutesPresent = max(0, min(claimed, s.scheduledMinutes))
-        }
         return s
     }
 

@@ -81,7 +81,7 @@ struct ClassEditorView: View {
                 Text("Term")
             } footer: {
                 if existing != nil {
-                    Text("Changes apply from today on. Past sessions keep the old time and place.")
+                    Text("Changes apply from the next session that hasn't started: today, or tomorrow if today's class has already begun. Past sessions keep the old time and place.")
                 }
             }
 
@@ -157,7 +157,7 @@ struct ClassEditorView: View {
                                     termStart: calendar.startOfDay(for: termStart),
                                     termEnd: calendar.startOfDay(for: termEnd))
         if let existing {
-            let updated = TimetableConversion.applyEdit(old: existing.entry, edited: edited, today: .now, calendar: calendar)
+            let updated = TimetableConversion.applyEdit(old: existing.entry, edited: edited, now: .now, calendar: calendar)
             existing.update(from: updated)
         } else {
             context.insert(TimetableClass(entry: edited))

@@ -64,12 +64,12 @@ enum SessionExplanation {
             return "The app wasn't running at class time, so you got the backup reminder and tapped \"I'm here\". Only the time the app saw you inside the building after that counts."
         case .unverified:
             if s.isResolved {
-                return "The app wasn't watching during this class, and you resolved it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). Your circle sees it as self-reported."
+                return "The app wasn't watching during this class, and you resolved it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). It counts as attended. Your circle sees it as self-reported, and your hours only include time the app actually measured."
             }
             if now >= s.unverifiedDeadline {
-                return "The app wasn't watching during this class and nobody resolved it within 48 hours, so it now counts as Missed."
+                return "The app wasn't watching during this class and nobody resolved it within 24 hours, so it now counts as Missed."
             }
-            return "The app knows it wasn't watching during this class (phone off, app swiped away, or iOS didn't wake it) and you didn't tap the reminder. It doesn't count yet. Resolve it before \(deadline) or it becomes Missed. It is never marked missed silently."
+            return "The app knows it wasn't watching during this class (phone off, app swiped away, or iOS didn't wake it) and you didn't tap the reminder. It doesn't count yet. Resolve it with a note or a photo within 24 hours of the end of class (before \(deadline)) and it counts as attended; otherwise it becomes Missed. It is never marked missed silently."
         case .missed:
             return "The app was watching and you were there for less than half the class (or not at all)."
         }

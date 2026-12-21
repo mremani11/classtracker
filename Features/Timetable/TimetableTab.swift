@@ -63,7 +63,7 @@ private struct TimetableList: View {
             } header: {
                 Text("Places")
             } footer: {
-                Text("Home ring: leaving home wakes the tracker. Campus ring (~600 m): arriving on campus wakes it. A building used by a class can't be deleted.")
+                Text("Adding home is optional. It only helps the app wake up a little earlier before class, and your home location never leaves this phone. Without it, entering a class building or the campus ring (~600 m) still works. A building used by a class can't be deleted.")
             }
 
             Section("Tracker") {

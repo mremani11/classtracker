@@ -6,7 +6,7 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 
 | Product | Contents |
 | --- | --- |
-| `ClassDomain` | `SessionSummary`, `SessionStatus`, `Member`, `FriendGroup`, `TermRange`, `PresenceInterval`; `Attendance`, `Scoring`, `Streaks`, `Badges` |
+| `ClassDomain` | `SessionSummary`, `SessionStatus`, `Member`, `FriendGroup`, `TermRange`, `Season`, `PresenceInterval`; `Attendance`, `Scoring`, `Streaks`, `Badges` |
 | `ClassSync` | `SyncService` protocol, `FakeSync` (in-memory actor), `SeedData` (deterministic fake history) |
 
 Every rule that depends on time takes `now` and, where days or weeks matter, a `Calendar`.

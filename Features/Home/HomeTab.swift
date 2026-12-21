@@ -1,11 +1,12 @@
 import SwiftUI
 import ClassDomain
 
-/// Home: health banner, my own stats first, then a very visible comparison with my circle,
-/// the year, and my recent sessions.
+/// Home: health banner, my own stats first, then a very visible comparison with my circle this
+/// week, this month, the season, and my recent sessions.
 struct HomeTab: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var problems: [HealthCheck.Problem] = []
+    @State private var editingSeason = false
 
     private var model: AppDataModel { AppDataModel.shared }
 
@@ -19,7 +20,8 @@ struct HomeTab: View {
                 if let stats = model.stats {
                     MyStatsSection(stats: stats)
                     CircleSection(stats: stats, groupName: model.group?.name)
-                    YearSection(stats: stats)
+                    MonthSection(stats: stats)
+                    SeasonSection(stats: stats) { editingSeason = true }
                     RecentSection(stats: stats)
                 } else {
                     Section { ProgressView("Loading…") }
@@ -32,6 +34,16 @@ struct HomeTab: View {
                 }
             }
             .refreshable { refresh() }
+            .sheet(isPresented: $editingSeason) {
+                NavigationStack {
+                    SeasonEditorView()
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { editingSeason = false }
+                            }
+                        }
+                }
+            }
         }
         .onAppear { refresh() }
         .onChange(of: scenePhase) { _, phase in
@@ -226,24 +238,74 @@ private struct LeaderboardRow: View {
     }
 }
 
-// MARK: - Year
+// MARK: - Month
 
-private struct YearSection: View {
+private struct MonthSection: View {
     var stats: HomeStats
 
     var body: some View {
         Section {
-            if let rank = stats.myYearlyRank {
-                LabeledContent("Your yearly rank", value: "#\(rank) of \(stats.memberCount)")
+            if let rank = stats.myMonthlyRank {
+                LabeledContent("Your rank this month", value: "#\(rank) of \(stats.memberCount)")
             }
-            LabeledContent("Title holder", value: stats.yearTitleHolders.isEmpty ? "Nobody yet" : stats.yearTitleHolders.joined(separator: ", "))
-            ForEach(stats.yearly) { row in
+            LabeledContent("Leading", value: holders(stats.monthTitleHolders))
+            ForEach(stats.monthly) { row in
                 LeaderboardRow(row: row)
             }
         } header: {
-            Text("This year · since \(stats.yearRange.start.formatted(.dateTime.month(.abbreviated).year()))")
+            Text("This month · \(stats.monthInterval.start.formatted(.dateTime.month(.wide).year()))")
         }
     }
+}
+
+// MARK: - Season
+
+private struct SeasonSection: View {
+    var stats: HomeStats
+    var edit: () -> Void
+
+    var body: some View {
+        if let season = stats.season {
+            Section {
+                if stats.seasonIsSample {
+                    HStack(spacing: 6) {
+                        FakeDataTag()
+                        Text("Sample season from the fake data. Set your own to replace it.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text(seasonRange(season)).font(.subheadline).foregroundStyle(.secondary)
+                if let rank = stats.mySeasonRank {
+                    LabeledContent("Your season rank", value: "#\(rank) of \(stats.memberCount)")
+                }
+                LabeledContent("Title holder so far", value: holders(stats.seasonTitleHolders))
+                ForEach(stats.seasonal) { row in
+                    LeaderboardRow(row: row)
+                }
+                Button(stats.seasonIsSample ? "Set a season" : "Edit season", action: edit)
+            } header: {
+                Text("Season · \(season.name)")
+            }
+        } else {
+            Section {
+                Text("A season is your own date range (say a semester) with its own leaderboard and title, next to the weekly and monthly winners.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button("Set a season", action: edit)
+            } header: {
+                Text("Season")
+            }
+        }
+    }
+
+    private func seasonRange(_ season: Season) -> String {
+        let last = season.end.addingTimeInterval(-1)
+        let style: Date.FormatStyle = .dateTime.day().month(.abbreviated).year()
+        return "\(season.start.formatted(style)) – \(last.formatted(style))"
+    }
+}
+
+private func holders(_ names: [String]) -> String {
+    names.isEmpty ? "Nobody yet" : names.joined(separator: ", ")
 }
 
 // MARK: - Recent sessions

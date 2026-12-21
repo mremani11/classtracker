@@ -11,15 +11,15 @@ final class StreakTests: XCTestCase {
 
     func testClassStreakSkipsCancelledAndPendingSessions() {
         let all = daily([.attended, .attended, .cancelled, .attended, .pending, .attended])
-        // 30 h after the pending session ended: still pending, so it is skipped.
-        let pendingNow = all[4].scheduledEnd.adding(hours: 30)
+        // 20 h after the pending session ended: still pending, so it is skipped.
+        let pendingNow = all[4].scheduledEnd.adding(hours: 20)
         XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: all, at: pendingNow),
                        Streak(current: 4, best: 4))
     }
 
     func testPendingThatTurnsMissedBreaksTheStreakRetroactively() {
         let all = daily([.attended, .attended, .attended, .pending, .attended])
-        let afterDeadline = all[3].scheduledEnd.adding(hours: 48)
+        let afterDeadline = all[3].scheduledEnd.adding(hours: 24)
         XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: all, at: afterDeadline),
                        Streak(current: 1, best: 3))
     }
@@ -157,14 +157,16 @@ final class BadgeTests: XCTestCase {
 
     func testPerfectWeekWaitsForPendingSessionsToSettle() {
         let week = [session(at(2026, 11, 2, 10)), session(at(2026, 11, 8, 10), present: 0, status: .unverified)]
-        XCTAssertTrue(badges(week, at: at(2026, 11, 9, 12)).filter { $0.kind == .perfectWeek }.isEmpty)
-        // After 48 h it is Missed, so no badge either.
+        // Sunday's class ended 10:50; Monday 9:00 is under 24 h later, so it is still pending.
+        XCTAssertTrue(badges(week, at: at(2026, 11, 9, 9)).filter { $0.kind == .perfectWeek }.isEmpty)
+        // After 24 h it is Missed, so no badge either.
         XCTAssertTrue(badges(week, at: later).filter { $0.kind == .perfectWeek }.isEmpty)
 
+        // Resolving with a note counts it as attended, with no minutes claimed.
         var resolved = week
         resolved[1].resolutionNote = "Was there, phone off"
-        resolved[1].minutesPresent = 50
-        XCTAssertEqual(badges(resolved, at: at(2026, 11, 9, 12)).filter { $0.kind == .perfectWeek }.count, 1)
+        XCTAssertEqual(resolved[1].minutesPresent, 0)
+        XCTAssertEqual(badges(resolved, at: at(2026, 11, 9, 9)).filter { $0.kind == .perfectWeek }.count, 1)
     }
 
     func testPerfectWeekIsPerClass() {
