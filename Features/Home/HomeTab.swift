@@ -1,5 +1,6 @@
 import SwiftUI
 import ClassDomain
+import ClassSync
 
 /// Home: health banner, my own stats first, then a very visible comparison with my circle this
 /// week, this month, the season, and my recent sessions.
@@ -20,8 +21,9 @@ struct HomeTab: View {
                 if let stats = model.stats {
                     MyStatsSection(stats: stats)
                     CircleSection(stats: stats, groupName: model.group?.name)
+                    AgreementSection()
                     MonthSection(stats: stats)
-                    SeasonSection(stats: stats) { editingSeason = true }
+                    SeasonSection(stats: stats, isGroupSetting: model.seasonIsGroupSetting) { editingSeason = true }
                     RecentSection(stats: stats)
                 } else {
                     Section { ProgressView("Loading…") }
@@ -201,10 +203,18 @@ private struct CircleSection: View {
             .padding(.vertical, 4)
 
             ForEach(stats.weekly) { row in
-                LeaderboardRow(row: row)
+                if SocialModel.shared.member(row.memberID) != nil {
+                    NavigationLink { ProfileView(memberID: row.memberID) } label: { LeaderboardRow(row: row) }
+                } else {
+                    LeaderboardRow(row: row)
+                }
             }
         } header: {
             Text("Your circle this week" + (groupName.map { " · \($0)" } ?? ""))
+        } footer: {
+            if stats.weekly.contains(where: \.optedOutOfMissedPosts) {
+                Text("\(Image(systemName: "eye.slash.fill")) = opted out of missed-class posts: the feed doesn't show when they skip.")
+            }
         }
     }
 
@@ -227,6 +237,12 @@ private struct LeaderboardRow: View {
         HStack {
             Text("\(row.rank)").font(.headline.monospacedDigit()).frame(width: 28, alignment: .leading)
             Text(row.isMe ? "\(row.name) (you)" : row.name).fontWeight(row.isMe ? .bold : .regular)
+            if row.optedOutOfMissedPosts {
+                Image(systemName: "eye.slash.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Opted out of missed-class posts")
+            }
             Spacer()
             if row.pending > 0 {
                 Image(systemName: "hourglass").font(.caption).foregroundStyle(.orange)
@@ -235,6 +251,39 @@ private struct LeaderboardRow: View {
             Text(percentText(row.percent)).font(.headline.monospacedDigit()).frame(width: 60, alignment: .trailing)
         }
         .listRowBackground(row.isMe ? Color.accentColor.opacity(0.12) : nil)
+    }
+}
+
+// MARK: - Agreement
+
+/// The circle's stakes, linked prominently from Home.
+private struct AgreementSection: View {
+    var body: some View {
+        let social = SocialModel.shared
+        if social.inGroup, let settings = social.settings(at: .now) {
+            let waiting = settings.open.filter { p in social.me.map { !p.acceptedBy.contains($0.id) } ?? false }
+            Section {
+                NavigationLink {
+                    AgreementView()
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(settings.agreement.text).font(.callout.weight(.medium)).lineLimit(3)
+                        if !waiting.isEmpty {
+                            Label(waiting.count == 1 ? "A proposal is waiting for you" : "\(waiting.count) proposals are waiting for you",
+                                  systemImage: "exclamationmark.bubble.fill")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.orange)
+                        } else if !settings.open.isEmpty {
+                            Label("A change is pending", systemImage: "hourglass")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            } header: {
+                Label("The Agreement", systemImage: "signature")
+            }
+        }
     }
 }
 
@@ -262,7 +311,11 @@ private struct MonthSection: View {
 
 private struct SeasonSection: View {
     var stats: HomeStats
+    /// The season is the circle's (changes are proposals), not this phone's.
+    var isGroupSetting: Bool
     var edit: () -> Void
+
+    private var setTitle: String { isGroupSetting ? "Propose a season" : "Set a season" }
 
     var body: some View {
         if let season = stats.season {
@@ -270,7 +323,9 @@ private struct SeasonSection: View {
                 if stats.seasonIsSample {
                     HStack(spacing: 6) {
                         FakeDataTag()
-                        Text("Sample season from the fake data. Set your own to replace it.")
+                        Text(isGroupSetting
+                             ? "Sample season from the fake data. The circle hasn't agreed one yet."
+                             : "Sample season from the fake data. Set your own to replace it.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -282,15 +337,17 @@ private struct SeasonSection: View {
                 ForEach(stats.seasonal) { row in
                     LeaderboardRow(row: row)
                 }
-                Button(stats.seasonIsSample ? "Set a season" : "Edit season", action: edit)
+                Button(stats.seasonIsSample ? setTitle : (isGroupSetting ? "Propose a change" : "Edit season"), action: edit)
             } header: {
                 Text("Season · \(season.name)")
             }
         } else {
             Section {
-                Text("A season is your own date range (say a semester) with its own leaderboard and title, next to the weekly and monthly winners.")
+                Text(isGroupSetting
+                     ? "A season is a date range (say a semester) with its own leaderboard and title. It's a circle setting: everyone accepts it, like the Agreement."
+                     : "A season is your own date range (say a semester) with its own leaderboard and title, next to the weekly and monthly winners.")
                     .font(.footnote).foregroundStyle(.secondary)
-                Button("Set a season", action: edit)
+                Button(setTitle, action: edit)
             } header: {
                 Text("Season")
             }

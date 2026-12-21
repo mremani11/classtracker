@@ -15,11 +15,13 @@ struct HomeView: View {
                     .listRowBackground(Color.red)
                 }
 
+                MissedPostsSection()
+
                 Section {
                     NavigationLink {
                         SeasonEditorView()
                     } label: {
-                        LabeledContent("Season", value: AppDataModel.shared.savedSeason?.name ?? "Not set")
+                        LabeledContent("Season", value: seasonLabel)
                     }
                 } header: {
                     Text("Scoring")
@@ -48,6 +50,15 @@ struct HomeView: View {
         }
     }
 
+    /// The circle's season when in a circle (a circle setting), else the one saved on this phone.
+    private var seasonLabel: String {
+        let model = AppDataModel.shared
+        if model.seasonIsGroupSetting {
+            return SocialModel.shared.settings(at: .now)?.season?.name ?? "Not set"
+        }
+        return model.savedSeason?.name ?? "Not set"
+    }
+
     private func refreshHealth() {
         TrackingEngine.shared.runHealthCheck()
         problems = HealthCheck.current
@@ -70,5 +81,44 @@ struct HealthBanner: View {
         }
         .foregroundStyle(.white)
         .padding(.vertical, 4)
+    }
+}
+
+/// My own opt-out of missed-class auto-posts, with an honest note about what friends see.
+private struct MissedPostsSection: View {
+    @State private var error: String?
+    @State private var busy = false
+
+    var body: some View {
+        let social = SocialModel.shared
+        Section {
+            Toggle("Post my missed classes", isOn: Binding(
+                get: { !(social.me?.optedOutOfMissedPosts ?? false) },
+                set: { post in update(optedOut: !post) }))
+                .disabled(!social.inGroup || busy)
+            if social.me?.optedOutOfMissedPosts == true {
+                HStack(spacing: 6) {
+                    Text("Friends see this next to your name:").font(.footnote).foregroundStyle(.secondary)
+                    OptedOutBadge(compact: true)
+                }
+            }
+            InlineError(message: error)
+        } header: {
+            Text("Social")
+        } footer: {
+            Text(social.inGroup
+                 ? "On by default: when you miss a class, your circle's feed says so (and when a streak ends). Turning it off hides those posts, but it isn't secret: everyone sees a badge next to your name on the leaderboard, and your scores still count every class."
+                 : "Missed-class posts belong to your circle. Join one first.")
+        }
+    }
+
+    private func update(optedOut: Bool) {
+        busy = true
+        Task {
+            let message = await SocialModel.shared.setMissedPostsOptOut(optedOut)
+            busy = false
+            error = message
+            if message == nil { Haptics.success() } else { Haptics.warning() }
+        }
     }
 }
