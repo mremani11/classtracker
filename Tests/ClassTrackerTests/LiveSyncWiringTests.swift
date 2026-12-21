@@ -45,8 +45,8 @@ final class LiveSyncWiringTests: XCTestCase {
         let good = FirestoreLayout.pinFields(pin("uidA_p", 0))
         let fields: [String: Any] = ["displayName": "Sam", "pinnedPhotos": [
             good,
-            ["photoId": "a/b", "takenAt": now, "pinnedAt": now],   // not a doc id
-            ["photoId": "uidA_q", "takenAt": "yesterday"],           // wrong types
+            ["photoId": "a/b", "takenAt": now, "pinnedAt": now] as [String: Any],   // not a doc id
+            ["photoId": "uidA_q", "takenAt": "yesterday"] as [String: Any],          // wrong types
             "not a map",
         ] as [Any]]
         XCTAssertEqual(FirestoreLayout.member(id: "u", fields: fields).pinnedPhotos.map(\.photoID), ["uidA_p"])
