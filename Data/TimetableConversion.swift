@@ -1,0 +1,196 @@
+import Foundation
+import CoreLocation
+
+/// One class in the user's timetable, as a plain value (the SwiftData `TimetableClass` mirrors it).
+///
+/// A class meets on one or more weekdays at the same time, in one place, during one term.
+/// It becomes one `ClassMeeting` per weekday. "Edits apply to future sessions only": when a class
+/// that already had sessions is edited, its old meetings are kept in `retired` with their term
+/// ending yesterday, and new meetings (a new `revision`, so new meeting ids) start today.
+struct TimetableEntry: Equatable {
+    var id: String
+    var name: String
+    var placeID: String
+    /// Calendar weekdays, 1 = Sunday ... 7 = Saturday.
+    var weekdays: [Int]
+    /// Minutes after local midnight.
+    var startMinute: Int
+    var endMinute: Int
+    var termStart: Date
+    /// Last day of the term (any time on that day).
+    var termEnd: Date
+    /// Bumped each time an edit retires the current meetings.
+    var revision: Int = 0
+    /// First day the current revision applies (nil = from the term start).
+    var effectiveFrom: Date?
+    /// Meetings of earlier revisions, kept so past sessions keep their class and place.
+    var retired: [ClassMeeting] = []
+    /// Set when the class was deleted: no current meetings any more, history stays.
+    var archivedAt: Date?
+
+    var isArchived: Bool { archivedAt != nil }
+}
+
+/// Pure conversion between the timetable (SwiftData) and the tracker's `Schedule`.
+enum TimetableConversion {
+    /// A pin this close to an existing building reuses it (one building = one region).
+    static let placeReuseDistance: CLLocationDistance = 30
+    static let defaultBuildingRadius: Double = 150
+    static let defaultCampusRadius: Double = 600
+    static let defaultHomeRadius: Double = 200
+
+    // MARK: Meeting ids
+
+    /// `<classID>#r<revision>#d<weekday>`: stable per class, revision and weekday.
+    static func meetingID(classID: String, revision: Int, weekday: Int) -> String {
+        "\(classID)#r\(revision)#d\(weekday)"
+    }
+
+    /// The timetable class a meeting belongs to. Test classes (plain UUID ids) map to themselves.
+    static func classID(fromMeetingID id: String) -> String {
+        guard let hash = id.firstIndex(of: "#") else { return id }
+        return String(id[..<hash])
+    }
+
+    // MARK: Entry -> meetings
+
+    /// The meetings of the current revision (none when archived).
+    static func currentMeetings(_ entry: TimetableEntry, calendar: Calendar) -> [ClassMeeting] {
+        guard !entry.isArchived else { return [] }
+        let start = calendar.startOfDay(for: max(entry.termStart, entry.effectiveFrom ?? entry.termStart))
+        let end = calendar.startOfDay(for: entry.termEnd)
+        return Set(entry.weekdays).sorted().map { weekday in
+            ClassMeeting(id: meetingID(classID: entry.id, revision: entry.revision, weekday: weekday),
+                         className: entry.name, placeID: entry.placeID, weekday: weekday,
+                         startMinute: entry.startMinute, endMinute: entry.endMinute,
+                         termStart: start, termEnd: end, isTest: false)
+        }
+    }
+
+    /// Retired plus current meetings.
+    static func allMeetings(_ entry: TimetableEntry, calendar: Calendar) -> [ClassMeeting] {
+        entry.retired + currentMeetings(entry, calendar: calendar)
+    }
+
+    /// True when the class already had (or could have had) a session before `today`.
+    static func hasPast(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> Bool {
+        let firstDay = calendar.startOfDay(for: max(entry.termStart, entry.effectiveFrom ?? entry.termStart))
+        return firstDay < calendar.startOfDay(for: today)
+    }
+
+    /// The current meetings, cut so their term ends yesterday (they keep their ids).
+    static func retire(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> [ClassMeeting] {
+        let yesterdayEnd = calendar.startOfDay(for: today).addingTimeInterval(-1)
+        return currentMeetings(entry, calendar: calendar).map { m in
+            var r = m
+            r.termEnd = min(m.termEnd, yesterdayEnd)
+            return r
+        }
+    }
+
+    // MARK: Edits
+
+    /// Applies an edit made on `today`. `edited` carries the new name, place, days, times and term;
+    /// history (`revision`, `effectiveFrom`, `retired`) is taken from `old`.
+    ///
+    /// - Only the name changed: same meetings, renamed (a typo fix is not a new class).
+    /// - Anything else changed and the class had past days: old meetings retire (term ends
+    ///   yesterday), a new revision starts today.
+    /// - Anything else changed but the class had no past days yet: replaced in place.
+    static func applyEdit(old: TimetableEntry, edited: TimetableEntry, today: Date, calendar: Calendar) -> TimetableEntry {
+        var result = edited
+        result.id = old.id
+        result.revision = old.revision
+        result.effectiveFrom = old.effectiveFrom
+        result.retired = old.retired
+        result.archivedAt = old.archivedAt
+
+        let schedulingChanged = Set(old.weekdays) != Set(edited.weekdays)
+            || old.startMinute != edited.startMinute || old.endMinute != edited.endMinute
+            || old.placeID != edited.placeID
+            || !calendar.isDate(old.termStart, inSameDayAs: edited.termStart)
+            || !calendar.isDate(old.termEnd, inSameDayAs: edited.termEnd)
+        guard schedulingChanged, hasPast(old, today: today, calendar: calendar) else { return result }
+
+        result.retired = old.retired + retire(old, today: today, calendar: calendar)
+        result.revision = old.revision + 1
+        result.effectiveFrom = calendar.startOfDay(for: today)
+        return result
+    }
+
+    /// Deleting a class: past sessions keep their meetings (retired), nothing from today on.
+    /// Returns nil when the class never had a past day, so it can be removed outright.
+    static func archive(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> TimetableEntry? {
+        guard !entry.isArchived else { return entry }
+        guard hasPast(entry, today: today, calendar: calendar) else {
+            return entry.retired.isEmpty ? nil : {
+                var e = entry
+                e.archivedAt = today
+                return e
+            }()
+        }
+        var e = entry
+        e.retired = entry.retired + retire(entry, today: today, calendar: calendar)
+        e.archivedAt = today
+        return e
+    }
+
+    // MARK: Timetable -> Schedule
+
+    /// The tracker schedule for the timetable.
+    ///
+    /// - Every timetable meeting (retired and current), never a test.
+    /// - Timetable places: rings always, buildings only when some meeting uses them.
+    /// - Test classes (`isTest`) and their places are carried over from `existing` unchanged.
+    static func schedule(entries: [TimetableEntry], places: [WatchedPlace], preserving existing: Schedule,
+                         calendar: Calendar) -> Schedule {
+        let tests = existing.meetings.filter(\.isTest)
+        var meetings = entries
+            .sorted { $0.id < $1.id }
+            .flatMap { allMeetings($0, calendar: calendar) }
+        let used = Set(meetings.map(\.placeID))
+        var outPlaces = places
+            .filter { $0.kind != .building || used.contains($0.id) }
+            .sorted { $0.id < $1.id }
+        let testPlaceIDs = Set(tests.map(\.placeID))
+        for place in existing.places where testPlaceIDs.contains(place.id) && !outPlaces.contains(where: { $0.id == place.id }) {
+            outPlaces.append(place)
+        }
+        meetings += tests
+        return Schedule(places: outPlaces, meetings: meetings)
+    }
+
+    // MARK: Places
+
+    /// The nearest place of `kind` within `placeReuseDistance` of the pin, if any.
+    static func matchingPlace(latitude: Double, longitude: Double, in places: [WatchedPlace],
+                              kind: WatchedPlace.Kind = .building) -> WatchedPlace? {
+        let pin = CLLocation(latitude: latitude, longitude: longitude)
+        return places
+            .filter { $0.kind == kind }
+            .map { ($0, $0.distance(to: pin)) }
+            .filter { $0.1 <= placeReuseDistance }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    /// Term ranges for the full-term badge, one per timetable class (from its meetings).
+    static func termRanges(for schedule: Schedule, calendar: Calendar) -> [TermRangeValue] {
+        let byClass = Dictionary(grouping: schedule.meetings.filter { !$0.isTest }) { classID(fromMeetingID: $0.id) }
+        return byClass.compactMap { classID, meetings in
+            guard let start = meetings.map(\.termStart).min(), let last = meetings.map(\.termEnd).max() else { return nil }
+            let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last)) ?? last
+            return TermRangeValue(classID: classID, name: meetings.first?.className ?? classID,
+                                  start: calendar.startOfDay(for: start), end: end)
+        }
+        .sorted { $0.classID < $1.classID }
+    }
+}
+
+/// A class's term (kept free of ClassDomain so this file has no package dependency).
+struct TermRangeValue: Equatable {
+    var classID: String
+    var name: String
+    var start: Date
+    /// Exclusive: midnight after the last day.
+    var end: Date
+}
