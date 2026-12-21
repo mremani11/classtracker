@@ -213,13 +213,8 @@ private struct CircleSection: View {
         } header: {
             Text("Your Crew this week" + (groupName.map { " · \($0)" } ?? ""))
         } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                if stats.weekly.contains(where: \.inTheBet) {
-                    Text("\(Image(systemName: "signature")) = in the bet (signed the Agreement).")
-                }
-                if stats.weekly.contains(where: \.optedOutOfMissedPosts) {
-                    Text("\(Image(systemName: "eye.slash.fill")) = opted out of missed-class posts: the feed doesn't show when they skip.")
-                }
+            if stats.weekly.contains(where: \.inTheBet) {
+                Text("\(Image(systemName: "signature")) = in the bet (signed the Agreement).")
             }
         }
     }
@@ -267,12 +262,6 @@ private struct LeaderboardRow: View {
                     .font(.caption)
                     .foregroundStyle(.teal)
                     .accessibilityLabel("In the bet")
-            }
-            if row.optedOutOfMissedPosts {
-                Image(systemName: "eye.slash.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Opted out of missed-class posts")
             }
             Spacer()
             if row.pending > 0 {
@@ -516,7 +505,7 @@ struct SessionRow: View {
                 if session.isTest { Text("test").font(.caption2).foregroundStyle(.secondary) }
                 if session.isCancelled { Text("cancelled").font(.caption2).foregroundStyle(.secondary) }
                 Spacer()
-                StatusChip(status: session.effectiveStatus(at: now), pending: session.isPending(at: now))
+                StatusChip(session: session, at: now)
             }
             Text("\(session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) · \(session.minutesPresent)/\(session.scheduledMinutes) min")
                 .font(.footnote).foregroundStyle(.secondary)

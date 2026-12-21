@@ -61,9 +61,11 @@ public actor FakeSync: SyncService {
 
     public func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
+        var metadata = metadata
+        metadata.caption = try Captions.validate(metadata.caption)
         let id = "photo-\(nextPhotoNumber)"
         let post = FeedItem(id: FeedItem.photoID(id), memberID: meID, createdAt: metadata.takenAt,
-                            kind: .photo(photoID: id, sessionID: metadata.sessionID))
+                            kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption))
         if state.group.memberIDs.contains(meID) { try state.addPost(post) }
         nextPhotoNumber += 1
         photos[id] = (data, metadata)
@@ -100,6 +102,18 @@ public actor FakeSync: SyncService {
                                   at: clock(), calendar: calendar)
         broadcast()
         return c
+    }
+
+    public func reply(_ text: String, to commentID: String) async throws -> Comment {
+        let c = try state.reply(id: makeID("reply"), text: text, to: commentID, by: meID,
+                                at: clock(), calendar: calendar)
+        broadcast()
+        return c
+    }
+
+    public func editComment(_ commentID: String, text: String) async throws {
+        _ = try state.editComment(commentID, text: text, by: meID, at: clock())
+        broadcast()
     }
 
     public func deleteComment(_ commentID: String) async throws {
@@ -148,11 +162,6 @@ public actor FakeSync: SyncService {
 
     public func voteOnCancellation(_ cancellationID: String, keep: Bool) async throws {
         _ = try state.voteOnCancellation(cancellationID, keep: keep, by: meID, at: clock())
-        broadcast()
-    }
-
-    public func setMissedClassPostsOptOut(_ optedOut: Bool) async throws {
-        _ = try state.setMissedClassPostsOptOut(optedOut, for: meID)
         broadcast()
     }
 

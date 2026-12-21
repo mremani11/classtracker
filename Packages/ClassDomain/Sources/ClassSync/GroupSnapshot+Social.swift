@@ -6,13 +6,9 @@ import ClassDomain
 extension GroupSnapshot {
     public func member(_ id: String) -> Member? { members.first { $0.id == id } }
 
-    /// Members who opted out of missed-class posts (flag them on the leaderboard).
-    public var optedOutMemberIDs: Set<String> { Set(members.filter(\.optedOutOfMissedPosts).map(\.id)) }
-
     /// This week's feed items at `now`, newest first.
     public func feedItems(at now: Date, calendar: Calendar) -> [FeedItem] {
-        Feed.items(posts: posts, members: members, summaries: summaries, cancellations: cancellations,
-                   proposals: proposals, at: now, calendar: calendar)
+        Feed.items(posts: posts, cancellations: cancellations, proposals: proposals, at: now, calendar: calendar)
     }
 
     /// This week's feed rows (item, reaction bar, live comments), newest first.
@@ -96,6 +92,31 @@ extension GroupSnapshot {
                             inTheBet: inTheBet(at: stakeTime), improvement: improvement, terms: terms,
                             calendar: calendar, at: now)
     }
+
+    public func comment(_ id: String) -> Comment? { comments.first { $0.id == id } }
+
+    /// The session a photo post was taken in, if its photographer published it.
+    public func session(for item: FeedItem) -> SessionSummary? {
+        guard case .photo(_, let sessionID?, _) = item.kind else { return nil }
+        return summaries.first { $0.memberID == item.memberID && $0.id == sessionID }
+    }
+
+    /// The Verified ✓ seal on a photo post: its session was also seen by location.
+    public func hasVerifiedSeal(_ item: FeedItem) -> Bool {
+        session(for: item)?.hasVerifiedSeal ?? false
+    }
+
+    /// Who may reply to comments on an item: the photographer of a photo post. System posts
+    /// (cancellations, agreed changes) take no replies.
+    public func postAuthor(of itemID: String) -> String? {
+        guard let item = posts.first(where: { $0.id == itemID }), case .photo = item.kind else { return nil }
+        return item.memberID
+    }
+
+    /// My own top-level comment on an item, deleted or not (one per person per post).
+    public func myComment(on itemID: String, by memberID: String) -> Comment? {
+        comments.first { $0.itemID == itemID && $0.authorID == memberID && !$0.isReply }
+    }
 }
 
 // MARK: - Commands (the shared reducer)
@@ -119,10 +140,18 @@ extension GroupSnapshot {
         }
     }
 
-    public mutating func addPost(_ item: FeedItem) throws {
+    /// Adds (or replaces) a stored post. A photo's caption is validated and normalised
+    /// (`Captions.validate`); the post actually stored is returned.
+    @discardableResult
+    public mutating func addPost(_ item: FeedItem) throws -> FeedItem {
         try requireMember(item.memberID)
+        var item = item
+        if case .photo(let photoID, let sessionID, let caption) = item.kind {
+            item.kind = .photo(photoID: photoID, sessionID: sessionID, caption: try Captions.validate(caption))
+        }
         posts.removeAll { $0.id == item.id }
         posts.append(item)
+        return item
     }
 
     /// Adds a reaction (no-op if present). Returns the reaction added, or nil.
@@ -163,9 +192,29 @@ extension GroupSnapshot {
                                  at now: Date, calendar: Calendar) throws -> Comment {
         try requireMember(memberID)
         try requireVisibleItem(itemID, at: now, calendar: calendar)
-        let c = try Comments.make(id: id, text: text, itemID: itemID, authorID: memberID, at: now)
+        let c = try Comments.make(id: id, text: text, itemID: itemID, authorID: memberID,
+                                  existing: comments, at: now)
         comments.append(c)
         return c
+    }
+
+    /// The post author's one reply to a comment on their photo post (in this week's feed).
+    public mutating func reply(id: String, text: String, to commentID: String, by memberID: String,
+                               at now: Date, calendar: Calendar) throws -> Comment {
+        try requireMember(memberID)
+        let parent = comments[try commentIndex(commentID)]
+        try requireVisibleItem(parent.itemID, at: now, calendar: calendar)
+        let r = try Comments.reply(id: id, text: text, to: parent, by: memberID,
+                                   postAuthorID: postAuthor(of: parent.itemID), existing: comments, at: now)
+        comments.append(r)
+        return r
+    }
+
+    public mutating func editComment(_ id: String, text: String, by memberID: String, at now: Date) throws -> Comment {
+        try requireMember(memberID)
+        let i = try commentIndex(id)
+        comments[i] = try Comments.edit(comments[i], text: text, by: memberID, at: now)
+        return comments[i]
     }
 
     public mutating func deleteComment(_ id: String, by memberID: String, at now: Date) throws -> Comment {
@@ -250,13 +299,6 @@ extension GroupSnapshot {
                                        memberIDs: group.memberIDs, at: now)
         replace(c)
         return c
-    }
-
-    public mutating func setMissedClassPostsOptOut(_ optedOut: Bool, for memberID: String) throws -> Member {
-        try requireMember(memberID)
-        guard let i = members.firstIndex(where: { $0.id == memberID }) else { throw SocialError.notAMember(memberID) }
-        members[i].optedOutOfMissedPosts = optedOut
-        return members[i]
     }
 
     /// Replaces a member's profile pins (one per photo, newest first).

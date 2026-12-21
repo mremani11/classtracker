@@ -25,9 +25,6 @@ struct ProfileView: View {
                     if let circle = social.circleName {
                         Text(circle).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    if member?.optedOutOfMissedPosts == true {
-                        OptedOutBadge()
-                    }
                 }
                 .padding(.top, 8)
 

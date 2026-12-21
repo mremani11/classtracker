@@ -220,7 +220,7 @@ private struct TopPostsCard: View {
             }
             ForEach(Array(recap.topPosts.enumerated()), id: \.element.id) { index, post in
                 HStack(spacing: 14) {
-                    if case .photo(let photoID, let sessionID) = post.item.kind {
+                    if case .photo(let photoID, let sessionID, _) = post.item.kind {
                         Color.clear
                             .frame(width: 96, height: 128)
                             .overlay {

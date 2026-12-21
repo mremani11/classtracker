@@ -7,8 +7,8 @@ import ClassSync
 /// The circle's social state for every social screen (Feed, Agreement, Profile, cancellations).
 ///
 /// Screens read one `GroupSnapshot` (from `SyncService.observeGroup()`) and derive what they show
-/// through its helpers (`feed(at:calendar:)`, `settings(at:)`, `cancellationStatus(_:at:)`,
-/// `optedOutMemberIDs`). Every write goes through the `SyncService` protocol, never a concrete
+/// through its helpers (`feed(at:calendar:)`, `settings(at:)`, `cancellationStatus(_:at:)`).
+/// Every write goes through the `SyncService` protocol, never a concrete
 /// implementation, and comes back as the user-facing message of the rule it broke (or nil).
 ///
 /// Which service:
@@ -217,6 +217,14 @@ final class SocialModel {
         await run { _ = try await $0.comment(text, on: itemID) }
     }
 
+    func reply(_ text: String, to commentID: String) async -> String? {
+        await run { _ = try await $0.reply(text, to: commentID) }
+    }
+
+    func editComment(_ id: String, text: String) async -> String? {
+        await run { try await $0.editComment(id, text: text) }
+    }
+
     func deleteComment(_ id: String) async -> String? { await run { try await $0.deleteComment(id) } }
     func reportComment(_ id: String) async -> String? { await run { try await $0.reportComment(id) } }
 
@@ -238,20 +246,18 @@ final class SocialModel {
         await run { try await $0.voteOnCancellation(cancellationID, keep: keep) }
     }
 
-    func setMissedPostsOptOut(_ optedOut: Bool) async -> String? {
-        await run { try await $0.setMissedClassPostsOptOut(optedOut) }
-    }
-
     // MARK: - Photos
 
-    /// Posts a photo's ~60 KB share variant to the circle feed.
-    func publishPhoto(_ record: PhotoRecord) async -> String? {
+    /// Posts a photo's ~60 KB share variant to the circle feed, with an optional one-line caption.
+    func publishPhoto(_ record: PhotoRecord, caption: String? = nil) async -> String? {
         guard let sync, inGroup else { return SocialErrorText.notInCircle }
         guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
             return "The photo file is missing."
         }
         do {
-            let id = try await sync.publishPhoto(data, metadata: record.syncMetadata)
+            var metadata = record.syncMetadata
+            metadata.caption = caption
+            let id = try await sync.publishPhoto(data, metadata: metadata)
             // Fake ids are in-memory only; remember real ones (for profile pins).
             if !isFake { PhotoStore.shared.markShared(record.id, photoID: id) }
             if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }

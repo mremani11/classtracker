@@ -6,12 +6,13 @@ rules_version = '2';
 // Layout (docs/firebase.md has the full field list):
 //   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
 //   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
-//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, optedOutOfMissedPosts?, pinnedPhotos? }
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos? }
 //   groups/{groupId}/summaries/{uid_occurrenceId}
 //   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes
-//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's)
+//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?
 //   groups/{groupId}/reactions/{uid_sha256}    one per member, item and emoji
-//   groups/{groupId}/comments/{uid_uuid}       reports: { uid: time }
+//   groups/{groupId}/comments/{uid_itemId}     my one comment on an item; reports: { uid: time }
+//   groups/{groupId}/comments/{uid_re_parentId} the photographer's one reply to a comment
 //   groups/{groupId}/proposals/{uid_uuid}      acceptances: { uid: time }
 //   groups/{groupId}/cancellations/{uid_uuid}  challenge, votes: { uid: { keep, at } }
 //   groups/{groupId}/signatures/{uid}          { signedAt, effectiveFrom }: "in the bet", written once
@@ -91,14 +92,14 @@ service cloud.firestore {
           && validCode(incoming().joinCode)
           && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
 
-        // Rename yourself, opt out of missed-class posts or change your profile pins; nothing else.
+        // Rename yourself or change your profile pins; nothing else. (Older docs may still carry a
+        // retired `optedOutOfMissedPosts` field: the app ignores it and nobody can change it.)
         // Pins are a list of { photoId, classLabel, takenAt, pinnedAt }, newest first, at most 200
         // (rules can't loop over a list; the app checks each entry and the weekly pin cap).
         allow update: if uid == me()
           && isMember(groupId)
-          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'optedOutOfMissedPosts', 'pinnedPhotos'])
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos'])
           && validName(incoming().displayName)
-          && (!('optedOutOfMissedPosts' in incoming()) || incoming().optedOutOfMissedPosts is bool)
           && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200));
 
         // Leave. Nobody can remove someone else (yet).
@@ -141,12 +142,13 @@ service cloud.firestore {
 
         allow create: if isMember(groupId)
           && postId.matches(me() + '_.+')
-          && incoming().keys().hasOnly(['authorId', 'type', 'photoId', 'sessionId', 'createdAt', 'schemaVersion'])
+          && incoming().keys().hasOnly(['authorId', 'type', 'photoId', 'sessionId', 'caption', 'createdAt', 'schemaVersion'])
           && incoming().authorId == me()
           && incoming().type == 'photo'
           && incoming().photoId == postId
           && incoming().createdAt is timestamp
           && optionalString(incoming(), 'sessionId', 200)
+          && optionalString(incoming(), 'caption', 640)
           && existsAfter(/databases/$(database)/documents/groups/$(groupId)/photos/$(postId));
 
         allow update: if false;
@@ -169,23 +171,41 @@ service cloud.firestore {
       }
 
       // ---- Comments -------------------------------------------------------------------------
+      // One comment per person per post, and one reply from the photographer per comment, come
+      // from the doc ids: they are fixed, so writing a second one is an update, which is refused.
+      // Deleting leaves a tombstone, so the slot stays used.
       match /comments/{commentId} {
         allow read: if isMember(groupId);
 
         allow create: if isMember(groupId)
-          && commentId.matches(me() + '_.+')
-          && incoming().keys().hasOnly(['itemId', 'authorId', 'text', 'createdAt', 'reports', 'schemaVersion'])
+          && incoming().keys().hasOnly(['itemId', 'authorId', 'text', 'createdAt', 'reports', 'replyTo', 'schemaVersion'])
           && incoming().authorId == me()
           && incoming().itemId is string && incoming().itemId.size() <= 400
-          && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 640
+          && validCommentText(incoming().text)
           && incoming().createdAt is timestamp
-          && incoming().reports is map && incoming().reports.size() == 0;
+          && incoming().reports is map && incoming().reports.size() == 0
+          && (
+            // My one comment on an item.
+            (!('replyTo' in incoming()) && commentId == me() + '_' + incoming().itemId)
+            ||
+            // My one reply to someone else's live comment on my own photo post (a photo's id
+            // starts with its photographer's uid).
+            (incoming().replyTo is string
+              && commentId == me() + '_re_' + incoming().replyTo
+              && incoming().itemId.matches('photo:' + me() + '_.+')
+              && validReplyParent(groupId, incoming().replyTo, incoming().itemId)));
 
         allow update: if isMember(groupId) && !('deletedAt' in resource.data) && (
           // Delete (tombstone): the author only, once; nothing else changes.
           (resource.data.authorId == me()
             && incoming().diff(resource.data).affectedKeys().hasOnly(['deletedAt'])
             && incoming().deletedAt is timestamp)
+          ||
+          // Edit: the author changes the text (and when it was edited), nothing else.
+          (resource.data.authorId == me()
+            && incoming().diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+            && validCommentText(incoming().text)
+            && incoming().editedAt is timestamp)
           ||
           // Report: any member appends their own entry, once; nothing else changes.
           (incoming().diff(resource.data).affectedKeys().hasOnly(['reports'])
@@ -302,6 +322,19 @@ service cloud.firestore {
         && !(me() in before)
         && after.diff(before).affectedKeys().hasOnly([me()])
         && after.diff(before).addedKeys().hasOnly([me()]);
+    }
+
+    function validCommentText(t) {
+      return t is string && t.size() >= 1 && t.size() <= 640;
+    }
+
+    // A reply's parent: a live top-level comment by someone else, on the same item.
+    function validReplyParent(groupId, parentId, itemId) {
+      let parent = get(/databases/$(database)/documents/groups/$(groupId)/comments/$(parentId)).data;
+      return parent.itemId == itemId
+        && !('replyTo' in parent)
+        && !('deletedAt' in parent)
+        && parent.authorId != me();
     }
 
     function optionalString(d, key, limit) {

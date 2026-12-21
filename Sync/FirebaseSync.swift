@@ -131,10 +131,11 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
         guard data.count <= FirestoreLayout.maxPhotoBytes else { throw FirebaseSyncError.photoTooLarge(data.count) }
+        let caption = try Captions.validate(metadata.caption)
         let uid = try await FirebaseIdentity.uid()
         let id = FirestoreLayout.newPhotoDocID(memberID: uid)
         let post = FeedItem(id: FeedItem.photoID(id), memberID: uid, createdAt: metadata.takenAt,
-                            kind: .photo(photoID: id, sessionID: metadata.sessionID))
+                            kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: caption))
         startListening()
         var sharePost = true
         if await hub.firstSnapshot(timeout: 2) != nil {
@@ -172,7 +173,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         return jpeg
     }
 
-    /// Replaces my profile pins on my member doc (through the reducer, like the opt-out). The weekly
+    /// Replaces my profile pins on my member doc (through the reducer). The weekly
     /// pin cap is the phone's (`PinPolicy`); the doc keeps the newest `maxPinnedPhotos`.
     func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws {
         let r = try await run { s, me, _ in
@@ -202,13 +203,35 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     func comment(_ text: String, on itemID: String) async throws -> Comment {
         let calendar = self.calendar
+        guard FirestoreLayout.isValidDocID(itemID) else { throw SocialError.itemNotInFeed(itemID) }
         let r = try await run { s, me, now in
-            try s.comment(id: FirestoreLayout.newDocID(memberID: me), text: text, on: itemID, by: me,
-                          at: now, calendar: calendar)
+            try s.comment(id: FirestoreLayout.commentDocID(memberID: me, itemID: itemID), text: text, on: itemID,
+                          by: me, at: now, calendar: calendar)
         }
         collection(FirestoreLayout.comments).document(r.result.id)
             .setData(FirestoreLayout.commentFields(r.result), completion: Self.logFailure("comment"))
         return r.result
+    }
+
+    func reply(_ text: String, to commentID: String) async throws -> Comment {
+        let calendar = self.calendar
+        guard FirestoreLayout.isValidDocID(commentID) else { throw SocialError.commentNotFound(commentID) }
+        let r = try await run { s, me, now in
+            try s.reply(id: FirestoreLayout.replyDocID(memberID: me, parentID: commentID), text: text,
+                        to: commentID, by: me, at: now, calendar: calendar)
+        }
+        collection(FirestoreLayout.comments).document(r.result.id)
+            .setData(FirestoreLayout.commentFields(r.result), completion: Self.logFailure("reply"))
+        return r.result
+    }
+
+    func editComment(_ commentID: String, text: String) async throws {
+        let r = try await run { s, me, now in
+            (s.comments.first { $0.id == commentID }, try s.editComment(commentID, text: text, by: me, at: now))
+        }
+        guard let before = r.result.0 else { return }
+        update(collection(FirestoreLayout.comments).document(commentID),
+               FirestoreLayout.commentUpdate(from: before, to: r.result.1), what: "editComment")
     }
 
     func deleteComment(_ commentID: String) async throws {
@@ -292,15 +315,6 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         guard let before = r.result.0 else { return }
         update(collection(FirestoreLayout.cancellations).document(cancellationID),
                FirestoreLayout.cancellationUpdate(from: before, to: r.result.1), what: "vote")
-    }
-
-    func setMissedClassPostsOptOut(_ optedOut: Bool) async throws {
-        let r = try await run { s, me, _ in
-            (s.member(me)?.optedOutOfMissedPosts, try s.setMissedClassPostsOptOut(optedOut, for: me))
-        }
-        guard r.result.0 != r.result.1.optedOutOfMissedPosts else { return }
-        update(collection(FirestoreLayout.members).document(r.me),
-               FirestoreLayout.optOutUpdate(optedOut), what: "optOut")
     }
 
     // MARK: - Command plumbing

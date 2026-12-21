@@ -22,8 +22,19 @@ extension FirestoreLayout {
     static let cancellations = "cancellations"
     static let signatures = "signatures"
 
-    /// `{memberID}_{uuid}`: comments, proposals, cancellations. The rules check the `{uid}_` prefix.
+    /// `{memberID}_{uuid}`: proposals, cancellations. The rules check the `{uid}_` prefix.
     static func newDocID(memberID: String) -> String { "\(memberID)_\(UUID().uuidString)" }
+
+    /// `{memberID}_{itemID}`: my one comment on an item. Fixed per (member, item), so the rules can
+    /// enforce one comment per person per post (a create on an existing doc is an update, which
+    /// they refuse). Item ids are `photo:…`, `cancellation:…`, `agreement:…` or `season:…`, all
+    /// slash-free. Comments written before this layout have `{uid}_{uuid}` ids and still load.
+    static func commentDocID(memberID: String, itemID: String) -> String {
+        "\(memberID)_\(itemID.replacingOccurrences(of: "/", with: "_"))"
+    }
+
+    /// `{memberID}_re_{parentCommentID}`: my one reply to a comment.
+    static func replyDocID(memberID: String, parentID: String) -> String { "\(memberID)_re_\(parentID)" }
 
     /// The feed, reactions and comments listeners only read docs dated from here on: **last**
     /// week's Monday 00:00 (local) minus two days. Last week is kept so the weekly recap can rank
@@ -54,10 +65,11 @@ extension FirestoreLayout {
     /// The post's doc id is the photo's doc id, so it starts with the author's uid and the rules can
     /// check the photo is theirs. `createdAt` is when the photo was taken (as in `FakeSync`).
     static func postFields(_ item: FeedItem) -> [String: Any]? {
-        guard case .photo(let photoID, let sessionID) = item.kind else { return nil }
+        guard case .photo(let photoID, let sessionID, let caption) = item.kind else { return nil }
         var f: [String: Any] = ["authorId": item.memberID, "type": item.kind.typeName, "photoId": photoID,
                                 "createdAt": item.createdAt, "schemaVersion": schemaVersion]
         if let sessionID { f["sessionId"] = sessionID }
+        if let caption { f["caption"] = caption }
         return f
     }
 
@@ -68,7 +80,8 @@ extension FirestoreLayout {
         case "photo":
             guard let photoID = f["photoId"] as? String else { return nil }
             return FeedItem(id: FeedItem.photoID(photoID), memberID: author, createdAt: createdAt,
-                            kind: .photo(photoID: photoID, sessionID: f["sessionId"] as? String))
+                            kind: .photo(photoID: photoID, sessionID: f["sessionId"] as? String,
+                                         caption: f["caption"] as? String))
         default:
             // Written by a newer app: kept as `.unknown`, which screens skip.
             return FeedItem(id: "\(type):\(docID)", memberID: author, createdAt: createdAt, kind: .unknown(type: type))
@@ -102,13 +115,16 @@ extension FirestoreLayout {
     // MARK: - comments/{uid}_{uuid}
 
     /// `reports` is a map `{reporterUid: reportedAt}`: any member adds only their own key.
-    /// Deleting sets `deletedAt` (a tombstone), which only the author may do.
+    /// `replyTo` (a reply's parent comment id) is set once, at creation. Editing changes `text` and
+    /// `editedAt`; deleting sets `deletedAt` (a tombstone); only the author may do either.
     static func commentFields(_ c: Comment) -> [String: Any] {
         var f: [String: Any] = ["itemId": c.itemID, "authorId": c.authorID, "text": c.text,
                                 "createdAt": c.createdAt,
                                 "reports": Dictionary(c.reports.map { ($0.memberID, $0.reportedAt as Any) },
                                                       uniquingKeysWith: { a, _ in a }),
                                 "schemaVersion": schemaVersion]
+        if let r = c.replyToID { f["replyTo"] = r }
+        if let d = c.editedAt { f["editedAt"] = d }
         if let d = c.deletedAt { f["deletedAt"] = d }
         return f
     }
@@ -120,12 +136,17 @@ extension FirestoreLayout {
             .compactMap { uid, value in (value as? Date).map { CommentReport(memberID: uid, reportedAt: $0) } }
             .sorted { ($0.reportedAt, $0.memberID) < ($1.reportedAt, $1.memberID) }
         return Comment(id: id, itemID: item, authorID: author, text: text, createdAt: at,
+                       replyToID: f["replyTo"] as? String, editedAt: f["editedAt"] as? Date,
                        deletedAt: f["deletedAt"] as? Date, reports: reports)
     }
 
     /// The fields to update (dotted keys are field paths, for `updateData`). Empty: nothing to write.
     static func commentUpdate(from before: Comment, to after: Comment) -> [String: Any] {
         var u: [String: Any] = [:]
+        if after.text != before.text || after.editedAt != before.editedAt, let d = after.editedAt {
+            u["text"] = after.text
+            u["editedAt"] = d
+        }
         if after.deletedAt != before.deletedAt, let d = after.deletedAt { u["deletedAt"] = d }
         for r in after.reports where !before.isReported(by: r.memberID) {
             u["reports.\(r.memberID)"] = r.reportedAt
@@ -297,8 +318,6 @@ extension FirestoreLayout {
     }
 
     // MARK: - members/{uid}
-
-    static func optOutUpdate(_ optedOut: Bool) -> [String: Any] { ["optedOutOfMissedPosts": optedOut] }
 
     /// Most pins a member doc carries (the rules allow the same). At 3 new pins a week that is over a
     /// year of pins; the oldest drop off first.

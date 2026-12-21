@@ -32,9 +32,19 @@ public enum SocialError: Error, Sendable, Hashable {
     /// A reaction must be exactly one emoji.
     case invalidEmoji(String)
     case invalidComment(CommentValidationError)
+    /// A photo caption broke the comment text rules (10 words, no links).
+    case invalidCaption(CommentValidationError)
     case commentNotFound(String)
-    /// Only the author can delete a comment.
+    /// Only the author can edit or delete a comment.
     case notCommentAuthor
+    /// One comment per person per post: this member already commented (id of that comment).
+    case alreadyCommented(String)
+    /// Only the post's author replies to comments, and system posts take no replies.
+    case notPostAuthor
+    /// Replies go on someone else's top-level comment, not on a reply or your own comment.
+    case cannotReplyToThat
+    /// One reply per comment: the post's author already replied to this one.
+    case alreadyReplied(String)
     case commentDeleted
     case proposalNotFound(String)
     /// The proposal was already agreed, declined or superseded.
@@ -68,8 +78,15 @@ public enum SocialError: Error, Sendable, Hashable {
         case .itemNotInFeed: return "That post is gone: the feed clears every Monday."
         case .invalidEmoji: return "Pick one emoji."
         case .invalidComment(let e): return e.message
+        case .invalidCaption(let e):
+            if case .containsLink = e { return "No links in captions." }
+            return e.message
         case .commentNotFound: return "That comment is gone."
-        case .notCommentAuthor: return "Only the author can delete a comment."
+        case .notCommentAuthor: return "Only the author can change a comment."
+        case .alreadyCommented: return "One comment per post. You can still edit yours."
+        case .notPostAuthor: return "Only the person who posted can reply."
+        case .cannotReplyToThat: return "You can only reply to someone else's comment."
+        case .alreadyReplied: return "You already replied to that comment."
         case .commentDeleted: return "That comment was deleted."
         case .proposalNotFound: return "That proposal is gone."
         case .proposalClosed: return "That proposal is already settled."

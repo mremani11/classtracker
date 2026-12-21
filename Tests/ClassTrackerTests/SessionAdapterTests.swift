@@ -129,6 +129,77 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(s.scoringState(at: t(60)), .counted(attended: true))
     }
 
+    // MARK: In-class photos (docs/PRODUCT.md, "How a class counts")
+
+    private var utc: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }
+
+    private func photo(_ id: String, at minutes: Double, occurrence: String = "bio#r0#d3:20260113") -> PhotoRecord {
+        PhotoRecord(id: id, occurrenceID: occurrence, classID: "bio#r0#d3", className: "Bio 101", takenAt: t(minutes),
+                    archiveBytes: 1, shareBytes: 1)
+    }
+
+    private func adapt(_ records: [VisitRecord], photos: [PhotoRecord], now: Double = 600) -> [SessionSummary] {
+        SessionAdapter.summaries(records: records, schedule: schedule, memberID: "me", resolutions: [:],
+                                 countTestClasses: false, classPhotos: photos, now: t(now), calendar: utc)
+    }
+
+    func testInClassPhotoCountsAMissedClassAsAttended() {
+        // Location denied: the tracker watched, saw nothing and called it Missed.
+        let s = adapt([record(.missed, intervals: [])], photos: [photo("p1", at: 20)])[0]
+        XCTAssertEqual(s.photoID, "p1")
+        XCTAssertEqual(s.scoringState(at: t(600)), .counted(attended: true))
+        XCTAssertEqual(s.minutesPresent, 0, "a photo adds no hours")
+        XCTAssertFalse(s.hasVerifiedSeal)
+    }
+
+    func testLocationAndPhotoGetTheSeal() {
+        let s = adapt([record(.verified)], photos: [photo("p1", at: 20)])[0]
+        XCTAssertTrue(s.hasVerifiedSeal)
+        XCTAssertEqual(s.minutesPresent, 45)
+    }
+
+    func testOnlyPhotosInsideTheWindowCount() {
+        XCTAssertNil(adapt([record(.missed, intervals: [])], photos: [photo("early", at: -6)])[0].photoID)
+        XCTAssertNil(adapt([record(.missed, intervals: [])], photos: [photo("late", at: 56)])[0].photoID)
+        XCTAssertEqual(adapt([record(.missed, intervals: [])], photos: [photo("edge", at: -5)])[0].photoID, "edge")
+        XCTAssertEqual(adapt([record(.missed, intervals: [])], photos: [photo("end", at: 55)])[0].photoID, "end")
+        // Someone else's session (another occurrence) is untouched; the first in-window photo wins.
+        XCTAssertNil(adapt([record(.missed, intervals: [])], photos: [photo("x", at: 20, occurrence: "chem:20260113")])[0].photoID)
+        XCTAssertEqual(adapt([record(.missed, intervals: [])], photos: [photo("b", at: 30), photo("a", at: 10)])[0].photoID, "a")
+    }
+
+    func testAResolutionPhotoIsKept() {
+        let rec = record(.unverified, intervals: [])
+        let res = SessionResolution(note: nil, photoID: "resolved", updatedAt: t(0))
+        let s = SessionAdapter.summaries(records: [rec], schedule: schedule, memberID: "me",
+                                         resolutions: [rec.occurrenceID: res], countTestClasses: false,
+                                         classPhotos: [photo("p1", at: 20)], now: t(600), calendar: utc)[0]
+        XCTAssertEqual(s.photoID, "resolved")
+    }
+
+    func testPhotoWithNoTrackerRecordStillCountsOnceTheWindowIsOver() {
+        // Location was never set up: no visit record at all, just the photo.
+        XCTAssertTrue(adapt([], photos: [photo("p1", at: 20)], now: 40).isEmpty, "class still on")
+        XCTAssertTrue(adapt([], photos: [photo("p1", at: 20)], now: 55).isEmpty, "camera window still open")
+        let s = adapt([], photos: [photo("p1", at: 20)], now: 56)
+        XCTAssertEqual(s.count, 1)
+        XCTAssertEqual(s[0].id, "bio#r0#d3:20260113")
+        XCTAssertEqual(s[0].classID, "bio")
+        XCTAssertEqual(s[0].classLabel, "Bio 101")
+        XCTAssertEqual(s[0].status, .unverified)
+        XCTAssertEqual(s[0].minutesPresent, 0)
+        XCTAssertEqual(s[0].photoID, "p1")
+        XCTAssertEqual(s[0].scoringState(at: t(60)), .counted(attended: true))
+        // A watching record is the tracker's to finish: no duplicate.
+        XCTAssertEqual(adapt([record(.watching)], photos: [photo("p1", at: 20)], now: 56).count, 0)
+        // A photo out of its window makes nothing up.
+        XCTAssertTrue(adapt([], photos: [photo("p1", at: 120)], now: 600).isEmpty)
+    }
+
     func testResolutionStoreRoundTrip() {
         let suite = "test.resolutions.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

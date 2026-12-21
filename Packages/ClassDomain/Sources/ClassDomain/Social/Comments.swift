@@ -1,6 +1,10 @@
 import Foundation
 
-/// A comment on a feed item.
+/// A comment on a feed item, or the post author's reply to one.
+///
+/// **One per person per post:** each member gets one top-level comment on an item, ever (deleting
+/// it doesn't free the slot, which keeps "make every word count" honest; edit instead). The post's
+/// author may add **one reply to each comment** (`replyToID`), on photo posts only.
 ///
 /// Deleting keeps a tombstone (`deletedAt`) rather than removing the record, so phones that
 /// sync later converge on "deleted" instead of resurrecting it. Screens hide deleted comments.
@@ -12,22 +16,31 @@ public struct Comment: Codable, Sendable, Hashable, Identifiable {
     /// Validated, whitespace-normalised text (see `Comments.validate`).
     public var text: String
     public var createdAt: Date
+    /// Set when this is the post author's reply to the comment with this id.
+    public var replyToID: String?
+    /// Set when the author last edited the text.
+    public var editedAt: Date?
     /// Set when the author deleted it.
     public var deletedAt: Date?
     /// One entry per member who reported it (a member reports a comment at most once).
     public var reports: [CommentReport]
 
     public init(id: String, itemID: String, authorID: String, text: String, createdAt: Date,
+                replyToID: String? = nil, editedAt: Date? = nil,
                 deletedAt: Date? = nil, reports: [CommentReport] = []) {
         self.id = id
         self.itemID = itemID
         self.authorID = authorID
         self.text = text
         self.createdAt = createdAt
+        self.replyToID = replyToID
+        self.editedAt = editedAt
         self.deletedAt = deletedAt
         self.reports = reports
     }
 
+    public var isReply: Bool { replyToID != nil }
+    public var isEdited: Bool { editedAt != nil }
     public var isDeleted: Bool { deletedAt != nil }
     public var isReported: Bool { !reports.isEmpty }
     public func isReported(by memberID: String) -> Bool { reports.contains { $0.memberID == memberID } }
@@ -43,7 +56,8 @@ public struct CommentReport: Codable, Sendable, Hashable {
     }
 }
 
-/// Comment rules: at most 10 words (emoji don't count), no links, only the author deletes,
+/// Comment rules: at most 10 words (emoji don't count), no links; one comment per member per
+/// item; one reply from the post's author per comment; only the author edits or deletes;
 /// anyone in the group reports.
 public enum Comments {
     public static let maxWords = 10
@@ -83,11 +97,44 @@ public enum Comments {
         raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
-    /// A new comment, validated.
-    public static func make(id: String, text: String, itemID: String, authorID: String, at now: Date) throws -> Comment {
-        let valid: String
-        do { valid = try validate(text) } catch let e as CommentValidationError { throw SocialError.invalidComment(e) }
-        return Comment(id: id, itemID: itemID, authorID: authorID, text: valid, createdAt: now)
+    /// A new top-level comment, validated. `existing` is every comment known (tombstones included):
+    /// a member who already commented on the item, even if they deleted it since, is refused.
+    public static func make(id: String, text: String, itemID: String, authorID: String,
+                            existing: [Comment] = [], at now: Date) throws -> Comment {
+        if let mine = existing.first(where: { $0.itemID == itemID && $0.authorID == authorID && !$0.isReply }) {
+            throw SocialError.alreadyCommented(mine.id)
+        }
+        return Comment(id: id, itemID: itemID, authorID: authorID, text: try validated(text), createdAt: now)
+    }
+
+    /// The post author's reply to `parent`. `postAuthorID` is who posted the item (nil for items
+    /// nobody authored, i.e. system posts, which take no replies). Refused when the replier isn't
+    /// the post's author, the parent is a reply, deleted or the replier's own, or the replier
+    /// already replied to it (tombstones count, as for comments).
+    public static func reply(id: String, text: String, to parent: Comment, by memberID: String,
+                             postAuthorID: String?, existing: [Comment] = [], at now: Date) throws -> Comment {
+        guard let postAuthorID, postAuthorID == memberID else { throw SocialError.notPostAuthor }
+        guard !parent.isReply, parent.authorID != memberID else { throw SocialError.cannotReplyToThat }
+        guard !parent.isDeleted else { throw SocialError.commentDeleted }
+        if existing.contains(where: { $0.replyToID == parent.id && $0.authorID == memberID }) {
+            throw SocialError.alreadyReplied(parent.id)
+        }
+        return Comment(id: id, itemID: parent.itemID, authorID: memberID, text: try validated(text),
+                       createdAt: now, replyToID: parent.id)
+    }
+
+    /// Only the author edits a live comment (or reply). Same text rules as a new one.
+    public static func edit(_ comment: Comment, text: String, by memberID: String, at now: Date) throws -> Comment {
+        guard comment.authorID == memberID else { throw SocialError.notCommentAuthor }
+        guard !comment.isDeleted else { throw SocialError.commentDeleted }
+        var c = comment
+        c.text = try validated(text)
+        c.editedAt = now
+        return c
+    }
+
+    static func validated(_ text: String) throws -> String {
+        do { return try validate(text) } catch let e as CommentValidationError { throw SocialError.invalidComment(e) }
     }
 
     /// Only the author can delete; deleting twice is refused.
@@ -108,6 +155,24 @@ public enum Comments {
         var c = comment
         c.reports.append(CommentReport(memberID: memberID, reportedAt: now))
         return c
+    }
+}
+
+/// Photo captions: one line, optional, same rules as a comment (at most 10 words with emoji
+/// free, no links, `Comments.maxCharacters`).
+public enum Captions {
+    public static let maxWords = Comments.maxWords
+
+    /// The caption to store: nil when `raw` is nil or only whitespace (no caption), else the
+    /// normalised text. Throws `SocialError.invalidCaption`.
+    public static func validate(_ raw: String?) throws -> String? {
+        guard let raw, !Comments.normalise(raw).isEmpty else { return nil }
+        do { return try Comments.validate(raw) } catch let e as CommentValidationError { throw SocialError.invalidCaption(e) }
+    }
+
+    /// The error to show while typing, or nil when the caption is fine (empty is fine).
+    public static func check(_ raw: String) -> CommentValidationError? {
+        Comments.normalise(raw).isEmpty ? nil : Comments.check(raw)
     }
 }
 

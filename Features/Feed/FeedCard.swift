@@ -15,8 +15,15 @@ struct FeedCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             switch entry.item.kind {
-            case .photo(let photoID, let sessionID):
+            case .photo(let photoID, let sessionID, let caption):
                 photo(photoID: photoID, sessionID: sessionID)
+                if let caption, !caption.isEmpty {
+                    Text(caption)
+                        .font(.body.weight(.medium))
+                        .padding(.horizontal, 14)
+                        .padding(.top, 12)
+                        .accessibilityLabel("Caption: \(caption)")
+                }
             default:
                 header.padding([.horizontal, .top], 14)
                 content.padding(14)
@@ -62,10 +69,14 @@ struct FeedCard: View {
 
     private func photo(photoID: String, sessionID: String?) -> some View {
         let caption = social.photoCaption(memberID: entry.item.memberID, photoID: photoID, sessionID: sessionID)
+        let sealed = social.snapshot?.hasVerifiedSeal(entry.item) ?? false
         return Color.clear
             .aspectRatio(3.0 / 4.0, contentMode: .fit)
             .overlay { SharedPhotoView(photoID: photoID, label: caption) }
             .clipped()
+            .overlay(alignment: .bottomLeading) {
+                if sealed { VerifiedSeal().padding(12) }
+            }
             .overlay(alignment: .top) {
                 NavigationLink(value: SocialRoute.profile(entry.item.memberID)) {
                     HStack(spacing: 10) {
@@ -94,16 +105,7 @@ struct FeedCard: View {
 
     @ViewBuilder
     private var content: some View {
-        let who = social.name(entry.item.memberID)
         switch entry.item.kind {
-        case .missedClass(_, _, let classLabel):
-            EventBlock(symbol: "🪑", tint: .red,
-                       title: FeedCopy.missedTitle(name: who, classLabel: classLabel),
-                       subtitle: FeedCopy.missedQuip(itemID: entry.id))
-        case .lostStreak(_, _, let classLabel, let length):
-            EventBlock(symbol: "🧯", tint: .orange,
-                       title: FeedCopy.lostStreakTitle(name: who, classLabel: classLabel, length: length),
-                       subtitle: FeedCopy.streakQuip(itemID: entry.id))
         case .cancellation(let id):
             if let c = social.snapshot?.cancellation(id) {
                 CancellationCardContent(cancellation: c, now: now)
@@ -201,8 +203,6 @@ private struct KindTag: View {
 
     private var label: (text: String, color: Color)? {
         switch kind {
-        case .missedClass: return ("missed", .red)
-        case .lostStreak: return ("streak lost", .orange)
         case .cancellation: return ("cancelled?", .indigo)
         case .agreementChanged: return ("agreement", .teal)
         case .seasonChanged: return ("season", .indigo)
@@ -296,15 +296,22 @@ private struct CommentPreview: View {
 
     var body: some View {
         let social = SocialModel.shared
+        let composer = CommentComposer.state(itemID: entry.id, me: social.me?.id, comments: social.snapshot?.comments ?? [])
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(entry.comments.suffix(2)) { c in
-                (Text(social.name(c.authorID)).fontWeight(.semibold) + Text(" ") + Text(c.text))
+            ForEach(entry.threads.suffix(2)) { thread in
+                (Text(social.name(thread.comment.authorID)).fontWeight(.semibold) + Text(" ") + Text(thread.comment.text))
                     .font(.subheadline)
                     .lineLimit(2)
+                if let reply = thread.reply {
+                    (Text("↳ ") + Text(social.name(reply.authorID)).fontWeight(.semibold) + Text(" ") + Text(reply.text))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .padding(.leading, 16)
+                }
             }
-            Button { open(entry.comments.isEmpty) } label: {
-                Text(entry.comments.count > 2 ? "View all \(entry.comments.count) comments" :
-                        (entry.comments.isEmpty ? "Add a comment…" : "Reply…"))
+            Button { open(composer == .write) } label: {
+                Text(FeedCopy.commentPill(count: entry.comments.count, composer: composer))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

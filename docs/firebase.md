@@ -299,22 +299,26 @@ feed/{uid}_{uuid}                        photo posts only; doc id = the photo's 
   type: "photo"                          other feed items are derived on each phone (FeedItem docs)
   photoId: string                        = the doc id
   sessionId?: string
+  caption?: string                       one line, ≤ 10 words, no links (checked in the app)
   createdAt: timestamp                   when the photo was taken (decides its feed week)
   schemaVersion: 1
 
 reactions/{uid}_{sha256(itemId \n emoji)}  one doc per member, item and emoji, keyed by the member
-  itemId: string                         FeedItem.id ("photo:…", "missed:uid|occurrence", …)
+  itemId: string                         FeedItem.id ("photo:…", "cancellation:…", "agreement:…", "season:…")
   memberId: uid
   emoji: string
   createdAt: timestamp
   schemaVersion: 1
 
-comments/{uid}_{uuid}
+comments/{uid}_{itemId}                  my one comment on an item (one per person per post)
+comments/{uid}_re_{parentCommentId}      the photographer's one reply to a comment on their photo
   itemId: string
   authorId: uid
   text: string                           ≤ 10 words, ≤ 160 characters, no links (checked in the app)
+  replyTo?: string                       replies only: the parent comment's doc id
   createdAt: timestamp
-  deletedAt?: timestamp                  tombstone, set once by the author
+  editedAt?: timestamp                   set by the author with the new text
+  deletedAt?: timestamp                  tombstone, set once by the author (the slot stays used)
   reports: { <uid>: timestamp }          each reporter adds only their own entry, once
   schemaVersion: 1
 
@@ -345,10 +349,13 @@ cancellations/{uid}_{uuid}
   schemaVersion: 1
 
 members/{uid}
-  optedOutOfMissedPosts?: bool           missed-class auto-posts opt-out (shown on the leaderboard)
   pinnedPhotos?: [ { photoId, classLabel, takenAt, pinnedAt } ]   profile pins, newest first, ≤ 200;
                                          written whole by the member (photoId: a photos/{id} doc)
 ```
+
+Comments written before 21 Dec 2026 have `{uid}_{uuid}` ids and still load. Member docs may still
+carry a retired `optedOutOfMissedPosts` field (missed classes are no longer posted): the app ignores
+it, and the rules no longer let anyone change it.
 
 Reads (`observeGroup`): nine listeners feeding one assembler, attached once per circle.
 
@@ -374,15 +381,20 @@ Enforced:
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name, missed-posts opt-out and profile pins), summaries and photos (doc id starts
+- You write only your own member doc (name and profile pins), summaries and photos (doc id starts
   with your uid, `memberId` is you). Summary fields are type- and range-checked; photos are capped at
   150 000 bytes.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
   feed posts and reactions. A feed post must point at your own photo, written in the same batch.
 - **Reactions are keyed by member:** you can only add, change or remove docs `{your uid}_…`.
-- **Comments:** only the author can delete (a tombstone, once); nobody can edit the text; nobody can
-  hard-delete. A report is an append: any member adds only `reports.<their uid>`, once.
+- **Comments:** one per person per item, and one reply per comment: the doc ids are fixed
+  (`{uid}_{itemId}`, `{uid}_re_{parentId}`), so a second write is an update and is refused. A reply
+  must be on your own photo post (its item id starts with `photo:{your uid}_`) and point at someone
+  else's live, top-level comment on the same item (one extra lookup). Only the author edits (text and
+  `editedAt` only) or deletes (a tombstone, once, after which nothing changes); nobody can hard-delete.
+  A report is an append: any member adds only `reports.<their uid>`, once.
+- **Photo captions:** an optional string on your own feed post, length-capped.
 - **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
   proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
   or superseded. Agreement text and season are shape-checked.
@@ -407,7 +419,9 @@ modified app could break them):
   next Monday, or that there was an Agreement to sign.
 - **Item existence.** Rules don't check that a reaction's or comment's `itemId` is a real feed item
   (most items are derived on the phone and have no doc).
-- **Text and emoji rules** (comments: 10 words, no links; reactions: one emoji): only length
+- **Reply targets on old comments.** A comment written before the fixed ids existed (`{uid}_{uuid}`)
+  doesn't stop its author from adding a second one under the new id; the app still refuses it.
+- **Text and emoji rules** (comments and captions: 10 words, no links; reactions: one emoji): only length
   caps, set 4× the app's limits because rules may count UTF-8 bytes where the app counts characters.
 - **Vote eligibility beyond the poster.** Ex-members' votes and acceptances stay in the docs; the app
   ignores them (the domain counts current members only).
@@ -425,4 +439,5 @@ modified app could break them):
   entry or enforce 3 new pins a week (the app does both).
 - **Brute-forcing a code** by `get` is possible in principle (887 million codes, each try a billed read);
   the quota makes it impractical, not impossible.
-- **Rule lookups** are capped at 10 per request (20 per batch); each write here uses at most 3.
+- **Rule lookups** are capped at 10 per request (20 per batch); each write here uses at most 3
+  (a reply: membership plus its parent comment).

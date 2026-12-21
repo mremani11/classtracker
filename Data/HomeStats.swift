@@ -12,8 +12,6 @@ struct HomeStats {
         var hours: Double
         var pending: Int
         var isMe: Bool
-        /// Opted out of missed-class auto-posts: the leaderboard shows a badge for it.
-        var optedOutOfMissedPosts: Bool = false
         /// Signed the Agreement and in the bet now: the board marks it.
         var inTheBet: Bool = false
     }
@@ -85,7 +83,6 @@ struct HomeStats {
                         inTheBet: Set<String> = [], classesLeft: Int? = nil,
                         now: Date, calendar: Calendar, recentLimit: Int = 20) -> HomeStats {
         let names = Dictionary(members.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
-        let optedOut = Set(members.filter(\.optedOutOfMissedPosts).map(\.id))
         let ids = members.map(\.id)
         let weekInterval = Scoring.weekInterval(containing: now, calendar: calendar)
         let mine = summaries.filter { $0.memberID == me.id }
@@ -115,8 +112,7 @@ struct HomeStats {
             entries.map { e in
                 Row(memberID: e.memberID, name: names[e.memberID] ?? e.memberID, rank: e.rank,
                     percent: e.score.attendancePercent, hours: e.score.hours, pending: e.score.pendingCount,
-                    isMe: e.memberID == me.id, optedOutOfMissedPosts: optedOut.contains(e.memberID),
-                    inTheBet: inTheBet.contains(e.memberID))
+                    isMe: e.memberID == me.id, inTheBet: inTheBet.contains(e.memberID))
             }
         }
 

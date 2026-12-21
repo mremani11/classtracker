@@ -46,15 +46,19 @@ final class CheckInGateTests: XCTestCase {
         XCTAssertEqual(gate(rec, at: date(13, 10, 56)), .refused(.noClassNow), "after the 5-minute grace")
     }
 
-    func testArrivalNotLoggedYet() {
-        XCTAssertEqual(gate(nil, at: date(13, 10, 10)), .refused(.arrivalNotLogged))
-        XCTAssertEqual(gate(record(arrival: nil, lastInside: nil), at: date(13, 10, 10)), .refused(.arrivalNotLogged))
+    func testCameraOpensWithoutLocation() {
+        // Location off, denied, or no arrival seen: the camera still opens; the photo counts the class.
+        XCTAssertEqual(gate(nil, at: date(13, 10, 10)), .open(occurrence, location: .arrivalNotLogged))
+        XCTAssertEqual(gate(record(arrival: nil, lastInside: nil), at: date(13, 10, 10)),
+                       .open(occurrence, location: .arrivalNotLogged))
+        XCTAssertEqual(gate(nil, at: date(13, 9, 55)).occurrence, occurrence, "5 minutes before start")
     }
 
-    func testOpenInsideDuringClass() {
+    func testLocationConfirmsInsideDuringClass() {
         let rec = record(arrival: date(13, 10, 2), lastInside: date(13, 10, 8))
-        XCTAssertEqual(gate(rec, at: date(13, 10, 10)), .open(occurrence))
+        XCTAssertEqual(gate(rec, at: date(13, 10, 10)), .open(occurrence, location: .confirmed))
         XCTAssertEqual(gate(rec, at: date(13, 10, 10)).occurrence?.meeting.className, "Bio 101")
+        XCTAssertTrue(gate(rec, at: date(13, 10, 10)).location?.isConfirmed ?? false)
     }
 
     func testCameraWindowIsFiveMinutesEachSide() {
@@ -64,44 +68,49 @@ final class CheckInGateTests: XCTestCase {
         let late = record(arrival: date(13, 10, 0), lastInside: date(13, 10, 50))
         XCTAssertTrue(gate(late, at: date(13, 10, 55)).isOpen, "exactly 5 minutes after end")
         XCTAssertEqual(gate(late, at: date(13, 10, 56)), .refused(.noClassNow), "6 minutes after end")
+        XCTAssertEqual(gate(nil, at: date(13, 10, 56)), .refused(.noClassNow), "no location doesn't stretch the window")
     }
 
-    func testImHereTapOpensCameraWithoutArrival() {
+    func testImHereTapAloneIsNotLocation() {
         var rec = record(arrival: nil, lastInside: nil)
         rec.checkInTappedAt = date(13, 10, 10)
-        XCTAssertEqual(gate(rec, at: date(13, 10, 11)), .open(occurrence))
+        XCTAssertEqual(gate(rec, at: date(13, 10, 11)), .open(occurrence, location: .arrivalNotLogged))
         XCTAssertEqual(gate(rec, at: date(13, 11, 0)), .refused(.noClassNow), "still limited to the class window")
     }
 
-    func testStaleLastReading() {
+    func testStaleLastReadingStillOpens() {
         let rec = record(arrival: date(13, 10, 0), lastInside: date(13, 10, 5))
-        XCTAssertTrue(gate(rec, at: date(13, 10, 15)).isOpen, "exactly 10 minutes is still fresh")
-        XCTAssertEqual(gate(rec, at: date(13, 10, 16)), .refused(.staleLocation))
+        XCTAssertEqual(gate(rec, at: date(13, 10, 15)).location, .confirmed, "exactly 10 minutes is still fresh")
+        XCTAssertEqual(gate(rec, at: date(13, 10, 16)), .open(occurrence, location: .staleLocation))
     }
 
-    func testLeftClass() {
+    func testLeftClassStillOpens() {
         let rec = record(arrival: date(13, 10, 0), lastInside: date(13, 10, 20), leftAt: date(13, 10, 20))
-        XCTAssertEqual(gate(rec, at: date(13, 10, 25)), .refused(.leftClass))
+        XCTAssertEqual(gate(rec, at: date(13, 10, 25)), .open(occurrence, location: .leftClass))
     }
 
     func testPendingOutsideReading() {
         let rec = record(arrival: date(13, 10, 0), lastInside: date(13, 10, 8), outsideSince: date(13, 10, 9))
-        XCTAssertEqual(gate(rec, at: date(13, 10, 10)), .refused(.notInside))
+        XCTAssertEqual(gate(rec, at: date(13, 10, 10)), .open(occurrence, location: .notInside))
     }
 
     func testSpecificOccurrence() {
         let rec = record(arrival: date(13, 10, 2), lastInside: date(13, 10, 8))
         XCTAssertTrue(gate(rec, at: date(13, 10, 10), id: occurrence.id).isOpen)
+        XCTAssertTrue(gate(nil, at: date(13, 10, 10), id: occurrence.id).isOpen, "no location needed")
         XCTAssertEqual(gate(rec, at: date(13, 10, 10), id: "chem:20260113"), .refused(.notThisClass))
         XCTAssertEqual(gate(rec, at: date(13, 12), id: occurrence.id), .refused(.notThisClass), "asked for it after it ended")
     }
 
-    func testEveryRefusalExplainsItself() {
+    func testEveryStateExplainsItself() {
         for refusal in CheckInGate.Refusal.allCases {
             XCTAssertFalse(refusal.message.isEmpty)
             XCTAssertFalse(refusal.detail.isEmpty)
         }
+        for check in CheckInGate.LocationCheck.allCases { XCTAssertFalse(check.message.isEmpty) }
+        XCTAssertEqual(CheckInGate.Refusal.allCases, [.noClassNow, .notThisClass], "location never refuses")
         XCTAssertEqual(CheckInGate.Refusal.noClassNow.message, "No class right now")
-        XCTAssertEqual(CheckInGate.Refusal.arrivalNotLogged.message, "Arrival not logged yet")
+        XCTAssertEqual(CheckInGate.opensBefore, 5 * 60)
+        XCTAssertEqual(CheckInGate.closesAfter, 5 * 60)
     }
 }

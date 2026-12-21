@@ -30,7 +30,6 @@ final class ProfilePinsTests: XCTestCase {
         let json = #"{"id":"a","displayName":"A"}"#.data(using: .utf8)!
         let m = try JSONDecoder().decode(Member.self, from: json)
         XCTAssertEqual(m.pinnedPhotos, [])
-        XCTAssertFalse(m.optedOutOfMissedPosts)
         var withPins = m
         withPins.pinnedPhotos = [pin("p", at(2026, 12, 16, 9))]
         XCTAssertEqual(try JSONDecoder().decode(Member.self, from: JSONEncoder().encode(withPins)), withPins)

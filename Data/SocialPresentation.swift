@@ -44,6 +44,61 @@ struct CommentDraft: Equatable {
         guard let error, error != .empty else { return nil }
         return error.message
     }
+
+    /// Counter colour: calm, then a warning at 9 words, then red at 10 and over.
+    var counterLevel: CounterLevel { CounterLevel(words: wordCount, limit: limit) }
+}
+
+enum CounterLevel: Equatable {
+    case normal, warning, limit
+
+    init(words: Int, limit: Int) {
+        self = words >= limit ? .limit : (words == limit - 1 ? .warning : .normal)
+    }
+}
+
+/// The photo caption field: one line, optional, same counting and rules as a comment.
+struct CaptionDraft: Equatable {
+    var text: String = ""
+
+    var wordCount: Int { Comments.wordCount(text) }
+    var limit: Int { Captions.maxWords }
+    var error: CommentValidationError? { Captions.check(text) }
+    /// An empty caption is fine (posts without one).
+    var isValid: Bool { error == nil }
+    var counterText: String { "\(wordCount)/\(limit)" }
+    var counterLevel: CounterLevel { CounterLevel(words: wordCount, limit: limit) }
+    /// What to send: nil for no caption.
+    var caption: String? { (try? Captions.validate(text)) ?? nil }
+
+    var inlineMessage: String? {
+        guard let error else { return nil }
+        if case .containsLink = error { return "No links in captions." }
+        return error.message
+    }
+}
+
+/// What the comment sheet's composer offers me on one post: one comment per person per post.
+enum CommentComposer: Equatable {
+    /// I haven't commented: the text field.
+    case write
+    /// "You've commented · edit or delete".
+    case commented(Comment)
+    /// I deleted my one comment: nothing more to write here.
+    case deleted
+
+    static func state(itemID: String, me: String?, comments: [Comment]) -> CommentComposer {
+        guard let me,
+              let mine = comments.first(where: { $0.itemID == itemID && $0.authorID == me && !$0.isReply })
+        else { return .write }
+        return mine.isDeleted ? .deleted : .commented(mine)
+    }
+
+    /// May I reply to this thread? Only on my own photo post, once, to someone else's comment.
+    static func canReply(to thread: CommentThread, me: String?, postAuthorID: String?) -> Bool {
+        guard let me, postAuthorID == me, thread.comment.authorID != me else { return false }
+        return thread.reply == nil
+    }
 }
 
 // MARK: - Reactions
@@ -110,31 +165,14 @@ enum StableHash {
 
 /// The cheeky lines. Picked by item id, so every phone shows the same line for the same post.
 enum FeedCopy {
-    static let missedQuips = [
-        "The seat stayed warm. Nobody was in it.",
-        "Attendance is a suggestion, apparently.",
-        "The prof noticed. Probably.",
-        "Bold strategy. Let's see if it pays off.",
-        "The coffee fund thanks you for your service.",
-        "Somewhere a lecture happened without them.",
-        "Bed 1, class 0.",
-    ]
-
-    static let streakQuips = [
-        "Pour one out. 🕯️",
-        "From hero to zero.",
-        "Back to day one.",
-        "It was a good run.",
-        "The flame is out. Relight it.",
-    ]
-
-    static func missedTitle(name: String, classLabel: String) -> String { "\(name) skipped \(classLabel)" }
-    static func missedQuip(itemID: String) -> String { StableHash.pick(missedQuips, for: itemID) }
-
-    static func lostStreakTitle(name: String, classLabel: String, length: Int) -> String {
-        "\(name)'s \(length)-class streak in \(classLabel) is over"
+    /// The line under a post's comment preview.
+    static func commentPill(count: Int, composer: CommentComposer) -> String {
+        if count > 2 { return "View all \(count) comments" }
+        switch composer {
+        case .write: return count == 0 ? "Add a comment…" : "Add yours…"
+        case .commented, .deleted: return count == 0 ? "Comments" : "View comments"
+        }
     }
-    static func streakQuip(itemID: String) -> String { StableHash.pick(streakQuips, for: itemID) }
 
     /// "Mon 14 – Sun 20 Dec" style header for the feed week.
     static func weekTitle(_ week: DateInterval) -> String {
@@ -294,20 +332,18 @@ enum AgreementCopy {
 // MARK: - Home overlay
 
 /// What the circle's social state changes on Home: standing cancellations (excluded from
-/// scoring), opt-out flags (badge on the leaderboard) and the group season.
+/// scoring) and the group season.
 struct HomeSocialOverlay {
     /// Changes to any of these re-run Home.
     struct Key: Hashable {
         var groupID: String
         var cancellations: [Cancellation]
-        var optedOut: Set<String>
         var proposals: [SettingProposal]
         var signatures: [AgreementSignature]
 
         init(_ snap: GroupSnapshot) {
             groupID = snap.group.id
             cancellations = snap.cancellations
-            optedOut = snap.optedOutMemberIDs
             proposals = snap.proposals
             signatures = snap.signatures
         }
@@ -316,7 +352,6 @@ struct HomeSocialOverlay {
     var groupID: String
     var memberIDs: [String]
     var cancellations: [Cancellation]
-    var optedOut: Set<String>
     /// The group season in force at the time the overlay was made (nil = none).
     var season: Season?
     /// Who is in the bet now (the board marks them).
@@ -326,17 +361,8 @@ struct HomeSocialOverlay {
         groupID = snapshot.group.id
         memberIDs = snapshot.group.memberIDs
         cancellations = snapshot.cancellations
-        optedOut = snapshot.optedOutMemberIDs
         season = snapshot.settings(at: now).season
         inTheBet = Set(snapshot.inTheBet(at: now))
-    }
-
-    func members(_ members: [Member]) -> [Member] {
-        members.map { m in
-            var out = m
-            out.optedOutOfMissedPosts = optedOut.contains(m.id)
-            return out
-        }
     }
 
     func summaries(_ summaries: [SessionSummary]) -> [SessionSummary] {
