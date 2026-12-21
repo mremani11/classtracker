@@ -267,7 +267,11 @@ struct ProposalPresentation: Equatable {
     var proposerName: String
     var acceptedNames: [String]
     var waitingNames: [String]
+    /// Whose acceptance it needs (everyone in the bet, or every member).
+    var voterIDs: [String]
     var iAccepted: Bool
+    /// I'm a member but not a voter: I must sign the Agreement to have a say.
+    var mustSignToVote: Bool
     var canAccept: Bool
     var canDecline: Bool
     /// "Decline", or "Withdraw" for my own proposal.
@@ -275,16 +279,21 @@ struct ProposalPresentation: Equatable {
     /// When it would take effect if the last acceptance came now (week lock).
     var effectiveIfAgreedNow: Date
 
-    init(_ p: SettingProposal, memberIDs: [String], names: [String: String], me: String?,
+    /// - Parameter voters: whose acceptance it needs (`GroupSnapshot.voters(for:)`); nil = every member.
+    init(_ p: SettingProposal, memberIDs: [String], voters: [String]? = nil, names: [String: String], me: String?,
          now: Date, calendar: Calendar) {
+        let voters = (voters ?? memberIDs).filter(memberIDs.contains)
+        voterIDs = voters
         proposerName = names[p.proposerID] ?? p.proposerID
-        acceptedNames = p.acceptedBy.filter { memberIDs.contains($0) }.map { names[$0] ?? $0 }
-        waitingNames = p.waitingOn(memberIDs: memberIDs).map { names[$0] ?? $0 }
+        acceptedNames = p.acceptedBy.filter { voters.contains($0) }.map { names[$0] ?? $0 }
+        waitingNames = p.waitingOn(memberIDs: voters).map { names[$0] ?? $0 }
         let accepted = me.map { p.acceptedBy.contains($0) } ?? false
-        iAccepted = accepted
         let isMember = me.map { memberIDs.contains($0) } ?? false
-        canAccept = p.isOpen && isMember && !accepted
-        canDecline = p.isOpen && isMember
+        let isVoter = me.map { voters.contains($0) } ?? false
+        iAccepted = accepted && isVoter
+        mustSignToVote = p.isOpen && isMember && !isVoter
+        canAccept = p.isOpen && isVoter && !accepted
+        canDecline = p.isOpen && (isVoter || (isMember && p.proposerID == me))
         declineLabel = p.proposerID == me ? "Withdraw" : "Decline"
         effectiveIfAgreedNow = Proposals.effectiveDate(agreedAt: now, calendar: calendar)
     }
@@ -298,6 +307,18 @@ enum AgreementCopy {
     /// The week-lock note shown next to every proposal.
     static func lockNote(now: Date, calendar: Calendar) -> String {
         "This week's rules are locked. A change everyone accepts now takes effect \(day(Proposals.effectiveDate(agreedAt: now, calendar: calendar)))."
+    }
+
+    /// "Locked until Mon 28 Dec": the week lock, short.
+    static func lockedUntil(now: Date, calendar: Calendar) -> String {
+        "Locked until \(Proposals.effectiveDate(agreedAt: now, calendar: calendar).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
+    }
+
+    /// My place in the bet, in one line (nil when I'm not a member).
+    static func myBetStatus(signature: AgreementSignature?, now: Date) -> String {
+        guard let signature else { return "You're not in the bet. You still show on the board." }
+        if signature.effectiveFrom <= now { return "You're in the bet." }
+        return "You're in from \(day(signature.effectiveFrom))."
     }
 
     static func seasonText(_ season: Season?) -> String {
@@ -318,11 +339,13 @@ struct HomeSocialOverlay {
         var groupID: String
         var cancellations: [Cancellation]
         var proposals: [SettingProposal]
+        var signatures: [AgreementSignature]
 
         init(_ snap: GroupSnapshot) {
             groupID = snap.group.id
             cancellations = snap.cancellations
             proposals = snap.proposals
+            signatures = snap.signatures
         }
     }
 
@@ -331,12 +354,15 @@ struct HomeSocialOverlay {
     var cancellations: [Cancellation]
     /// The group season in force at the time the overlay was made (nil = none).
     var season: Season?
+    /// Who is in the bet now (the board marks them).
+    var inTheBet: Set<String>
 
     init(snapshot: GroupSnapshot, at now: Date) {
         groupID = snapshot.group.id
         memberIDs = snapshot.group.memberIDs
         cancellations = snapshot.cancellations
         season = snapshot.settings(at: now).season
+        inTheBet = Set(snapshot.inTheBet(at: now))
     }
 
     func summaries(_ summaries: [SessionSummary]) -> [SessionSummary] {
@@ -389,4 +415,181 @@ struct AgreementDraft: Equatable {
     }
 
     var canPropose: Bool { error == nil && !isUnchanged }
+}
+
+// MARK: - Gap framing
+
+/// "1 class behind Jo · 3 left this week · ends Sun 11:59 pm": the gap, not the rank.
+enum GapCopy {
+    /// The headline for my place on the weekly board.
+    ///
+    /// - Parameters:
+    ///   - rank: my weekly rank (nil: not on the board).
+    ///   - aboveName: the person directly above me (nil at rank 1).
+    ///   - classesBehind: `Motivation.classesBehind` (nil with someone above: out of reach on %).
+    ///   - minutesBehind: when level on % with the person above, the hours tiebreak in minutes.
+    ///   - countedThisWeek: my counted classes this week.
+    static func headline(rank: Int?, aboveName: String?, classesBehind: Int?, minutesBehind: Int?,
+                         countedThisWeek: Int) -> String {
+        guard let rank else { return "Not in a Crew yet." }
+        if rank == 1 || aboveName == nil {
+            return countedThisWeek == 0 ? "Nobody has a class counted yet." : "You're on top. Stay there."
+        }
+        let who = aboveName ?? "the person above"
+        switch classesBehind {
+        case .none: return "\(who) hasn't missed a class yet"
+        case .some(0):
+            if let minutesBehind, minutesBehind > 0 { return "Level with \(who) on % · \(minutesBehind) min behind" }
+            return "Level with \(who)"
+        case .some(1): return "1 class behind \(who)"
+        case .some(let n): return "\(n) classes behind \(who)"
+        }
+    }
+
+    /// The full line: headline · classes left · when the week ends.
+    static func line(headline: String, classesLeft: Int?, weekEnd: Date, timeZone: TimeZone = .current) -> String {
+        var parts = [headline]
+        if let left = classesLeft {
+            parts.append(left == 0 ? "no classes left this week" : (left == 1 ? "1 left this week" : "\(left) left this week"))
+        }
+        parts.append("ends \(endText(weekEnd, timeZone: timeZone))")
+        return parts.joined(separator: " · ")
+    }
+
+    /// "Sun 11:59 pm": the last minute of the week.
+    static func endText(_ weekEnd: Date, timeZone: TimeZone = .current) -> String {
+        let last = weekEnd.addingTimeInterval(-60)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        f.dateFormat = "EEE h:mm a"
+        f.amSymbol = "am"
+        f.pmSymbol = "pm"
+        return f.string(from: last)
+    }
+}
+
+// MARK: - Badges
+
+enum BadgeCopy {
+    static func title(_ kind: BadgeKind) -> String {
+        switch kind {
+        case .tenStreak: return "10 in a row"
+        case .perfectWeek: return "Perfect week"
+        case .fullTerm: return "Full term"
+        case .comeback: return "Comeback"
+        case .gettingBetter: return "Getting Better"
+        case .eightAMWarrior: return "8 a.m. Warrior"
+        case .sleepInSpecialist: return "Sleep-in Specialist"
+        }
+    }
+
+    static func symbol(_ kind: BadgeKind) -> String {
+        switch kind {
+        case .tenStreak: return "flame.circle.fill"
+        case .perfectWeek: return "star.circle.fill"
+        case .fullTerm: return "graduationcap.circle.fill"
+        case .comeback: return "arrow.uturn.up.circle.fill"
+        case .gettingBetter: return "chart.line.uptrend.xyaxis.circle.fill"
+        case .eightAMWarrior: return "sunrise.circle.fill"
+        case .sleepInSpecialist: return "bed.double.circle.fill"
+        }
+    }
+
+    /// What the badge is for, in one line.
+    static func blurb(_ kind: BadgeKind) -> String {
+        switch kind {
+        case .tenStreak: return "10 classes in a row"
+        case .perfectWeek: return "Every class of the week"
+        case .fullTerm: return "Every class of the term"
+        case .comeback: return "A perfect week right after a rough one"
+        case .gettingBetter: return "Biggest jump in the Crew"
+        case .eightAMWarrior: return "Every early class for a month"
+        case .sleepInSpecialist: return "Snoozed through three 8 a.m.s 😴"
+        }
+    }
+
+    /// "Calculus II" for per-class badges, the week or month otherwise.
+    static func subtitle(_ badge: ClassDomain.Badge) -> String {
+        if badge.kind.isPerClass { return badge.classLabel }
+        if badge.kind == .eightAMWarrior {
+            return badge.periodStart.formatted(.dateTime.month(.wide))
+        }
+        return "Week of \(badge.periodStart.formatted(.dateTime.day().month(.abbreviated)))"
+    }
+}
+
+// MARK: - Recaps
+
+/// When the weekly recap takes over the screen: on the first open after the week closed, once,
+/// and only when somebody had a class counted.
+enum RecapGate {
+    static func shouldShowTakeover(lastWeekStart: Date, seenWeekStart: Date?, hasActivity: Bool) -> Bool {
+        guard hasActivity else { return false }
+        guard let seen = seenWeekStart else { return true }
+        return seen < lastWeekStart
+    }
+}
+
+enum RecapCopy {
+    static func names(_ ids: [String], _ names: [String: String]) -> String {
+        let list = ids.map { names[$0] ?? "Someone" }
+        switch list.count {
+        case 0: return "Nobody"
+        case 1: return list[0]
+        case 2: return "\(list[0]) and \(list[1])"
+        default: return list.dropLast().joined(separator: ", ") + " and " + list.last!
+        }
+    }
+
+    static func title(_ recap: Recap) -> String {
+        switch recap.period {
+        case .week:
+            let last = recap.interval.end.addingTimeInterval(-1)
+            return "Week of \(recap.interval.start.formatted(.dateTime.day().month(.abbreviated))) – \(last.formatted(.dateTime.day().month(.abbreviated)))"
+        case .month:
+            return recap.interval.start.formatted(.dateTime.month(.wide).year())
+        case .season:
+            return recap.seasonName ?? "Season"
+        }
+    }
+
+    /// "Jo wins the week" / "Jo and Sam share the crown" / "Nobody wins this one".
+    static func crownLine(_ recap: Recap, names: [String: String]) -> String {
+        let what: String
+        switch recap.period {
+        case .week: what = "the week"
+        case .month: what = "the month"
+        case .season: what = recap.isFinal ? "the season" : "the season so far"
+        }
+        switch recap.winners.count {
+        case 0: return "Nobody takes \(what)"
+        case 1: return "\(self.names(recap.winners, names)) takes \(what)"
+        default: return "\(self.names(recap.winners, names)) share \(what)"
+        }
+    }
+
+    /// The cheeky line under the crown. Picked by the period, so every phone shows the same one.
+    static func quip(_ recap: Recap) -> String {
+        let lines = [
+            "Showing up is a personality now.",
+            "Attendance: the only flex that counts.",
+            "The front row remembers.",
+            "Alarm clocks fear this one.",
+            "Somebody tell the prof.",
+        ]
+        return StableHash.pick(lines, for: "\(recap.period.rawValue)|\(Int(recap.interval.start.timeIntervalSince1970))")
+    }
+
+    /// "☕ Sam's on the hook" for the stake band.
+    static func hookLine(_ stake: Recap.Stake, names: [String: String]) -> String? {
+        guard !stake.onTheHook.isEmpty else { return nil }
+        let who = self.names(stake.onTheHook, names)
+        return stake.onTheHook.count == 1 ? "\(who) is on the hook" : "\(who) are on the hook"
+    }
+
+    static func percent(_ value: Double?) -> String {
+        guard let value else { return "–" }
+        return "\(Int(value.rounded()))%"
+    }
 }

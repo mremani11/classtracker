@@ -270,6 +270,15 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                FirestoreLayout.proposalUpdate(from: before, to: r.result.1, at: r.now), what: "accept")
     }
 
+    /// Writes `signatures/{my uid}` once (the reducer makes signing twice a no-op).
+    func signAgreement() async throws {
+        let calendar = self.calendar
+        let r = try await run { s, me, now in try s.signAgreement(by: me, at: now, calendar: calendar) }
+        guard let signature = r.result else { return }
+        collection(FirestoreLayout.signatures).document(r.me)
+            .setData(FirestoreLayout.signatureFields(signature), completion: Self.logFailure("sign"))
+    }
+
     func declineProposal(_ proposalID: String) async throws {
         let r = try await run { s, me, now in
             (s.proposal(proposalID), try s.declineProposal(proposalID, by: me, at: now))
@@ -327,11 +336,17 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private func propose(_ change: SettingProposal.Change) async throws -> SettingProposal {
         let calendar = self.calendar
         let r = try await run { s, me, now in
-            (s.proposals, try s.propose(id: FirestoreLayout.newDocID(memberID: me), change: change, by: me,
-                                        at: now, calendar: calendar))
+            (s.proposals, s.signature(me),
+             try s.propose(id: FirestoreLayout.newDocID(memberID: me), change: change, by: me,
+                           at: now, calendar: calendar), s.signature(me))
         }
-        let (before, changed) = r.result
+        let (before, signedBefore, changed, signedAfter) = r.result
         let batch = db.batch()
+        // The first Agreement in a Crew with no bet: proposing it signs it (`Bet` rule 5).
+        if signedBefore == nil, let signature = signedAfter {
+            batch.setData(FirestoreLayout.signatureFields(signature),
+                          forDocument: collection(FirestoreLayout.signatures).document(r.me))
+        }
         for (i, p) in changed.enumerated() {
             let ref = collection(FirestoreLayout.proposals).document(p.id)
             if i == 0 {
@@ -360,14 +375,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     // MARK: - Listeners
 
-    /// Eight listeners feeding one `SnapshotAssembler`, started once:
+    /// Nine listeners feeding one `SnapshotAssembler`, started once:
     ///
     /// | listener | reads |
     /// | --- | --- |
     /// | group doc, members | all (one doc per person) |
     /// | summaries | all (scoring needs the whole term) |
-    /// | cancellations, proposals | all (scoring and the settings in force need the history; a few docs) |
-    /// | feed, reactions, comments | `createdAt` ≥ this week's Monday − 2 days (the feed clears weekly) |
+    /// | cancellations, proposals, signatures | all (scoring, the settings in force and the bet need the history; a few docs) |
+    /// | feed, reactions, comments | `createdAt` ≥ last week's Monday − 2 days (the feed shows this week; the recap ranks last week's) |
     ///
     /// Each listener reads its docs once when attached, then only changes, so keep this one pipeline
     /// alive (AppDataModel's observer) rather than re-creating it: the free tier allows 50 000 reads a
@@ -403,6 +418,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                 return p
             }
             return assembler.update(proposals: proposals, acceptedAt: acceptedAt)
+        })
+        regs.append(Self.listen(collection(FirestoreLayout.signatures), "signatures", deliver: deliver) {
+            assembler.update(signatures: $0.compactMap { FirestoreLayout.signature(id: $0.id, fields: $0.fields) })
         })
         regs.append(Self.listen(collection(FirestoreLayout.feed).whereField("createdAt", isGreaterThanOrEqualTo: since),
                                 "feed", deliver: deliver) {

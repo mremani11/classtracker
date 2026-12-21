@@ -22,10 +22,14 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
     public var cancellations: [Cancellation]
     /// Agreement and season proposals, all outcomes.
     public var proposals: [SettingProposal]
+    /// Who signed the Agreement ("in the bet", see `Bet`), one per member. Signatures of people
+    /// who left are kept but ignored.
+    public var signatures: [AgreementSignature]
 
     public init(group: FriendGroup, members: [Member], summaries: [SessionSummary],
                 posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
-                cancellations: [Cancellation] = [], proposals: [SettingProposal] = []) {
+                cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
+                signatures: [AgreementSignature] = []) {
         self.group = group
         self.members = members
         self.summaries = summaries
@@ -34,6 +38,7 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
         self.comments = comments
         self.cancellations = cancellations
         self.proposals = proposals
+        self.signatures = signatures
     }
 }
 
@@ -137,14 +142,17 @@ public protocol SyncService: Sendable {
 
     // MARK: Agreement and season
 
-    /// Proposes new Agreement text. Supersedes an open agreement proposal.
+    /// Proposes new Agreement text. Supersedes an open agreement proposal. With nobody in the bet
+    /// yet it is agreed at once and I sign it (see `Bet`).
     func proposeAgreement(_ text: String) async throws -> SettingProposal
     /// Proposes a group season (nil = no season). Supersedes an open season proposal.
     func proposeSeason(_ season: Season?) async throws -> SettingProposal
-    /// Accepts a proposal; the last acceptance agrees it (effective next Monday 00:00).
+    /// Accepts a proposal; the last voter's acceptance agrees it (effective next Monday 00:00).
     func acceptProposal(_ proposalID: String) async throws
     /// Declines (or, for the proposer, withdraws) an open proposal.
     func declineProposal(_ proposalID: String) async throws
+    /// Signs the Agreement: I'm in the bet from next Monday. Already signed: no-op.
+    func signAgreement() async throws
 
     // MARK: Cancellations
 

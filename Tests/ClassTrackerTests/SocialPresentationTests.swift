@@ -171,6 +171,102 @@ final class SocialPresentationTests: XCTestCase {
         XCTAssertEqual(mine.declineLabel, "Withdraw")
     }
 
+    func testProposalPresentationOnlyCountsPeopleInTheBet() {
+        let p = SettingProposal(id: "p", proposerID: "riley", createdAt: now.addingTimeInterval(-3600),
+                                change: .agreement(text: "Loser buys coffee"), acceptedBy: ["riley"])
+        let voters = ["riley", "sam", "casey"]
+        let outsider = ProposalPresentation(p, memberIDs: members, voters: voters, names: names, me: "alex",
+                                            now: now, calendar: calendar)
+        XCTAssertEqual(outsider.voterIDs, voters)
+        XCTAssertEqual(outsider.waitingNames, ["Sam", "Casey"], "non-signers aren't waited on")
+        XCTAssertFalse(outsider.canAccept)
+        XCTAssertFalse(outsider.canDecline)
+        XCTAssertTrue(outsider.mustSignToVote)
+
+        let signer = ProposalPresentation(p, memberIDs: members, voters: voters, names: names, me: "sam",
+                                          now: now, calendar: calendar)
+        XCTAssertTrue(signer.canAccept)
+        XCTAssertTrue(signer.canDecline)
+        XCTAssertFalse(signer.mustSignToVote)
+    }
+
+    func testAgreementCopyForTheBet() {
+        XCTAssertEqual(AgreementCopy.myBetStatus(signature: nil, now: now),
+                       "You're not in the bet. You still show on the board.")
+        let monday = Proposals.effectiveDate(agreedAt: now, calendar: calendar)
+        let pending = AgreementSignature(memberID: "alex", signedAt: now, effectiveFrom: monday)
+        XCTAssertTrue(AgreementCopy.myBetStatus(signature: pending, now: now).hasPrefix("You're in from "))
+        XCTAssertEqual(AgreementCopy.myBetStatus(signature: pending, now: monday), "You're in the bet.")
+        XCTAssertTrue(AgreementCopy.lockedUntil(now: now, calendar: calendar).hasPrefix("Locked until "))
+    }
+
+    // MARK: Gap framing
+
+    func testGapHeadlines() {
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 1, minutesBehind: nil, countedThisWeek: 3),
+                       "1 class behind Jo")
+        XCTAssertEqual(GapCopy.headline(rank: 3, aboveName: "Jo", classesBehind: 2, minutesBehind: nil, countedThisWeek: 3),
+                       "2 classes behind Jo")
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 0, minutesBehind: 25, countedThisWeek: 3),
+                       "Level with Jo on % · 25 min behind")
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: nil, minutesBehind: nil, countedThisWeek: 3),
+                       "Jo hasn't missed a class yet")
+        XCTAssertEqual(GapCopy.headline(rank: 1, aboveName: nil, classesBehind: nil, minutesBehind: nil, countedThisWeek: 3),
+                       "You're on top. Stay there.")
+        XCTAssertEqual(GapCopy.headline(rank: 1, aboveName: nil, classesBehind: nil, minutesBehind: nil, countedThisWeek: 0),
+                       "Nobody has a class counted yet.")
+    }
+
+    func testGapLineEndsSundayNight() {
+        let week = Scoring.weekInterval(containing: now, calendar: calendar)
+        XCTAssertEqual(GapCopy.endText(week.end, timeZone: calendar.timeZone), "Sun 11:59 pm")
+        XCTAssertEqual(GapCopy.line(headline: "1 class behind Jo", classesLeft: 3, weekEnd: week.end,
+                                    timeZone: calendar.timeZone),
+                       "1 class behind Jo · 3 left this week · ends Sun 11:59 pm")
+        XCTAssertEqual(GapCopy.line(headline: "Level with Jo", classesLeft: 1, weekEnd: week.end, timeZone: calendar.timeZone),
+                       "Level with Jo · 1 left this week · ends Sun 11:59 pm")
+        XCTAssertEqual(GapCopy.line(headline: "Level with Jo", classesLeft: 0, weekEnd: week.end, timeZone: calendar.timeZone),
+                       "Level with Jo · no classes left this week · ends Sun 11:59 pm")
+    }
+
+    // MARK: Recaps
+
+    func testRecapTakeoverShowsOncePerWeek() {
+        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
+        XCTAssertTrue(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: nil, hasActivity: true))
+        XCTAssertFalse(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: lastWeek.start,
+                                                    hasActivity: true), "already seen")
+        XCTAssertTrue(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start,
+                                                   seenWeekStart: lastWeek.start.addingTimeInterval(-7 * 86_400),
+                                                   hasActivity: true), "a new week closed")
+        XCTAssertFalse(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: nil, hasActivity: false),
+                       "nothing happened, nothing to celebrate")
+    }
+
+    func testSeededRecapCopy() throws {
+        let seed = SeedData.generate(now: now, calendar: calendar)
+        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
+        let recap = try XCTUnwrap(seed.snapshot.recap(.week, containing: lastWeek.start, season: seed.season,
+                                                      terms: seed.terms, at: now, calendar: calendar))
+        let names = Dictionary(seed.members.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertFalse(RecapCopy.crownLine(recap, names: names).isEmpty)
+        XCTAssertTrue(RecapCopy.title(recap).hasPrefix("Week of "))
+        XCTAssertEqual(RecapCopy.quip(recap), RecapCopy.quip(recap), "stable on every phone")
+        XCTAssertEqual(RecapCopy.names(["a", "b", "c"], ["a": "A", "b": "B", "c": "C"]), "A, B and C")
+        XCTAssertEqual(RecapCopy.percent(66.6), "67%")
+        XCTAssertEqual(RecapCopy.percent(nil), "–")
+    }
+
+    func testBadgeCopyCoversEveryKind() {
+        for kind in BadgeKind.allCases {
+            XCTAssertFalse(BadgeCopy.title(kind).isEmpty)
+            XCTAssertFalse(BadgeCopy.symbol(kind).isEmpty)
+            XCTAssertFalse(BadgeCopy.blurb(kind).isEmpty)
+        }
+        XCTAssertTrue(BadgeKind.sleepInSpecialist.isTeasing)
+        XCTAssertFalse(BadgeKind.eightAMWarrior.isTeasing)
+    }
+
     func testAgreementDraft() {
         var draft = AgreementDraft(text: "Same", original: "Same")
         XCTAssertNil(draft.error)

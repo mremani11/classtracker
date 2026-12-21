@@ -15,6 +15,7 @@ rules_version = '2';
 //   groups/{groupId}/comments/{uid_re_parentId} the photographer's one reply to a comment
 //   groups/{groupId}/proposals/{uid_uuid}      acceptances: { uid: time }
 //   groups/{groupId}/cancellations/{uid_uuid}  challenge, votes: { uid: { keep, at } }
+//   groups/{groupId}/signatures/{uid}          { signedAt, effectiveFrom }: "in the bet", written once
 //
 // Pattern: a doc you author has your uid as its id prefix and in its author field. What others
 // add to it (a report, an acceptance, a vote) is a map entry keyed by their own uid, and an update
@@ -253,6 +254,24 @@ service cloud.firestore {
             && incoming().closedAt is timestamp));
 
         allow delete: if false;
+      }
+
+      // ---- Agreement signatures ("in the bet") -------------------------------------------
+      // One doc per signer, id = their uid, written once by them. There is no unsigning, so no
+      // update; deleting your own is allowed (e.g. when leaving). The app checks that there is an
+      // Agreement to sign and that effectiveFrom is the next Monday.
+      match /signatures/{uid} {
+        allow read: if isMember(groupId);
+
+        allow create: if isMember(groupId)
+          && uid == me()
+          && incoming().keys().hasOnly(['signedAt', 'effectiveFrom', 'schemaVersion'])
+          && incoming().signedAt is timestamp
+          && incoming().effectiveFrom is timestamp
+          && incoming().effectiveFrom > incoming().signedAt;
+
+        allow update: if false;
+        allow delete: if signedIn() && uid == me();
       }
 
       // ---- Cancellations, their challenge and votes ------------------------------------

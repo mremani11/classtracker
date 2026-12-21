@@ -125,7 +125,8 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
   writes per person. Each reaction, comment, vote or proposal is one write.
 - Opening the app keeps one live connection; the first time it reads every session in the circle once
   (a few hundred reads for 5 friends over a term), then only changes. Feed posts, reactions and comments
-  are read for the current week only; cancellations and proposals (a handful) are read whole.
+  are read for this week and last week only (last week's for the weekly recap); cancellations, proposals
+  and signatures (a handful) are read whole.
 - A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos. A friend's photo is downloaded once (one read)
   when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
@@ -164,7 +165,7 @@ The social screens (Feed, Agreement, comments, cancellations, profiles) follow t
 `SyncProvider.shared.firebaseSync` (nil, "No circle yet", when not set up or not joined).
 
 **One listener set per circle.** `SyncProvider` caches one `FirebaseSync` per circle. Home
-(`AppDataModel`) and `SocialModel` both observe that same instance, so its eight Firestore listeners
+(`AppDataModel`) and `SocialModel` both observe that same instance, so its nine Firestore listeners
 (`SnapshotHub`) are attached once and feed both. Joining or creating a circle, or leaving, calls
 `AppDataModel.reload()`, which re-points `SocialModel` too, so Home and the Feed switch without a relaunch;
 the old instance removes its listeners when both have let go of it.
@@ -222,10 +223,28 @@ reach Firestore.
 **Profile pins.** `setPinnedPhotos` runs the reducer's `setPinnedPhotos` and replaces `pinnedPhotos` on my
 own member doc (newest first, one per photo, at most 200). The weekly pin cap (3) is the app's `PinPolicy`.
 
-**Concurrent acceptances.** If the last two members accept a proposal at the same moment, each phone
+**Concurrent acceptances.** If the last two voters accept a proposal at the same moment, each phone
 sees the other missing and neither closes it. Phones read such a proposal (open, but accepted by
-every current member) as agreed at its latest acceptance, so all compute the same `effectiveFrom`
+every voter) as agreed at its latest acceptance, so all compute the same `effectiveFrom`
 (`FirestoreLayout.settleRacedAcceptances`).
+
+**The bet (optional Agreement).** A new Crew has no Agreement (`agreement: ""`). Signing writes
+`signatures/{my uid}` once; the signer is "in the bet" from the next Monday 00:00 (`effectiveFrom`,
+computed on the signer's phone like a proposal's). Who must accept a proposal (`Bet.voters` in the
+domain package):
+
+| Situation | Agreement proposal | Season proposal |
+| --- | --- | --- |
+| At least one member signed | every signer (pending ones too) | every signer |
+| Nobody signed yet | the proposer alone: it is agreed at once (next Monday) and the proposer's signature is written in the same batch | every member |
+
+Members who haven't signed still show on the board but can neither accept nor decline (the proposer
+can always withdraw). Signatures of people who left are ignored.
+
+**Recaps.** Nothing is stored for recaps: each phone rebuilds them from the snapshot (`Recaps`,
+`GroupSnapshot.recap`). Summaries are read whole; for the weekly recap's top posts the feed,
+reactions and comments listeners read from *last* week's Monday, so last week's posts are still
+there after the Sunday-night clear.
 
 ### Data layout (schemaVersion 1)
 
@@ -315,6 +334,11 @@ proposals/{uid}_{uuid}                   agreement and season changes
   declinedBy?: uid
   schemaVersion: 1
 
+signatures/{uid}                         the Agreement's signers ("in the bet"); written once, by that member
+  signedAt: timestamp
+  effectiveFrom: timestamp               the Monday 00:00 after signedAt (writer's calendar)
+  schemaVersion: 1
+
 cancellations/{uid}_{uuid}
   posterId: uid
   sessionId, classId, classLabel: string   the poster's own session
@@ -333,7 +357,7 @@ Comments written before 21 Dec 2026 have `{uid}_{uuid}` ids and still load. Memb
 carry a retired `optedOutOfMissedPosts` field (missed classes are no longer posted): the app ignores
 it, and the rules no longer let anyone change it.
 
-Reads (`observeGroup`): eight listeners feeding one assembler, attached once per circle.
+Reads (`observeGroup`): nine listeners feeding one assembler, attached once per circle.
 
 | Listener | Reads | Why |
 | --- | --- | --- |
@@ -341,7 +365,8 @@ Reads (`observeGroup`): eight listeners feeding one assembler, attached once per
 | summaries | all | scoring covers the whole term |
 | cancellations | all | a cancellation excludes its session from scoring forever, not just for 48 h |
 | proposals | all | the settings in force are the baseline plus every agreed proposal |
-| feed, reactions, comments | `createdAt` ≥ this Monday 00:00 − 2 days | the feed shows only this week; reacting and commenting need the item in this week's feed |
+| signatures | all | who is in the bet (one small doc per signer) |
+| feed, reactions, comments | `createdAt` ≥ last Monday 00:00 − 2 days | the feed shows only this week (reacting and commenting need the item in this week's feed); the weekly recap ranks last week's posts |
 
 The two-day slack covers friends a time zone or two away. A listener started last week keeps its
 older start, which only means a few extra docs. If a social listener fails (rules not re-pasted), it
@@ -373,6 +398,8 @@ Enforced:
 - **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
   proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
   or superseded. Agreement text and season are shape-checked.
+- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` after `signedAt`;
+  nobody edits one.
 - **Cancellations:** the poster never challenges or votes. A challenge is set once, by someone else,
   carrying only their own vote to overturn; after that each member writes only `votes.<their uid>`.
 - Invite codes and groups can't be deleted; codes can't be changed or reused.
@@ -386,8 +413,10 @@ modified app could break them):
   they don't check: the 48 h challenge and voting windows, posting a cancellation from 7 days before to
   24 h after the class, that a reaction or comment is on an item in *this week's* feed, or the Monday
   `effectiveFrom`. Timestamps in social docs are the writer's clock.
-- **"Everyone accepted."** Rules can't list the members, so a modified app could mark a proposal agreed
-  before everyone accepted, or supersede one without proposing a newer one.
+- **"Everyone in the bet accepted."** Rules can't list the members or signers, so a modified app could
+  mark a proposal agreed before every voter accepted, accept without having signed, or supersede one
+  without proposing a newer one. They also can't check that a signature's `effectiveFrom` is really the
+  next Monday, or that there was an Agreement to sign.
 - **Item existence.** Rules don't check that a reaction's or comment's `itemId` is a real feed item
   (most items are derived on the phone and have no doc).
 - **Reply targets on old comments.** A comment written before the fixed ids existed (`{uid}_{uuid}`)

@@ -30,6 +30,69 @@ extension GroupSnapshot {
 
     public func proposal(_ id: String) -> SettingProposal? { proposals.first { $0.id == id } }
 
+    // MARK: The bet
+
+    public func signature(_ memberID: String) -> AgreementSignature? {
+        signatures.first { $0.memberID == memberID }
+    }
+
+    /// Current members who signed the Agreement (in the bet now or from next Monday).
+    public var signers: [String] { Bet.signers(signatures, memberIDs: group.memberIDs) }
+
+    /// Who is in the bet at `now` (signed, effective, with an Agreement in force).
+    public func inTheBet(at now: Date) -> [String] {
+        Bet.inTheBet(signatures, memberIDs: group.memberIDs,
+                     agreementInForce: !settings(at: now).agreement.text.isEmpty, at: now)
+    }
+
+    /// Whose acceptance `proposal` needs now (see `Bet.voters`).
+    public func voters(for proposal: SettingProposal) -> [String] {
+        Bet.voters(for: proposal.subject, proposerID: proposal.proposerID, memberIDs: group.memberIDs,
+                   signatures: signatures)
+    }
+
+    /// The voters still to accept `proposal`.
+    public func waitingOn(_ proposal: SettingProposal) -> [String] {
+        proposal.waitingOn(memberIDs: voters(for: proposal))
+    }
+
+    /// True when the Crew has an Agreement to sign at `now` (in force or coming Monday).
+    public func hasAgreement(at now: Date) -> Bool { Bet.hasAgreement(settings(at: now)) }
+
+    // MARK: Recaps
+
+    /// The weekly, monthly or season recap for the period containing `date` (a season recap
+    /// covers `season`, which defaults to the season in force at `date`). Nil for a season recap
+    /// with no season.
+    public func recap(_ period: RecapPeriod, containing date: Date, season: Season? = nil,
+                      terms: [TermRange] = [], at now: Date, calendar: Calendar) -> Recap? {
+        let interval: DateInterval
+        let improvement: (from: DateInterval, to: DateInterval)?
+        var seasonName: String?
+        switch period {
+        case .week:
+            interval = Scoring.weekInterval(containing: date, calendar: calendar)
+            improvement = (Badges.previousWeek(interval, calendar: calendar), interval)
+        case .month:
+            interval = Scoring.monthInterval(containing: date, calendar: calendar)
+            improvement = (Scoring.monthInterval(containing: interval.start.addingTimeInterval(-3600),
+                                                 calendar: calendar), interval)
+        case .season:
+            guard let s = season ?? settings(at: date).season, s.isValid else { return nil }
+            interval = s.interval
+            seasonName = s.name
+            improvement = Recaps.seasonHalves(s).map { ($0.first, $0.second) }
+        }
+        // The stakes as they stood at the end of the period (or now, if it isn't over).
+        let stakeTime = min(now, interval.end.addingTimeInterval(-1))
+        let stakeText = settings(at: stakeTime).agreement.text
+        return Recaps.build(period: period, interval: interval, seasonName: seasonName,
+                            memberIDs: group.memberIDs, sessions: summaries, posts: posts,
+                            reactions: reactions, comments: comments, agreementText: stakeText,
+                            inTheBet: inTheBet(at: stakeTime), improvement: improvement, terms: terms,
+                            calendar: calendar, at: now)
+    }
+
     public func comment(_ id: String) -> Comment? { comments.first { $0.id == id } }
 
     /// The session a photo post was taken in, if its photographer published it.
@@ -168,27 +231,47 @@ extension GroupSnapshot {
         return comments[i]
     }
 
-    /// Returns the new proposal first, then any it superseded.
+    /// Returns the new proposal first, then any it superseded. With nobody in the bet, an
+    /// Agreement proposal is agreed at once and the proposer signs it (`Bet` rule 5): check
+    /// `signature(memberID)` for a new signature to write.
     public mutating func propose(id: String, change: SettingProposal.Change, by memberID: String,
                                  at now: Date, calendar: Calendar) throws -> [SettingProposal] {
+        let voters = Bet.voters(for: change.subject, proposerID: memberID, memberIDs: group.memberIDs,
+                                signatures: signatures)
         let changed = try Proposals.propose(id: id, change: change, by: memberID, memberIDs: group.memberIDs,
-                                            existing: proposals, at: now, calendar: calendar)
+                                            voters: voters, existing: proposals, at: now, calendar: calendar)
         replace(changed)
+        if change.subject == .agreement, signers.isEmpty, changed[0].outcome == .agreed {
+            _ = try signAgreement(by: memberID, at: now, calendar: calendar)
+        }
         return changed
     }
 
     public mutating func acceptProposal(_ id: String, by memberID: String, at now: Date,
                                         calendar: Calendar) throws -> SettingProposal {
-        let p = try Proposals.accept(try proposalOrThrow(id), by: memberID, memberIDs: group.memberIDs,
-                                     at: now, calendar: calendar)
+        let proposal = try proposalOrThrow(id)
+        let p = try Proposals.accept(proposal, by: memberID, memberIDs: group.memberIDs,
+                                     voters: voters(for: proposal), at: now, calendar: calendar)
         replace([p])
         return p
     }
 
     public mutating func declineProposal(_ id: String, by memberID: String, at now: Date) throws -> SettingProposal {
-        let p = try Proposals.decline(try proposalOrThrow(id), by: memberID, memberIDs: group.memberIDs, at: now)
+        let proposal = try proposalOrThrow(id)
+        let p = try Proposals.decline(proposal, by: memberID, memberIDs: group.memberIDs,
+                                      voters: voters(for: proposal), at: now)
         replace([p])
         return p
+    }
+
+    /// Signs the Agreement. Returns the new signature, or nil when already signed.
+    @discardableResult
+    public mutating func signAgreement(by memberID: String, at now: Date,
+                                       calendar: Calendar) throws -> AgreementSignature? {
+        guard let s = try Bet.sign(by: memberID, memberIDs: group.memberIDs, existing: signatures,
+                                   settings: settings(at: now), at: now, calendar: calendar) else { return nil }
+        signatures.append(s)
+        return s
     }
 
     public mutating func postCancellation(id: String, _ request: CancellationRequest, by memberID: String,

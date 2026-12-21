@@ -129,12 +129,13 @@ enum FirestoreLayout {
                          summaries: [SessionSummary], posts: [FeedItem] = [], reactions: [Reaction] = [],
                          comments: [Comment] = [], proposals: [SettingProposal] = [],
                          proposalAcceptedAt: [String: Date] = [:], cancellations: [Cancellation] = [],
+                         signatures: [AgreementSignature] = [],
                          calendar: Calendar = .current) -> GroupSnapshot {
         let sortedMembers = members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
         let memberIDs = sortedMembers.map(\.id)
         let ids = Set(memberIDs)
-        let settled = settleRacedAcceptances(proposals, memberIDs: memberIDs, acceptedAt: proposalAcceptedAt,
-                                             calendar: calendar)
+        let settled = settleRacedAcceptances(proposals, memberIDs: memberIDs, signatures: signatures,
+                                             acceptedAt: proposalAcceptedAt, calendar: calendar)
         var snap = GroupSnapshot(
             group: group(id: groupID, fields: groupFields, memberIDs: memberIDs),
             members: sortedMembers,
@@ -143,7 +144,8 @@ enum FirestoreLayout {
             reactions: reactions.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             comments: comments.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             cancellations: cancellations.sorted { ($0.postedAt, $0.id) < ($1.postedAt, $1.id) },
-            proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) })
+            proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
+            signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) })
         snap.normalise()
         return snap
     }

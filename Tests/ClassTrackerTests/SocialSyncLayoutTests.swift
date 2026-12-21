@@ -186,7 +186,7 @@ final class SocialSyncLayoutTests: XCTestCase {
 
     func testRacedLastAcceptancesSettleAsAgreed() {
         // Both accepted at once: neither phone saw the other, so neither closed it.
-        let raced = SettingProposal(id: "p", proposerID: "uidA", createdAt: now, change: .agreement(text: "Pizza"),
+        let raced = SettingProposal(id: "p", proposerID: "uidA", createdAt: now, change: .season(nil),
                                     acceptedBy: ["uidA", "uidB"])
         let settled = FirestoreLayout.settleRacedAcceptances([raced], memberIDs: ["uidA", "uidB"],
                                                              acceptedAt: ["p": at(60)], calendar: calendar)
@@ -198,6 +198,23 @@ final class SocialSyncLayoutTests: XCTestCase {
         let waiting = FirestoreLayout.settleRacedAcceptances([raced], memberIDs: ["uidA", "uidB", "uidC"],
                                                              acceptedAt: ["p": at(60)], calendar: calendar)
         XCTAssertEqual(waiting[0], raced)
+
+        // With a bet, the voters are the signers: uidC hasn't signed, so A and B are enough.
+        let signatures = ["uidA", "uidB"].map {
+            AgreementSignature(memberID: $0, signedAt: at(-86_400 * 30), effectiveFrom: at(-86_400 * 25))
+        }
+        let inBet = FirestoreLayout.settleRacedAcceptances([raced], memberIDs: ["uidA", "uidB", "uidC"],
+                                                           signatures: signatures, acceptedAt: ["p": at(60)],
+                                                           calendar: calendar)
+        XCTAssertEqual(inBet[0].outcome, .agreed)
+    }
+
+    func testSignatureRoundTrip() {
+        let s = AgreementSignature(memberID: "uidA", signedAt: now, effectiveFrom: at(5 * 86_400))
+        let f = FirestoreLayout.signatureFields(s)
+        XCTAssertEqual(Set(f.keys), ["signedAt", "effectiveFrom", "schemaVersion"])
+        XCTAssertEqual(FirestoreLayout.signature(id: "uidA", fields: f), s)
+        XCTAssertNil(FirestoreLayout.signature(id: "uidA", fields: ["signedAt": now]))
     }
 
     func testCancellationRoundTripAndUpdates() {
@@ -231,10 +248,10 @@ final class SocialSyncLayoutTests: XCTestCase {
         XCTAssertEqual(FirestoreLayout.member(id: "u", fields: ["displayName": "Sam"]), Member(id: "u", displayName: "Sam"))
     }
 
-    func testSocialWindowStartsBeforeThisMonday() {
-        // Monday 12 Jan 2026 00:00 UTC minus two days.
+    func testSocialWindowStartsBeforeLastMonday() {
+        // Last week's Monday (5 Jan 2026 00:00 UTC) minus two days: last week's posts stay for the recap.
         XCTAssertEqual(FirestoreLayout.socialWindowStart(now: now, calendar: calendar),
-                       Date(timeIntervalSince1970: 1_768_176_000 - 2 * 86_400))
+                       Date(timeIntervalSince1970: 1_768_176_000 - 7 * 86_400 - 2 * 86_400))
     }
 
     // MARK: - Reducer → writes → decode, as two phones would see it
@@ -277,14 +294,19 @@ final class SocialSyncLayoutTests: XCTestCase {
         let edited = try snap.editComment(comment.id, text: "very nice one", by: "uidB", at: at(115))
         store.update(L.comments, comment.id, L.commentUpdate(from: beforeEdit, to: edited))
 
+        // Nobody in the bet yet: the first Agreement is agreed at once and its proposer signs it.
         let first = try snap.propose(id: "uidA_p1", change: .agreement(text: "Loser buys coffee"), by: "uidA",
                                      at: now, calendar: calendar)
+        XCTAssertEqual(first[0].outcome, .agreed)
         store.set(L.proposals, first[0].id, L.proposalFields(first[0]))
+        let signature = try XCTUnwrap(snap.signature("uidA"))
+        store.set(L.signatures, "uidA", L.signatureFields(signature))
+        // A change now needs uidA, the one person in the bet; uidB proposing doesn't count.
         let second = try snap.propose(id: "uidB_p2", change: .agreement(text: "Loser buys pizza"), by: "uidB",
                                       at: at(30), calendar: calendar)
-        XCTAssertEqual(second.map(\.id), ["uidB_p2", "uidA_p1"])
+        XCTAssertEqual(second.map(\.id), ["uidB_p2"])
+        XCTAssertTrue(second[0].isOpen)
         store.set(L.proposals, second[0].id, L.proposalFields(second[0]))
-        store.update(L.proposals, second[1].id, L.proposalUpdate(from: first[0], to: second[1], at: at(30)))
         let beforeAccept = try XCTUnwrap(snap.proposal("uidB_p2"))
         let agreed = try snap.acceptProposal("uidB_p2", by: "uidA", at: at(120), calendar: calendar)
         XCTAssertEqual(agreed.outcome, .agreed)
@@ -310,6 +332,7 @@ final class SocialSyncLayoutTests: XCTestCase {
             comments: store.list(L.comments).compactMap { L.comment(id: $0.id, fields: $0.fields) },
             proposals: proposals, proposalAcceptedAt: acceptedAt,
             cancellations: store.list(L.cancellations).compactMap { L.cancellation(id: $0.id, fields: $0.fields) },
+            signatures: store.list(L.signatures).compactMap { L.signature(id: $0.id, fields: $0.fields) },
             calendar: calendar)
 
         XCTAssertEqual(rebuilt.posts, snap.posts)
@@ -317,6 +340,7 @@ final class SocialSyncLayoutTests: XCTestCase {
         XCTAssertEqual(rebuilt.comments.sorted { $0.id < $1.id }, snap.comments.sorted { $0.id < $1.id })
         XCTAssertEqual(rebuilt.proposals, snap.proposals.sorted { $0.createdAt < $1.createdAt })
         XCTAssertEqual(rebuilt.cancellations, snap.cancellations)
+        XCTAssertEqual(rebuilt.signatures, snap.signatures)
         XCTAssertEqual(rebuilt.settings(at: at(7 * 86_400)).agreement.text, "Loser buys pizza")
         let row = rebuilt.feed(at: at(200), calendar: calendar).first { $0.id == post.id }
         XCTAssertEqual(row?.comments.map(\.text), ["very nice one"])
