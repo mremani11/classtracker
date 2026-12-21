@@ -7,7 +7,29 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 | Product | Contents |
 | --- | --- |
 | `ClassDomain` | `SessionSummary`, `SessionStatus`, `Member`, `FriendGroup`, `TermRange`, `Season`, `PresenceInterval`; `Attendance`, `Scoring`, `Streaks`, `Badges` |
-| `ClassSync` | `SyncService` protocol, `FakeSync` (in-memory actor), `SeedData` (deterministic fake history) |
+| `ClassDomain` (social, `Sources/ClassDomain/Social/`) | `FeedItem`, `Reaction`, `Comment`, `SettingProposal` (= `AgreementProposal`), `Agreement`, `Cancellation`; rules in `Comments`, `Reactions`, `Proposals`, `Cancellations`, `Feed`; errors `SocialError`, `CommentValidationError` |
+| `ClassSync` | `SyncService` protocol, `GroupSnapshot` (one stream with everything) and its shared command reducer (`GroupSnapshot+Social.swift`), `FakeSync` (in-memory actor), `SeedData` (deterministic fake history with a social week) |
+
+## Social rules in one place
+
+- **Comments:** ≤ 10 words; a word is a whitespace-separated token with a letter or digit that
+  isn't part of an emoji (emoji and punctuation are free); ≤ 160 characters; no links (any
+  `scheme://`, `www.`, or a bare domain like `foo.com`, any two-letter TLD included). Only the
+  author deletes (a tombstone); anyone in the group reports, once each.
+- **Reactions:** exactly one emoji; one of each emoji per member per item; tapping again removes it.
+- **Agreement and season:** one proposal type for both. Applies when every current member has
+  accepted; anyone can decline. Week lock: a proposal agreed at `t` takes effect at the Monday
+  00:00 after the week containing `t` (local time), so nothing changes mid-week.
+- **Cancellations:** for the poster's own session, from 7 days before to 24 h after it. Anyone else
+  can challenge within 48 h of the post (the challenge is their vote to overturn). Voters: every
+  member except the poster. Overturned only by a strict majority of those voters within 48 h of
+  the challenge; ties, abstentions and timeouts keep it. Not overturned = excluded from scoring
+  (`Cancellations.apply` sets `SessionSummary.isCancelled`).
+- **Feed:** shows only items created in the current Mon–Sun local week. Missed-class posts and
+  lost-streak posts (streaks of 3+) are derived from summaries, unless the member opted out
+  (`Member.optedOutOfMissedPosts`, shown on the leaderboard).
+- Servers are not trusted: every `SyncService` runs commands through the `GroupSnapshot`
+  reducer, which calls these rules, before writing anything.
 
 Every rule that depends on time takes `now` and, where days or weeks matter, a `Calendar`.
 Nothing reads the clock or `Calendar.current`.

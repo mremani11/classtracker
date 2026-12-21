@@ -1,17 +1,40 @@
 import Foundation
 import ClassDomain
 
-/// Everything a screen needs about the circle at one moment.
+/// Everything a screen needs about the circle at one moment: sessions, the feed's raw
+/// material, proposals and cancellations. One `observeGroup()` stream delivers it whole.
+///
+/// The stored fields are raw synced data. Screens read the derived views through the helpers
+/// in `GroupSnapshot+Social.swift` (`feed(at:calendar:)`, `settings(at:)`,
+/// `cancellationStatus(_:at:)` …), which call the pure rules in `ClassDomain`.
 public struct GroupSnapshot: Codable, Sendable, Hashable {
     public var group: FriendGroup
+    /// Members, with their `optedOutOfMissedPosts` flag (show it on the leaderboard).
     public var members: [Member]
-    /// Every member's summaries, sorted by scheduled start, then member, then id.
+    /// Every member's summaries, sorted by scheduled start, then member, then id, **with posted
+    /// cancellations applied** (`Cancellations.apply`): a standing cancellation sets
+    /// `isCancelled`, an overturned one clears it. Score these, not raw published ones.
     public var summaries: [SessionSummary]
+    /// Stored feed posts (photos). Other feed items are derived; see `Feed`.
+    public var posts: [FeedItem]
+    public var reactions: [Reaction]
+    /// All comments, deleted ones included (as tombstones).
+    public var comments: [Comment]
+    public var cancellations: [Cancellation]
+    /// Agreement and season proposals, all outcomes.
+    public var proposals: [SettingProposal]
 
-    public init(group: FriendGroup, members: [Member], summaries: [SessionSummary]) {
+    public init(group: FriendGroup, members: [Member], summaries: [SessionSummary],
+                posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
+                cancellations: [Cancellation] = [], proposals: [SettingProposal] = []) {
         self.group = group
         self.members = members
         self.summaries = summaries
+        self.posts = posts
+        self.reactions = reactions
+        self.comments = comments
+        self.cancellations = cancellations
+        self.proposals = proposals
     }
 }
 
@@ -29,6 +52,33 @@ public struct PhotoMetadata: Codable, Sendable, Hashable {
     }
 }
 
+/// What the current member asks to cancel: one of their own sessions, past or upcoming.
+public struct CancellationRequest: Codable, Sendable, Hashable {
+    /// The occurrence id (`SessionSummary.id`, `meetingID:yyyyMMdd`).
+    public var sessionID: String
+    public var classID: String
+    public var classLabel: String
+    public var scheduledStart: Date
+    public var scheduledEnd: Date
+    public var note: String?
+
+    public init(sessionID: String, classID: String, classLabel: String, scheduledStart: Date,
+                scheduledEnd: Date, note: String? = nil) {
+        self.sessionID = sessionID
+        self.classID = classID
+        self.classLabel = classLabel
+        self.scheduledStart = scheduledStart
+        self.scheduledEnd = scheduledEnd
+        self.note = note
+    }
+
+    /// The request for a session the phone already summarised.
+    public init(session: SessionSummary, note: String? = nil) {
+        self.init(sessionID: session.id, classID: session.classID, classLabel: session.classLabel,
+                  scheduledStart: session.scheduledStart, scheduledEnd: session.scheduledEnd, note: note)
+    }
+}
+
 public enum SyncError: Error, Sendable, Hashable {
     /// A device may only publish its own member's summaries.
     case notCurrentMember(String)
@@ -40,6 +90,13 @@ public enum SyncError: Error, Sendable, Hashable {
 /// `CloudKitSync` in phase 2.
 ///
 /// Only summaries and photos leave the phone; raw location never does.
+///
+/// **Rules run on the client.** The backend can't be trusted to enforce them, so every
+/// implementation applies each social command through the `GroupSnapshot` reducer methods
+/// (`GroupSnapshot+Social.swift`), which call the pure rules in `ClassDomain`, and only then
+/// writes the objects the reducer returns. Rule failures throw `SocialError`
+/// (`message` is ready to show). Every command acts as `currentMember()`, at the
+/// implementation's clock, in the phone's calendar (for the Monday week boundaries).
 public protocol SyncService: Sendable {
     /// The member this device signs in as.
     func currentMember() async throws -> Member
@@ -47,15 +104,51 @@ public protocol SyncService: Sendable {
     /// Upserts the current member's summaries (keyed by occurrence id).
     func publish(_ summaries: [SessionSummary]) async throws
 
-    /// Stores an in-app camera photo and returns its photo id.
+    /// Stores an in-app camera photo, shares it to the circle feed (a `photo` post dated
+    /// `metadata.takenAt`) and returns its photo id.
     func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String
 
     /// Group state as it changes. The current state is delivered first.
     func observeGroup() async -> AsyncStream<GroupSnapshot>
 
-    // TODO(step 3): reactions — func react(_ emoji: String, to itemID: String) async throws
-    // TODO(step 3): comments (≤ 10 words, emoji don't count, no links; delete own, report any)
-    // TODO(step 3): cancellation challenges + votes (within 48 h, majority, ties keep it)
-    // TODO(step 3): agreement proposals (apply only when everyone agrees; lock once the week starts)
-    // TODO(step 3): feed events (missed-class auto-post with opt-out flag, weekly clearing)
+    // MARK: Reactions
+
+    /// Adds my `emoji` to a feed item in this week's feed. Already there: no-op.
+    func react(_ emoji: String, to itemID: String) async throws
+    /// Removes my `emoji` from a feed item. Not there: no-op.
+    func unreact(_ emoji: String, from itemID: String) async throws
+
+    // MARK: Comments
+
+    /// Posts a comment (≤ 10 words, emoji free, no links) on an item in this week's feed.
+    func comment(_ text: String, on itemID: String) async throws -> Comment
+    /// Deletes my own comment (tombstone).
+    func deleteComment(_ commentID: String) async throws
+    /// Reports any comment. Reporting twice is a no-op.
+    func reportComment(_ commentID: String) async throws
+
+    // MARK: Agreement and season
+
+    /// Proposes new Agreement text. Supersedes an open agreement proposal.
+    func proposeAgreement(_ text: String) async throws -> SettingProposal
+    /// Proposes a group season (nil = no season). Supersedes an open season proposal.
+    func proposeSeason(_ season: Season?) async throws -> SettingProposal
+    /// Accepts a proposal; the last acceptance agrees it (effective next Monday 00:00).
+    func acceptProposal(_ proposalID: String) async throws
+    /// Declines (or, for the proposer, withdraws) an open proposal.
+    func declineProposal(_ proposalID: String) async throws
+
+    // MARK: Cancellations
+
+    /// Says one of my sessions was cancelled.
+    func postCancellation(_ request: CancellationRequest) async throws -> Cancellation
+    /// Challenges someone else's cancellation within 48 h of its post (counts as my vote to overturn).
+    func challengeCancellation(_ cancellationID: String, reason: String?) async throws
+    /// Votes on a challenged cancellation: `keep` true = it really was cancelled.
+    func voteOnCancellation(_ cancellationID: String, keep: Bool) async throws
+
+    // MARK: Settings
+
+    /// Opts me out of (or back into) missed-class auto-posts. Opting out shows on the leaderboard.
+    func setMissedClassPostsOptOut(_ optedOut: Bool) async throws
 }

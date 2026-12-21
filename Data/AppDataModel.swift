@@ -73,7 +73,8 @@ final class AppDataModel {
         var group = seed.group
         group.memberIDs = members.map(\.id)
         let sync = FakeSync(currentMember: me, group: group, members: members,
-                            summaries: seed.summaries.filter { $0.memberID != seedMe })
+                            summaries: seed.summaries.filter { $0.memberID != seedMe },
+                            calendar: calendar, now: { now })
         let terms = SessionAdapter.terms(for: schedule, calendar: calendar)
 
         Task { [weak self] in

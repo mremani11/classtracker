@@ -1,0 +1,99 @@
+import Foundation
+
+/// Why a comment's text was refused. `message` is ready to show under the text field.
+public enum CommentValidationError: Error, Sendable, Hashable {
+    /// Nothing left after trimming whitespace.
+    case empty
+    /// More than `limit` words (emoji and punctuation-only tokens don't count).
+    case tooManyWords(count: Int, limit: Int)
+    /// Longer than `limit` characters (a guard against one enormous "word").
+    case tooLong(characters: Int, limit: Int)
+    /// Contains a link: a URL scheme (`http://`), `www.`, or a bare domain such as `foo.com`.
+    case containsLink
+
+    public var message: String {
+        switch self {
+        case .empty: return "Write something first."
+        case .tooManyWords(let count, let limit): return "\(limit) words max (you have \(count)). Emoji are free."
+        case .tooLong(_, let limit): return "Too long: \(limit) characters max."
+        case .containsLink: return "No links in comments."
+        }
+    }
+}
+
+/// Every social rule a command can break. Thrown by the pure rule functions (`Comments`,
+/// `Reactions`, `Proposals`, `Cancellations`) and so by every `SyncService` implementation,
+/// which must call those functions instead of trusting the server. `message` is UI-ready.
+public enum SocialError: Error, Sendable, Hashable {
+    /// The acting member is not (or no longer) in the group.
+    case notAMember(String)
+    /// The feed item does not exist or is not in this week's feed (the feed clears weekly).
+    case itemNotInFeed(String)
+    /// A reaction must be exactly one emoji.
+    case invalidEmoji(String)
+    case invalidComment(CommentValidationError)
+    case commentNotFound(String)
+    /// Only the author can delete a comment.
+    case notCommentAuthor
+    case commentDeleted
+    case proposalNotFound(String)
+    /// The proposal was already agreed, declined or superseded.
+    case proposalClosed(String)
+    case invalidAgreement(AgreementTextError)
+    /// A proposed season must end after it starts.
+    case invalidSeason
+    case cancellationNotFound(String)
+    /// This member already posted a cancellation for that session.
+    case duplicateCancellation(String)
+    /// Cancellations can be posted from 7 days before a session until 24 h after it ends.
+    case cancellationPostWindowClosed
+    case cannotChallengeOwnCancellation
+    /// Challenges are allowed only within 48 h of the cancellation post.
+    case challengeWindowClosed
+    case alreadyChallenged
+    /// Votes need a challenge first.
+    case notChallenged
+    /// The member who posted the cancellation does not vote on it.
+    case posterCannotVote
+    /// The vote is decided or its 48 h ran out.
+    case votingClosed
+
+    public var message: String {
+        switch self {
+        case .notAMember: return "You're not in this group."
+        case .itemNotInFeed: return "That post is gone: the feed clears every Monday."
+        case .invalidEmoji: return "Pick one emoji."
+        case .invalidComment(let e): return e.message
+        case .commentNotFound: return "That comment is gone."
+        case .notCommentAuthor: return "Only the author can delete a comment."
+        case .commentDeleted: return "That comment was deleted."
+        case .proposalNotFound: return "That proposal is gone."
+        case .proposalClosed: return "That proposal is already settled."
+        case .invalidAgreement(let e): return e.message
+        case .invalidSeason: return "A season must end after it starts."
+        case .cancellationNotFound: return "That cancellation is gone."
+        case .duplicateCancellation: return "You already posted that cancellation."
+        case .cancellationPostWindowClosed:
+            return "Cancellations can be posted up to a week ahead and until 24 h after the class."
+        case .cannotChallengeOwnCancellation: return "You can't challenge your own cancellation."
+        case .challengeWindowClosed: return "Too late: challenges close 48 h after the post."
+        case .alreadyChallenged: return "Someone already challenged this. Vote instead."
+        case .notChallenged: return "Nobody challenged this cancellation."
+        case .posterCannotVote: return "You posted this cancellation, so you don't vote."
+        case .votingClosed: return "Voting on this cancellation is closed."
+        }
+    }
+}
+
+/// Why an agreement text was refused.
+public enum AgreementTextError: Error, Sendable, Hashable {
+    case empty
+    case tooLong(characters: Int, limit: Int)
+
+    public var message: String {
+        switch self {
+        case .empty: return "The agreement can't be empty."
+        case .tooLong(_, let limit): return "Keep the agreement under \(limit) characters."
+        }
+    }
+}
