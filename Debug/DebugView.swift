@@ -5,9 +5,22 @@ struct DebugView: View {
     @State private var abEnabled = CLMonitorAB.shared.isEnabled
     @State private var regions: [String] = []
     @AppStorage(SetupView.doneKey) private var setupDone = true
+    @AppStorage(DataFlags.useFakeDataKey) private var useFakeData = true
+    @AppStorage(DataFlags.countTestClassesKey) private var countTestClasses = true
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Use fake data", isOn: $useFakeData)
+                    .onChange(of: useFakeData) { _, _ in AppDataModel.shared.reload() }
+                Toggle("Count test classes in stats", isOn: $countTestClasses)
+                    .onChange(of: countTestClasses) { _, _ in AppDataModel.shared.reload() }
+            } header: {
+                Text("Home data")
+            } footer: {
+                Text("Fake data: Home shows a seeded six-week history (you are Alex). Off: your real tracked classes, next to fake friends. Count test classes: a home/library test class shows up in your stats (turn off for real bets).")
+            }
+
             Section {
                 Toggle("CLMonitor A/B on test place", isOn: $abEnabled)
                     .onChange(of: abEnabled) { _, on in CLMonitorAB.shared.isEnabled = on }
