@@ -2,14 +2,24 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// The comment thread of one feed item: 10 words max (emoji free, no links), delete your own,
-/// report any. The counter and the rule error update as you type.
+/// The comment thread of one feed item. One comment per person per post (10 words max, emoji free,
+/// no links); the photographer can reply once to each comment, shown indented under it. Edit or
+/// delete your own, report any. After you comment, the composer becomes "You've commented · Edit ·
+/// Delete". The counter and the rule error update as you type.
 struct CommentsSheet: View {
     let itemID: String
     var focusComposer = false
 
+    /// What the text field is for right now.
+    private enum Mode: Equatable {
+        case comment
+        case reply(to: Comment)
+        case edit(Comment)
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var draft = CommentDraft()
+    @State private var mode: Mode = .comment
     @State private var serverError: String?
     @State private var rowError: String?
     @State private var sending = false
@@ -17,19 +27,32 @@ struct CommentsSheet: View {
 
     private var social: SocialModel { SocialModel.shared }
     private var entry: FeedEntry? { social.feed(at: .now).first { $0.id == itemID } }
+    private var postAuthorID: String? { social.snapshot?.postAuthor(of: itemID) }
+    private var composerState: CommentComposer {
+        CommentComposer.state(itemID: itemID, me: social.me?.id, comments: social.snapshot?.comments ?? [])
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 if let entry {
-                    if entry.comments.isEmpty {
-                        Text("No comments yet. Ten words. Make them count.")
+                    if entry.threads.isEmpty {
+                        Text("No comments yet. One each, ten words. Make them count.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(entry.comments) { comment in
-                        CommentRow(comment: comment)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: comment) }
-                            .contextMenu { actions(for: comment) }
+                    ForEach(entry.threads) { thread in
+                        CommentRow(comment: thread.comment,
+                                   canReply: CommentComposer.canReply(to: thread, me: social.me?.id,
+                                                                      postAuthorID: postAuthorID),
+                                   onReply: { startReply(to: thread.comment) })
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: thread.comment) }
+                            .contextMenu { actions(for: thread.comment) }
+                        if let reply = thread.reply {
+                            CommentRow(comment: reply, isReply: true)
+                                .padding(.leading, 40)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: reply) }
+                                .contextMenu { actions(for: reply) }
+                        }
                     }
                     if let rowError {
                         InlineError(message: rowError)
@@ -49,13 +72,17 @@ struct CommentsSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .onAppear { if focusComposer { focused = true } }
+        .onAppear { if focusComposer && composerState == .write { focused = true } }
     }
 
     @ViewBuilder
     private func actions(for comment: Comment) -> some View {
         if comment.authorID == social.me?.id {
-            Button(role: .destructive) { run { await social.deleteComment(comment.id) } } label: {
+            Button { startEdit(comment) } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+            .tint(.blue)
+            Button(role: .destructive) { delete(comment) } label: {
                 Label("Delete", systemImage: "trash")
             }
         }
@@ -67,6 +94,135 @@ struct CommentsSheet: View {
         }
     }
 
+    // MARK: Composer
+
+    @ViewBuilder
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch (mode, composerState) {
+            case (.comment, .commented(let mine)):
+                commentedBar(mine)
+            case (.comment, .deleted):
+                Label("You deleted your comment. One per post, so that's your say on this one.",
+                      systemImage: "checkmark.bubble")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            default:
+                if let context = modeContext {
+                    HStack {
+                        Text(context).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Cancel") { cancelMode() }.font(.caption.weight(.semibold))
+                    }
+                }
+                field
+                InlineError(message: serverError ?? draft.inlineMessage)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+        .onChange(of: draft.text) { _, _ in serverError = nil }
+    }
+
+    /// "You've commented · Edit · Delete": one comment per person per post.
+    private func commentedBar(_ mine: Comment) -> some View {
+        HStack(spacing: 12) {
+            Label("You've commented", systemImage: "checkmark.bubble.fill")
+                .font(.subheadline.weight(.semibold))
+            Spacer()
+            Button("Edit") { startEdit(mine) }
+            Button("Delete", role: .destructive) { delete(mine) }
+        }
+        .font(.subheadline)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var field: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(placeholder, text: $draft.text, axis: .vertical)
+                .lineLimit(1...4)
+                .focused($focused)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            Text(draft.counterText)
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(counterColor)
+                .padding(.bottom, 10)
+                .accessibilityLabel("\(draft.wordCount) of \(draft.limit) words")
+            Button(action: send) {
+                Image(systemName: mode == .comment ? "arrow.up.circle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 32))
+            }
+            .disabled(!draft.canSend || sending || entry == nil)
+            .accessibilityLabel(sendLabel)
+        }
+    }
+
+    private var counterColor: Color {
+        switch draft.counterLevel {
+        case .normal: return .secondary
+        case .warning: return .orange
+        case .limit: return .red
+        }
+    }
+
+    private var placeholder: String {
+        switch mode {
+        case .comment: return "Your one comment. Ten words. Emoji are free."
+        case .reply: return "Your one reply. Ten words."
+        case .edit: return "Edit your comment"
+        }
+    }
+
+    private var sendLabel: String {
+        switch mode {
+        case .comment: return "Send comment"
+        case .reply: return "Send reply"
+        case .edit: return "Save edit"
+        }
+    }
+
+    private var modeContext: String? {
+        switch mode {
+        case .comment: return nil
+        case .reply(let c): return "Replying to \(social.name(c.authorID))"
+        case .edit(let c): return c.isReply ? "Editing your reply" : "Editing your comment"
+        }
+    }
+
+    // MARK: Actions
+
+    private func startReply(to comment: Comment) {
+        mode = .reply(to: comment)
+        draft.text = ""
+        serverError = nil
+        focused = true
+    }
+
+    private func startEdit(_ comment: Comment) {
+        mode = .edit(comment)
+        draft.text = comment.text
+        serverError = nil
+        focused = true
+    }
+
+    private func cancelMode() {
+        mode = .comment
+        draft.text = ""
+        serverError = nil
+        focused = false
+    }
+
+    private func delete(_ comment: Comment) {
+        if case .edit(let c) = mode, c.id == comment.id { cancelMode() }
+        run { await social.deleteComment(comment.id) }
+    }
+
     private func run(_ action: @escaping () async -> String?) {
         Task {
             let message = await action()
@@ -75,46 +231,25 @@ struct CommentsSheet: View {
         }
     }
 
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Ten words max. Emoji are free.", text: $draft.text, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused($focused)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                Text(draft.counterText)
-                    .font(.caption.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(draft.isOverLimit ? Color.red : Color.secondary)
-                    .padding(.bottom, 10)
-                    .accessibilityLabel("\(draft.wordCount) of \(draft.limit) words")
-                Button(action: send) {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
-                }
-                .disabled(!draft.canSend || sending || entry == nil)
-                .accessibilityLabel("Send comment")
-            }
-            InlineError(message: serverError ?? draft.inlineMessage)
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
-        .background(.bar)
-        .onChange(of: draft.text) { _, _ in serverError = nil }
-    }
-
     private func send() {
         let text = draft.text
+        let mode = self.mode
         sending = true
         Task {
-            let message = await social.comment(text, on: itemID)
+            let message: String?
+            switch mode {
+            case .comment: message = await social.comment(text, on: itemID)
+            case .reply(let parent): message = await social.reply(text, to: parent.id)
+            case .edit(let c): message = await social.editComment(c.id, text: text)
+            }
             sending = false
             if let message {
                 withAnimation { serverError = message }
                 Haptics.warning()
             } else {
                 draft.text = ""
+                self.mode = .comment
+                focused = false
                 Haptics.success()
             }
         }
@@ -123,25 +258,44 @@ struct CommentsSheet: View {
 
 private struct CommentRow: View {
     var comment: Comment
+    var isReply = false
+    var canReply = false
+    var onReply: () -> Void = {}
 
     var body: some View {
         let social = SocialModel.shared
         let me = social.me?.id
         HStack(alignment: .top, spacing: 10) {
-            MemberAvatar(memberID: comment.authorID, name: social.name(comment.authorID), size: 30)
+            if isReply {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                    .accessibilityHidden(true)
+            }
+            MemberAvatar(memberID: comment.authorID, name: social.name(comment.authorID), size: isReply ? 24 : 30)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(comment.authorID == me ? "\(social.name(comment.authorID)) (you)" : social.name(comment.authorID))
                         .font(.subheadline.weight(.semibold))
                     Text(relativeTime(comment.createdAt)).font(.caption).foregroundStyle(.secondary)
+                    if comment.isEdited {
+                        Text("edited").font(.caption).foregroundStyle(.secondary)
+                    }
                     if comment.isReported {
                         Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.orange)
                             .accessibilityLabel("Reported")
                     }
                 }
-                Text(comment.text).font(.body)
+                Text(comment.text).font(isReply ? .callout : .body)
                 if let me, comment.isReported(by: me) {
                     Text("You reported this.").font(.caption).foregroundStyle(.orange)
+                }
+                if canReply {
+                    Button("Reply", action: onReply)
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .padding(.top, 2)
                 }
             }
         }

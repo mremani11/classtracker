@@ -42,6 +42,22 @@ public enum Attendance {
     public static let graceAfter: TimeInterval = 5 * 60
     /// An Unverified session left unresolved this long after its scheduled end becomes Missed.
     public static let unverifiedDeadline: TimeInterval = 24 * 60 * 60
+    /// The in-app camera opens 5 minutes before the scheduled start …
+    public static let photoWindowBefore: TimeInterval = 5 * 60
+    /// … and closes 5 minutes after the scheduled end.
+    public static let photoWindowAfter: TimeInterval = 5 * 60
+
+    /// `[start − 5 min, end + 5 min]`: when an in-app photo counts as taken during the class.
+    /// Location plays no part: the camera works here even with location off or denied.
+    public static func photoWindow(scheduledStart: Date, scheduledEnd: Date) -> DateInterval {
+        DateInterval(start: scheduledStart.addingTimeInterval(-photoWindowBefore),
+                     end: max(scheduledStart, scheduledEnd).addingTimeInterval(photoWindowAfter))
+    }
+
+    /// True when `date` falls inside the photo window (both ends included).
+    public static func isInPhotoWindow(_ date: Date, scheduledStart: Date, scheduledEnd: Date) -> Bool {
+        photoWindow(scheduledStart: scheduledStart, scheduledEnd: scheduledEnd).contains(date)
+    }
 
     /// `[start − 10 min, end + 5 min]`.
     public static func graceWindow(scheduledStart: Date, scheduledEnd: Date) -> DateInterval {
@@ -104,11 +120,59 @@ public enum Attendance {
     }
 }
 
+/// What backs an attended session. A session can have several kinds of proof; the Crew sees a
+/// **Verified ✓ seal** only when it has both `location` and `photo` (see `PRODUCT.md`, "How a
+/// class counts"). The seal is a badge on top of "Attended", not a separate status: it changes
+/// nothing in scoring.
+public struct AttendanceProof: OptionSet, Sendable, Hashable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// The tracker saw you there for at least half the class (Verified, Estimated or Late
+    /// check-in status, half rule met on measured minutes).
+    public static let location = AttendanceProof(rawValue: 1 << 0)
+    /// An in-app photo taken during the photo window (`Attendance.photoWindow`).
+    public static let photo = AttendanceProof(rawValue: 1 << 1)
+    /// A note resolving an Unverified session ("phone died, I was there").
+    public static let note = AttendanceProof(rawValue: 1 << 2)
+}
+
 extension SessionSummary {
+    /// An in-app photo was taken during this class's photo window. `photoID` is only ever set
+    /// from the in-app camera, which works only inside that window (the app checks the time
+    /// before attaching it), so its presence is the proof.
+    public var hasClassPhoto: Bool { photoID != nil }
+
+    /// Whether a non-empty resolution note is attached.
+    public var hasResolutionNote: Bool {
+        resolutionNote.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+    }
+
     /// An Unverified session is resolved once the user attached a note or a photo.
-    public var isResolved: Bool {
-        (resolutionNote.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false)
-            || photoID != nil
+    public var isResolved: Bool { hasResolutionNote || hasClassPhoto }
+
+    /// The tracker's measured minutes meet the half rule on a status that comes from location
+    /// (Verified, Estimated, Late check-in). Missed and Unverified never count as location.
+    public var locationAttended: Bool {
+        switch status {
+        case .verified, .estimated, .lateCheckIn: return meetsHalfRule
+        case .unverified, .missed: return false
+        }
+    }
+
+    /// Every kind of proof this session has, whatever its scoring state.
+    public var proof: AttendanceProof {
+        var p: AttendanceProof = []
+        if locationAttended { p.insert(.location) }
+        if hasClassPhoto { p.insert(.photo) }
+        if status == .unverified && hasResolutionNote { p.insert(.note) }
+        return p
+    }
+
+    /// Location **and** an in-class photo: the Crew sees the Verified ✓ seal.
+    /// Cancelled and test sessions never get one.
+    public var hasVerifiedSeal: Bool {
+        !isCancelled && !isTest && proof.isSuperset(of: [.location, .photo])
     }
 
     /// When an unresolved Unverified session turns into Missed.
@@ -134,20 +198,24 @@ extension SessionSummary {
         Attendance.presencePercent(minutesPresent: minutesPresent, scheduledMinutes: scheduledMinutes)
     }
 
-    /// How this session counts at `now`.
+    /// How this session counts at `now` ("How a class counts" in `docs/PRODUCT.md`).
     ///
     /// - Cancelled, then test, sessions are excluded.
+    /// - **An in-class photo counts the session as attended**, whatever the tracker says
+    ///   (Missed, Unverified, or under half the minutes): location is not needed.
     /// - Unresolved Unverified: pending for 24 h, then counted as not attended (Missed).
     /// - Resolved Unverified (a note or a photo): counted and **attended**, whatever the minutes.
-    ///   The user's word (or photo) settles attendance; nobody claims minutes. Its
-    ///   `minutesPresent` stays whatever the tracker measured (usually 0), so it adds little or
-    ///   nothing to hours, the tiebreak.
-    /// - Missed (from the tracker) is never attended, whatever the minutes say.
+    /// - Missed (from the tracker) without a photo is never attended.
     /// - Every other session (Verified, Estimated, Late check-in) is attended by the half rule
     ///   on `minutesPresent`.
+    ///
+    /// **Hours come only from location.** `minutesPresent` is always what the tracker measured;
+    /// a photo or a note never adds minutes. So a photo-only class counts as attended with 0 hours
+    /// (or whatever little the tracker did see), which only matters for the hours tiebreak.
     public func scoringState(at now: Date) -> ScoringState {
         if isCancelled { return .cancelled }
         if isTest { return .test }
+        if hasClassPhoto { return .counted(attended: true) }
         if isPending(at: now) { return .pending }
         switch effectiveStatus(at: now) {
         case .missed: return .counted(attended: false)

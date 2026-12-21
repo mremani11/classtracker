@@ -69,6 +69,13 @@ final class SocialSyncLayoutTests: XCTestCase {
                                  kind: .photo(photoID: "uidA_p2", sessionID: nil))
         XCTAssertEqual(FirestoreLayout.post(id: "uidA_p2", fields: try XCTUnwrap(FirestoreLayout.postFields(noSession))),
                        noSession)
+        XCTAssertNil(try XCTUnwrap(FirestoreLayout.postFields(noSession))["caption"], "no caption, no field")
+
+        let captioned = FeedItem(id: FeedItem.photoID("uidA_p3"), memberID: "uidA", createdAt: now,
+                                 kind: .photo(photoID: "uidA_p3", sessionID: "bio:20260114", caption: "front row 😎"))
+        let cf = try XCTUnwrap(FirestoreLayout.postFields(captioned))
+        XCTAssertEqual(cf["caption"] as? String, "front row 😎")
+        XCTAssertEqual(FirestoreLayout.post(id: "uidA_p3", fields: cf), captioned)
     }
 
     func testOnlyPhotoPostsAreStoredAndUnknownTypesSurvive() {
@@ -109,6 +116,32 @@ final class SocialSyncLayoutTests: XCTestCase {
         deleted.deletedAt = at(120)
         XCTAssertEqual(FirestoreLayout.comment(id: c.id, fields: FirestoreLayout.commentFields(deleted)), deleted)
         XCTAssertEqual(Set(FirestoreLayout.commentUpdate(from: c, to: deleted).keys), ["deletedAt"])
+
+        var edited = c
+        edited.text = "nicer one"
+        edited.editedAt = at(90)
+        XCTAssertEqual(FirestoreLayout.comment(id: c.id, fields: FirestoreLayout.commentFields(edited)), edited)
+        let editUpdate = FirestoreLayout.commentUpdate(from: c, to: edited)
+        XCTAssertEqual(Set(editUpdate.keys), ["text", "editedAt"])
+        XCTAssertEqual(editUpdate["text"] as? String, "nicer one")
+
+        let reply = Comment(id: "uidA_re_uidB_c1", itemID: "photo:uidA_p1", authorID: "uidA", text: "ty",
+                            createdAt: at(30), replyToID: "uidB_c1")
+        let rf = FirestoreLayout.commentFields(reply)
+        XCTAssertEqual(rf["replyTo"] as? String, "uidB_c1")
+        XCTAssertNil(FirestoreLayout.commentFields(c)["replyTo"], "a top-level comment has no replyTo field")
+        XCTAssertEqual(FirestoreLayout.comment(id: reply.id, fields: rf), reply)
+    }
+
+    func testCommentDocIDsMakeOnePerPersonPerPost() {
+        // The rules check exactly these shapes: `{uid}_{itemId}` and `{uid}_re_{parentId}`.
+        XCTAssertEqual(FirestoreLayout.commentDocID(memberID: "uidB", itemID: "photo:uidA_p1"), "uidB_photo:uidA_p1")
+        XCTAssertEqual(FirestoreLayout.commentDocID(memberID: "uidB", itemID: "cancellation:uidC_x"),
+                       "uidB_cancellation:uidC_x")
+        XCTAssertEqual(FirestoreLayout.replyDocID(memberID: "uidA", parentID: "uidB_photo:uidA_p1"),
+                       "uidA_re_uidB_photo:uidA_p1")
+        XCTAssertTrue(FirestoreLayout.isValidDocID(FirestoreLayout.commentDocID(memberID: "uidB", itemID: "photo:uidA_p1")))
+        XCTAssertFalse(FirestoreLayout.commentDocID(memberID: "u", itemID: "a/b").contains("/"))
     }
 
     func testProposalRoundTripEveryChange() {
@@ -192,11 +225,10 @@ final class SocialSyncLayoutTests: XCTestCase {
         XCTAssertEqual(FirestoreLayout.cancellation(id: posted.id, fields: FirestoreLayout.cancellationFields(voted)), voted)
     }
 
-    func testMemberOptOutDecodes() {
-        XCTAssertTrue(FirestoreLayout.member(id: "u", fields: ["displayName": "Sam", "optedOutOfMissedPosts": true])
-            .optedOutOfMissedPosts)
-        XCTAssertFalse(FirestoreLayout.member(id: "u", fields: ["displayName": "Sam"]).optedOutOfMissedPosts)
-        XCTAssertEqual(FirestoreLayout.optOutUpdate(true)["optedOutOfMissedPosts"] as? Bool, true)
+    func testMemberWithTheRetiredOptOutFieldStillDecodes() {
+        let old = FirestoreLayout.member(id: "u", fields: ["displayName": "Sam", "optedOutOfMissedPosts": true])
+        XCTAssertEqual(old, Member(id: "u", displayName: "Sam"))
+        XCTAssertEqual(FirestoreLayout.member(id: "u", fields: ["displayName": "Sam"]), Member(id: "u", displayName: "Sam"))
     }
 
     func testSocialWindowStartsBeforeThisMonday() {
@@ -237,6 +269,13 @@ final class SocialSyncLayoutTests: XCTestCase {
         store.set(L.comments, mine.id, L.commentFields(mine))
         let gone = try snap.deleteComment(mine.id, by: "uidA", at: at(100))
         store.update(L.comments, mine.id, L.commentUpdate(from: mine, to: gone))
+        // The photographer (uidA) replies to uidB's comment; uidB edits theirs.
+        let reply = try snap.reply(id: L.replyDocID(memberID: "uidA", parentID: comment.id), text: "ty 😎",
+                                   to: comment.id, by: "uidA", at: at(110), calendar: calendar)
+        store.set(L.comments, reply.id, L.commentFields(reply))
+        let beforeEdit = try XCTUnwrap(snap.comment(comment.id))
+        let edited = try snap.editComment(comment.id, text: "very nice one", by: "uidB", at: at(115))
+        store.update(L.comments, comment.id, L.commentUpdate(from: beforeEdit, to: edited))
 
         let first = try snap.propose(id: "uidA_p1", change: .agreement(text: "Loser buys coffee"), by: "uidA",
                                      at: now, calendar: calendar)
@@ -275,12 +314,13 @@ final class SocialSyncLayoutTests: XCTestCase {
 
         XCTAssertEqual(rebuilt.posts, snap.posts)
         XCTAssertEqual(rebuilt.reactions, [fire])
-        XCTAssertEqual(rebuilt.comments, [comment.id, mine.id].compactMap { id in snap.comments.first { $0.id == id } })
+        XCTAssertEqual(rebuilt.comments.sorted { $0.id < $1.id }, snap.comments.sorted { $0.id < $1.id })
         XCTAssertEqual(rebuilt.proposals, snap.proposals.sorted { $0.createdAt < $1.createdAt })
         XCTAssertEqual(rebuilt.cancellations, snap.cancellations)
         XCTAssertEqual(rebuilt.settings(at: at(7 * 86_400)).agreement.text, "Loser buys pizza")
         let row = rebuilt.feed(at: at(200), calendar: calendar).first { $0.id == post.id }
-        XCTAssertEqual(row?.comments.map(\.text), ["nice one"])
+        XCTAssertEqual(row?.comments.map(\.text), ["very nice one"])
+        XCTAssertEqual(row?.threads.first?.reply?.text, "ty 😎")
         XCTAssertEqual(row?.reactions.map(\.emoji), ["🔥"])
     }
 

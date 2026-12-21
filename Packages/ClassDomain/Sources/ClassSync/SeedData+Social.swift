@@ -1,12 +1,12 @@
 import Foundation
 import ClassDomain
 
-/// The seeded social layer for the current week: photo posts, a missed-class post with
-/// reactions and comments (one deleted, one reported), a pending Agreement proposal, an agreed
-/// season change waiting for Monday, a challenged cancellation with votes in progress, and a
-/// member who opted out of missed-class posts. Deterministic: derived from `now` and the
-/// seeded sessions only, no randomness. Every object passes the same rules the live commands
-/// enforce (tests check that).
+/// The seeded social layer for the current week: captioned photo posts with reactions and
+/// comments (one deleted, one reported, one edited, author replies), a forced miss that the
+/// board shows but the feed doesn't, a pending Agreement proposal, an agreed season change
+/// waiting for Monday, and a challenged cancellation with votes in progress. Deterministic:
+/// derived from `now` and the seeded sessions only, no randomness. Every object passes the
+/// same rules the live commands enforce (tests check that).
 extension SeedData {
     struct Social {
         var posts: [FeedItem] = []
@@ -14,8 +14,11 @@ extension SeedData {
         var comments: [Comment] = []
         var cancellations: [Cancellation] = []
         var proposals: [SettingProposal] = []
-        var optedOut: Set<String> = []
     }
+
+    /// One-line captions for seeded photo posts (each passes `Captions.validate`).
+    static let photoCaptions = ["front row, as always 😎", "8am and still smiling ☕", nil,
+                                "quiz today, pray for me 🙏", "the prof brought donuts 🍩"]
 
     static let agreementProposalText =
         "Lowest weekly % buys everyone coffee on Monday. Season loser hosts dinner and does the dishes."
@@ -31,9 +34,6 @@ extension SeedData {
         func thisWeek(_ s: SessionSummary) -> Bool {
             week.start <= s.scheduledStart && s.scheduledEnd <= now && !s.isTest && !s.isCancelled
         }
-
-        // Jordan opted out of missed-class posts (the leaderboard flags it).
-        out.optedOut = ["jordan"]
 
         // 1. Casey says a class was cancelled; Sam challenged it, Riley voted to keep it.
         //    Eligible voters: alex, sam, jordan, riley → overturn needs 3, keep is settled at 2.
@@ -73,14 +73,12 @@ extension SeedData {
             }
         }
 
-        // 2. Casey missed their first class of the week: the missed-class auto-post.
-        var missed: SessionSummary?
+        // 2. Casey missed their first class of the week: the board shows it, the feed doesn't.
         if let i = summaries.firstIndex(where: { $0.memberID == "casey" && thisWeek($0) && $0.id != cancelledSessionID }) {
             summaries[i].status = .missed
             summaries[i].minutesPresent = min(12, max(0, summaries[i].scheduledMinutes / 2 - 1))
             summaries[i].photoID = nil
             summaries[i].resolutionNote = nil
-            missed = summaries[i]
         }
 
         // 3. Photos: Alex, Riley and Sam each have one this week (assigned to their latest
@@ -94,11 +92,14 @@ extension SeedData {
             summaries[i].photoID = "seed-photo-\(photoNumber)"
             photoNumber += 1
         }
-        out.posts = summaries.filter { thisWeek($0) && $0.photoID != nil }.map { s in
-            FeedItem(id: FeedItem.photoID(s.photoID!), memberID: s.memberID,
-                     createdAt: s.scheduledStart.addingTimeInterval(17 * 60),
-                     kind: .photo(photoID: s.photoID!, sessionID: s.id))
-        }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        out.posts = summaries.filter { thisWeek($0) && $0.photoID != nil }
+            .sorted { ($0.scheduledStart, $0.memberID, $0.id) < ($1.scheduledStart, $1.memberID, $1.id) }
+            .enumerated().map { n, s in
+                FeedItem(id: FeedItem.photoID(s.photoID!), memberID: s.memberID,
+                         createdAt: s.scheduledStart.addingTimeInterval(17 * 60),
+                         kind: .photo(photoID: s.photoID!, sessionID: s.id,
+                                      caption: photoCaptions[n % photoCaptions.count]))
+            }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
 
         // 4. Proposals: a season change everyone agreed (effective next Monday), and an open
         //    Agreement change still waiting on Alex and Jordan.
@@ -124,35 +125,41 @@ extension SeedData {
                                               createdAt: between(createdAt, now, 0.1 + 0.1 * Double(k))))
             }
         }
+        /// One comment per author per item; `replyTo` makes it the post author's reply.
+        @discardableResult
         func comment(_ itemID: String, _ createdAt: Date, _ f: Double, _ author: String, _ text: String,
-                     deleted: Bool = false, reportedBy: [String] = []) {
+                     replyTo: String? = nil, edited: Bool = false, deleted: Bool = false,
+                     reportedBy: [String] = []) -> String {
             let at = between(createdAt, now, f)
-            var c = Comment(id: "seed-comment-\(commentNumber)", itemID: itemID, authorID: author, text: text, createdAt: at)
+            var c = Comment(id: "seed-comment-\(commentNumber)", itemID: itemID, authorID: author, text: text,
+                            createdAt: at, replyToID: replyTo)
             commentNumber += 1
+            if edited { c.editedAt = between(at, now, 0.3) }
             if deleted { c.deletedAt = between(at, now, 0.5) }
             c.reports = reportedBy.map { CommentReport(memberID: $0, reportedAt: between(at, now, 0.6)) }
             out.comments.append(c)
+            return c.id
         }
 
-        if let m = missed {
-            let id = FeedItem.missedClassID(memberID: m.memberID, sessionID: m.id)
-            let at = Feed.missedAt(m)
-            react(id, at, [("sam", "😂"), ("riley", "😂"), ("alex", "💀"), ("jordan", "🫡")])
-            comment(id, at, 0.2, "sam", "\(m.classLabel) misses you already 😭")
-            comment(id, at, 0.3, "riley", "Coffee is on you Monday ☕☕")
-            comment(id, at, 0.4, "jordan", "lol rip", deleted: true)
-            comment(id, at, 0.5, "casey", "I was sick 🤒 leave me alone")
-        }
         for (n, post) in out.posts.enumerated() {
+            let author = post.memberID
+            func other(_ preferred: [String]) -> [String] { preferred.filter { $0 != author } }
             switch n % 3 {
             case 0:
-                react(post.id, post.createdAt, [("casey", "🔥"), ("sam", "🔥"), ("jordan", "👏")])
-                comment(post.id, post.createdAt, 0.3, "casey", "front row?? who even are you")
+                react(post.id, post.createdAt, other(["casey", "sam", "jordan"]).map { ($0, $0 == "jordan" ? "👏" : "🔥") })
+                let commenters = other(["casey", "jordan", "riley"])
+                let first = comment(post.id, post.createdAt, 0.3, commenters[0], "front row?? who even are you 😂")
+                comment(post.id, post.createdAt, 0.35, author, "someone has to impress the prof 💅", replyTo: first)
+                comment(post.id, post.createdAt, 0.4, commenters[1], "lol rip", deleted: true)
             case 1:
-                react(post.id, post.createdAt, [("alex", "❤️"), ("riley", "🔥")])
-                comment(post.id, post.createdAt, 0.4, "jordan", "nerd alert 🤓", reportedBy: ["riley"])
+                react(post.id, post.createdAt, other(["alex", "riley", "casey"]).map { ($0, $0 == "casey" ? "😂" : "🔥") })
+                let commenters = other(["jordan", "sam", "casey"])
+                comment(post.id, post.createdAt, 0.4, commenters[0], "nerd alert 🤓", reportedBy: ["riley"])
+                let second = comment(post.id, post.createdAt, 0.5, commenters[1], "save me a seat next time",
+                                     edited: true)
+                comment(post.id, post.createdAt, 0.55, author, "deal, 9:55 sharp ⏰", replyTo: second)
             default:
-                react(post.id, post.createdAt, [("riley", "👀")])
+                react(post.id, post.createdAt, other(["riley", "alex"]).map { ($0, "👀") })
             }
         }
         if let c = out.cancellations.first {

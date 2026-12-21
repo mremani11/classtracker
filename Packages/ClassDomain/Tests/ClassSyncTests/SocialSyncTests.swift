@@ -20,21 +20,23 @@ final class SeedSocialTests: XCTestCase {
         let kinds = feed.map(\.item.kind)
 
         XCTAssertGreaterThanOrEqual(kinds.filter { if case .photo = $0 { return true }; return false }.count, 3)
-        let missed = feed.filter { if case .missedClass = $0.item.kind { return true }; return false }
-        XCTAssertTrue(missed.contains { $0.item.memberID == "casey" })
-        XCTAssertFalse(missed.contains { $0.item.memberID == "jordan" }, "Jordan opted out")
-        XCTAssertEqual(snap.optedOutMemberIDs, ["jordan"])
         XCTAssertTrue(kinds.contains(.cancellation(cancellationID: "seed-cancellation-1")))
         XCTAssertTrue(kinds.contains(.seasonChanged(proposalID: "seed-proposal-season")))
+        // Casey missed a class this week: the board counts it, the feed shows nothing about it.
+        XCTAssertTrue(snap.summaries.contains {
+            $0.memberID == "casey" && $0.scoringState(at: now) == .counted(attended: false)
+        })
+        XCTAssertEqual(Set(kinds.map(\.typeName)).subtracting(["photo", "cancellation", "agreementChanged", "seasonChanged"]),
+                       [], "only photos and system posts")
 
-        // Reactions and comments on the missed post, with a deleted one hidden and a reported one.
-        let caseyMissed = missed.first { $0.item.memberID == "casey" }!
-        XCTAssertGreaterThanOrEqual(caseyMissed.reactions.count, 2)
-        XCTAssertEqual(caseyMissed.reactions.first?.emoji, "😂")
-        XCTAssertEqual(caseyMissed.reactions.first?.count, 2)
-        XCTAssertEqual(caseyMissed.comments.count, 3)
+        // Photo posts carry captions; comments include a deleted, a reported and an edited one,
+        // and the photographers' replies.
+        XCTAssertTrue(feed.contains { if case .photo(_, _, let caption?) = $0.item.kind { return !caption.isEmpty }; return false })
         XCTAssertTrue(snap.comments.contains { $0.isDeleted })
         XCTAssertTrue(snap.comments.contains { $0.isReported })
+        XCTAssertTrue(snap.comments.contains { $0.isEdited })
+        XCTAssertTrue(feed.contains { $0.threads.contains { $0.reply != nil } })
+        XCTAssertTrue(feed.contains { $0.reactions.contains { $0.emoji == "😂" } }, "teasing emoji are fine on photos")
 
         // Pending agreement proposal, waiting on Alex and Jordan.
         let settings = snap.settings(at: now)
@@ -69,6 +71,20 @@ final class SeedSocialTests: XCTestCase {
                 XCTAssertEqual(try Comments.validate(c.text), c.text, "\(t)")
                 XCTAssertTrue(visible.contains(c.itemID), "comment on a visible item at \(t)")
                 XCTAssertLessThanOrEqual(c.createdAt, t)
+                let earlier = snap.comments.filter { ($0.createdAt, $0.id) < (c.createdAt, c.id) }
+                if let parentID = c.replyToID {
+                    let parent = try XCTUnwrap(snap.comment(parentID))
+                    XCTAssertNoThrow(try Comments.reply(id: c.id, text: c.text, to: parent, by: c.authorID,
+                                                        postAuthorID: snap.postAuthor(of: c.itemID),
+                                                        existing: earlier, at: c.createdAt), "\(t)")
+                } else {
+                    XCTAssertNoThrow(try Comments.make(id: c.id, text: c.text, itemID: c.itemID, authorID: c.authorID,
+                                                       existing: earlier, at: c.createdAt), "one per person, \(t)")
+                }
+            }
+            for p in snap.posts {
+                guard case .photo(_, _, let caption) = p.kind else { continue }
+                XCTAssertEqual(try Captions.validate(caption), caption)
             }
             for r in snap.reactions {
                 XCTAssertEqual(try Reactions.validate(emoji: r.emoji), r.emoji)
@@ -142,15 +158,25 @@ final class FakeSyncSocialTests: XCTestCase {
 
     func testCommentDeleteReport() async throws {
         let sync = makeSync()
-        let item = await sync.snapshot().feedItems(at: now, calendar: calendar)[0].id
+        let start = await sync.snapshot()
+        let item = try XCTUnwrap(start.feedItems(at: now, calendar: calendar)
+            .first { start.myComment(on: $0.id, by: "alex") == nil }).id
         let c = try await sync.comment("  big   week 🔥🔥 ", on: item)
         XCTAssertEqual(c.text, "big week 🔥🔥")
         XCTAssertEqual(c.authorID, "alex")
 
-        await expect(.invalidComment(.containsLink)) { _ = try await sync.comment("see foo.com", on: item) }
+        await expect(.alreadyCommented(c.id)) { _ = try await sync.comment("one more", on: item) }
+
+        try await sync.editComment(c.id, text: "huge week 🔥")
+        var edited = await sync.snapshot().comment(c.id)
+        XCTAssertEqual(edited?.text, "huge week 🔥")
+        XCTAssertEqual(edited?.editedAt, now)
+        await expect(.invalidComment(.containsLink)) { try await sync.editComment(c.id, text: "see foo.com") }
         await expect(.invalidComment(.tooManyWords(count: 11, limit: 10))) {
-            _ = try await sync.comment("a b c d e f g h i j k", on: item)
+            try await sync.editComment(c.id, text: "a b c d e f g h i j k")
         }
+        edited = await sync.snapshot().comment(c.id)
+        XCTAssertEqual(edited?.text, "huge week 🔥", "a refused edit changes nothing")
 
         // Sam can't delete Alex's comment, but can report it.
         let now = self.now
@@ -167,7 +193,57 @@ final class FakeSyncSocialTests: XCTestCase {
         XCTAssertTrue(snap.comments.first { $0.id == c.id }?.isDeleted ?? false)
         XCTAssertFalse(snap.feed(at: now, calendar: calendar).flatMap(\.comments).contains { $0.id == c.id })
         await expect(.commentDeleted) { try await sync.deleteComment(c.id) }
+        await expect(.alreadyCommented(c.id)) { _ = try await sync.comment("back again", on: item) }
         await expect(.commentNotFound("nope")) { try await sync.reportComment("nope") }
+    }
+
+    func testOnlyThePhotographerRepliesOncePerComment() async throws {
+        let sync = makeSync()
+        let now = self.now, calendar = self.calendar
+        let photo = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", classID: "calc2",
+                                                                                  takenAt: now.addingTimeInterval(-60)))
+        let item = FeedItem.photoID(photo)
+        let sams = try await sync.simulateRemote {
+            try $0.comment(id: "sam-1", text: "who are you 😂", on: item, by: "sam", at: now, calendar: calendar)
+        }
+        // Riley isn't the photographer.
+        await expect(.notPostAuthor) {
+            _ = try await sync.simulateRemote {
+                try $0.reply(id: "riley-r", text: "lol", to: sams.id, by: "riley", at: now, calendar: calendar)
+            }
+        }
+        let reply = try await sync.reply("someone has to 💅", to: sams.id)
+        XCTAssertEqual(reply.replyToID, sams.id)
+        await expect(.alreadyReplied(sams.id)) { _ = try await sync.reply("again", to: sams.id) }
+        // My own comment on my own post takes no reply from me.
+        let mine = try await sync.comment("best seat", on: item)
+        await expect(.cannotReplyToThat) { _ = try await sync.reply("me again", to: mine.id) }
+
+        let afterReply = await sync.snapshot()
+        let entry = try XCTUnwrap(afterReply.feed(at: now, calendar: calendar).first { $0.id == item })
+        XCTAssertEqual(Set(entry.threads.map(\.comment.id)), [sams.id, mine.id], "the reply is no thread of its own")
+        XCTAssertEqual(entry.threads.first { $0.id == sams.id }?.reply?.id, reply.id)
+        XCTAssertNil(entry.threads.first { $0.id == mine.id }?.reply)
+
+        // System posts take no replies, not even from whoever posted them.
+        let cancellationItem = FeedItem.cancellationID("seed-cancellation-1")
+        let alexOnIt = try XCTUnwrap(afterReply.myComment(on: cancellationItem, by: "alex"))
+        await expect(.notPostAuthor) {
+            _ = try await sync.simulateRemote {
+                try $0.reply(id: "casey-r", text: "it was!", to: alexOnIt.id, by: "casey", at: now, calendar: calendar)
+            }
+        }
+    }
+
+    func testTeasingReactionsWorkOnEveryKindOfPost() async throws {
+        let sync = makeSync()
+        for item in await sync.snapshot().feedItems(at: now, calendar: calendar) {
+            try await sync.react("😂", to: item.id)
+        }
+        let snap = await sync.snapshot()
+        for entry in snap.feed(at: now, calendar: calendar) {
+            XCTAssertTrue(entry.reactions.contains { $0.emoji == "😂" && $0.includes("alex") }, entry.id)
+        }
     }
 
     func testAgreementNeedsEveryoneThenWaitsForMonday() async throws {
@@ -254,28 +330,6 @@ final class FakeSyncSocialTests: XCTestCase {
         await expect(.alreadyChallenged) { try await sync.challengeCancellation("seed-cancellation-1", reason: nil) }
     }
 
-    func testMissedPostOptOut() async throws {
-        let sync = makeSync(as: "casey")
-        func caseyMissedPosts() async -> Int {
-            await sync.snapshot().feedItems(at: now, calendar: calendar).filter {
-                if case .missedClass = $0.kind { return $0.memberID == "casey" }
-                return false
-            }.count
-        }
-        let before = await caseyMissedPosts()
-        XCTAssertGreaterThan(before, 0)
-        try await sync.setMissedClassPostsOptOut(true)
-        let me = try await sync.currentMember()
-        XCTAssertTrue(me.optedOutOfMissedPosts)
-        let snap = await sync.snapshot()
-        XCTAssertTrue(snap.optedOutMemberIDs.contains("casey"))
-        let hidden = await caseyMissedPosts()
-        XCTAssertEqual(hidden, 0)
-        try await sync.setMissedClassPostsOptOut(false)
-        let back = await caseyMissedPosts()
-        XCTAssertEqual(back, before)
-    }
-
     func testPublishedPhotoIsPosted() async throws {
         let sync = makeSync()
         let id = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", classID: "calc2",
@@ -283,6 +337,29 @@ final class FakeSyncSocialTests: XCTestCase {
         let feed = await sync.snapshot().feedItems(at: now, calendar: calendar)
         XCTAssertEqual(feed.first?.kind, .photo(photoID: id, sessionID: "s"))
         XCTAssertEqual(feed.first?.memberID, "alex")
+    }
+
+    func testPhotoCaptionIsValidatedAndPosted() async throws {
+        let sync = makeSync()
+        let taken = now.addingTimeInterval(-60)
+        await expect(.invalidCaption(.containsLink)) {
+            _ = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
+                                                                             caption: "go to foo.com"))
+        }
+        await expect(.invalidCaption(.tooManyWords(count: 11, limit: 10))) {
+            _ = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
+                                                                             caption: "a b c d e f g h i j k"))
+        }
+        let stored = await sync.photo(id: "photo-1")
+        XCTAssertNil(stored, "nothing stored for a refused caption")
+        let id = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
+                                                                               caption: "  front   row 😎 "))
+        let feed = await sync.snapshot().feedItems(at: now, calendar: calendar)
+        XCTAssertEqual(feed.first?.kind, .photo(photoID: id, sessionID: "s", caption: "front row 😎"))
+        let blank = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "t", takenAt: taken,
+                                                                                  caption: "   "))
+        let posted = await sync.snapshot().posts.first { $0.id == FeedItem.photoID(blank) }
+        XCTAssertEqual(posted?.kind, .photo(photoID: blank, sessionID: "t", caption: nil))
     }
 
     func testSnapshotWithSocialIsCodable() async throws {

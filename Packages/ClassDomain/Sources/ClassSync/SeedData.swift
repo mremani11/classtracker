@@ -198,7 +198,6 @@ public enum SeedData {
         ]
         let members = profiles.map { p in
             var m = p.member
-            m.optedOutOfMissedPosts = social.optedOut.contains(m.id)
             m.pinnedPhotos = seededPins(for: m.id, summaries: summaries, now: now, calendar: calendar)
             return m
         }

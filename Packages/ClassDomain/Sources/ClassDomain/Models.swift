@@ -42,6 +42,9 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     public var isTest: Bool
     /// Cancelled sessions are excluded from every score, streak and badge.
     public var isCancelled: Bool
+    /// An in-app camera photo taken during the class's photo window (5 min before start to 5 min
+    /// after end). Its presence counts the session as attended, and with location it earns the
+    /// Verified ✓ seal (see `AttendanceProof`).
     public var photoID: String?
     /// Free-text note the user gave to resolve an Unverified session.
     public var resolutionNote: String?
@@ -86,30 +89,24 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
 public struct Member: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var displayName: String
-    /// Missed classes auto-post to the circle feed by default. A member may opt out, but the
-    /// leaderboard shows it (read this flag next to their standing). While it is on, the feed
-    /// derives no missed-class and no lost-streak items for them (see `Feed`).
-    public var optedOutOfMissedPosts: Bool
     /// Photos pinned to the member's profile (see `ProfilePins`), newest pin first.
     public var pinnedPhotos: [PinnedPhoto]
 
-    public init(id: String, displayName: String, optedOutOfMissedPosts: Bool = false,
-                pinnedPhotos: [PinnedPhoto] = []) {
+    public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = []) {
         self.id = id
         self.displayName = displayName
-        self.optedOutOfMissedPosts = optedOutOfMissedPosts
         self.pinnedPhotos = pinnedPhotos
     }
 
-    enum CodingKeys: String, CodingKey { case id, displayName, optedOutOfMissedPosts, pinnedPhotos }
+    /// `optedOutOfMissedPosts` is gone (missed classes are no longer posted). Documents that
+    /// still carry it decode fine: unknown keys are ignored.
+    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos }
 
-    /// Tolerates documents written before the opt-out or pins existed (missing key = opted in,
-    /// no pins).
+    /// Tolerates documents written before pins existed (missing key = no pins).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         displayName = try c.decode(String.self, forKey: .displayName)
-        optedOutOfMissedPosts = try c.decodeIfPresent(Bool.self, forKey: .optedOutOfMissedPosts) ?? false
         pinnedPhotos = try c.decodeIfPresent([PinnedPhoto].self, forKey: .pinnedPhotos) ?? []
     }
 }
