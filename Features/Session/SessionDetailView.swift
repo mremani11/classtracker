@@ -1,5 +1,6 @@
 import SwiftUI
 import ClassDomain
+import ClassSync
 
 /// One of my sessions: status with an honest explanation, minutes present vs scheduled, and
 /// (for an Unverified session) a way to resolve it.
@@ -9,6 +10,7 @@ struct SessionDetailView: View {
     @State private var note = ""
     @State private var didPrefill = false
     @State private var savedMessage = ""
+    @State private var postingCancellation = false
 
     private var model: AppDataModel { AppDataModel.shared }
 
@@ -65,6 +67,8 @@ struct SessionDetailView: View {
                 resolveSection(s)
             }
 
+            cancellationSection(s, now: now)
+
             if let photo = s.photoID {
                 Section("Photo") {
                     LabeledContent("Photo id", value: photo)
@@ -72,6 +76,33 @@ struct SessionDetailView: View {
             }
         }
         .onAppear { prefill(s) }
+        .sheet(isPresented: $postingCancellation) {
+            PostCancellationView(preselected: CancellationRequest(session: s))
+        }
+    }
+
+    /// "Class was cancelled": post it to the circle, or see how my cancellation is doing.
+    @ViewBuilder
+    private func cancellationSection(_ s: SessionSummary, now: Date) -> some View {
+        let social = SocialModel.shared
+        if social.inGroup && !s.isTest {
+            Section {
+                if let c = social.myCancellation(sessionID: s.id) {
+                    CancellationCardContent(cancellation: c, now: now)
+                } else if now <= s.scheduledEnd.addingTimeInterval(Cancellations.postAfterWindow) {
+                    Button { postingCancellation = true } label: {
+                        Label("Class was cancelled", systemImage: "calendar.badge.minus")
+                    }
+                } else {
+                    Text("Too late to post a cancellation: it's possible until 24 h after the class ends.")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Cancelled?")
+            } footer: {
+                Text("A cancelled class doesn't count for or against you. Your circle can challenge it for 48 h and vote it down.")
+            }
+        }
     }
 
     @ViewBuilder

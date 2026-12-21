@@ -151,4 +151,20 @@ public protocol SyncService: Sendable {
 
     /// Opts me out of (or back into) missed-class auto-posts. Opting out shows on the leaderboard.
     func setMissedClassPostsOptOut(_ optedOut: Bool) async throws
+
+    // MARK: Photos and profile
+
+    /// The bytes of a shared photo (the ~60 KB variant), or nil when this service can't fetch it
+    /// (unknown id, seeded fake photo, or an implementation that doesn't download yet).
+    func photoData(_ photoID: String) async throws -> Data?
+
+    /// Replaces my profile pins (`Member.pinnedPhotos`). The phone enforces the weekly pin cap.
+    func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws
+}
+
+/// Defaults so an implementation can adopt the photo/profile calls later. Screens treat a nil
+/// photo as "not available" and draw a placeholder; pins simply don't reach the circle.
+extension SyncService {
+    public func photoData(_ photoID: String) async throws -> Data? { nil }
+    public func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws {}
 }

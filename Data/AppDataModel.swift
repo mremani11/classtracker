@@ -14,8 +14,12 @@ import ClassSync
 ///   circle whose other members come from `SeedData`.
 /// Local resolutions (`ResolutionStore`) are applied to my sessions in both.
 ///
-/// Season: the one saved in `SeasonStore`, if any. With fake data on and no season saved, the seed's
-/// sample season is shown (tagged as a sample) so all three leaderboards render.
+/// Season: in a circle, the group's (agreed through proposals, `SocialModel`); with no circle, the
+/// one saved in `SeasonStore`. With fake data on and no season set, the seed's sample season is
+/// shown (tagged as a sample) so all three leaderboards render.
+///
+/// Social overlay: the circle's standing cancellations, opt-out flags and season are applied in
+/// `publish`, whatever the source, so Home always agrees with the feed.
 @MainActor
 @Observable
 final class AppDataModel {
@@ -28,6 +32,8 @@ final class AppDataModel {
     private(set) var group: FriendGroup?
     /// The season the user saved (nil = none set, even when a fake-data sample is shown).
     private(set) var savedSeason: Season?
+    /// True when the season comes from the circle (agreed proposals), not this phone.
+    private(set) var seasonIsGroupSetting = false
     /// All my sessions (not just the recent ones), by occurrence id.
     private(set) var mySessions: [String: SessionSummary] = [:]
     private(set) var lastLoaded: Date = .now
@@ -52,6 +58,7 @@ final class AppDataModel {
 
     /// Recomputes everything. Cheap enough to call on every appearance.
     func reload(now: Date = .now) {
+        SocialModel.shared.refresh(now: now)
         generation += 1
         let token = generation
         let calendar = Calendar.current
@@ -175,12 +182,17 @@ final class AppDataModel {
     /// `sampleSeason` is shown only when no season is saved (fake data mode).
     private func publish(me: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary],
                          terms: [TermRange], sampleSeason: Season?, now: Date, calendar: Calendar) {
+        let overlay = SocialModel.shared.homeOverlay(groupID: group.id, at: now)
+        let members = overlay?.members(members) ?? members
+        let summaries = overlay?.summaries(summaries) ?? summaries
         self.group = group
         mySessions = Dictionary(summaries.filter { $0.memberID == me.id }.map { ($0.id, $0) },
                                 uniquingKeysWith: { a, _ in a })
-        let season = savedSeason ?? sampleSeason
+        seasonIsGroupSetting = overlay != nil
+        let season = HomeSocialOverlay.season(groupSeason: overlay?.season, inGroup: overlay != nil,
+                                              saved: savedSeason, sample: sampleSeason)
         stats = HomeStats.compute(me: me, members: members, summaries: summaries, terms: terms,
-                                  season: season, seasonIsSample: savedSeason == nil && season != nil,
+                                  season: season.season, seasonIsSample: season.isSample,
                                   now: now, calendar: calendar)
         lastLoaded = now
     }
