@@ -4,6 +4,16 @@ You are starting the build of a native Swift iPhone app. Read this whole file be
 Full spec (source of truth for product detail): https://claude.ai/artifact/4AmXL4LKuhU4QhjLsnUtgZ
 Existing tracking code: `tracking-module/` (copy it into the repo; see "Starting code").
 
+## 0. Direction update (21 Dec 2026), read first
+
+`docs/PRODUCT.md` is now the product direction and overrides this file where they differ. In short:
+school only (gym mode cut, Step 4 dropped); groups are "Crews"; location counts a class automatically,
+an in-app photo during the class window also counts on its own, and photo + location earns a "Verified" seal;
+missed classes are no longer auto-posted (so the missed-post opt-out goes away); photos get a one-line caption;
+comments are one per person per post (10 words) plus one reply from the post author per comment; the Agreement is
+optional and members who sign it are "in the bet"; weekly, monthly and season recaps are the hero feature, with top
+posts picked by engagement only inside the recap; comeback badges and "gap to the person above" framing.
+
 ## 1. The product in one paragraph
 
 A small group of friends bets on who goes to class. The app logs class attendance **automatically**
