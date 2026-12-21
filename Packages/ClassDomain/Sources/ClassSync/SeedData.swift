@@ -2,7 +2,7 @@ import Foundation
 import ClassDomain
 
 /// Deterministic fake history for building screens: a few friends, a realistic timetable,
-/// about six weeks of mixed statuses. Same `now`, calendar, weeks and seed → same output.
+/// about six weeks of mixed statuses, and a social layer for the current week. Same `now`, calendar, weeks and seed → same output.
 /// Never reads the clock.
 public enum SeedData {
     public struct Output: Sendable, Hashable {
@@ -11,15 +11,37 @@ public enum SeedData {
         public var summaries: [SessionSummary]
         public var terms: [TermRange]
         /// A sample season covering every seeded week (for screens when no season is set).
+        /// Not the group season: that is `group.season` plus agreed `proposals`.
         public var season: Season
+        /// Social layer for the current week (see `SeedData+Social.swift`).
+        public var posts: [FeedItem]
+        public var reactions: [Reaction]
+        public var comments: [Comment]
+        public var cancellations: [Cancellation]
+        public var proposals: [SettingProposal]
 
         public init(group: FriendGroup, members: [Member], summaries: [SessionSummary], terms: [TermRange],
-                    season: Season) {
+                    season: Season, posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
+                    cancellations: [Cancellation] = [], proposals: [SettingProposal] = []) {
             self.group = group
             self.members = members
             self.summaries = summaries
             self.terms = terms
             self.season = season
+            self.posts = posts
+            self.reactions = reactions
+            self.comments = comments
+            self.cancellations = cancellations
+            self.proposals = proposals
+        }
+
+        /// The seed as the group stream delivers it (cancellations applied, sorted).
+        public var snapshot: GroupSnapshot {
+            var snap = GroupSnapshot(group: group, members: members, summaries: summaries, posts: posts,
+                                     reactions: reactions, comments: comments, cancellations: cancellations,
+                                     proposals: proposals)
+            snap.normalise()
+            return snap
         }
     }
 
@@ -166,13 +188,19 @@ public enum SeedData {
             summaries[i].photoID = nil
         }
 
+        let social = social(summaries: &summaries, now: now, calendar: calendar, firstPhotoNumber: photoNumber)
+
         let blockBStart = calendar.date(byAdding: .day, value: 21, to: firstMonday)!
         let terms = [
             TermRange(id: "block-a", name: "Block A", start: firstMonday, end: blockBStart),
             TermRange(id: "block-b", name: "Block B", start: blockBStart,
                       end: calendar.date(byAdding: .day, value: 12 * 7, to: blockBStart)!),
         ]
-        let members = profiles.map(\.member)
+        let members = profiles.map { p in
+            var m = p.member
+            m.optedOutOfMissedPosts = social.optedOut.contains(m.id)
+            return m
+        }
         let group = FriendGroup(
             id: "circle-1", name: "Front Row Club", memberIDs: members.map(\.id),
             agreement: "Lowest weekly % buys the group coffee on Monday. Last place of the season hosts the end-of-season dinner.")
@@ -181,7 +209,8 @@ public enum SeedData {
                             end: calendar.date(byAdding: .day, value: 12 * 7, to: blockBStart)!)
         return Output(group: group, members: members,
                       summaries: summaries.sorted { ($0.scheduledStart, $0.memberID) < ($1.scheduledStart, $1.memberID) },
-                      terms: terms, season: season)
+                      terms: terms, season: season, posts: social.posts, reactions: social.reactions,
+                      comments: social.comments, cancellations: social.cancellations, proposals: social.proposals)
     }
 
     static func minutes(_ intervals: [PresenceInterval], _ openSince: Date?,

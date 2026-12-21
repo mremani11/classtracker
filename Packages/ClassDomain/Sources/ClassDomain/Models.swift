@@ -86,14 +86,34 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
 public struct Member: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var displayName: String
+    /// Missed classes auto-post to the circle feed by default. A member may opt out, but the
+    /// leaderboard shows it (read this flag next to their standing). While it is on, the feed
+    /// derives no missed-class and no lost-streak items for them (see `Feed`).
+    public var optedOutOfMissedPosts: Bool
 
-    public init(id: String, displayName: String) {
+    public init(id: String, displayName: String, optedOutOfMissedPosts: Bool = false) {
         self.id = id
         self.displayName = displayName
+        self.optedOutOfMissedPosts = optedOutOfMissedPosts
+    }
+
+    enum CodingKeys: String, CodingKey { case id, displayName, optedOutOfMissedPosts }
+
+    /// Tolerates documents written before the opt-out existed (missing key = opted in).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        optedOutOfMissedPosts = try c.decodeIfPresent(Bool.self, forKey: .optedOutOfMissedPosts) ?? false
     }
 }
 
-/// A circle of friends with their free-text agreement (the stakes).
+/// A circle of friends with their free-text agreement (the stakes) and scoring season.
+///
+/// `agreement` and `season` are the **baseline**: the settings in force before any
+/// `SettingProposal` in the group's history. What is in force at a given moment is
+/// `Proposals.resolve(baselineAgreement:baselineSeason:proposals:at:)` (or
+/// `GroupSnapshot.settings(at:)`), never these fields alone.
 ///
 /// Named `FriendGroup` rather than `Group` so it does not clash with `SwiftUI.Group`
 /// in every view file that imports both modules.
@@ -102,12 +122,15 @@ public struct FriendGroup: Codable, Sendable, Hashable, Identifiable {
     public var name: String
     public var memberIDs: [String]
     public var agreement: String
+    /// Baseline group season (nil = none). Changed only through agreed proposals.
+    public var season: Season?
 
-    public init(id: String, name: String, memberIDs: [String], agreement: String) {
+    public init(id: String, name: String, memberIDs: [String], agreement: String, season: Season? = nil) {
         self.id = id
         self.name = name
         self.memberIDs = memberIDs
         self.agreement = agreement
+        self.season = season
     }
 }
 
