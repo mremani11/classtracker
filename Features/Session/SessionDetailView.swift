@@ -29,7 +29,6 @@ struct SessionDetailView: View {
 
     @ViewBuilder
     private func content(_ s: SessionSummary, now: Date) -> some View {
-        let effective = s.effectiveStatus(at: now)
         let pending = s.isPending(at: now)
         Form {
             Section {
@@ -40,7 +39,7 @@ struct SessionDetailView: View {
                     Text("\(s.scheduledStart.formatted(date: .omitted, time: .shortened)) – \(s.scheduledEnd.formatted(date: .omitted, time: .shortened))")
                         .foregroundStyle(.secondary)
                     HStack {
-                        StatusChip(status: effective, pending: pending)
+                        StatusChip(session: s, at: now)
                         if s.isTest { Text("Test class").font(.caption).foregroundStyle(.secondary) }
                         if s.isCancelled { Text("Cancelled").font(.caption).foregroundStyle(.secondary) }
                     }
@@ -56,11 +55,16 @@ struct SessionDetailView: View {
                 }
             }
 
-            Section("Time") {
+            Section {
                 LabeledContent("Present", value: "\(s.minutesPresent) min")
                 LabeledContent("Scheduled", value: "\(s.scheduledMinutes) min")
                 LabeledContent("Presence", value: "\(Int(s.presencePercent.rounded())) %")
                 LabeledContent("Counts as", value: countsAs(s, now: now))
+                LabeledContent("Proof", value: proofText(s))
+            } header: {
+                Text("Time")
+            } footer: {
+                Text("Hours come only from minutes location measured. A photo or a note counts the class, not the minutes.")
             }
 
             if s.status == .unverified && !s.isCancelled && now < s.unverifiedDeadline {
@@ -69,11 +73,7 @@ struct SessionDetailView: View {
 
             cancellationSection(s, now: now)
 
-            if let photo = s.photoID {
-                Section("Photo") {
-                    LabeledContent("Photo id", value: photo)
-                }
-            }
+
         }
         .onAppear { prefill(s) }
         .sheet(isPresented: $postingCancellation) {
@@ -118,8 +118,8 @@ struct SessionDetailView: View {
             }
             .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            // In-app camera only. The gate opens only inside the class region during class, and its
-            // caption explains why when it is locked. A photo alone resolves the session.
+            // In-app camera only, and only during the class window (5 min before to 5 min after), so
+            // after class this stays locked with its reason. A photo alone resolves the session.
             CheckInButton(occurrenceID: s.id) { photo in
                 ResolutionStore.shared.attachPhoto(photo.id, to: s.id)
                 AppDataModel.shared.reload()
@@ -132,8 +132,16 @@ struct SessionDetailView: View {
         } header: {
             Text("Resolve")
         } footer: {
-            Text("A note or an in-class photo counts this class as attended. Your circle sees it as self-reported. Your hours only include time the app actually measured.")
+            Text("A note (or an in-class photo, during class) counts this class as attended. Your hours only include time location actually measured.")
         }
+    }
+
+    private func proofText(_ s: SessionSummary) -> String {
+        var parts: [String] = []
+        if s.proof.contains(.location) { parts.append("Location") }
+        if s.proof.contains(.photo) { parts.append("In-class photo") }
+        if s.proof.contains(.note) { parts.append("Your note") }
+        return parts.isEmpty ? "None" : parts.joined(separator: " + ")
     }
 
     private func countsAs(_ s: SessionSummary, now: Date) -> String {

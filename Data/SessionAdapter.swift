@@ -12,10 +12,45 @@ enum SessionAdapter {
     ///   double-counted overlaps).
     /// - `isTest` from the meeting, unless `countTestClasses` (then always false).
     /// - Local resolutions applied (note, photo).
+    /// - **In-class photos applied**: the first archive photo taken for the session inside its photo
+    ///   window (5 min before start to 5 min after end) becomes its `photoID`, which counts the class
+    ///   as attended (and, with location, earns the Verified seal). A photo whose class has no
+    ///   record at all (location never set up, so the tracker never ran) still yields a summary once
+    ///   the window is over: Unverified, 0 minutes, resolved by the photo. Hours never come from photos.
     static func summaries(records: [VisitRecord], schedule: Schedule, memberID: String,
-                          resolutions: [String: SessionResolution], countTestClasses: Bool) -> [SessionSummary] {
+                          resolutions: [String: SessionResolution], countTestClasses: Bool,
+                          classPhotos: [PhotoRecord] = [], now: Date = .now,
+                          calendar: Calendar = .current) -> [SessionSummary] {
         let meetings = Dictionary(schedule.meetings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return records.compactMap { rec -> SessionSummary? in
+        let photosBySession = Dictionary(grouping: classPhotos, by: \.occurrenceID)
+        func firstClassPhoto(_ id: String, start: Date, end: Date) -> PhotoRecord? {
+            (photosBySession[id] ?? [])
+                .filter { Attendance.isInPhotoWindow($0.takenAt, scheduledStart: start, scheduledEnd: end) }
+                .min { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }
+        }
+        func withPhoto(_ s: SessionSummary) -> SessionSummary {
+            guard s.photoID == nil, let photo = firstClassPhoto(s.id, start: s.scheduledStart, end: s.scheduledEnd)
+            else { return s }
+            var out = s
+            out.photoID = photo.id
+            return out
+        }
+
+        let recorded = Set(records.map(\.occurrenceID))
+        let photoOnly = photosBySession.keys.sorted().compactMap { id -> SessionSummary? in
+            guard !recorded.contains(id), let first = photosBySession[id]?.first,
+                  let occ = schedule.occurrences(on: first.takenAt, calendar: calendar).first(where: { $0.id == id }),
+                  now > Attendance.photoWindow(scheduledStart: occ.start, scheduledEnd: occ.end).end,
+                  let photo = firstClassPhoto(id, start: occ.start, end: occ.end) else { return nil }
+            let summary = SessionSummary(
+                id: id, memberID: memberID, classID: TimetableConversion.classID(fromMeetingID: occ.meeting.id),
+                classLabel: occ.meeting.className, scheduledStart: occ.start, scheduledEnd: occ.end,
+                minutesPresent: 0, status: .unverified,
+                isTest: countTestClasses ? false : occ.meeting.isTest, photoID: photo.id)
+            return apply(resolutions[id], to: summary)
+        }
+
+        return (records.compactMap { rec -> SessionSummary? in
             guard rec.status != .watching, let status = SessionStatus(rawValue: rec.status.rawValue) else { return nil }
             let meeting = meetings[rec.meetingID]
             let minutes = Attendance.minutesPresent(
@@ -28,14 +63,15 @@ enum SessionAdapter {
                 scheduledStart: rec.scheduledStart, scheduledEnd: rec.scheduledEnd,
                 minutesPresent: minutes, status: status,
                 isTest: countTestClasses ? false : (meeting?.isTest ?? false))
-            return apply(resolutions[rec.occurrenceID], to: summary)
-        }
+            return withPhoto(apply(resolutions[rec.occurrenceID], to: summary))
+        } + photoOnly)
         .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
     /// Applies a local resolution: note and photo. Minutes are never touched: a resolved
     /// Unverified session counts as attended (see `SessionSummary.scoringState`) and its minutes
-    /// stay what the tracker measured. A legacy `claimedMinutes` is ignored.
+    /// stay what the tracker measured, so hours only ever come from location. A legacy
+    /// `claimedMinutes` is ignored.
     static func apply(_ resolution: SessionResolution?, to summary: SessionSummary) -> SessionSummary {
         guard let r = resolution else { return summary }
         var s = summary

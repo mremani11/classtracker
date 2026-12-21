@@ -211,10 +211,6 @@ private struct CircleSection: View {
             }
         } header: {
             Text("Your circle this week" + (groupName.map { " · \($0)" } ?? ""))
-        } footer: {
-            if stats.weekly.contains(where: \.optedOutOfMissedPosts) {
-                Text("\(Image(systemName: "eye.slash.fill")) = opted out of missed-class posts: the feed doesn't show when they skip.")
-            }
         }
     }
 
@@ -237,12 +233,6 @@ private struct LeaderboardRow: View {
         HStack {
             Text("\(row.rank)").font(.headline.monospacedDigit()).frame(width: 28, alignment: .leading)
             Text(row.isMe ? "\(row.name) (you)" : row.name).fontWeight(row.isMe ? .bold : .regular)
-            if row.optedOutOfMissedPosts {
-                Image(systemName: "eye.slash.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Opted out of missed-class posts")
-            }
             Spacer()
             if row.pending > 0 {
                 Image(systemName: "hourglass").font(.caption).foregroundStyle(.orange)
@@ -398,7 +388,7 @@ struct SessionRow: View {
                 if session.isTest { Text("test").font(.caption2).foregroundStyle(.secondary) }
                 if session.isCancelled { Text("cancelled").font(.caption2).foregroundStyle(.secondary) }
                 Spacer()
-                StatusChip(status: session.effectiveStatus(at: now), pending: session.isPending(at: now))
+                StatusChip(session: session, at: now)
             }
             Text("\(session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) · \(session.minutesPresent)/\(session.scheduledMinutes) min")
                 .font(.footnote).foregroundStyle(.secondary)

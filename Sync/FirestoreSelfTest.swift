@@ -53,7 +53,7 @@ enum FirestoreSelfTest {
             try await ref.getDocument(source: .cache).data().map(FirebaseSync.plain)
         }
 
-        guard case .photo(let photoID, _) = post.kind, let postFields = FirestoreLayout.postFields(post) else {
+        guard case .photo(let photoID, _, _) = post.kind, let postFields = FirestoreLayout.postFields(post) else {
             return SocialResult()
         }
         let postRef = group.collection(FirestoreLayout.feed).document(photoID)

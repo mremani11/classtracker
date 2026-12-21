@@ -65,14 +65,10 @@ final class SocialPresentationTests: XCTestCase {
         XCTAssertEqual(TimeLeft.text(until: now.addingTimeInterval(48 * 3600), now: now), "2 d left")
     }
 
-    func testFeedCopyIsStablePerItem() {
+    func testStableHashIsStable() {
         XCTAssertEqual(StableHash.value("abc"), StableHash.value("abc"))
         XCTAssertNotEqual(StableHash.value("abc"), StableHash.value("abd"))
-        let quip = FeedCopy.missedQuip(itemID: "missed:casey|span-casey:20261214")
-        XCTAssertEqual(quip, FeedCopy.missedQuip(itemID: "missed:casey|span-casey:20261214"))
-        XCTAssertTrue(FeedCopy.missedQuips.contains(quip))
-        XCTAssertEqual(FeedCopy.lostStreakTitle(name: "Sam", classLabel: "Calc II", length: 7),
-                       "Sam's 7-class streak in Calc II is over")
+        XCTAssertEqual(StableHash.pick(["a", "b", "c"], for: "x"), StableHash.pick(["a", "b", "c"], for: "x"))
     }
 
     // MARK: Cancellations
@@ -204,15 +200,10 @@ final class SocialPresentationTests: XCTestCase {
         XCTAssertFalse(alone.isSample)
     }
 
-    func testOverlayAppliesCancellationsAndOptOutFlagsToHome() throws {
+    func testOverlayAppliesCancellationsToHome() throws {
         let seed = SeedData.generate(now: now, calendar: calendar)
-        var snap = seed.snapshot
-        _ = try snap.setMissedClassPostsOptOut(true, for: "alex")
+        let snap = seed.snapshot
         let overlay = HomeSocialOverlay(snapshot: snap, at: now)
-        XCTAssertEqual(overlay.optedOut, ["alex", "jordan"])
-
-        let members = overlay.members(seed.members.map { Member(id: $0.id, displayName: $0.displayName) })
-        XCTAssertEqual(Set(members.filter(\.optedOutOfMissedPosts).map(\.id)), ["alex", "jordan"])
 
         // A raw summary for the seeded cancellation comes out cancelled.
         let c = try XCTUnwrap(snap.cancellations.first)
@@ -220,18 +211,13 @@ final class SocialPresentationTests: XCTestCase {
         raw.isCancelled = false
         XCTAssertTrue(overlay.summaries([raw])[0].isCancelled)
 
-        // The leaderboard rows carry the flag.
-        let stats = HomeStats.compute(me: members[0], members: members, summaries: seed.summaries, terms: seed.terms,
-                                      now: now, calendar: calendar)
-        XCTAssertEqual(Set(stats.weekly.filter(\.optedOutOfMissedPosts).map(\.memberID)), ["alex", "jordan"])
-
         // Home re-runs only when what it shows changes.
         let key = HomeSocialOverlay.Key(snap)
         var reacted = snap
         let item = snap.feedItems(at: now, calendar: calendar)[0].id
         _ = try reacted.react("🦄", to: item, by: "alex", at: now, calendar: calendar)
         XCTAssertEqual(HomeSocialOverlay.Key(reacted), key)
-        _ = try reacted.setMissedClassPostsOptOut(false, for: "alex")
+        reacted.cancellations.removeAll()
         XCTAssertNotEqual(HomeSocialOverlay.Key(reacted), key)
     }
 

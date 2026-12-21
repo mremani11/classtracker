@@ -62,8 +62,8 @@ enum FirestoreLayout {
 
     /// `fields` with Timestamps already turned into `Date` (`FirebaseSync.plain`), for the pins.
     static func member(id: String, fields: [String: Any]) -> Member {
+        // A retired `optedOutOfMissedPosts` field on older docs is ignored.
         Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
-               optedOutOfMissedPosts: (fields["optedOutOfMissedPosts"] as? NSNumber)?.boolValue ?? false,
                pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]))
     }
 

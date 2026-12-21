@@ -90,7 +90,8 @@ final class AppDataModel {
         let me = Self.liveMember
         let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule,
                                             memberID: me.id, resolutions: saved,
-                                            countTestClasses: DataFlags.countTestClasses)
+                                            countTestClasses: DataFlags.countTestClasses,
+                                            classPhotos: PhotoStore.shared.photos, now: now, calendar: calendar)
         let seedMe = seed.members[0].id
         let friends = seed.members.filter { $0.id != seedMe }
         let members = [me] + friends
@@ -121,6 +122,7 @@ final class AppDataModel {
         let terms = SessionAdapter.terms(for: schedule, calendar: calendar)
         let records = Array(VisitStore.all().values)
         let countTests = DataFlags.countTestClasses
+        let classPhotos = PhotoStore.shared.photos
         Task { [weak self] in
             let me: Member
             do {
@@ -130,7 +132,8 @@ final class AppDataModel {
                 return
             }
             let mine = SessionAdapter.summaries(records: records, schedule: schedule, memberID: me.id,
-                                                resolutions: resolutions, countTestClasses: countTests)
+                                                resolutions: resolutions, countTestClasses: countTests,
+                                                classPhotos: classPhotos, now: now, calendar: calendar)
             do {
                 try await sync.publish(mine)
             } catch {
@@ -184,7 +187,6 @@ final class AppDataModel {
     private func publish(me: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary],
                          terms: [TermRange], sampleSeason: Season?, now: Date, calendar: Calendar) {
         let overlay = SocialModel.shared.homeOverlay(groupID: group.id, at: now)
-        let members = overlay?.members(members) ?? members
         let summaries = overlay?.summaries(summaries) ?? summaries
         self.group = group
         mySessions = Dictionary(summaries.filter { $0.memberID == me.id }.map { ($0.id, $0) },

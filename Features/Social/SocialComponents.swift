@@ -38,19 +38,19 @@ enum Haptics {
     static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
 
-/// Shown next to a member who opted out of missed-class posts (on the leaderboard and profile).
-struct OptedOutBadge: View {
-    var compact = false
-
+/// The Verified ✓ seal: the class was seen by location **and** has an in-class photo. Shape and
+/// text, never colour alone.
+struct VerifiedSeal: View {
     var body: some View {
-        Label(compact ? "hides misses" : "Hides missed classes", systemImage: "eye.slash.fill")
-            .font(.caption2.weight(.semibold))
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color.orange.opacity(0.18), in: Capsule())
-            .foregroundStyle(.orange)
-            .accessibilityLabel("Opted out of missed-class posts")
+        Label("Verified", systemImage: "checkmark.seal.fill")
+            .font(.caption.weight(.bold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+            .foregroundStyle(.primary)
+            .rotationEffect(.degrees(-3))
+            .accessibilityLabel("Verified: location and photo")
     }
 }
 

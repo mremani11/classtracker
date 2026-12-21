@@ -2,17 +2,20 @@
 // ---------------------------------------------
 //
 //   CheckInButton(occurrenceID: occ.id) { photo in ... }
-//       A button plus a one-line caption showing the gate state ("Arrival not logged yet", ...).
-//       Enabled only when `CheckInGate` is open for that class; tapping opens `CameraCheckInView`
+//       A button plus a one-line caption showing the gate state ("No class right now", ...).
+//       Enabled whenever `CheckInGate` is open for that class (the class window, location or not:
+//       a photo alone counts the class); tapping opens `CameraCheckInView`
 //       full screen. `occurrenceID: nil` means "whichever class is on now". The closure (optional)
 //       runs after a photo is saved, with its `PhotoRecord`.
 //
 //   CameraCheckInView(occurrenceID: occ.id, onSaved: { photo in ... })
 //       The camera screen itself, if you present it yourself (sheet/fullScreenCover). It re-checks
-//       the gate every few seconds and again at the shutter, asks for camera permission at first
-//       use, stamps class + date/time, compresses (~200 KB archive + ~60 KB share variant) and saves
-//       to `PhotoStore.shared`. After the shot, "Post to <circle>" (on by default, shown when in a circle)
-//       publishes the ~60 KB share variant through `SyncService.publishPhoto` (via `SocialModel`) on Done.
+//       the gate every few seconds and again at the shutter, shows a "Verified ✓" capsule when location
+//       confirms you're there, asks for camera permission at first use, stamps class + date/time,
+//       compresses (~200 KB archive + ~60 KB share variant) and saves to `PhotoStore.shared`. After the
+//       shot: a one-line caption (≤ 10 words, no links) and "Post to <circle>" (on by default, shown when
+//       in a circle), which publishes the ~60 KB share variant through `SyncService.publishPhoto` (via
+//       `SocialModel`) on Post.
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
 //   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
@@ -40,11 +43,12 @@ struct CameraCheckInView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CameraController()
-    @State private var gate: CheckInGate.Result = .refused(.staleLocation)
+    @State private var gate: CheckInGate.Result = .refused(.noClassNow)
     @State private var phase: Phase = .live
     @State private var requestedFix = Date.distantPast
     /// Share the photo to the circle feed on Done (default on).
     @State private var postToCircle = true
+    @State private var caption = CaptionDraft()
     @State private var posting = false
     @State private var postError: String?
 
@@ -69,7 +73,8 @@ struct CameraCheckInView: View {
         .onAppear {
             refreshGate()
             TrackingLog.write("camera.open", ["occurrence": occurrenceID ?? "current",
-                                              "gate": gate.refusal?.rawValue ?? "open"])
+                                              "gate": gate.refusal?.rawValue ?? "open",
+                                              "location": gate.location?.rawValue ?? "-"])
         }
         .onDisappear { camera.stop() }
         .onReceive(tick) { _ in
@@ -92,8 +97,7 @@ struct CameraCheckInView: View {
             messageView(icon: "exclamationmark.triangle", title: "Couldn't save the photo", detail: message)
         case .live:
             if let refusal = gate.refusal {
-                messageView(icon: refusal == .staleLocation ? "location.circle" : "lock.fill",
-                            title: refusal.message, detail: refusal.detail)
+                messageView(icon: "lock.fill", title: refusal.message, detail: refusal.detail)
             } else if camera.permission == .denied {
                 deniedView
             } else if let failure = camera.failure {
@@ -114,8 +118,21 @@ struct CameraCheckInView: View {
             CameraPreview(session: camera.session)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(alignment: .bottomLeading) {
+                    if gate.location?.isConfirmed == true {
+                        VerifiedSeal().environment(\.colorScheme, .dark).padding(12)
+                    }
+                }
                 .padding(.horizontal, 8)
                 .padding(.top, 12)
+            if let location = gate.location, !location.isConfirmed {
+                Label(location.message, systemImage: location == .staleLocation ? "location.circle" : "location.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 10)
+            }
             Spacer()
             HStack {
                 Spacer().frame(width: 56)
@@ -184,10 +201,14 @@ struct CameraCheckInView: View {
                 .foregroundStyle(.white)
             let social = SocialModel.shared
             if social.inGroup {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
                     Toggle("Post to \(social.circleName ?? "your circle")", isOn: $postToCircle)
                         .tint(.green)
-                    Text(postToCircle ? "Your circle sees it in this week's feed." : "Only you will see it, in your archive.")
+                    if postToCircle {
+                        captionField
+                    }
+                    Text(postToCircle ? "Visible to your circle until Sunday · kept in your archive"
+                                      : "Only you will see it, in your archive.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.7))
                 }
@@ -203,8 +224,47 @@ struct CameraCheckInView: View {
                 if posting { ProgressView() } else { Text(social.inGroup && postToCircle ? "Post" : "Done") }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(posting)
+            .disabled(posting || (postToCircle && social.inGroup && !caption.isValid))
             Spacer()
+        }
+    }
+
+    /// One line, ≤ 10 words (emoji free), no links: the same counter and rules as comments.
+    private var captionField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField("Add a caption (optional)", text: $caption.text)
+                    .textInputAutocapitalization(.sentences)
+                    .submitLabel(.done)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onChange(of: caption.text) { _, new in
+                        // One line: a pasted newline becomes a space.
+                        if new.contains(where: \.isNewline) {
+                            caption.text = new.replacingOccurrences(of: "\n", with: " ")
+                        }
+                        postError = nil
+                    }
+                Text(caption.counterText)
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(captionCounterColor)
+                    .accessibilityLabel("\(caption.wordCount) of \(caption.limit) words")
+            }
+            if let message = caption.inlineMessage {
+                Label(message, systemImage: "exclamationmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var captionCounterColor: Color {
+        switch caption.counterLevel {
+        case .normal: return .white.opacity(0.7)
+        case .warning: return .orange
+        case .limit: return .red
         }
     }
 
@@ -220,7 +280,7 @@ struct CameraCheckInView: View {
         posting = true
         postError = nil
         Task {
-            let message = await SocialModel.shared.publishPhoto(record)
+            let message = await SocialModel.shared.publishPhoto(record, caption: caption.caption)
             posting = false
             if let message {
                 postError = "Not posted: \(message)"
@@ -234,8 +294,9 @@ struct CameraCheckInView: View {
     private func refreshGate() {
         let wasOpen = gate.isOpen
         gate = CheckInStatus.current(occurrenceID: occurrenceID)
-        if gate.refusal == .staleLocation, Date().timeIntervalSince(requestedFix) > 15 {
-            // The only thing missing is a recent reading: ask for one (arrives through the engine).
+        if gate.location == .staleLocation, Date().timeIntervalSince(requestedFix) > 15 {
+            // Inside, but the last reading is old: ask for one (arrives through the engine), so the
+            // photo can still earn the Verified seal.
             requestedFix = Date()
             TrackingEngine.shared.requestOneLocation()
         }
@@ -270,7 +331,11 @@ struct CameraCheckInView: View {
                 do {
                     let record = try PhotoStore.shared.add(processed, occurrence: occ, takenAt: takenAt)
                     phase = .saved(record, UIImage(data: processed.archive))
+                    TrackingLog.write("camera.saved", ["occurrence": occ.id,
+                                                       "location": gate.location?.rawValue ?? "-"])
                     onSaved?(record)
+                    // The photo counts this class as attended once it's over (SessionAdapter).
+                    AppDataModel.shared.reload()
                 } catch {
                     phase = .failed("Storage error: \(error.localizedDescription)")
                 }
@@ -317,10 +382,13 @@ struct CheckInButton: View {
 
     private var caption: String {
         switch gate {
-        case .open(let occ):
-            return store.hasPhoto(occurrenceID: occ.id)
-                ? "Photo saved for \(occ.meeting.className). You can take another."
-                : "You're in \(occ.meeting.className). Camera ready."
+        case .open(let occ, let location):
+            if store.hasPhoto(occurrenceID: occ.id) {
+                return "Photo saved for \(occ.meeting.className). It counts the class. You can take another."
+            }
+            return location.isConfirmed
+                ? "You're in \(occ.meeting.className). Camera ready: your photo gets the Verified ✓ seal."
+                : "\(occ.meeting.className) is on. A photo counts it, even without location."
         case .refused(let refusal):
             return refusal.message
         }
