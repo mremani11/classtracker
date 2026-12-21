@@ -52,6 +52,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private let clock: @Sendable () -> Date
     private let lock = NSLock()
     private let hub = SnapshotHub()
+    private let photoCache: SharedPhotoCache
 
     /// How long a command waits for the first snapshot (from the cache it is near-instant; only a
     /// phone that never synced this circle and is offline runs into it).
@@ -59,6 +60,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     init(groupID: String, fallbackDisplayName: String, db: Firestore = Firestore.firestore(),
          store: CircleStore = CircleStore(), calendar: Calendar = .current,
+         photoCache: SharedPhotoCache = .shared,
          now: @escaping @Sendable () -> Date = { Date() }) {
         self.groupID = groupID
         self.fallbackDisplayName = fallbackDisplayName
@@ -66,9 +68,15 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         self.store = store
         self.calendar = calendar
         self.clock = now
+        self.photoCache = photoCache
     }
 
     deinit { hub.stop() }
+
+    /// True once this circle's listeners are attached (they are, at most, once per instance).
+    var isListening: Bool { hub.isStarted }
+    /// How many `observeGroup()` streams are open (Home and the social screens: two).
+    var observerCount: Int { hub.observerCount }
 
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
@@ -78,7 +86,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func currentMember() async throws -> Member {
         let uid = try await FirebaseIdentity.uid()
         let doc = try? await collection(FirestoreLayout.members).document(uid).getDocument()
-        if let fields = doc?.data() { return FirestoreLayout.member(id: uid, fields: fields) }
+        if let fields = doc?.data() { return FirestoreLayout.member(id: uid, fields: Self.plain(fields)) }
         return Member(id: uid, displayName: fallbackDisplayName)
     }
 
@@ -141,6 +149,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             batch.setData(postFields, forDocument: collection(FirestoreLayout.feed).document(id))
         }
         batch.commit(completion: Self.logFailure("photo \(id)"))
+        photoCache.store(data, for: id)
         TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "post": sharePost])
         return id
     }
@@ -150,6 +159,28 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func observeGroup() async -> AsyncStream<GroupSnapshot> {
         startListening()
         return hub.subscribe()
+    }
+
+    /// A shared photo's JPEG: from the cache (memory, then disk), else its `photos/{id}` doc (Firestore
+    /// serves it from its own offline cache when it can). Nil for an unknown or deleted photo.
+    func photoData(_ photoID: String) async throws -> Data? {
+        if let cached = photoCache.data(for: photoID) { return cached }
+        guard FirestoreLayout.isValidDocID(photoID) else { return nil }
+        let doc = try await collection(FirestoreLayout.photos).document(photoID).getDocument()
+        guard let fields = doc.data(), let jpeg = FirestoreLayout.photoJPEG(fields: fields) else { return nil }
+        photoCache.store(jpeg, for: photoID)
+        return jpeg
+    }
+
+    /// Replaces my profile pins on my member doc (through the reducer, like the opt-out). The weekly
+    /// pin cap is the phone's (`PinPolicy`); the doc keeps the newest `maxPinnedPhotos`.
+    func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws {
+        let r = try await run { s, me, _ in
+            (s.member(me)?.pinnedPhotos, try s.setPinnedPhotos(pins, for: me))
+        }
+        guard r.result.0 != r.result.1.pinnedPhotos else { return }
+        update(collection(FirestoreLayout.members).document(r.me),
+               FirestoreLayout.pinnedPhotosUpdate(r.result.1.pinnedPhotos), what: "pins")
     }
 
     // MARK: - SyncService: social commands

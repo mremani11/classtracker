@@ -277,4 +277,46 @@ extension FirestoreLayout {
     // MARK: - members/{uid}
 
     static func optOutUpdate(_ optedOut: Bool) -> [String: Any] { ["optedOutOfMissedPosts": optedOut] }
+
+    /// Most pins a member doc carries (the rules allow the same). At 3 new pins a week that is over a
+    /// year of pins; the oldest drop off first.
+    static let maxPinnedPhotos = 200
+
+    /// `pinnedPhotos` is a list of small maps, newest pin first, replaced whole (only I write my doc).
+    static func pinnedPhotosUpdate(_ pins: [PinnedPhoto]) -> [String: Any] {
+        ["pinnedPhotos": ProfilePins.normalised(pins).prefix(maxPinnedPhotos).map(pinFields)]
+    }
+
+    static func pinFields(_ p: PinnedPhoto) -> [String: Any] {
+        ["photoId": p.photoID, "classLabel": p.classLabel, "takenAt": p.takenAt, "pinnedAt": p.pinnedAt]
+    }
+
+    /// Bad entries are skipped; a missing field means no pins.
+    static func pinnedPhotos(_ value: Any?) -> [PinnedPhoto] {
+        guard let list = value as? [Any] else { return [] }
+        let pins = list.compactMap { entry -> PinnedPhoto? in
+            guard let f = entry as? [String: Any],
+                  let photoID = f["photoId"] as? String, isValidDocID(photoID),
+                  let takenAt = f["takenAt"] as? Date,
+                  let pinnedAt = f["pinnedAt"] as? Date else { return nil }
+            return PinnedPhoto(photoID: photoID, classLabel: f["classLabel"] as? String ?? "",
+                               takenAt: takenAt, pinnedAt: pinnedAt)
+        }
+        return ProfilePins.normalised(pins)
+    }
+
+    // MARK: - photos/{uid_uuid}
+
+    /// The JPEG inside a photo doc (Firestore Bytes come back as `Data`).
+    static func photoJPEG(fields: [String: Any]) -> Data? {
+        guard let data = fields["jpeg"] as? Data, !data.isEmpty else { return nil }
+        return data
+    }
+
+    /// A string Firestore accepts as one document id: `document(_:)` raises an exception (not a
+    /// Swift error) on a slash, so ids that come from other people are checked first.
+    static func isValidDocID(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 1500 && !id.contains("/") && id != "." && id != ".."
+            && !(id.hasPrefix("__") && id.hasSuffix("__"))
+    }
 }

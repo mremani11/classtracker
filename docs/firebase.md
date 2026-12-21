@@ -126,7 +126,8 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
 - Opening the app keeps one live connection; the first time it reads every session in the circle once
   (a few hundred reads for 5 friends over a term), then only changes. Feed posts, reactions and comments
   are read for the current week only; cancellations and proposals (a handful) are read whole.
-- A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos.
+- A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos. A friend's photo is downloaded once (one read)
+  when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
 Usage is in the Firebase console under **Firestore Database → Usage**. If a limit is hit, sync pauses until
 the next day (midnight Pacific time) and the app keeps working offline.
@@ -158,6 +159,16 @@ It configures Firebase only if `GoogleService-Info.plist` is in the bundle; offl
 | off | yes | no | my tracked sessions + fake friends (`FakeSync`) |
 | off | yes | yes | my tracked sessions + the real circle (`FirebaseSync`) |
 
+The social screens (Feed, Agreement, comments, cancellations, profiles) follow the same switch through
+`SocialModel`: fake data on → a seeded `FakeSync`; off → `SocialModel.liveSync`, which is
+`SyncProvider.shared.firebaseSync` (nil, "No circle yet", when not set up or not joined).
+
+**One listener set per circle.** `SyncProvider` caches one `FirebaseSync` per circle. Home
+(`AppDataModel`) and `SocialModel` both observe that same instance, so its eight Firestore listeners
+(`SnapshotHub`) are attached once and feed both. Joining or creating a circle, or leaving, calls
+`AppDataModel.reload()`, which re-points `SocialModel` too, so Home and the Feed switch without a relaunch;
+the old instance removes its listeners when both have let go of it.
+
 Creating or joining a circle switches "Use fake data" off. CI: the archive job decodes the
 `GOOGLE_SERVICE_INFO_PLIST_B64` secret into `App/` before `xcodegen generate` (any file in `App/` becomes a
 bundle resource); the test job never has it. `.gitignore` excludes `GoogleService-Info*.plist`.
@@ -168,6 +179,7 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | --- | --- |
 | `Sync/FirebaseBootstrap.swift` | Configure only when the plist exists |
 | `Sync/FirebaseSync.swift` | `SyncService` on Firestore; anonymous auth (`FirebaseIdentity`); the listeners; every command |
+| `Sync/SharedPhotoCache.swift` | Pure: friends' photos kept in memory and in Caches/SharedPhotos |
 | `Sync/SnapshotHub.swift` | Pure: `SnapshotAssembler` (joins the listeners) and `SnapshotHub` (latest snapshot, observers, commands) |
 | `Sync/FirestoreSocialLayout.swift` | Pure: social doc ids, field mapping, minimal updates |
 | `Sync/CircleService.swift` | Create / join / leave / rename; members listener |
@@ -201,6 +213,14 @@ pure rules in ClassDomain):
 `publishPhoto` writes the photo and its feed post in one batch; the post goes through the reducer's
 `addPost` first. `observeGroup()` and the commands share one listener pipeline per circle
 (`SnapshotHub`); every observer gets the same snapshots.
+
+**Photos.** `photoData(id)` (Feed cards, profile pins) returns the JPEG from `SharedPhotoCache` (memory,
+then disk), else reads `photos/{id}` once (Firestore answers from its offline cache when it can) and caches
+it. My own photos are cached when posted. Ids from other people are checked (`isValidDocID`) before they
+reach Firestore.
+
+**Profile pins.** `setPinnedPhotos` runs the reducer's `setPinnedPhotos` and replaces `pinnedPhotos` on my
+own member doc (newest first, one per photo, at most 200). The weekly pin cap (3) is the app's `PinPolicy`.
 
 **Concurrent acceptances.** If the last two members accept a proposal at the same moment, each phone
 sees the other missing and neither closes it. Phones read such a proposal (open, but accepted by
@@ -302,6 +322,8 @@ cancellations/{uid}_{uuid}
 
 members/{uid}
   optedOutOfMissedPosts?: bool           missed-class auto-posts opt-out (shown on the leaderboard)
+  pinnedPhotos?: [ { photoId, classLabel, takenAt, pinnedAt } ]   profile pins, newest first, ≤ 200;
+                                         written whole by the member (photoId: a photos/{id} doc)
 ```
 
 Reads (`observeGroup`): eight listeners feeding one assembler, attached once per circle.
@@ -327,7 +349,7 @@ Enforced:
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name and missed-posts opt-out), summaries and photos (doc id starts
+- You write only your own member doc (name, missed-posts opt-out and profile pins), summaries and photos (doc id starts
   with your uid, `memberId` is you). Summary fields are type- and range-checked; photos are capped at
   150 000 bytes.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
@@ -370,6 +392,8 @@ modified app could break them):
 - **No rate limits.** A member (or someone with the plist creating their own circle) can spend the free
   quota. Spark has no billing, so the worst case is sync pausing until the next day.
 - **Display names** aren't unique and aren't verified.
+- **Pins.** Rules only check that `pinnedPhotos` is a list of at most 200; they can't look inside each
+  entry or enforce 3 new pins a week (the app does both).
 - **Brute-forcing a code** by `get` is possible in principle (887 million codes, each try a billed read);
   the quota makes it impractical, not impossible.
 - **Rule lookups** are capped at 10 per request (20 per batch); each write here uses at most 3.

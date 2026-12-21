@@ -6,7 +6,7 @@ rules_version = '2';
 // Layout (docs/firebase.md has the full field list):
 //   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
 //   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
-//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt }
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, optedOutOfMissedPosts?, pinnedPhotos? }
 //   groups/{groupId}/summaries/{uid_occurrenceId}
 //   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes
 //   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's)
@@ -90,12 +90,15 @@ service cloud.firestore {
           && validCode(incoming().joinCode)
           && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
 
-        // Rename yourself or opt out of missed-class posts; nothing else changes.
+        // Rename yourself, opt out of missed-class posts or change your profile pins; nothing else.
+        // Pins are a list of { photoId, classLabel, takenAt, pinnedAt }, newest first, at most 200
+        // (rules can't loop over a list; the app checks each entry and the weekly pin cap).
         allow update: if uid == me()
           && isMember(groupId)
-          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'optedOutOfMissedPosts'])
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'optedOutOfMissedPosts', 'pinnedPhotos'])
           && validName(incoming().displayName)
-          && (!('optedOutOfMissedPosts' in incoming()) || incoming().optedOutOfMissedPosts is bool);
+          && (!('optedOutOfMissedPosts' in incoming()) || incoming().optedOutOfMissedPosts is bool)
+          && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200));
 
         // Leave. Nobody can remove someone else (yet).
         allow delete: if signedIn() && uid == me();

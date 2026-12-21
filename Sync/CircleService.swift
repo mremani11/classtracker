@@ -108,7 +108,7 @@ enum CircleService {
             .collection(FirestoreLayout.members).addSnapshotListener { snap, error in
                 if let error { TrackingLog.write("sync.listen_failed", ["what": "members", "err": "\(error)"]); return }
                 guard let snap else { return }
-                let members = snap.documents.map { FirestoreLayout.member(id: $0.documentID, fields: $0.data()) }
+                let members = snap.documents.map { FirestoreLayout.member(id: $0.documentID, fields: FirebaseSync.plain($0.data())) }
                 continuation.yield(members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) })
             }
         continuation.onTermination = { _ in listener.remove() }

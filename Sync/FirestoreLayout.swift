@@ -60,9 +60,11 @@ enum FirestoreLayout {
         ["displayName": displayName, "joinCode": joinCode]
     }
 
+    /// `fields` with Timestamps already turned into `Date` (`FirebaseSync.plain`), for the pins.
     static func member(id: String, fields: [String: Any]) -> Member {
         Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
-               optedOutOfMissedPosts: (fields["optedOutOfMissedPosts"] as? NSNumber)?.boolValue ?? false)
+               optedOutOfMissedPosts: (fields["optedOutOfMissedPosts"] as? NSNumber)?.boolValue ?? false,
+               pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]))
     }
 
     // MARK: - groups/{groupId}/summaries/{uid_occurrenceId}

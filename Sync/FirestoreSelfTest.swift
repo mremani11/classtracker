@@ -91,7 +91,21 @@ enum FirestoreSelfTest {
         return out
     }
 
-    private static func offlineFirestore() async throws -> Firestore {
+    /// A member doc as `CircleService` creates it, then `FirebaseSync.setPinnedPhotos`'s update
+    /// (a list of maps holding Timestamps), decoded the way the listeners do.
+    static func memberPinsRoundTrip(memberID: String, pins: [PinnedPhoto]) async throws -> Member? {
+        let db = try await offlineFirestore()
+        let ref = db.collection(FirestoreLayout.groups).document("selftest-group")
+            .collection(FirestoreLayout.members).document(memberID)
+        ref.setData(FirestoreLayout.memberFields(displayName: "Sam", joinCode: "ABCDEF"), completion: { _ in })
+        ref.updateData(FirestoreLayout.pinnedPhotosUpdate(pins), completion: { _ in })
+        let fields = try await ref.getDocument(source: .cache).data().map(FirebaseSync.plain)
+        return fields.map { FirestoreLayout.member(id: memberID, fields: $0) }
+    }
+
+    /// The offline "selftest" Firestore (network disabled, memory cache), for tests that need a
+    /// real `Firestore` (e.g. a `FirebaseSync` that must not touch the network).
+    static func offlineFirestore() async throws -> Firestore {
         let name = "selftest"
         let app: FirebaseApp
         if let existing = FirebaseApp.app(name: name) {

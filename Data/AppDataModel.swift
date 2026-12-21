@@ -39,9 +39,10 @@ final class AppDataModel {
     private(set) var lastLoaded: Date = .now
 
     private var generation = 0
-    /// The one long-lived Firestore listener (re-made only when the circle changes).
+    /// Home's observer of the circle's one listener pipeline (`SyncProvider`'s cached `FirebaseSync`,
+    /// shared with `SocialModel`); re-made only when that instance changes.
     private var observeTask: Task<Void, Never>?
-    private var observedGroupID: String?
+    private var observedSync: FirebaseSync?
     private var latestSnapshot: GroupSnapshot?
     /// What the latest Firebase reload computed locally: me, my sessions, my terms.
     private var liveContext: (me: Member, mine: [SessionSummary], terms: [TermRange])?
@@ -143,9 +144,9 @@ final class AppDataModel {
     }
 
     private func startObserving(_ sync: FirebaseSync) {
-        guard observedGroupID != sync.groupID else { return }
+        guard observedSync !== sync else { return }
         stopObserving()
-        observedGroupID = sync.groupID
+        observedSync = sync
         observeTask = Task { [weak self] in
             for await snapshot in await sync.observeGroup() {
                 guard let self else { return }
@@ -158,7 +159,7 @@ final class AppDataModel {
     private func stopObserving() {
         observeTask?.cancel()
         observeTask = nil
-        observedGroupID = nil
+        observedSync = nil
         latestSnapshot = nil
         liveContext = nil
     }
@@ -171,7 +172,7 @@ final class AppDataModel {
         var members = snap?.members ?? []
         if !members.contains(where: { $0.id == ctx.me.id }) { members.insert(ctx.me, at: 0) }
         let others = (snap?.summaries ?? []).filter { $0.memberID != ctx.me.id }
-        var group = snap?.group ?? FriendGroup(id: observedGroupID ?? "circle",
+        var group = snap?.group ?? FriendGroup(id: observedSync?.groupID ?? "circle",
                                                name: SyncProvider.shared.membership?.groupName ?? "Circle",
                                                memberIDs: [], agreement: "")
         group.memberIDs = members.map(\.id)

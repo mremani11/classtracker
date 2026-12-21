@@ -26,11 +26,16 @@ final class SyncProvider {
     private(set) var membership: CircleMembership?
     private(set) var displayName: String
     private let store: CircleStore
+    private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
     private var cachedSync: FirebaseSync?
 
-    init(isFirebaseConfigured: Bool = FirebaseBootstrap.isConfigured, store: CircleStore = CircleStore()) {
+    init(isFirebaseConfigured: Bool = FirebaseBootstrap.isConfigured, store: CircleStore = CircleStore(),
+         makeSync: @escaping (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync = {
+             FirebaseSync(groupID: $0, fallbackDisplayName: $1, store: $2)
+         }) {
         self.isFirebaseConfigured = isFirebaseConfigured
         self.store = store
+        self.makeSync = makeSync
         membership = store.membership
         displayName = store.displayName
     }
@@ -49,12 +54,16 @@ final class SyncProvider {
         }
     }
 
-    /// The Firebase sync for the joined circle, or nil (not configured / not joined): the caller then
-    /// falls back to `FakeSync`.
+    /// The Firebase sync for the joined circle, or nil (not configured / not joined): Home then falls
+    /// back to `FakeSync` and the social screens say how to join.
+    ///
+    /// One instance per circle, cached: Home (`AppDataModel`) and the social screens (`SocialModel`)
+    /// both observe it, so the circle has exactly one set of Firestore listeners. A different circle
+    /// (or leaving) replaces it; the old one removes its listeners once both observers let go.
     var firebaseSync: FirebaseSync? {
         guard isFirebaseConfigured, let membership else { return nil }
         if let cachedSync, cachedSync.groupID == membership.groupID { return cachedSync }
-        let sync = FirebaseSync(groupID: membership.groupID, fallbackDisplayName: displayName, store: store)
+        let sync = makeSync(membership.groupID, displayName, store)
         cachedSync = sync
         return sync
     }
@@ -94,10 +103,11 @@ final class SyncProvider {
         return CircleService.observeMembers(groupID: membership.groupID)
     }
 
+    /// Re-joining the circle I'm in keeps its sync (and listeners); another circle gets a new one
+    /// (`firebaseSync` compares group ids). The reload re-points Home and the Feed at once.
     private func joined(_ m: CircleMembership) {
         membership = m
         store.membership = m
-        cachedSync = nil
         DataFlags.useFakeData = false
         AppDataModel.shared.reload()
     }

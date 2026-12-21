@@ -79,6 +79,7 @@ final class SnapshotHub: @unchecked Sendable {
 
     var current: GroupSnapshot? { lock.withLock { latest } }
     var observerCount: Int { lock.withLock { observers.count } }
+    var isStarted: Bool { lock.withLock { started } }
 
     /// True exactly once: the caller then starts the listeners and hands over `stop` via `onStop`.
     func claimStart() -> Bool {
