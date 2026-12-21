@@ -6,10 +6,12 @@ import ClassSync
 /// The data Home and the session screens show. Screens read this; they never touch CoreLocation,
 /// the tracker's stores or sync directly.
 ///
-/// Two sources, chosen with the Debug toggle "Use fake data":
+/// Three sources. The Debug toggle "Use fake data" picks fake vs live; `SyncProvider` picks the live circle:
 /// - fake (default until friends week): a fully seeded history (`SeedData`), signed in as its first member;
-/// - live: my sessions from the tracker (`VisitStore` + `Schedule`, via `SessionAdapter`), published
-///   into a `FakeSync` circle whose other members come from `SeedData`.
+/// - live, in a Firebase circle: my sessions from the tracker (`VisitStore` + `Schedule`, via
+///   `SessionAdapter`) published through `FirebaseSync`; friends come from one long-lived snapshot listener;
+/// - live, no circle (or no Firebase in this build): my sessions published into a local `FakeSync`
+///   circle whose other members come from `SeedData`.
 /// Local resolutions (`ResolutionStore`) are applied to my sessions in both.
 ///
 /// Season: the one saved in `SeasonStore`, if any. With fake data on and no season saved, the seed's
@@ -31,6 +33,12 @@ final class AppDataModel {
     private(set) var lastLoaded: Date = .now
 
     private var generation = 0
+    /// The one long-lived Firestore listener (re-made only when the circle changes).
+    private var observeTask: Task<Void, Never>?
+    private var observedGroupID: String?
+    private var latestSnapshot: GroupSnapshot?
+    /// What the latest Firebase reload computed locally: me, my sessions, my terms.
+    private var liveContext: (me: Member, mine: [SessionSummary], terms: [TermRange])?
     private let resolutions: ResolutionStore
 
     private let seasons: SeasonStore
@@ -52,6 +60,9 @@ final class AppDataModel {
         isFake = DataFlags.useFakeData
         savedSeason = seasons.get()
 
+        let firebase = isFake ? nil : SyncProvider.shared.firebaseSync
+        if firebase == nil { stopObserving() }
+
         if isFake {
             let me = seed.members[0]
             let summaries = seed.summaries.map { s in
@@ -62,8 +73,13 @@ final class AppDataModel {
             return
         }
 
-        let me = Self.liveMember
         let schedule = TrackingEngine.shared.schedule
+        if let firebase {
+            reloadFirebase(firebase, schedule: schedule, resolutions: saved, token: token, now: now, calendar: calendar)
+            return
+        }
+
+        let me = Self.liveMember
         let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule,
                                             memberID: me.id, resolutions: saved,
                                             countTestClasses: DataFlags.countTestClasses)
@@ -87,6 +103,72 @@ final class AppDataModel {
             self.publish(me: me, group: snapshot.group, members: snapshot.members, summaries: snapshot.summaries,
                          terms: terms, sampleSeason: nil, now: now, calendar: calendar)
         }
+    }
+
+    /// Live data in a Firebase circle: publish my changed sessions (offline-first), and keep one
+    /// snapshot listener running for everybody's. Home updates on every snapshot.
+    private func reloadFirebase(_ sync: FirebaseSync, schedule: Schedule, resolutions: [String: SessionResolution],
+                                token: Int, now: Date, calendar: Calendar) {
+        let terms = SessionAdapter.terms(for: schedule, calendar: calendar)
+        let records = Array(VisitStore.all().values)
+        let countTests = DataFlags.countTestClasses
+        Task { [weak self] in
+            let me: Member
+            do {
+                me = try await sync.currentMember()
+            } catch {
+                TrackingLog.write("sync.sign_in_failed", ["err": "\(error)"])
+                return
+            }
+            let mine = SessionAdapter.summaries(records: records, schedule: schedule, memberID: me.id,
+                                                resolutions: resolutions, countTestClasses: countTests)
+            do {
+                try await sync.publish(mine)
+            } catch {
+                TrackingLog.write("home.publish_failed", ["err": "\(error)"])
+            }
+            guard let self, token == self.generation else { return }
+            self.liveContext = (me, mine, terms)
+            self.startObserving(sync)
+            self.recomputeFromSnapshot(now: now, calendar: calendar)
+        }
+    }
+
+    private func startObserving(_ sync: FirebaseSync) {
+        guard observedGroupID != sync.groupID else { return }
+        stopObserving()
+        observedGroupID = sync.groupID
+        observeTask = Task { [weak self] in
+            for await snapshot in await sync.observeGroup() {
+                guard let self else { return }
+                self.latestSnapshot = snapshot
+                self.recomputeFromSnapshot(now: .now, calendar: .current)
+            }
+        }
+    }
+
+    private func stopObserving() {
+        observeTask?.cancel()
+        observeTask = nil
+        observedGroupID = nil
+        latestSnapshot = nil
+        liveContext = nil
+    }
+
+    /// My sessions always come from this phone (so Home is right offline); everyone else's from the
+    /// latest snapshot. Before the first snapshot arrives, Home shows just me.
+    private func recomputeFromSnapshot(now: Date, calendar: Calendar) {
+        guard let ctx = liveContext, !isFake else { return }
+        let snap = latestSnapshot
+        var members = snap?.members ?? []
+        if !members.contains(where: { $0.id == ctx.me.id }) { members.insert(ctx.me, at: 0) }
+        let others = (snap?.summaries ?? []).filter { $0.memberID != ctx.me.id }
+        var group = snap?.group ?? FriendGroup(id: observedGroupID ?? "circle",
+                                               name: SyncProvider.shared.membership?.groupName ?? "Circle",
+                                               memberIDs: [], agreement: "")
+        group.memberIDs = members.map(\.id)
+        publish(me: ctx.me, group: group, members: members, summaries: others + ctx.mine,
+                terms: ctx.terms, sampleSeason: nil, now: now, calendar: calendar)
     }
 
     /// `sampleSeason` is shown only when no season is saved (fake data mode).

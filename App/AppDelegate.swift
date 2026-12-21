@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // FIRST, before anything else: re-take the location session and resume services.
         TrackingEngine.shared.bootstrap(launchOptions: launchOptions)
 
+        // Friends-week sync: only when this build carries GoogleService-Info.plist (CI secret).
+        FirebaseBootstrap.configureIfAvailable()
+
         UNUserNotificationCenter.current().delegate = self
         BackupReminders.registerCategory()
         BackupReminders.rescheduleWeek(schedule: TrackingEngine.shared.schedule)

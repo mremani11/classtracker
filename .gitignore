@@ -16,6 +16,12 @@ xcuserdata/
 # SwiftPM
 .build/
 .swiftpm/
+SourcePackages/
+
+# Firebase client config: never committed (public repo). CI writes it from the
+# GOOGLE_SERVICE_INFO_PLIST_B64 secret; see docs/firebase.md.
+GoogleService-Info*.plist
+*.plist.b64
 
 # OS
 .DS_Store

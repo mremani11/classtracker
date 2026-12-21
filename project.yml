@@ -11,6 +11,12 @@ options:
 packages:
   ClassDomain:
     path: Packages/ClassDomain
+  # Friends-week sync (docs/firebase.md). Pinned so every CI build resolves the same SDK
+  # (Package.resolved is never committed because the .xcodeproj isn't). 13.x needs Xcode 26
+  # (swift-tools 6.2) and iOS 15+. Firestore comes as a prebuilt binary, so it adds little build time.
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    exactVersion: 13.3.0
 
 settings:
   base:
@@ -32,11 +38,21 @@ targets:
       - path: Debug
       - path: Data
       - path: Photos
+      - path: Sync
+      # App/GoogleService-Info.plist is NOT committed: CI writes it from a secret before
+      # `xcodegen generate`, and it is then copied as a resource like any file under App/.
     dependencies:
       - package: ClassDomain
         product: ClassDomain
       - package: ClassDomain
         product: ClassSync
+      # Only what FirebaseSync uses: Core (configure), Auth (anonymous), Firestore. No Analytics.
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
     info:
       path: Generated/Info.plist
       properties:

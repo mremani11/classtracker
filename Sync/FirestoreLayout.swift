@@ -1,0 +1,201 @@
+import Foundation
+import ClassDomain
+import ClassSync
+
+/// Collection names, document ids and field mapping for the friends-week Firestore database.
+/// The layout is documented in `docs/firebase.md`; the rules in `firebase/firestore.rules`
+/// check the same names and fields. Change all three together.
+///
+/// Pure Swift (no Firebase types) so it is unit-tested on the simulator. Dates go in as `Date`
+/// (Firestore stores a Timestamp) and photos as `Data` (Firestore stores Bytes). Callers turn
+/// Timestamps back into `Date` before decoding (`FirebaseSync.plain(_:)`).
+enum FirestoreLayout {
+    static let schemaVersion = 1
+
+    static let inviteCodes = "inviteCodes"
+    static let groups = "groups"
+    static let members = "members"
+    static let summaries = "summaries"
+    static let photos = "photos"
+
+    /// Largest JPEG accepted inside a photo doc (the rules allow up to 150 000 bytes;
+    /// `PhotoProcessing` aims for ~60 KB). Firestore's hard limit is 1 MiB per document.
+    static let maxPhotoBytes = 150_000
+
+    /// `{memberID}_{occurrenceID}`: one doc per member and session, so re-publishing overwrites.
+    /// The rules check the `{uid}_` prefix. Firestore ids may not contain `/`.
+    static func summaryDocID(memberID: String, occurrenceID: String) -> String {
+        "\(memberID)_\(occurrenceID.replacingOccurrences(of: "/", with: "_"))"
+    }
+
+    /// `{memberID}_{uuid}`.
+    static func newPhotoDocID(memberID: String) -> String {
+        "\(memberID)_\(UUID().uuidString)"
+    }
+
+    // MARK: - groups/{groupId}
+
+    static func groupFields(name: String, inviteCode: String, createdBy: String) -> [String: Any] {
+        ["name": name, "inviteCode": inviteCode, "createdBy": createdBy, "agreement": "",
+         "schemaVersion": schemaVersion]
+    }
+
+    /// `memberIDs` come from the members subcollection, not from the group doc.
+    static func group(id: String, fields: [String: Any], memberIDs: [String]) -> FriendGroup {
+        FriendGroup(id: id, name: fields["name"] as? String ?? "Circle", memberIDs: memberIDs,
+                    agreement: fields["agreement"] as? String ?? "")
+    }
+
+    // MARK: - inviteCodes/{code}
+
+    static func inviteCodeFields(groupID: String, createdBy: String) -> [String: Any] {
+        ["groupId": groupID, "createdBy": createdBy]
+    }
+
+    // MARK: - groups/{groupId}/members/{uid}
+
+    /// `joinCode` is how the rules let a non-member add themselves: it must name an
+    /// `inviteCodes` doc pointing at this group.
+    static func memberFields(displayName: String, joinCode: String) -> [String: Any] {
+        ["displayName": displayName, "joinCode": joinCode]
+    }
+
+    static func member(id: String, fields: [String: Any]) -> Member {
+        Member(id: id, displayName: fields["displayName"] as? String ?? "Someone")
+    }
+
+    // MARK: - groups/{groupId}/summaries/{uid_occurrenceId}
+
+    static func summaryFields(_ s: SessionSummary) -> [String: Any] {
+        var f: [String: Any] = [
+            "memberId": s.memberID,
+            "occurrenceId": s.id,
+            "classId": s.classID,
+            "classLabel": s.classLabel,
+            "scheduledStart": s.scheduledStart,
+            "scheduledEnd": s.scheduledEnd,
+            "minutesPresent": s.minutesPresent,
+            "status": s.status.rawValue,
+            "isTest": s.isTest,
+            "isCancelled": s.isCancelled,
+            "schemaVersion": schemaVersion,
+        ]
+        if let photo = s.photoID { f["photoId"] = photo }
+        if let note = s.resolutionNote { f["resolutionNote"] = note }
+        return f
+    }
+
+    /// Nil when a required field is missing or has the wrong type (e.g. a newer schema).
+    static func summary(fields f: [String: Any]) -> SessionSummary? {
+        guard let memberID = f["memberId"] as? String,
+              let id = f["occurrenceId"] as? String,
+              let classID = f["classId"] as? String,
+              let label = f["classLabel"] as? String,
+              let start = f["scheduledStart"] as? Date,
+              let end = f["scheduledEnd"] as? Date,
+              let minutes = (f["minutesPresent"] as? NSNumber)?.intValue,
+              let statusRaw = f["status"] as? String,
+              let status = SessionStatus(rawValue: statusRaw)
+        else { return nil }
+        return SessionSummary(id: id, memberID: memberID, classID: classID, classLabel: label,
+                              scheduledStart: start, scheduledEnd: end, minutesPresent: minutes,
+                              status: status,
+                              isTest: (f["isTest"] as? NSNumber)?.boolValue ?? false,
+                              isCancelled: (f["isCancelled"] as? NSNumber)?.boolValue ?? false,
+                              photoID: f["photoId"] as? String,
+                              resolutionNote: f["resolutionNote"] as? String)
+    }
+
+    // MARK: - groups/{groupId}/photos/{uid_uuid}
+
+    static func photoFields(memberID: String, jpeg: Data, metadata: PhotoMetadata) -> [String: Any] {
+        var f: [String: Any] = ["memberId": memberID, "jpeg": jpeg, "takenAt": metadata.takenAt,
+                                "schemaVersion": schemaVersion]
+        if let s = metadata.sessionID { f["sessionId"] = s }
+        if let c = metadata.classID { f["classId"] = c }
+        return f
+    }
+
+    // MARK: - Snapshot
+
+    /// What `observeGroup` yields, sorted like `FakeSync` (start, member, id).
+    /// Summaries of people who left stay in Firestore but are dropped here.
+    static func snapshot(groupID: String, groupFields: [String: Any], members: [Member],
+                         summaries: [SessionSummary]) -> GroupSnapshot {
+        let sortedMembers = members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
+        let ids = Set(sortedMembers.map(\.id))
+        let kept = summaries.filter { ids.contains($0.memberID) }.sorted {
+            ($0.scheduledStart, $0.memberID, $0.id) < ($1.scheduledStart, $1.memberID, $1.id)
+        }
+        return GroupSnapshot(group: group(id: groupID, fields: groupFields, memberIDs: sortedMembers.map(\.id)),
+                             members: sortedMembers, summaries: kept)
+    }
+}
+
+/// Which of my summaries still need writing. Home recomputes on every appearance; without this
+/// every visit would rewrite every session and eat the free tier's 20 000 writes a day.
+struct PublishLedger: Codable, Equatable {
+    /// Summary key → the version last written.
+    private(set) var written: [String: SessionSummary] = [:]
+
+    func changed(_ summaries: [SessionSummary]) -> [SessionSummary] {
+        summaries.filter { written[$0.key] != $0 }
+    }
+
+    mutating func record(_ summaries: [SessionSummary]) {
+        for s in summaries { written[s.key] = s }
+    }
+
+    /// A rejected write: forget it so the next publish tries again.
+    mutating func forget(key: String) { written[key] = nil }
+}
+
+/// The circle this phone belongs to, if any.
+struct CircleMembership: Codable, Equatable, Sendable {
+    var groupID: String
+    var groupName: String
+    var inviteCode: String
+}
+
+/// Saved circle settings (UserDefaults). The Firebase uid is not stored here: Firebase Auth keeps it.
+struct CircleStore {
+    static let membershipKey = "circle.membership"
+    static let displayNameKey = "circle.displayName"
+    static let ledgerKeyPrefix = "circle.publishLedger."
+
+    var defaults: UserDefaults = .standard
+
+    var membership: CircleMembership? {
+        get {
+            guard let data = defaults.data(forKey: Self.membershipKey) else { return nil }
+            return try? JSONDecoder().decode(CircleMembership.self, from: data)
+        }
+        nonmutating set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Self.membershipKey)
+            } else {
+                defaults.removeObject(forKey: Self.membershipKey)
+            }
+        }
+    }
+
+    var displayName: String {
+        get { defaults.string(forKey: Self.displayNameKey) ?? "" }
+        nonmutating set { defaults.set(newValue, forKey: Self.displayNameKey) }
+    }
+
+    func ledger(groupID: String, memberID: String) -> PublishLedger {
+        guard let data = defaults.data(forKey: Self.ledgerKeyPrefix + groupID + "." + memberID),
+              let ledger = try? JSONDecoder().decode(PublishLedger.self, from: data) else { return PublishLedger() }
+        return ledger
+    }
+
+    func saveLedger(_ ledger: PublishLedger, groupID: String, memberID: String) {
+        guard let data = try? JSONEncoder().encode(ledger) else { return }
+        defaults.set(data, forKey: Self.ledgerKeyPrefix + groupID + "." + memberID)
+    }
+
+    func clearLedger(groupID: String, memberID: String) {
+        defaults.removeObject(forKey: Self.ledgerKeyPrefix + groupID + "." + memberID)
+    }
+}

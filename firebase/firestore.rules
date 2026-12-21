@@ -1,0 +1,145 @@
+rules_version = '2';
+
+// Class Tracker, friends test week. Paste this whole file into
+// Firebase console → Firestore Database → Rules → Publish (docs/firebase.md, step 5).
+//
+// Layout (docs/firebase.md has the full field list):
+//   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
+//   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt }
+//   groups/{groupId}/summaries/{uid_occurrenceId}
+//   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes
+//
+// Membership = "a members/{uid} doc exists". Anything not allowed below is denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function memberPath(groupId, uid) { return /databases/$(database)/documents/groups/$(groupId)/members/$(uid); }
+    function isMember(groupId) { return signedIn() && exists(memberPath(groupId, me())); }
+    function incoming() { return request.resource.data; }
+
+    // Same limits as CircleNames in the app.
+    function validName(n) { return n is string && n.size() >= 1 && n.size() <= 24; }
+    function validGroupName(n) { return n is string && n.size() >= 1 && n.size() <= 40; }
+    // Same alphabet as InviteCode in the app: no I, L, O, 0, 1.
+    function validCode(c) { return c is string && c.matches('^[A-HJKMNP-Z2-9]{6}$'); }
+
+    // ---- Invite codes -------------------------------------------------------------------
+    // Anyone signed in may read ONE code they already know (get), never list them, so the code
+    // itself is the secret. Written once, together with its group, by the group's creator.
+    match /inviteCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && validCode(code)
+        && incoming().keys().hasOnly(['groupId', 'createdBy', 'createdAt'])
+        && incoming().createdBy == me()
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.createdBy == me()
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.inviteCode == code;
+      allow update, delete: if false;
+    }
+
+    // ---- Groups ---------------------------------------------------------------------------
+    match /groups/{groupId} {
+      // Members read their group. No listing groups at all.
+      allow get: if isMember(groupId);
+      allow list: if false;
+
+      // Created in one batch with its invite code and the creator's member doc.
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['name', 'inviteCode', 'createdBy', 'createdAt', 'agreement', 'schemaVersion'])
+        && incoming().createdBy == me()
+        && validGroupName(incoming().name)
+        && validCode(incoming().inviteCode)
+        && incoming().agreement == ''
+        && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.groupId == groupId
+        && existsAfter(memberPath(groupId, me()));
+
+      // The creator may rename it. The agreement changes only through proposals (planned).
+      allow update: if isMember(groupId)
+        && resource.data.createdBy == me()
+        && incoming().diff(resource.data).affectedKeys().hasOnly(['name'])
+        && validGroupName(incoming().name);
+      allow delete: if false;
+
+      // ---- Members ----------------------------------------------------------------------
+      match /members/{uid} {
+        allow read: if isMember(groupId);
+
+        // Joining: you add only yourself, and only with a code that points at this group.
+        // (The creator's first member doc is checked the same way, inside the create batch.)
+        allow create: if signedIn()
+          && uid == me()
+          && incoming().keys().hasOnly(['displayName', 'joinCode', 'joinedAt'])
+          && validName(incoming().displayName)
+          && validCode(incoming().joinCode)
+          && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
+
+        // Rename yourself; nothing else changes.
+        allow update: if uid == me()
+          && isMember(groupId)
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName'])
+          && validName(incoming().displayName);
+
+        // Leave. Nobody can remove someone else (yet).
+        allow delete: if signedIn() && uid == me();
+      }
+
+      // ---- Session summaries (what leaves the phone: no GPS) -----------------------------
+      match /summaries/{summaryId} {
+        allow read: if isMember(groupId);
+
+        allow create, update: if isMember(groupId)
+          && summaryId.matches(me() + '_.+')
+          && incoming().memberId == me()
+          && validSummary(incoming());
+
+        allow delete: if isMember(groupId) && resource.data.memberId == me();
+      }
+
+      // ---- Photos (~60 KB JPEG inside the doc; Cloud Storage needs the paid plan) -------
+      match /photos/{photoId} {
+        allow read: if isMember(groupId);
+
+        allow create: if isMember(groupId)
+          && photoId.matches(me() + '_.+')
+          && incoming().keys().hasOnly(['memberId', 'jpeg', 'takenAt', 'sessionId', 'classId', 'createdAt', 'schemaVersion'])
+          && incoming().memberId == me()
+          && incoming().jpeg is bytes
+          && incoming().jpeg.size() > 0
+          && incoming().jpeg.size() <= 150000
+          && incoming().takenAt is timestamp;
+
+        allow update: if false;
+        allow delete: if isMember(groupId) && resource.data.memberId == me();
+      }
+
+      // ---- Planned (social layer), all members-only, each author writes only their own:
+      //   feed/{itemId}, feed/{itemId}/reactions/{uid}, feed/{itemId}/comments/{commentId},
+      //   proposals/{proposalId}, proposals/{proposalId}/votes/{uid},
+      //   challenges/{challengeId}, challenges/{challengeId}/votes/{uid}
+      // Until their rules are added here, Firestore denies them.
+    }
+
+    function validSummary(d) {
+      return d.keys().hasOnly(['memberId', 'occurrenceId', 'classId', 'classLabel', 'scheduledStart',
+                               'scheduledEnd', 'minutesPresent', 'status', 'isTest', 'isCancelled',
+                               'photoId', 'resolutionNote', 'schemaVersion', 'updatedAt'])
+        && d.occurrenceId is string && d.occurrenceId.size() <= 200
+        && d.classId is string && d.classId.size() <= 200
+        && d.classLabel is string && d.classLabel.size() <= 100
+        && d.scheduledStart is timestamp
+        && d.scheduledEnd is timestamp
+        && d.scheduledEnd > d.scheduledStart
+        && d.minutesPresent is int && d.minutesPresent >= 0 && d.minutesPresent <= 1440
+        && d.status in ['verified', 'estimated', 'lateCheckIn', 'unverified', 'missed']
+        && d.isTest is bool
+        && d.isCancelled is bool
+        && (!('resolutionNote' in d) || (d.resolutionNote is string && d.resolutionNote.size() <= 500))
+        && (!('photoId' in d) || (d.photoId is string && d.photoId.size() <= 200));
+    }
+  }
+}
