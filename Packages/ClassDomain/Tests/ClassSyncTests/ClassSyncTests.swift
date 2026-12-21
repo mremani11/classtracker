@@ -110,7 +110,7 @@ final class FakeSyncTests: XCTestCase {
 
     func testPublishAndObserveRoundTrip() async throws {
         let seed = SeedData.generate(now: now, calendar: calendar)
-        let sync = FakeSync(seed: seed)
+        let sync = FakeSync(seed: seed, calendar: calendar, now: { [now] in now })
         let me = try await sync.currentMember()
         XCTAssertEqual(me.id, "alex")
 
@@ -139,7 +139,8 @@ final class FakeSyncTests: XCTestCase {
     func testSnapshotIsSortedAndSameOccurrenceIDFromTwoMembersDoesNotCollide() async throws {
         let group = FriendGroup(id: "g", name: "G", memberIDs: ["alex", "sam"], agreement: "")
         let sync = FakeSync(currentMember: Member(id: "alex", displayName: "Alex"), group: group,
-                            members: [Member(id: "alex", displayName: "Alex"), Member(id: "sam", displayName: "Sam")])
+                            members: [Member(id: "alex", displayName: "Alex"), Member(id: "sam", displayName: "Sam")],
+                            calendar: calendar, now: { [now] in now })
         try await sync.publish([mySession("m1:20261217", start: now, present: 50)])
         await sync.simulateRemotePublish([mySession("m1:20261217", start: now.addingTimeInterval(-3600), present: 10, member: "sam")])
         let snap = await sync.snapshot()
@@ -147,7 +148,7 @@ final class FakeSyncTests: XCTestCase {
     }
 
     func testCannotPublishSomeoneElsesSummaries() async {
-        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar))
+        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar), calendar: calendar, now: { [now] in now })
         do {
             try await sync.publish([mySession("x", start: now, present: 50, member: "sam")])
             XCTFail("expected an error")
@@ -157,7 +158,8 @@ final class FakeSyncTests: XCTestCase {
     }
 
     func testRemotePublishReachesObservers() async {
-        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar), currentMemberID: "sam")
+        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar), currentMemberID: "sam",
+                            calendar: calendar, now: { [now] in now })
         let me = try? await sync.currentMember()
         XCTAssertEqual(me?.id, "sam")
         var iterator = await sync.observeGroup().makeAsyncIterator()
@@ -168,7 +170,7 @@ final class FakeSyncTests: XCTestCase {
     }
 
     func testPhotoPublish() async throws {
-        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar))
+        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar), calendar: calendar, now: { [now] in now })
         let meta = PhotoMetadata(sessionID: "calc2-alex:20261217", classID: "calc2", takenAt: now)
         let id1 = try await sync.publishPhoto(Data([1, 2, 3]), metadata: meta)
         let id2 = try await sync.publishPhoto(Data([4]), metadata: meta)
@@ -186,14 +188,14 @@ final class FakeSyncTests: XCTestCase {
     }
 
     func testSnapshotsAreCodable() async throws {
-        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar))
+        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar), calendar: calendar, now: { [now] in now })
         let snap = await sync.snapshot()
         let decoded = try JSONDecoder().decode(GroupSnapshot.self, from: JSONEncoder().encode(snap))
         XCTAssertEqual(decoded, snap)
     }
 
     func testCancelledObserverIsRemoved() async throws {
-        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar))
+        let sync = FakeSync(seed: SeedData.generate(now: now, calendar: calendar), calendar: calendar, now: { [now] in now })
         let task = Task {
             for await _ in await sync.observeGroup() {}
         }

@@ -2,43 +2,71 @@ import Foundation
 import ClassDomain
 
 /// In-memory `SyncService` for building screens before any backend exists.
+///
+/// All social commands go through the `GroupSnapshot` reducer (the same one `FirebaseSync`
+/// must use), at the injected clock and calendar.
 public actor FakeSync: SyncService {
-    private let me: Member
-    private var group: FriendGroup
-    private var members: [Member]
-    private var summaries: [String: SessionSummary] = [:] // keyed by SessionSummary.key
+    private let meID: String
+    /// Returned by `currentMember()` when the member list doesn't include me.
+    private let fallbackMe: Member
+    private var state: GroupSnapshot
     private var photos: [String: (data: Data, metadata: PhotoMetadata)] = [:]
     private var nextPhotoNumber = 1
+    private var nextID = 1
     private var observers: [UUID: AsyncStream<GroupSnapshot>.Continuation] = [:]
+    private let clock: @Sendable () -> Date
+    private let calendar: Calendar
 
-    public init(currentMember: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary] = []) {
-        self.me = currentMember
-        self.group = group
-        self.members = members
-        for s in summaries { self.summaries[s.key] = s }
+    /// - Parameters:
+    ///   - calendar: the phone's calendar (Monday week boundaries for the feed and proposals).
+    ///   - now: the clock every command uses (the app passes `{ Date() }`; tests a fixed time).
+    public init(currentMember: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary] = [],
+                posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
+                cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
+                calendar: Calendar, now: @escaping @Sendable () -> Date) {
+        self.meID = currentMember.id
+        self.fallbackMe = currentMember
+        var state = GroupSnapshot(group: group, members: members, summaries: [], posts: posts,
+                                  reactions: reactions, comments: comments, cancellations: cancellations,
+                                  proposals: proposals)
+        state.upsert(summaries)
+        self.state = state
+        self.calendar = calendar
+        self.clock = now
     }
 
-    /// Starts from seeded history, signed in as `currentMemberID` (default: the first member).
-    public init(seed: SeedData.Output, currentMemberID: String? = nil) {
+    /// Starts from seeded history (social included), signed in as `currentMemberID`
+    /// (default: the first member).
+    public init(seed: SeedData.Output, currentMemberID: String? = nil,
+                calendar: Calendar, now: @escaping @Sendable () -> Date) {
         let me = seed.members.first { $0.id == currentMemberID } ?? seed.members[0]
-        self.init(currentMember: me, group: seed.group, members: seed.members, summaries: seed.summaries)
+        self.init(currentMember: me, group: seed.group, members: seed.members, summaries: seed.summaries,
+                  posts: seed.posts, reactions: seed.reactions, comments: seed.comments,
+                  cancellations: seed.cancellations, proposals: seed.proposals,
+                  calendar: calendar, now: now)
     }
 
-    public func currentMember() async throws -> Member { me }
+    public func currentMember() async throws -> Member {
+        state.member(meID) ?? fallbackMe
+    }
 
     public func publish(_ newSummaries: [SessionSummary]) async throws {
-        if let foreign = newSummaries.first(where: { $0.memberID != me.id }) {
+        if let foreign = newSummaries.first(where: { $0.memberID != meID }) {
             throw SyncError.notCurrentMember(foreign.memberID)
         }
-        for s in newSummaries { summaries[s.key] = s }
+        state.upsert(newSummaries)
         broadcast()
     }
 
     public func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
         let id = "photo-\(nextPhotoNumber)"
+        let post = FeedItem(id: FeedItem.photoID(id), memberID: meID, createdAt: metadata.takenAt,
+                            kind: .photo(photoID: id, sessionID: metadata.sessionID))
+        if state.group.memberIDs.contains(meID) { try state.addPost(post) }
         nextPhotoNumber += 1
         photos[id] = (data, metadata)
+        broadcast()
         return id
     }
 
@@ -54,31 +82,115 @@ public actor FakeSync: SyncService {
         return stream
     }
 
+    // MARK: - Social
+
+    public func react(_ emoji: String, to itemID: String) async throws {
+        try state.react(emoji, to: itemID, by: meID, at: clock(), calendar: calendar)
+        broadcast()
+    }
+
+    public func unreact(_ emoji: String, from itemID: String) async throws {
+        try state.unreact(emoji, from: itemID, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func comment(_ text: String, on itemID: String) async throws -> Comment {
+        let c = try state.comment(id: makeID("comment"), text: text, on: itemID, by: meID,
+                                  at: clock(), calendar: calendar)
+        broadcast()
+        return c
+    }
+
+    public func deleteComment(_ commentID: String) async throws {
+        _ = try state.deleteComment(commentID, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func reportComment(_ commentID: String) async throws {
+        _ = try state.reportComment(commentID, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func proposeAgreement(_ text: String) async throws -> SettingProposal {
+        try propose(.agreement(text: text))
+    }
+
+    public func proposeSeason(_ season: Season?) async throws -> SettingProposal {
+        try propose(.season(season))
+    }
+
+    public func acceptProposal(_ proposalID: String) async throws {
+        _ = try state.acceptProposal(proposalID, by: meID, at: clock(), calendar: calendar)
+        broadcast()
+    }
+
+    public func declineProposal(_ proposalID: String) async throws {
+        _ = try state.declineProposal(proposalID, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func postCancellation(_ request: CancellationRequest) async throws -> Cancellation {
+        let c = try state.postCancellation(id: makeID("cancellation"), request, by: meID, at: clock())
+        broadcast()
+        return c
+    }
+
+    public func challengeCancellation(_ cancellationID: String, reason: String?) async throws {
+        _ = try state.challengeCancellation(cancellationID, reason: reason, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func voteOnCancellation(_ cancellationID: String, keep: Bool) async throws {
+        _ = try state.voteOnCancellation(cancellationID, keep: keep, by: meID, at: clock())
+        broadcast()
+    }
+
+    public func setMissedClassPostsOptOut(_ optedOut: Bool) async throws {
+        _ = try state.setMissedClassPostsOptOut(optedOut, for: meID)
+        broadcast()
+    }
+
     // MARK: - Fake-only helpers (debug screens, tests)
 
     /// The state as observers see it.
-    public func snapshot() -> GroupSnapshot {
-        let sorted = summaries.values.sorted {
-            ($0.scheduledStart, $0.memberID, $0.id) < ($1.scheduledStart, $1.memberID, $1.id)
-        }
-        return GroupSnapshot(group: group, members: members, summaries: sorted)
-    }
+    public func snapshot() -> GroupSnapshot { state }
 
     public func photo(id: String) -> Data? { photos[id]?.data }
     public func photoMetadata(id: String) -> PhotoMetadata? { photos[id]?.metadata }
 
     /// Pretends another member's phone published (bypasses the current-member check).
     public func simulateRemotePublish(_ newSummaries: [SessionSummary]) {
-        for s in newSummaries { summaries[s.key] = s }
+        state.upsert(newSummaries)
         broadcast()
+    }
+
+    /// Pretends another member's phone ran a command, through the same rules:
+    /// `await sync.simulateRemote { try $0.react("🔥", to: id, by: "sam", at: now, calendar: cal) }`.
+    public func simulateRemote<T: Sendable>(_ command: @Sendable (inout GroupSnapshot) throws -> T) rethrows -> T {
+        var copy = state
+        let result = try command(&copy)
+        state = copy
+        broadcast()
+        return result
     }
 
     public var observerCount: Int { observers.count }
 
+    private func propose(_ change: SettingProposal.Change) throws -> SettingProposal {
+        let changed = try state.propose(id: makeID("proposal"), change: change, by: meID,
+                                        at: clock(), calendar: calendar)
+        broadcast()
+        return changed[0]
+    }
+
+    private func makeID(_ prefix: String) -> String {
+        defer { nextID += 1 }
+        return "\(prefix)-\(meID)-\(nextID)"
+    }
+
     private func removeObserver(_ id: UUID) { observers[id] = nil }
 
     private func broadcast() {
-        let snap = snapshot()
-        for continuation in observers.values { continuation.yield(snap) }
+        for continuation in observers.values { continuation.yield(state) }
     }
 }
