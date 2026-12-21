@@ -1,0 +1,186 @@
+import XCTest
+@testable import ClassTracker
+
+final class TimetableConversionTests: XCTestCase {
+    private var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/New_York")!
+        return c
+    }()
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+
+    private let science = WatchedPlace(id: "sci", name: "Science", kind: .building, latitude: 40.0, longitude: -75.0, radius: 150)
+    private let library = WatchedPlace(id: "lib", name: "Library", kind: .building, latitude: 40.01, longitude: -75.0, radius: 150)
+    private let campus = WatchedPlace(id: "campus", name: "Campus", kind: .campusRing, latitude: 40.0, longitude: -75.0, radius: 600)
+    private let unused = WatchedPlace(id: "old", name: "Old hall", kind: .building, latitude: 41.0, longitude: -75.0, radius: 150)
+
+    /// Bio 101, Tue + Thu 10:00 to 10:50, term 2026-01-05 ... 2026-04-30.
+    private func bio(place: String = "sci") -> TimetableEntry {
+        TimetableEntry(id: "bio", name: "Bio 101", placeID: place, weekdays: [3, 5], startMinute: 600, endMinute: 650,
+                       termStart: date(2026, 1, 5), termEnd: date(2026, 4, 30, 15))
+    }
+
+    private func chem() -> TimetableEntry {
+        TimetableEntry(id: "chem", name: "Chem 110", placeID: "sci", weekdays: [2], startMinute: 780, endMinute: 855,
+                       termStart: date(2026, 1, 5), termEnd: date(2026, 4, 30))
+    }
+
+    private func testClass() -> (ClassMeeting, WatchedPlace) {
+        let place = WatchedPlace(id: "T-PLACE", name: "Home test", kind: .building, latitude: 39.0, longitude: -76.0, radius: 100)
+        let meeting = ClassMeeting(id: "T-MEETING", className: "Home test", placeID: place.id, weekday: 4,
+                                   startMinute: 1200, endMinute: 1230, termStart: date(2026, 1, 7), termEnd: date(2026, 1, 7), isTest: true)
+        return (meeting, place)
+    }
+
+    // MARK: Meetings
+
+    func testOneMeetingPerWeekdayWithStableIDs() {
+        let meetings = TimetableConversion.currentMeetings(bio(), calendar: calendar)
+        XCTAssertEqual(meetings.map(\.id), ["bio#r0#d3", "bio#r0#d5"])
+        XCTAssertEqual(meetings.map(\.weekday), [3, 5])
+        XCTAssertTrue(meetings.allSatisfy { !$0.isTest && $0.placeID == "sci" && $0.startMinute == 600 && $0.endMinute == 650 })
+        XCTAssertEqual(meetings[0].termStart, date(2026, 1, 5))
+        XCTAssertEqual(meetings[0].termEnd, date(2026, 4, 30), "term end normalised to the start of the last day")
+        XCTAssertEqual(TimetableConversion.classID(fromMeetingID: meetings[1].id), "bio")
+        XCTAssertEqual(TimetableConversion.classID(fromMeetingID: "A-UUID"), "A-UUID")
+    }
+
+    func testLastDayOfTermStillHasItsClass() {
+        let schedule = TimetableConversion.schedule(entries: [bio()], places: [science], preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual(schedule.occurrences(on: date(2026, 4, 30, 8), calendar: calendar).count, 1, "Thu 30 Apr is the last day")
+        XCTAssertTrue(schedule.occurrences(on: date(2026, 5, 5, 8), calendar: calendar).isEmpty)
+    }
+
+    // MARK: Shared building
+
+    func testClassesInOneBuildingShareOnePlace() {
+        let schedule = TimetableConversion.schedule(entries: [bio(), chem()], places: [science, library, campus, unused],
+                                                    preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual(schedule.meetings.count, 3)
+        XCTAssertEqual(Set(schedule.meetings.map(\.placeID)), ["sci"])
+        XCTAssertEqual(schedule.places.filter { $0.kind == .building }.map(\.id), ["sci"], "unused buildings are not watched")
+        XCTAssertTrue(schedule.places.contains { $0.id == "campus" }, "rings are always watched")
+    }
+
+    func testPinWithin30mReusesTheBuilding() {
+        // ~11 m north of the Science building.
+        let near = TimetableConversion.matchingPlace(latitude: 40.0001, longitude: -75.0, in: [science, library, campus])
+        XCTAssertEqual(near?.id, "sci")
+        // ~55 m north: a new building.
+        XCTAssertNil(TimetableConversion.matchingPlace(latitude: 40.0005, longitude: -75.0, in: [science, library]))
+        // Rings never count as a building match.
+        XCTAssertNil(TimetableConversion.matchingPlace(latitude: 40.0, longitude: -75.0, in: [campus]))
+    }
+
+    // MARK: Test classes preserved
+
+    func testSavingKeepsTestClassesAndTheirPlaces() {
+        let (testMeeting, testPlace) = testClass()
+        let existing = Schedule(places: [testPlace, unused], meetings: [testMeeting])
+        let schedule = TimetableConversion.schedule(entries: [bio()], places: [science], preserving: existing, calendar: calendar)
+        XCTAssertTrue(schedule.meetings.contains(testMeeting))
+        XCTAssertTrue(schedule.places.contains(testPlace))
+        XCTAssertFalse(schedule.places.contains { $0.id == "old" }, "old non-test places are replaced by the timetable")
+        XCTAssertEqual(schedule.meetings.filter { !$0.isTest }.count, 2)
+
+        // Saving again (the existing schedule now has the timetable in it) does not duplicate anything.
+        let again = TimetableConversion.schedule(entries: [bio()], places: [science], preserving: schedule, calendar: calendar)
+        XCTAssertEqual(again.meetings, schedule.meetings)
+        XCTAssertEqual(again.places, schedule.places)
+    }
+
+    // MARK: Edits apply to future sessions only
+
+    func testEditMidTermRetiresOldMeetingsAndStartsNewOnesToday() {
+        let today = date(2026, 2, 10, 14)   // a Tuesday afternoon
+        var edited = bio()
+        edited.startMinute = 660
+        edited.endMinute = 710
+        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, today: today, calendar: calendar)
+
+        XCTAssertEqual(result.revision, 1)
+        XCTAssertEqual(result.effectiveFrom, date(2026, 2, 10))
+        XCTAssertEqual(result.retired.map(\.id), ["bio#r0#d3", "bio#r0#d5"])
+        XCTAssertTrue(result.retired.allSatisfy { $0.termEnd < date(2026, 2, 10) && $0.termEnd >= date(2026, 2, 9) },
+                      "old meetings end yesterday")
+        XCTAssertTrue(result.retired.allSatisfy { $0.startMinute == 600 }, "past sessions keep the old time")
+
+        let schedule = TimetableConversion.schedule(entries: [result], places: [science], preserving: Schedule(), calendar: calendar)
+        // A past Tuesday: old meeting, old time, old id (so its visit record still matches).
+        let past = schedule.occurrences(on: date(2026, 2, 3), calendar: calendar)
+        XCTAssertEqual(past.map(\.meeting.id), ["bio#r0#d3"])
+        XCTAssertEqual(past.first?.start, date(2026, 2, 3, 10))
+        // Today and later: only the new meeting.
+        let todayOccs = schedule.occurrences(on: today, calendar: calendar)
+        XCTAssertEqual(todayOccs.map(\.meeting.id), ["bio#r1#d3"])
+        XCTAssertEqual(todayOccs.first?.start, date(2026, 2, 10, 11))
+        XCTAssertEqual(schedule.occurrences(on: date(2026, 2, 12), calendar: calendar).map(\.meeting.id), ["bio#r1#d5"])
+    }
+
+    func testEditBeforeTermStartReplacesInPlace() {
+        var edited = bio()
+        edited.weekdays = [2]
+        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, today: date(2026, 1, 2), calendar: calendar)
+        XCTAssertEqual(result.revision, 0)
+        XCTAssertTrue(result.retired.isEmpty)
+        XCTAssertEqual(TimetableConversion.allMeetings(result, calendar: calendar).map(\.id), ["bio#r0#d2"])
+    }
+
+    func testRenameOnlyKeepsMeetingIDs() {
+        var edited = bio()
+        edited.name = "Biology 101"
+        let result = TimetableConversion.applyEdit(old: bio(), edited: edited, today: date(2026, 2, 10), calendar: calendar)
+        XCTAssertEqual(result.revision, 0)
+        XCTAssertTrue(result.retired.isEmpty)
+        XCTAssertEqual(TimetableConversion.currentMeetings(result, calendar: calendar).first?.className, "Biology 101")
+    }
+
+    func testTwoEditsOnTheSameDayDoNotRetireTwice() {
+        var first = bio()
+        first.startMinute = 660
+        first.endMinute = 710
+        let today = date(2026, 2, 10, 9)
+        let once = TimetableConversion.applyEdit(old: bio(), edited: first, today: today, calendar: calendar)
+        var second = first
+        second.placeID = "lib"
+        let twice = TimetableConversion.applyEdit(old: once, edited: second, today: today.addingTimeInterval(3600), calendar: calendar)
+        XCTAssertEqual(twice.revision, 1)
+        XCTAssertEqual(twice.retired.count, 2)
+        XCTAssertEqual(TimetableConversion.currentMeetings(twice, calendar: calendar).map(\.placeID), ["lib", "lib"])
+    }
+
+    func testDeleteKeepsHistoryOnly() {
+        let today = date(2026, 3, 2)
+        let archived = TimetableConversion.archive(bio(), today: today, calendar: calendar)
+        XCTAssertNotNil(archived)
+        XCTAssertTrue(TimetableConversion.currentMeetings(archived!, calendar: calendar).isEmpty)
+        let schedule = TimetableConversion.schedule(entries: [archived!], places: [science], preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual(schedule.occurrences(on: date(2026, 2, 26), calendar: calendar).count, 1, "past Thursday kept")
+        XCTAssertTrue(schedule.occurrences(on: date(2026, 3, 3), calendar: calendar).isEmpty, "nothing from today on")
+
+        // A class that never started is removed outright.
+        XCTAssertNil(TimetableConversion.archive(bio(), today: date(2026, 1, 1), calendar: calendar))
+    }
+
+    func testScheduleSurvivesEncoding() throws {
+        // The tracker persists the schedule as JSON: a converted timetable must round-trip.
+        let (testMeeting, testPlace) = testClass()
+        let schedule = TimetableConversion.schedule(entries: [bio(), chem()], places: [science, campus],
+                                                    preserving: Schedule(places: [testPlace], meetings: [testMeeting]),
+                                                    calendar: calendar)
+        let decoded = try JSONDecoder().decode(Schedule.self, from: JSONEncoder().encode(schedule))
+        XCTAssertEqual(decoded.meetings, schedule.meetings)
+        XCTAssertEqual(decoded.places, schedule.places)
+    }
+
+    func testTermRangesPerClass() {
+        let schedule = TimetableConversion.schedule(entries: [bio(), chem()], places: [science], preserving: Schedule(), calendar: calendar)
+        let terms = TimetableConversion.termRanges(for: schedule, calendar: calendar)
+        XCTAssertEqual(terms.map(\.classID), ["bio", "chem"])
+        XCTAssertEqual(terms[0].start, date(2026, 1, 5))
+        XCTAssertEqual(terms[0].end, date(2026, 5, 1), "exclusive end: midnight after the last day")
+    }
+}

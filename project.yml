@@ -30,6 +30,7 @@ targets:
       - path: Tracking
       - path: Features
       - path: Debug
+      - path: Data
     dependencies:
       - package: ClassDomain
         product: ClassDomain
