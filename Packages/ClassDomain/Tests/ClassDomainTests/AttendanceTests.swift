@@ -117,22 +117,24 @@ final class AttendanceTests: XCTestCase {
         XCTAssertEqual(session(start, present: 40, status: .missed).scoringState(at: later), .counted(attended: false))
     }
 
-    // MARK: 48 h Unverified → Missed
+    // MARK: 24 h Unverified → Missed
 
-    func testUnverifiedIsPendingUntil48hThenMissed() {
+    func testUnverifiedIsPendingUntil24hThenMissed() {
         let s = session(start, present: 0, status: .unverified)
-        let justBefore = end.adding(hours: 47).adding(minutes: 59)
+        XCTAssertEqual(Attendance.unverifiedDeadline, 24 * 3600)
+        let justBefore = end.adding(hours: 23).adding(minutes: 59)
         XCTAssertTrue(s.isPending(at: justBefore))
         XCTAssertEqual(s.scoringState(at: justBefore), .pending)
         XCTAssertEqual(s.effectiveStatus(at: justBefore), .unverified)
 
-        let deadline = end.adding(hours: 48)
+        let deadline = end.adding(hours: 24)
         XCTAssertEqual(s.unverifiedDeadline, deadline)
         XCTAssertFalse(s.isPending(at: deadline))
         XCTAssertEqual(s.scoringState(at: deadline), .counted(attended: false))
         XCTAssertEqual(s.effectiveStatus(at: deadline), .missed)
 
         XCTAssertEqual(s.scoringState(at: end.adding(minutes: 1)), .pending)
+        XCTAssertEqual(s.scoringState(at: end.adding(hours: 30)), .counted(attended: false), "no longer 48 h")
     }
 
     func testOnlyUnresolvedUnverifiedTurnsMissed() {
@@ -143,18 +145,25 @@ final class AttendanceTests: XCTestCase {
         }
     }
 
-    func testResolvedUnverifiedCountsAtOnceByMinutes() {
-        let resolved = session(start, present: 50, status: .unverified, note: "Phone died, I was there")
+    func testResolvedUnverifiedCountsAsAttendedWithoutMinutes() {
+        // The usual case: the tracker measured nothing, the user resolved with a note.
+        let resolved = session(start, present: 0, status: .unverified, note: "Phone died, I was there")
         XCTAssertTrue(resolved.isResolved)
         XCTAssertFalse(resolved.isPending(at: end))
         XCTAssertEqual(resolved.scoringState(at: end), .counted(attended: true))
+        XCTAssertEqual(resolved.scoringState(at: later), .counted(attended: true), "resolved never turns Missed")
         XCTAssertEqual(resolved.effectiveStatus(at: later), .unverified)
 
-        let withPhoto = session(start, present: 50, status: .unverified, photoID: "p1")
+        let withPhoto = session(start, present: 0, status: .unverified, photoID: "p1")
         XCTAssertEqual(withPhoto.scoringState(at: end), .counted(attended: true))
 
-        let noMinutes = session(start, present: 0, status: .unverified, note: "was there")
-        XCTAssertEqual(noMinutes.scoringState(at: end), .counted(attended: false))
+        // Hours stay what the tracker measured: 0 here, 12 if it saw a little.
+        let week = DateInterval(start: start.adding(hours: -1), end: later)
+        XCTAssertEqual(Scoring.score(for: "me", sessions: [resolved], in: week, at: later).minutesPresent, 0)
+        XCTAssertEqual(Scoring.score(for: "me", sessions: [resolved], in: week, at: later).attendedCount, 1)
+        let someMinutes = session(start, present: 12, status: .unverified, note: "there")
+        XCTAssertEqual(Scoring.score(for: "me", sessions: [someMinutes], in: week, at: later).minutesPresent, 12)
+        XCTAssertEqual(someMinutes.scoringState(at: later), .counted(attended: true), "under half, still attended")
     }
 
     func testBlankNoteDoesNotResolve() {

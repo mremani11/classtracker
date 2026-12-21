@@ -15,7 +15,7 @@ public struct Streak: Codable, Sendable, Hashable {
 /// Per-class session streaks and the overall day streak.
 ///
 /// Only counted sessions take part: cancelled, test and pending (unresolved Unverified within
-/// 48 h) sessions are skipped and neither extend nor break a streak. Because everything is
+/// 24 h) sessions are skipped and neither extend nor break a streak. Because everything is
 /// recomputed from summaries, a pending session that later turns Missed breaks the streak
 /// retroactively.
 public enum Streaks {

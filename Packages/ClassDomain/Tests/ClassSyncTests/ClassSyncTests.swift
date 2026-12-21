@@ -66,6 +66,16 @@ final class SeedDataTests: XCTestCase {
         XCTAssertEqual(weekly.count, ids.count)
         XCTAssertTrue(weekly.allSatisfy { $0.score.countedCount > 0 })
 
+        let monthly = Scoring.monthlyLeaderboard(memberIDs: ids, sessions: seed.summaries,
+                                                 monthContaining: now, calendar: calendar, at: now)
+        XCTAssertTrue(monthly.allSatisfy { $0.score.countedCount > 0 })
+
+        // The sample season covers every seeded session, so its standings match all-time ones.
+        XCTAssertTrue(seed.season.isValid)
+        XCTAssertTrue(seed.summaries.allSatisfy { seed.season.contains($0.scheduledStart) })
+        let season = Scoring.seasonLeaderboard(memberIDs: ids, sessions: seed.summaries, season: seed.season, at: now)
+        XCTAssertEqual(Scoring.titleHolders(season).count, 1)
+
         let all = Scoring.leaderboard(memberIDs: ids, sessions: seed.summaries,
                                       in: DateInterval(start: .distantPast, end: .distantFuture), at: now)
         let percents = Set(all.compactMap(\.score.attendancePercent))

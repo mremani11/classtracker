@@ -7,7 +7,7 @@ Existing tracking code: `tracking-module/` (copy it into the repo; see "Starting
 ## 1. The product in one paragraph
 
 A small group of friends bets on who goes to class. The app logs class attendance **automatically**
-from location (no opening the app at class time), scores each person weekly and yearly, and adds a
+from location (no opening the app at class time), scores each person weekly, monthly and over a season, and adds a
 casual, cheeky social layer: in-class photos (BeReal style), a circle feed, streaks, badges and short
 roasts. A separate gym mode logs gym visits for gym leaderboards. No money moves through the app.
 
@@ -25,11 +25,18 @@ roasts. A separate gym mode logs gym visits for gym leaderboards. No money moves
 
 **Statuses.** Verified, Estimated (no leave seen, capped at scheduled end), Late check-in, Unverified
 (app knows it wasn't watching). Missed = app was watching and you stayed under half, or Unverified left
-unresolved for 48 h. Never silently mark a class missed.
+unresolved for 24 h after the scheduled end. Resolving an Unverified class (a note or an in-class photo)
+counts it as attended, with no claimed minutes: its hours stay what the tracker measured (usually 0).
+Never silently mark a class missed.
 
 **Scoring.** Attended = stayed at least half the scheduled time (grace: 10 min before, 5 after count).
 All minutes present count toward hours. Class score = attendance % (attended / scheduled, cancellations
-excluded), tiebreak total hours. Weekly rounds Mon to Sun local time, plus a yearly title.
+excluded), tiebreak total hours. Three scoring periods, same score and tiebreaks: weekly winners (Mon to Sun
+local time), a monthly winner (calendar month, local time), and a season: a user-set, named date range
+(e.g. "Second semester", 6 Jan – 30 Apr) with its own standings and title. No season by default; for now
+it is saved per phone, in Step 3 it becomes a group setting agreed like the Agreement.
+Timetable edits apply from the next session that hasn't started (today, or tomorrow if today's session of
+that class is already under way, counting the 10-minute grace). The home ring is optional and private.
 Gym: visits of 15+ min count; score = number of visits, tiebreak total gym hours. Gym groups are separate from class groups.
 
 **Social.** Home shows your own stats first (week %, hours, streaks, gym visits), then a very visible
@@ -139,9 +146,9 @@ switchable to live tracker data with a debug toggle.
 - **Timetable entry:** add a class (name, map pin + radius default 150 m via MapKit search/pin, weekday(s),
   start/end, term dates); one building shared by many classes = one region. Saving writes
   `TrackingEngine.shared.schedule`. Edits apply to future sessions only.
-- **Scoring + stats:** pure functions for attended, minutes, %, weekly/yearly scores, tiebreaks, per-class streaks,
+- **Scoring + stats:** pure functions for attended, minutes, %, weekly/monthly/season scores, tiebreaks, per-class streaks,
   badges, with unit tests covering the spec's example (10:05 to 10:50 in a 10:00 to 10:50 class = 45/50 = 90%),
-  the half rule, grace windows, Estimated capping, and the 48 h Unverified to Missed rule.
+  the half rule, grace windows, Estimated capping, and the 24 h Unverified to Missed rule.
 - **Home:** own stats first, then circle rank and gap; red banner from health checks.
 - **Session detail:** status with an honest explanation; resolve an Unverified class with a note or photo.
 - **Camera check-in + archive:** in-app AVFoundation camera only (no picker), only while inside the class region

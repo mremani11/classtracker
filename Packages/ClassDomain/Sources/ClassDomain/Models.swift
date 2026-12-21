@@ -16,7 +16,8 @@ public enum SessionStatus: String, Codable, Sendable, Hashable, CaseIterable {
     /// (half the scheduled minutes, grace windows applied). The check-in itself earns nothing.
     case lateCheckIn
     /// The app knows it was not watching and the user did not tap the reminder.
-    /// Pending until resolved, or Missed once left unresolved for 48 h (see `Attendance`).
+    /// Pending until resolved, or Missed once left unresolved for 24 h (see `Attendance`).
+    /// Resolving it (a note or a photo) counts it as attended.
     case unverified
     /// The app was watching and the user stayed under half (or an Unverified timed out).
     case missed
@@ -131,4 +132,30 @@ public struct TermRange: Codable, Sendable, Hashable, Identifiable {
     }
 
     public func contains(_ date: Date) -> Bool { start <= date && date < end }
+}
+
+/// A user-set scoring season ("Second semester", 6 Jan – 30 Apr) with its own leaderboard and title.
+///
+/// Like `TermRange`, `end` is exclusive: pass the moment the season is over (e.g. 00:00 on the
+/// day after its last day). Sessions whose scheduled start is in `[start, end)` count.
+public struct Season: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    public var start: Date
+    public var end: Date
+
+    public init(id: String, name: String, start: Date, end: Date) {
+        self.id = id
+        self.name = name
+        self.start = start
+        self.end = end
+    }
+
+    /// A season must end after it starts.
+    public var isValid: Bool { start < end }
+
+    public func contains(_ date: Date) -> Bool { start <= date && date < end }
+
+    /// `[start, end)`. An invalid season (end not after start) is empty.
+    public var interval: DateInterval { DateInterval(start: start, end: max(start, end)) }
 }

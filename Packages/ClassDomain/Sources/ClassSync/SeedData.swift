@@ -10,12 +10,16 @@ public enum SeedData {
         public var members: [Member]
         public var summaries: [SessionSummary]
         public var terms: [TermRange]
+        /// A sample season covering every seeded week (for screens when no season is set).
+        public var season: Season
 
-        public init(group: FriendGroup, members: [Member], summaries: [SessionSummary], terms: [TermRange]) {
+        public init(group: FriendGroup, members: [Member], summaries: [SessionSummary], terms: [TermRange],
+                    season: Season) {
             self.group = group
             self.members = members
             self.summaries = summaries
             self.terms = terms
+            self.season = season
         }
     }
 
@@ -139,8 +143,9 @@ public enum SeedData {
                         let leave = occ.end.addingTimeInterval(Double(rng.int(in: -3...3)) * 60)
                         s.minutesPresent = minutes([PresenceInterval(start: arrive, end: leave)], nil, occ)
                     } else {
+                        // Resolved Unverified: attended, but the tracker measured nothing.
                         s.status = .unverified
-                        s.minutesPresent = scheduled
+                        s.minutesPresent = 0
                         s.resolutionNote = notes[rng.int(below: notes.count)]
                     }
                 } else if roll < 0.6 {
@@ -153,7 +158,7 @@ public enum SeedData {
             }
         }
 
-        // Jordan's latest real session is unresolved Unverified: pending if it ended < 48 h ago.
+        // Jordan's latest real session is unresolved Unverified: pending if it ended < 24 h ago.
         if let i = summaries.lastIndex(where: { $0.memberID == "jordan" && !$0.isCancelled && !$0.isTest }) {
             summaries[i].status = .unverified
             summaries[i].minutesPresent = 0
@@ -170,10 +175,13 @@ public enum SeedData {
         let members = profiles.map(\.member)
         let group = FriendGroup(
             id: "circle-1", name: "Front Row Club", memberIDs: members.map(\.id),
-            agreement: "Lowest weekly % buys the group coffee on Monday. Yearly last place hosts the end-of-year dinner.")
+            agreement: "Lowest weekly % buys the group coffee on Monday. Last place of the season hosts the end-of-season dinner.")
+        // Same span as the two seeded blocks: from the first seeded week to the end of Block B.
+        let season = Season(id: "sample-season", name: "Sample season", start: firstMonday,
+                            end: calendar.date(byAdding: .day, value: 12 * 7, to: blockBStart)!)
         return Output(group: group, members: members,
                       summaries: summaries.sorted { ($0.scheduledStart, $0.memberID) < ($1.scheduledStart, $1.memberID) },
-                      terms: terms)
+                      terms: terms, season: season)
     }
 
     static func minutes(_ intervals: [PresenceInterval], _ openSince: Date?,

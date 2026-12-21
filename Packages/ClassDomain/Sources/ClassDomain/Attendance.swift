@@ -18,7 +18,7 @@ public enum ScoringState: Sendable, Hashable {
     case cancelled
     /// Test class: excluded from numerator and denominator.
     case test
-    /// Unverified, unresolved, and still inside the 48 h window: excluded for now.
+    /// Unverified, unresolved, and still inside the 24 h window: excluded for now.
     case pending
     /// Counts in the denominator; `attended` says whether it counts in the numerator.
     case counted(attended: Bool)
@@ -41,7 +41,7 @@ public enum Attendance {
     /// Presence up to 5 minutes after the scheduled end counts.
     public static let graceAfter: TimeInterval = 5 * 60
     /// An Unverified session left unresolved this long after its scheduled end becomes Missed.
-    public static let unverifiedDeadline: TimeInterval = 48 * 60 * 60
+    public static let unverifiedDeadline: TimeInterval = 24 * 60 * 60
 
     /// `[start − 10 min, end + 5 min]`.
     public static func graceWindow(scheduledStart: Date, scheduledEnd: Date) -> DateInterval {
@@ -114,13 +114,13 @@ extension SessionSummary {
     /// When an unresolved Unverified session turns into Missed.
     public var unverifiedDeadline: Date { scheduledEnd.addingTimeInterval(Attendance.unverifiedDeadline) }
 
-    /// True while an Unverified session is unresolved and less than 48 h past its scheduled end.
+    /// True while an Unverified session is unresolved and less than 24 h past its scheduled end.
     public func isPending(at now: Date) -> Bool {
         status == .unverified && !isResolved && !isCancelled && now < unverifiedDeadline
     }
 
     /// The status to show and score at `now`: an unresolved Unverified session becomes Missed
-    /// exactly 48 h after its scheduled end. Nothing else is ever turned into Missed.
+    /// exactly 24 h after its scheduled end. Nothing else is ever turned into Missed.
     public func effectiveStatus(at now: Date) -> SessionStatus {
         if status == .unverified && !isResolved && now >= unverifiedDeadline { return .missed }
         return status
@@ -137,18 +137,23 @@ extension SessionSummary {
     /// How this session counts at `now`.
     ///
     /// - Cancelled, then test, sessions are excluded.
-    /// - Unresolved Unverified: pending for 48 h, then counted as not attended (Missed).
+    /// - Unresolved Unverified: pending for 24 h, then counted as not attended (Missed).
+    /// - Resolved Unverified (a note or a photo): counted and **attended**, whatever the minutes.
+    ///   The user's word (or photo) settles attendance; nobody claims minutes. Its
+    ///   `minutesPresent` stays whatever the tracker measured (usually 0), so it adds little or
+    ///   nothing to hours, the tiebreak.
     /// - Missed (from the tracker) is never attended, whatever the minutes say.
-    /// - Every other session (Verified, Estimated, Late check-in, resolved Unverified) is
-    ///   attended by the half rule on `minutesPresent`. A resolved Unverified session is
-    ///   therefore only attended if the resolution flow recorded the minutes.
+    /// - Every other session (Verified, Estimated, Late check-in) is attended by the half rule
+    ///   on `minutesPresent`.
     public func scoringState(at now: Date) -> ScoringState {
         if isCancelled { return .cancelled }
         if isTest { return .test }
         if isPending(at: now) { return .pending }
         switch effectiveStatus(at: now) {
         case .missed: return .counted(attended: false)
-        case .verified, .estimated, .lateCheckIn, .unverified: return .counted(attended: meetsHalfRule)
+        // Only a resolved Unverified gets here: unresolved ones are pending or effectively Missed.
+        case .unverified: return .counted(attended: true)
+        case .verified, .estimated, .lateCheckIn: return .counted(attended: meetsHalfRule)
         }
     }
 }

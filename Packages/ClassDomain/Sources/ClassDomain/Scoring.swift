@@ -7,7 +7,7 @@ public struct ScoreLine: Codable, Sendable, Hashable {
     public var attendedCount: Int
     /// Counted sessions (denominator): not cancelled, not test, not pending.
     public var countedCount: Int
-    /// Unverified sessions still inside their 48 h window (shown, not scored).
+    /// Unverified sessions still inside their 24 h window (shown, not scored).
     public var pendingCount: Int
     /// Minutes present across all counted sessions (the tiebreak).
     public var minutesPresent: Int
@@ -60,7 +60,9 @@ public struct LeaderboardEntry: Codable, Sendable, Hashable {
     public var memberID: String { score.memberID }
 }
 
-/// Weekly and yearly scores and leaderboards.
+/// Scores and leaderboards for the three scoring periods: the Mon–Sun week, the calendar
+/// month, and a user-set season. All three use the same score, ranking and tiebreaks
+/// (attendance %, then hours); only the period differs.
 public enum Scoring {
     /// The Mon 00:00 – next Mon 00:00 local week containing `date`, in `calendar`'s time zone.
     /// Ignores `calendar.firstWeekday`: rounds always start on Monday. DST weeks are 167 or
@@ -71,6 +73,15 @@ public enum Scoring {
         let daysBack = (weekday + 5) % 7                     // Monday → 0, Sunday → 6
         let start = calendar.date(byAdding: .day, value: -daysBack, to: day) ?? day
         let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start.addingTimeInterval(7 * 86_400)
+        return DateInterval(start: start, end: end)
+    }
+
+    /// The calendar month containing `date` (1st 00:00 – next 1st 00:00), in `calendar`'s time zone.
+    public static func monthInterval(containing date: Date, calendar: Calendar) -> DateInterval {
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        let start = calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: 1))
+            ?? calendar.startOfDay(for: date)
+        let end = calendar.date(byAdding: .month, value: 1, to: start) ?? start.addingTimeInterval(31 * 86_400)
         return DateInterval(start: start, end: end)
     }
 
@@ -120,17 +131,30 @@ public enum Scoring {
                     in: weekInterval(containing: date, calendar: calendar), at: now)
     }
 
-    /// Yearly score over an arbitrary range (an academic year rarely matches a calendar year).
-    public static func yearlyLeaderboard(
+    /// The monthly round containing `date` (calendar month in `calendar`'s time zone).
+    public static func monthlyLeaderboard(
         memberIDs: [String],
         sessions: [SessionSummary],
-        range: DateInterval,
+        monthContaining date: Date,
+        calendar: Calendar,
         at now: Date
     ) -> [LeaderboardEntry] {
-        leaderboard(memberIDs: memberIDs, sessions: sessions, in: range, at: now)
+        leaderboard(memberIDs: memberIDs, sessions: sessions,
+                    in: monthInterval(containing: date, calendar: calendar), at: now)
     }
 
-    /// Who holds the title: everyone at rank 1 who has at least one counted session.
+    /// The season's standings: only sessions scheduled to start inside `[season.start, season.end)`.
+    public static func seasonLeaderboard(
+        memberIDs: [String],
+        sessions: [SessionSummary],
+        season: Season,
+        at now: Date
+    ) -> [LeaderboardEntry] {
+        leaderboard(memberIDs: memberIDs, sessions: sessions, in: season.interval, at: now)
+    }
+
+    /// Who holds the title (week, month or season winner): everyone at rank 1 who has at
+    /// least one counted session.
     public static func titleHolders(_ entries: [LeaderboardEntry]) -> [String] {
         entries.filter { $0.rank == 1 && $0.score.countedCount > 0 }.map(\.memberID)
     }

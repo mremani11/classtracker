@@ -7,7 +7,6 @@ struct SessionDetailView: View {
     let sessionID: String
 
     @State private var note = ""
-    @State private var claimedMinutes = 0
     @State private var didPrefill = false
     @State private var savedMessage = ""
 
@@ -80,14 +79,11 @@ struct SessionDetailView: View {
         Section {
             TextField("What happened? (e.g. phone died, I was there)", text: $note, axis: .vertical)
                 .lineLimit(2...5)
-            Stepper("I was there \(claimedMinutes) of \(s.scheduledMinutes) min",
-                    value: $claimedMinutes, in: 0...max(0, s.scheduledMinutes), step: 5)
-            Button(s.isResolved ? "Update resolution" : "Resolve with this note") {
-                ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines),
-                                               claimedMinutes: claimedMinutes)
-                TrackingLog.write("session.resolve", ["id": s.id, "minutes": claimedMinutes])
+            Button(s.isResolved ? "Update note" : "Resolve with this note") {
+                ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+                TrackingLog.write("session.resolve", ["id": s.id])
                 model.reload()
-                savedMessage = "Saved. It now counts with \(claimedMinutes) min."
+                savedMessage = "Saved. This class counts as attended."
             }
             .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
@@ -105,7 +101,7 @@ struct SessionDetailView: View {
         } header: {
             Text("Resolve")
         } footer: {
-            Text("Your note and minutes are shown to your circle as self-reported. Attended needs at least half the class.")
+            Text("A note or an in-class photo counts this class as attended. Your circle sees it as self-reported. Your hours only include time the app actually measured.")
         }
     }
 
@@ -123,6 +119,5 @@ struct SessionDetailView: View {
         didPrefill = true
         let saved = ResolutionStore.shared.get(s.id)
         note = saved?.note ?? s.resolutionNote ?? ""
-        claimedMinutes = saved?.claimedMinutes ?? s.scheduledMinutes
     }
 }
