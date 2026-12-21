@@ -20,17 +20,33 @@ extension FirestoreLayout {
     static let comments = "comments"
     static let proposals = "proposals"
     static let cancellations = "cancellations"
+    static let signatures = "signatures"
 
     /// `{memberID}_{uuid}`: comments, proposals, cancellations. The rules check the `{uid}_` prefix.
     static func newDocID(memberID: String) -> String { "\(memberID)_\(UUID().uuidString)" }
 
-    /// The feed, reactions and comments listeners only read docs dated from here on: this week
-    /// (Monday 00:00, local) minus two days, so a friend a time zone or two away still sees the
-    /// same week. Older items are hidden by the weekly clearing anyway (`Feed.isVisible`).
+    /// The feed, reactions and comments listeners only read docs dated from here on: **last**
+    /// week's Monday 00:00 (local) minus two days. Last week is kept so the weekly recap can rank
+    /// its top posts after the feed clears (`Recaps`); the two days let a friend a time zone or two
+    /// away see the same weeks. The feed itself still shows this week only (`Feed.isVisible`).
     static let socialWindowSlack: TimeInterval = 2 * 86_400
 
     static func socialWindowStart(now: Date, calendar: Calendar) -> Date {
-        Feed.visibleWeek(at: now, calendar: calendar).start.addingTimeInterval(-socialWindowSlack)
+        let thisWeek = Feed.visibleWeek(at: now, calendar: calendar)
+        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
+        return min(thisWeek.start, lastWeek.start).addingTimeInterval(-socialWindowSlack)
+    }
+
+    // MARK: - signatures/{uid}
+
+    /// One doc per signer, id = their uid, written once by them: `{signedAt, effectiveFrom}`.
+    static func signatureFields(_ s: AgreementSignature) -> [String: Any] {
+        ["signedAt": s.signedAt, "effectiveFrom": s.effectiveFrom, "schemaVersion": schemaVersion]
+    }
+
+    static func signature(id: String, fields f: [String: Any]) -> AgreementSignature? {
+        guard let signedAt = f["signedAt"] as? Date, let from = f["effectiveFrom"] as? Date else { return nil }
+        return AgreementSignature(memberID: id, signedAt: signedAt, effectiveFrom: from)
     }
 
     // MARK: - feed/{photoDocId}  (photo posts; every other feed item is derived, see FeedItem)
@@ -187,10 +203,16 @@ extension FirestoreLayout {
     /// neither closes the proposal. Read such a proposal as agreed at its last acceptance (every
     /// phone computes the same `effectiveFrom`). A proposal is only closed by a write, so once a
     /// member leaves, an already-closed proposal never re-opens.
+    ///
+    /// Voters follow the bet (`Bet.voters`). Only proposals with two or more voters can race; a
+    /// proposal with a single voter is closed by that voter's own write.
     static func settleRacedAcceptances(_ proposals: [SettingProposal], memberIDs: [String],
+                                       signatures: [AgreementSignature] = [],
                                        acceptedAt: [String: Date], calendar: Calendar) -> [SettingProposal] {
         proposals.map { p in
-            guard p.isOpen, !memberIDs.isEmpty, memberIDs.allSatisfy(p.acceptedBy.contains) else { return p }
+            let voters = Bet.voters(for: p.subject, proposerID: p.proposerID, memberIDs: memberIDs,
+                                    signatures: signatures)
+            guard p.isOpen, voters.count >= 2, Proposals.isAgreed(p, voters: voters) else { return p }
             var out = p
             let at = acceptedAt[p.id] ?? p.createdAt
             out.outcome = .agreed

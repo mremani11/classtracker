@@ -77,7 +77,9 @@ final class AppDataModel {
                 s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: s) : s
             }
             publish(me: me, group: seed.group, members: seed.members, summaries: summaries,
-                    terms: seed.terms, sampleSeason: seed.season, now: now, calendar: calendar)
+                    terms: seed.terms, sampleSeason: seed.season,
+                    classesLeft: SeedData.classesLeftThisWeek(memberID: me.id, now: now, calendar: calendar),
+                    now: now, calendar: calendar)
             return
         }
 
@@ -180,9 +182,20 @@ final class AppDataModel {
                 terms: ctx.terms, sampleSeason: nil, now: now, calendar: calendar)
     }
 
-    /// `sampleSeason` is shown only when no season is saved (fake data mode).
+    /// My timetable's classes this week that haven't ended yet (test classes only when they count).
+    static func classesLeftThisWeek(schedule: Schedule, now: Date, calendar: Calendar) -> Int {
+        let week = Scoring.weekInterval(containing: now, calendar: calendar)
+        let countTests = DataFlags.countTestClasses
+        return schedule.occurrences(from: calendar.startOfDay(for: now), days: 7, calendar: calendar)
+            .filter { $0.end > now && $0.start < week.end && (countTests || !$0.meeting.isTest) }
+            .count
+    }
+
+    /// `sampleSeason` is shown only when no season is saved (fake data mode). `classesLeft` nil:
+    /// counted from this phone's timetable.
     private func publish(me: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary],
-                         terms: [TermRange], sampleSeason: Season?, now: Date, calendar: Calendar) {
+                         terms: [TermRange], sampleSeason: Season?, classesLeft: Int? = nil,
+                         now: Date, calendar: Calendar) {
         let overlay = SocialModel.shared.homeOverlay(groupID: group.id, at: now)
         let members = overlay?.members(members) ?? members
         let summaries = overlay?.summaries(summaries) ?? summaries
@@ -192,8 +205,11 @@ final class AppDataModel {
         seasonIsGroupSetting = overlay != nil
         let season = HomeSocialOverlay.season(groupSeason: overlay?.season, inGroup: overlay != nil,
                                               saved: savedSeason, sample: sampleSeason)
+        let left = classesLeft ?? Self.classesLeftThisWeek(schedule: TrackingEngine.shared.schedule,
+                                                           now: now, calendar: calendar)
         stats = HomeStats.compute(me: me, members: members, summaries: summaries, terms: terms,
                                   season: season.season, seasonIsSample: season.isSample,
+                                  inTheBet: overlay?.inTheBet ?? [], classesLeft: left,
                                   now: now, calendar: calendar)
         lastLoaded = now
     }

@@ -21,6 +21,7 @@ struct HomeTab: View {
                 if let stats = model.stats {
                     MyStatsSection(stats: stats)
                     CircleSection(stats: stats, groupName: model.group?.name)
+                    RecapSection()
                     AgreementSection()
                     MonthSection(stats: stats)
                     SeasonSection(stats: stats, isGroupSetting: model.seasonIsGroupSetting) { editingSeason = true }
@@ -145,42 +146,39 @@ private struct BadgesRow: View {
 
     var body: some View {
         if badges.isEmpty {
-            Label("No badges yet: 10 classes in a row, a perfect week or a full term earns one.",
+            Label("No badges yet: 10 classes in a row, a perfect week or a comeback earns one.",
                   systemImage: "rosette")
                 .font(.footnote).foregroundStyle(.secondary)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(badges) { badge in
-                        VStack(spacing: 2) {
-                            Image(systemName: symbol(badge.kind)).font(.title2).foregroundStyle(.yellow)
-                            Text(title(badge.kind)).font(.caption.bold())
-                            Text(badge.classLabel).font(.caption2).foregroundStyle(.secondary)
-                            Text(badge.earnedAt.formatted(date: .abbreviated, time: .omitted))
-                                .font(.caption2).foregroundStyle(.secondary)
-                        }
-                        .padding(8)
-                        .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        BadgeSticker(badge: badge)
                     }
                 }
             }
         }
     }
+}
 
-    private func title(_ kind: BadgeKind) -> String {
-        switch kind {
-        case .tenStreak: return "10 in a row"
-        case .perfectWeek: return "Perfect week"
-        case .fullTerm: return "Full term"
-        }
-    }
+/// A badge as a small sticker. Teasing ones (Sleep-in Specialist) are grey and tilted the other way.
+struct BadgeSticker: View {
+    var badge: ClassDomain.Badge
+    var owner: String?
 
-    private func symbol(_ kind: BadgeKind) -> String {
-        switch kind {
-        case .tenStreak: return "flame.circle.fill"
-        case .perfectWeek: return "star.circle.fill"
-        case .fullTerm: return "graduationcap.circle.fill"
+    var body: some View {
+        let tint: Color = badge.kind.isTeasing ? .gray : .yellow
+        VStack(spacing: 2) {
+            Image(systemName: BadgeCopy.symbol(badge.kind)).font(.title2).foregroundStyle(tint)
+            Text(BadgeCopy.title(badge.kind)).font(.caption.bold())
+            if let owner { Text(owner).font(.caption2.weight(.semibold)) }
+            Text(BadgeCopy.subtitle(badge)).font(.caption2).foregroundStyle(.secondary)
         }
+        .padding(8)
+        .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+        .rotationEffect(.degrees(badge.kind.isTeasing ? 2 : -2))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(BadgeCopy.blurb(badge.kind))
     }
 }
 
@@ -198,45 +196,78 @@ private struct CircleSection: View {
                         .font(.system(size: 40, weight: .heavy, design: .rounded))
                         .foregroundStyle(rank == 1 ? Color.green : (rank == stats.memberCount ? Color.red : Color.primary))
                 }
-                Text(gapText).font(.headline)
+                Text(stats.gapLine).font(.headline)
+                CrewAvatars(rows: stats.weekly)
             }
             .padding(.vertical, 4)
 
             ForEach(stats.weekly) { row in
                 if SocialModel.shared.member(row.memberID) != nil {
-                    NavigationLink { ProfileView(memberID: row.memberID) } label: { LeaderboardRow(row: row) }
+                    NavigationLink { ProfileView(memberID: row.memberID) } label: {
+                        LeaderboardRow(row: row, gapLine: row.isMe ? stats.gapLine : nil)
+                    }
                 } else {
-                    LeaderboardRow(row: row)
+                    LeaderboardRow(row: row, gapLine: row.isMe ? stats.gapLine : nil)
                 }
             }
         } header: {
-            Text("Your circle this week" + (groupName.map { " · \($0)" } ?? ""))
+            Text("Your Crew this week" + (groupName.map { " · \($0)" } ?? ""))
         } footer: {
-            if stats.weekly.contains(where: \.optedOutOfMissedPosts) {
-                Text("\(Image(systemName: "eye.slash.fill")) = opted out of missed-class posts: the feed doesn't show when they skip.")
+            VStack(alignment: .leading, spacing: 4) {
+                if stats.weekly.contains(where: \.inTheBet) {
+                    Text("\(Image(systemName: "signature")) = in the bet (signed the Agreement).")
+                }
+                if stats.weekly.contains(where: \.optedOutOfMissedPosts) {
+                    Text("\(Image(systemName: "eye.slash.fill")) = opted out of missed-class posts: the feed doesn't show when they skip.")
+                }
             }
         }
     }
+}
 
-    private var gapText: String {
-        guard let rank = stats.myWeeklyRank else { return "Not in the circle yet." }
-        if rank == 1 { return stats.week.countedCount == 0 ? "Nobody has a class counted yet." : "You're on top. Stay there." }
-        let who = stats.aboveName ?? "the person above"
-        guard let gap = stats.gapToAbove else { return "Behind \(who)." }
-        if let minutes = gap.minutes {
-            return "Tied on % with \(who). \(minutes) min of class behind."
+/// The Crew's faces in rank order, small and overlapping.
+private struct CrewAvatars: View {
+    var rows: [HomeStats.Row]
+
+    var body: some View {
+        HStack(spacing: -8) {
+            ForEach(rows) { row in
+                MemberAvatar(memberID: row.memberID, name: row.name, size: 28)
+                    .overlay(Circle().strokeBorder(row.isMe ? Color.accentColor : Color(.systemBackground), lineWidth: 2))
+            }
         }
-        return "\(Int(gap.percentPoints.rounded())) points behind \(who)."
+        .accessibilityHidden(true)
     }
 }
 
 private struct LeaderboardRow: View {
     var row: HomeStats.Row
+    /// Under my own row on the weekly board: "1 class behind Jo · 3 left this week · ends Sun 11:59 pm".
+    var gapLine: String? = nil
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            rowLine
+            if let gapLine {
+                Text(gapLine)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 28)
+            }
+        }
+        .listRowBackground(row.isMe ? Color.accentColor.opacity(0.12) : nil)
+    }
+
+    private var rowLine: some View {
         HStack {
             Text("\(row.rank)").font(.headline.monospacedDigit()).frame(width: 28, alignment: .leading)
             Text(row.isMe ? "\(row.name) (you)" : row.name).fontWeight(row.isMe ? .bold : .regular)
+            if row.inTheBet {
+                Image(systemName: "signature")
+                    .font(.caption)
+                    .foregroundStyle(.teal)
+                    .accessibilityLabel("In the bet")
+            }
             if row.optedOutOfMissedPosts {
                 Image(systemName: "eye.slash.fill")
                     .font(.caption)
@@ -250,24 +281,38 @@ private struct LeaderboardRow: View {
             Text(String(format: "%.1f h", row.hours)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
             Text(percentText(row.percent)).font(.headline.monospacedDigit()).frame(width: 60, alignment: .trailing)
         }
-        .listRowBackground(row.isMe ? Color.accentColor.opacity(0.12) : nil)
     }
 }
 
 // MARK: - Agreement
 
-/// The circle's stakes, linked prominently from Home.
+/// The Crew's stakes (optional), linked prominently from Home.
 private struct AgreementSection: View {
     var body: some View {
         let social = SocialModel.shared
         if social.inGroup, let settings = social.settings(at: .now) {
-            let waiting = settings.open.filter { p in social.me.map { !p.acceptedBy.contains($0.id) } ?? false }
+            let me = social.me?.id
+            let waiting = settings.open.filter { p in
+                guard let me else { return false }
+                return social.voters(for: p).contains(me) && !p.acceptedBy.contains(me)
+            }
+            let signers = social.signers
             Section {
                 NavigationLink {
                     AgreementView()
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(settings.agreement.text).font(.callout.weight(.medium)).lineLimit(3)
+                        if settings.agreement.text.isEmpty {
+                            Text(social.hasAgreement(at: .now) ? "An Agreement starts next Monday." : "No Agreement: this Crew plays for fun.")
+                                .font(.callout.weight(.medium))
+                        } else {
+                            Text(settings.agreement.text).font(.callout.weight(.medium)).lineLimit(3)
+                        }
+                        if !signers.isEmpty {
+                            Label("\(signers.count) in the bet" + (me.map { signers.contains($0) } == true ? ", you included" : ""),
+                                  systemImage: "signature")
+                                .font(.footnote).foregroundStyle(.teal)
+                        }
                         if !waiting.isEmpty {
                             Label(waiting.count == 1 ? "A proposal is waiting for you" : "\(waiting.count) proposals are waiting for you",
                                   systemImage: "exclamationmark.bubble.fill")
@@ -284,6 +329,79 @@ private struct AgreementSection: View {
                 Label("The Agreement", systemImage: "signature")
             }
         }
+    }
+}
+
+// MARK: - Recaps
+
+/// Last week's recap (it also takes over the screen once, on the first open after Sunday night),
+/// last month's, and the season's.
+private struct RecapSection: View {
+    @State private var showing: ShownRecap?
+
+    var body: some View {
+        let social = SocialModel.shared
+        if social.inGroup {
+            let now = Date()
+            let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
+            let lastMonth = Recaps.lastFinishedMonth(before: now, calendar: social.calendar)
+            let week = social.recap(.week, containing: lastWeek.start, at: now)
+            Section {
+                if let week, week.hasActivity {
+                    Button { showing = ShownRecap(recap: week) } label: {
+                        RecapRowLabel(title: "Last week's recap", detail: RecapCopy.crownLine(week, names: social.names),
+                                      symbol: "crown.fill", tint: .yellow)
+                    }
+                }
+                Button {
+                    showing = social.recap(.month, containing: lastMonth.start, at: now).map(ShownRecap.init)
+                } label: {
+                    RecapRowLabel(title: "Last month's recap", detail: lastMonth.start.formatted(.dateTime.month(.wide)),
+                                  symbol: "calendar", tint: .pink)
+                }
+                if AppDataModel.shared.stats?.season != nil {
+                    Button {
+                        showing = social.recap(.season, containing: now, at: now).map(ShownRecap.init)
+                    } label: {
+                        RecapRowLabel(title: "Season recap", detail: "So far, card by card",
+                                      symbol: "trophy.fill", tint: .indigo)
+                    }
+                }
+            } header: {
+                Label("Recaps", systemImage: "sparkles")
+            }
+            .fullScreenCover(item: $showing) { shown in
+                RecapScreen(recap: shown.recap, onClose: { showing = nil }, onSeeBoard: { showing = nil })
+            }
+        }
+    }
+}
+
+struct ShownRecap: Identifiable {
+    var recap: Recap
+    var id: String { "\(recap.period.rawValue)|\(recap.interval.start.timeIntervalSince1970)" }
+}
+
+private struct RecapRowLabel: View {
+    var title: String
+    var detail: String
+    var symbol: String
+    var tint: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(tint)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(.primary)
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
     }
 }
 

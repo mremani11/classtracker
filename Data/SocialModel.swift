@@ -124,6 +124,7 @@ final class SocialModel {
             pushedPins = true
             Task { await syncPins() }
         }
+        RecapCenter.shared.check()
     }
 
     /// For Home: the overlay when the circle Home shows is the one I'm social in.
@@ -142,6 +143,30 @@ final class SocialModel {
     }
 
     func settings(at now: Date) -> GroupSettings? { snapshot?.settings(at: now) }
+
+    // MARK: - The bet
+
+    /// Current members who signed (in the bet now or from next Monday), in signing order.
+    var signers: [String] { snapshot?.signers ?? [] }
+
+    func signature(_ memberID: String) -> AgreementSignature? { snapshot?.signature(memberID) }
+
+    func inTheBet(at now: Date) -> [String] { snapshot?.inTheBet(at: now) ?? [] }
+
+    func hasAgreement(at now: Date) -> Bool { snapshot?.hasAgreement(at: now) ?? false }
+
+    /// Whose acceptance a proposal needs (everyone in the bet, or every member).
+    func voters(for proposal: SettingProposal) -> [String] { snapshot?.voters(for: proposal) ?? [] }
+
+    // MARK: - Recaps
+
+    /// A recap from the circle's snapshot. Season: the season in force at `date`, else the one Home
+    /// shows (the fake-data sample included).
+    func recap(_ period: RecapPeriod, containing date: Date, at now: Date = .now) -> Recap? {
+        guard let snapshot else { return nil }
+        let season = period == .season ? (snapshot.settings(at: date).season ?? AppDataModel.shared.stats?.season) : nil
+        return snapshot.recap(period, containing: date, season: season, at: now, calendar: calendar)
+    }
 
     func member(_ id: String) -> Member? { snapshot?.member(id) }
 
@@ -199,6 +224,7 @@ final class SocialModel {
     func proposeSeason(_ season: Season?) async -> String? { await run { _ = try await $0.proposeSeason(season) } }
     func accept(_ proposalID: String) async -> String? { await run { try await $0.acceptProposal(proposalID) } }
     func decline(_ proposalID: String) async -> String? { await run { try await $0.declineProposal(proposalID) } }
+    func signAgreement() async -> String? { await run { try await $0.signAgreement() } }
 
     func postCancellation(_ request: CancellationRequest) async -> String? {
         await run { _ = try await $0.postCancellation(request) }
@@ -263,10 +289,10 @@ final class SocialModel {
 
     // MARK: - Fake circle helpers (fake data mode only)
 
-    /// Fake data: every fake friend accepts a proposal, so the whole flow can be tried alone.
+    /// Fake data: every fake friend in the bet accepts a proposal, so the whole flow can be tried alone.
     func fakeFriendsAccept(_ proposalID: String) async {
-        guard isFake, let fake = fake?.sync, let me else { return }
-        let others = (snapshot?.group.memberIDs ?? []).filter { $0 != me.id }
+        guard isFake, let fake = fake?.sync, let me, let proposal = snapshot?.proposal(proposalID) else { return }
+        let others = voters(for: proposal).filter { $0 != me.id }
         let calendar = self.calendar
         await fake.simulateRemote { snap in
             for id in others {

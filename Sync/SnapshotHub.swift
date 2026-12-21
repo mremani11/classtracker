@@ -18,6 +18,8 @@ final class SnapshotAssembler: @unchecked Sendable {
     private var proposals: [SettingProposal]?
     private var proposalAcceptedAt: [String: Date] = [:]
     private var cancellations: [Cancellation]?
+    /// Optional part: starts empty, so a phone whose rules predate signatures still gets snapshots.
+    private var signatures: [AgreementSignature] = []
 
     init(groupID: String, calendar: Calendar = .current) {
         self.groupID = groupID
@@ -31,6 +33,7 @@ final class SnapshotAssembler: @unchecked Sendable {
     func update(reactions: [Reaction]) -> GroupSnapshot? { modify { $0.reactions = reactions } }
     func update(comments: [Comment]) -> GroupSnapshot? { modify { $0.comments = comments } }
     func update(cancellations: [Cancellation]) -> GroupSnapshot? { modify { $0.cancellations = cancellations } }
+    func update(signatures: [AgreementSignature]) -> GroupSnapshot? { modify { $0.signatures = signatures } }
     /// `acceptedAt`: proposal id → its latest acceptance (see `FirestoreLayout.settleRacedAcceptances`).
     func update(proposals: [SettingProposal], acceptedAt: [String: Date] = [:]) -> GroupSnapshot? {
         modify { $0.proposals = proposals; $0.proposalAcceptedAt = acceptedAt }
@@ -50,7 +53,7 @@ final class SnapshotAssembler: @unchecked Sendable {
                                         summaries: summaries, posts: posts, reactions: reactions,
                                         comments: comments, proposals: proposals,
                                         proposalAcceptedAt: proposalAcceptedAt, cancellations: cancellations,
-                                        calendar: calendar)
+                                        signatures: signatures, calendar: calendar)
     }
 }
 
