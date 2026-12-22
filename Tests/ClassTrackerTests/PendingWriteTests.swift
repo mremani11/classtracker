@@ -99,6 +99,50 @@ final class PendingWriteTests: XCTestCase {
         return try XCTUnwrap(found, "no such snapshot within 10 s")
     }
 
+    // MARK: Locks
+
+    /// "Post photo" once froze the app for good: posting saved to `UserDefaults` while holding the lock that
+    /// drawing the new photo needs, and saving waits for SwiftUI. Here a listener stands in for SwiftUI: during
+    /// every save, another thread must be able to do what drawing a screen does.
+    func testAScreenCanBeDrawnWhileSomethingIsSaved() async throws {
+        let sync = launch(), relaunched = launch(server: [:])
+        final class Seen: @unchecked Sendable {
+            private let lock = NSLock()
+            private var saves = 0, stuck = 0
+            func add(isStuck: Bool) { lock.withLock { saves += 1; stuck += isStuck ? 1 : 0 } }
+            var counts: (saves: Int, stuck: Int) { lock.withLock { (saves, stuck) } }
+        }
+        let seen = Seen()
+        // Without a queue it's called on the thread that saves, before the save returns, like SwiftUI's own.
+        let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: store.defaults,
+                                                              queue: nil) { _ in
+            let drawn = DispatchSemaphore(value: 0)
+            Thread.detachNewThread {
+                for s in [sync, relaunched] { s.useListenerSet(.full) }
+                drawn.signal()
+            }
+            seen.add(isStuck: drawn.wait(timeout: .now() + 3) == .timedOut)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        func check(_ what: String, _ action: () async throws -> Void) async rethrows {
+            let before = seen.counts.saves
+            try await action()
+            XCTAssertGreaterThan(seen.counts.saves, before, "\(what) saves something")
+            XCTAssertEqual(seen.counts.stuck, 0, what)
+        }
+        try await check("posting a photo") {
+            _ = try await sync.publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(sessionID: "s", takenAt: now, caption: "hi"))
+        }
+        try await check("sending a class") { try await sync.publish([flagged]) }
+        try await check("taking a class back") { try await sync.unpublish([flagged.id]) }
+        await check("asking the server again") { _ = await relaunched.settlePending() }
+        sync.markLeft()
+        try await launch().publish([flagged])
+        await check("leaving") { await sync.clearSaved(uid: me) }
+        XCTAssertEqual(pending.entries, [])
+    }
+
     // MARK: Photos
 
     func testAPhotoRefusedWhileTheAppWasClosedIsSentAgainWithoutTheSelfie() async throws {

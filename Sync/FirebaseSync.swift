@@ -60,7 +60,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private let fallbackDisplayName: String
     private let calendar: Calendar
     private let clock: @Sendable () -> Date
+    /// Guards what's in memory here: the listeners and `hasLeft`. Screens take it while they are being drawn
+    /// (`useListenerSet`), so whoever holds it must not call anything that can wait for a screen. Writing to
+    /// `UserDefaults` does: it tells SwiftUI's `@AppStorage` before it returns.
     private let lock = NSLock()
+    /// Guards the lists kept in `store` (`PublishLedger`, `PendingWrites`), `inFlight` and `isSettling`, also
+    /// while they are written. Never take it on the way to drawing a screen, nor while holding `lock` (the
+    /// other way round is fine).
+    private let savedLock = NSLock()
     private let hub = SnapshotHub()
     private let photoCache: SharedPhotoCache
     private var listenerSetValue: ListenerSet = .full
@@ -72,6 +79,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private var isSettling = false
     /// I left this Crew (`markLeft`).
     private var hasLeft = false
+    private var isGone: Bool { lock.withLock { hasLeft } }
     private let identity: @Sendable () async throws -> String
     private let server: ServerLookup
     private let archive: SharedPhotoArchive
@@ -131,8 +139,17 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     /// I left this Crew. From here on this instance saves and publishes nothing, whatever it was in the
     /// middle of: a write it was settling can't come back and go out after I rejoin (that gets a new
-    /// instance). The caller then clears what was saved (`SyncProvider.leave`).
+    /// instance). The caller then clears what was saved (`clearSaved`).
     func markLeft() { lock.withLock { hasLeft = true } }
+
+    /// Forgets what this phone kept for this Crew, after `markLeft`. Async, so it never runs on the main
+    /// thread: it waits for a save that had already begun, which would otherwise come after it.
+    func clearSaved(uid: String) async {
+        savedLock.withLock {
+            store.clearLedger(groupID: groupID, memberID: uid)
+            store.savePending(PendingWrites(), groupID: groupID, memberID: uid)
+        }
+    }
 
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
@@ -151,8 +168,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         if let foreign = summaries.first(where: { $0.memberID != uid }) {
             throw SyncError.notCurrentMember(foreign.memberID)
         }
-        let todo: [SessionSummary] = lock.withLock {
-            guard !hasLeft else { return [] }
+        let todo: [SessionSummary] = savedLock.withLock {
+            guard !isGone else { return [] }
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             let week = Scoring.weekInterval(containing: clock(), calendar: calendar)
             let todo = ledger.changed(summaries, weekStart: week.start)
@@ -321,10 +338,10 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func unpublish(_ summaryIDs: [String]) async throws {
         guard !summaryIDs.isEmpty else { return }
         let uid = try await identity()
-        guard !lock.withLock({ hasLeft }) else { return }
+        guard !isGone else { return }
         _ = try? hub.apply { $0.removeSummaries(summaryIDs, of: uid) }
         for id in summaryIDs { forgetPending(PendingWrite.notOnID(id), uid: uid) }
-        lock.withLock {
+        savedLock.withLock {
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             for id in summaryIDs { ledger.forget(key: "\(uid)|\(id)") }
             store.saveLedger(ledger, groupID: groupID, memberID: uid)
@@ -343,7 +360,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// the app was closed, still reaches the Crew on the next reload.
     func withdrawUndoneNotOn(mine: [SessionSummary]) async throws {
         let uid = try await identity()
-        let ids = lock.withLock { store.ledger(groupID: groupID, memberID: uid).undoneNotOn(mine: mine) }
+        let ids = savedLock.withLock { store.ledger(groupID: groupID, memberID: uid).undoneNotOn(mine: mine) }
         guard !ids.isEmpty else { return }
         try await unpublish(ids)
     }
@@ -594,14 +611,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// network. Returns true when a "Not on this week" flag has to be published again (reload).
     func settlePending() async -> Bool {
         guard let uid = try? await identity() else { return false }
-        let start: Bool = lock.withLock {
+        let start: Bool = savedLock.withLock {
             let waiting = store.pending(groupID: groupID, memberID: uid).entries.contains { !inFlight.contains($0.id) }
             guard waiting, !isSettling else { return false }
             isSettling = true
             return true
         }
         guard start else { return false }
-        defer { lock.withLock { isSettling = false } }
+        defer { savedLock.withLock { isSettling = false } }
         do {
             // Firestore's own queue first: it may still be sending what the last run left.
             try await server.waitForQueue(db)
@@ -609,7 +626,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             TrackingLog.write("sync.settle_failed", ["group": groupID, "err": "\(error)"])
             return false
         }
-        let left: [String] = lock.withLock {
+        let left: [String] = savedLock.withLock {
             let ids = store.pending(groupID: groupID, memberID: uid).entries.map(\.id).filter { !inFlight.contains($0) }
             inFlight.formUnion(ids)
             return ids
@@ -623,13 +640,13 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// Returns true when the summary has to be published again.
     @discardableResult
     private func settle(_ id: String, uid: String) async -> Bool {
-        let stored = lock.withLock { store.pending(groupID: groupID, memberID: uid).entry(id) }
+        let stored = savedLock.withLock { store.pending(groupID: groupID, memberID: uid).entry(id) }
         guard let write = stored else {
             forgetPending(id, uid: uid)
             return false
         }
         let answer = await serverAnswer(write, uid: uid)
-        guard !lock.withLock({ hasLeft }) else { return false }   // left the Crew while asking
+        guard !isGone else { return false }   // left the Crew while asking
         let step = write.next(after: answer)
         TrackingLog.write("sync.settle", ["group": groupID, "what": id, "try": write.tries, "step": Self.name(step)])
         switch step {
@@ -637,9 +654,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             forgetPending(id, uid: uid)
         case .askAgain(let asked):
             _ = replacePending(asked, uid: uid)
-            _ = lock.withLock { inFlight.remove(id) }
+            _ = savedLock.withLock { inFlight.remove(id) }
         case .wait:
-            _ = lock.withLock { inFlight.remove(id) }
+            _ = savedLock.withLock { inFlight.remove(id) }
         case .publishAgain:
             if case .notOn(let summaryID) = write.payload { forgetPublished("\(uid)|\(summaryID)", uid: uid) }
             forgetPending(id, uid: uid)
@@ -688,7 +705,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
         // Nothing to wait for between this check and the write.
         guard replacePending(write, uid: uid) else {
-            _ = lock.withLock { inFlight.remove(write.id) }
+            _ = savedLock.withLock { inFlight.remove(write.id) }
             return
         }
         let completion = answer(to: write, uid: uid)
@@ -718,8 +735,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     /// Saved before the write is sent, so closing the app at any moment after can't lose it.
     private func remember(_ write: PendingWrite, uid: String) {
-        lock.withLock {
-            guard !hasLeft else { return }
+        savedLock.withLock {
+            guard !isGone else { return }
             var pending = store.pending(groupID: groupID, memberID: uid)
             pending.put(write)
             store.savePending(pending, groupID: groupID, memberID: uid)
@@ -730,9 +747,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// Saves a newer version of a write that is still remembered. False when it isn't any more: it is
     /// never brought back.
     private func replacePending(_ write: PendingWrite, uid: String) -> Bool {
-        lock.withLock {
+        savedLock.withLock {
             var pending = store.pending(groupID: groupID, memberID: uid)
-            guard !hasLeft, pending.entry(write.id) != nil else { return false }
+            guard !isGone, pending.entry(write.id) != nil else { return false }
             pending.put(write)
             store.savePending(pending, groupID: groupID, memberID: uid)
             return true
@@ -740,10 +757,10 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     private func forgetPending(_ id: String, uid: String) {
-        lock.withLock {
+        savedLock.withLock {
             inFlight.remove(id)
             var pending = store.pending(groupID: groupID, memberID: uid)
-            guard !hasLeft, pending.entry(id) != nil else { return }
+            guard !isGone, pending.entry(id) != nil else { return }
             pending.remove(id)
             store.savePending(pending, groupID: groupID, memberID: uid)
         }
@@ -751,8 +768,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     /// Forgets that a summary was sent, so the next publish writes it again.
     private func forgetPublished(_ key: String, uid: String) {
-        lock.withLock {
-            guard !hasLeft else { return }
+        savedLock.withLock {
+            guard !isGone else { return }
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             ledger.forget(key: key)
             store.saveLedger(ledger, groupID: groupID, memberID: uid)
