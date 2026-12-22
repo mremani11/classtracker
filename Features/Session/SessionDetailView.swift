@@ -14,7 +14,8 @@ struct SessionDetailView: View {
     @State private var postingCancellation = false
 
     private var model: AppDataModel { AppDataModel.shared }
-    private var locationOn: Bool { LocationSetting.isOn }
+    /// Observed, so turning Settings → Location on or off redraws the screen.
+    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
 
     var body: some View {
         Group {

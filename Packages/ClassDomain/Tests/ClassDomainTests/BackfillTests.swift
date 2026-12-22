@@ -67,9 +67,71 @@ final class BackfillTests: XCTestCase {
                 .map(\.id)
         }
         XCTAssertEqual(due(occ.scheduledEnd), [], "class just ended: the camera is still open")
-        XCTAssertEqual(due(occ.scheduledEnd.adding(minutes: 5)), [], "last second of the photo window")
+        XCTAssertEqual(due(occ.scheduledEnd.adding(minutes: 4.9)), [], "the photo window is still open")
         XCTAssertEqual(due(occ.scheduledEnd.adding(minutes: 5.1)), [occ.id])
         XCTAssertEqual(Backfill.resultDue(for: occ), occ.scheduledEnd.adding(minutes: 5))
+    }
+
+    func testAClassDueExactlyAtNowIsFilledNowAndNotAgain() {
+        // The run stores `now` as the next `lastRun`, so the window is (lastRun, now]: a class due
+        // exactly at `now` must be filled by this run, because the next one starts after it.
+        let occ = bio(14)
+        let due = Backfill.resultDue(for: occ)
+        XCTAssertEqual(Backfill.occurrencesNeedingResult([occ], lastRun: at(2026, 12, 14, 8), now: due,
+                                                         addedAt: known([occ]), hasResult: []).map(\.id), [occ.id])
+        XCTAssertTrue(Backfill.occurrencesNeedingResult([occ], lastRun: due, now: due.adding(hours: 1),
+                                                        addedAt: known([occ]), hasResult: []).isEmpty)
+    }
+
+    // MARK: Clock set ahead, then corrected
+
+    func testALastRunInTheFutureIsTreatedAsNow() {
+        let now = at(2026, 12, 14, 8)
+        XCTAssertEqual(Backfill.effectiveLastRun(stored: at(2027, 3, 1), now: now), now)
+        XCTAssertEqual(Backfill.effectiveLastRun(stored: at(2026, 12, 13), now: now), at(2026, 12, 13))
+        XCTAssertNil(Backfill.effectiveLastRun(stored: nil, now: now), "never ran: first run")
+    }
+
+    func testClassesAfterAClockCorrectionAreFilledAndNothingRetroactive() {
+        // The clock was set to March and back. The run at Monday 08:00 sees a stored March lastRun:
+        // it fills nothing (no class is due in an empty window), and from then on walks from Monday 08:00.
+        let earlier = bio(9)                               // before the correction: not this walk's business
+        let mon = bio(14)
+        let run1 = at(2026, 12, 14, 8)
+        let lastRun1 = Backfill.effectiveLastRun(stored: at(2027, 3, 1), now: run1)
+        XCTAssertTrue(Backfill.occurrencesNeedingResult([earlier, mon], lastRun: lastRun1, now: run1,
+                                                        addedAt: known([earlier, mon]), hasResult: []).isEmpty)
+        let run2 = at(2026, 12, 14, 12)
+        let lastRun2 = Backfill.effectiveLastRun(stored: run1, now: run2)
+        XCTAssertEqual(Backfill.occurrencesNeedingResult([earlier, mon], lastRun: lastRun2, now: run2,
+                                                         addedAt: known([earlier, mon]), hasResult: []).map(\.id),
+                       [mon.id], "Monday's class is filled; nothing before the correction is")
+    }
+
+    // MARK: Which days the walk covers
+
+    func testTheWalkStartsTheDayBeforeLastRun() {
+        // A class from Monday 23:30 to Tuesday 00:20 falls due at 00:25, after a run at 00:10.
+        let late = TimetableOccurrence(id: "late#r0#d2:20261214", meetingID: "late#r0#d2",
+                                       scheduledStart: at(2026, 12, 14, 23, 30), scheduledEnd: at(2026, 12, 15, 0, 20))
+        let lastRun = at(2026, 12, 15, 0, 10)
+        let now = at(2026, 12, 15, 9)
+        let walk = Backfill.daysToWalk(lastRun: lastRun, now: now, calendar: newYork, maxDays: 400)
+        XCTAssertEqual(walk.first, at(2026, 12, 14), "Monday, the day before the last run")
+        XCTAssertEqual(walk.count, 2, "Monday and Tuesday")
+        XCTAssertLessThanOrEqual(walk.first, late.scheduledStart)
+        XCTAssertEqual(Backfill.occurrencesNeedingResult([late], lastRun: lastRun, now: now,
+                                                         addedAt: known([late]), hasResult: []).map(\.id), [late.id])
+    }
+
+    func testTheWalkIsCappedAtMaxDays() {
+        let now = at(2026, 12, 15, 9)
+        let walk = Backfill.daysToWalk(lastRun: at(2024, 1, 1), now: now, calendar: newYork, maxDays: 400)
+        XCTAssertEqual(walk.count, 400)
+        XCTAssertEqual(newYork.date(byAdding: .day, value: 399, to: walk.first), at(2026, 12, 15), "ends today")
+        let sameDay = Backfill.daysToWalk(lastRun: at(2026, 12, 15, 8), now: now, calendar: newYork, maxDays: 400)
+        XCTAssertEqual(sameDay.first, at(2026, 12, 14))
+        XCTAssertEqual(sameDay.count, 2)
     }
 
     // MARK: App not opened for a week

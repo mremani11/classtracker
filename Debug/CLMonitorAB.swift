@@ -77,6 +77,21 @@ final class CLMonitorAB {
         Task { @MainActor in await self.applyCondition(to: m) }
     }
 
+    /// Launch with the Location setting off: CLMonitor conditions persist across launches, so a
+    /// condition added by an earlier build would keep waking the app. Open the monitor only to
+    /// remove them (its events are never read), then let it go.
+    func removeLeftovers() {
+        guard monitor == nil, eventsTask == nil else { stop(); return }
+        let status = TrackingEngine.shared.authorizationStatus
+        guard status == .authorizedAlways || status == .authorizedWhenInUse else { return }
+        Task { @MainActor in
+            let m = await CLMonitor(Self.monitorName)
+            let ids = await m.identifiers
+            for id in ids { await m.remove(id) }
+            if !ids.isEmpty { TrackingLog.write("clmonitor.leftovers_removed", ["count": ids.count]) }
+        }
+    }
+
     func stop() {
         eventsTask?.cancel()
         eventsTask = nil

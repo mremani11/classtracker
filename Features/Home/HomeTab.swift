@@ -85,6 +85,7 @@ struct FakeDataTag: View {
 
 private struct MyStatsSection: View {
     var stats: HomeStats
+    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
 
     var body: some View {
         Section {
@@ -96,7 +97,7 @@ private struct MyStatsSection: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    if LocationSetting.isOn {
+                    if locationOn {
                         Text(String(format: "%.1f h", stats.week.hours)).font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2))
                     }
                     Text("\(stats.week.attendedCount) of \(stats.week.countedCount) classes")
@@ -265,6 +266,7 @@ private struct LeaderboardRow: View {
     var row: HomeStats.Row
     /// Under my own row on the weekly board: "1 class behind Jo · 3 left this week · ends Sun 11:59 pm".
     var gapLine: String? = nil
+    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -293,7 +295,7 @@ private struct LeaderboardRow: View {
             if row.pending > 0 {
                 Image(systemName: "hourglass").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
             }
-            if LocationSetting.isOn {
+            if locationOn {
                 Text(String(format: "%.1f h", row.hours)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).monospacedDigit()
             }
             Text(percentText(row.percent)).font(.figtree(.headline).monospacedDigit()).frame(width: 60, alignment: .trailing)
@@ -530,11 +532,13 @@ private struct RecentSection: View {
 
 struct SessionRow: View {
     var session: SessionSummary
+    /// Observed, so turning Settings → Location on or off redraws the row.
+    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
 
     /// Date and time, plus minutes present only with location on (they only come from location).
     private var detail: String {
         let when = session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-        guard LocationSetting.isOn else { return when }
+        guard locationOn else { return when }
         return "\(when) · \(session.minutesPresent)/\(session.scheduledMinutes) min"
     }
 

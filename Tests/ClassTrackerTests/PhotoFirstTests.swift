@@ -123,7 +123,8 @@ final class PhotoFirstTests: XCTestCase {
     // MARK: Backfill glue
 
     func testBackfillWalksEveryDayOfTheGap() {
-        // Last run Monday 14 Dec 08:00, now Monday 21 Dec 12:00: Mon, Wed, Fri, Mon.
+        // Last run Monday 14 Dec 08:00, now Monday 21 Dec 12:00: Mon, Wed, Fri, Mon. The walk starts
+        // the day before (Sunday 13), which has no Bio class.
         let occs = ResultBackfill.occurrences(bioSchedule(), from: date(2026, 12, 14, 8), to: date(2026, 12, 21, 12),
                                               calendar: calendar)
         XCTAssertEqual(occs.map(\.scheduledStart),

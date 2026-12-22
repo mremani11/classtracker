@@ -30,8 +30,8 @@ public struct TimetableOccurrence: Sendable, Hashable, Identifiable {
 /// - Occurrences that already have a result are left alone: with location on, the tracker's own
 ///   results still apply and the backfill only fills the gaps.
 public enum Backfill {
-    /// When an occurrence is due for a result: once its photo window has closed (5 minutes after
-    /// the scheduled end), so a photo taken at the last moment is never raced.
+    /// When an occurrence is due for a result: when its photo window closes (5 minutes after the
+    /// scheduled end). A photo taken at that very moment still settles the Unsure result.
     public static func resultDue(for occurrence: TimetableOccurrence) -> Date {
         Attendance.photoWindow(scheduledStart: occurrence.scheduledStart, scheduledEnd: occurrence.scheduledEnd).end
     }
@@ -51,11 +51,36 @@ public enum Backfill {
         return occurrences
             .filter { occ in
                 let due = resultDue(for: occ)
-                guard due > lastRun, due < now, !hasResult.contains(occ.id),
+                guard due > lastRun, due <= now, !hasResult.contains(occ.id),
                       let added = addedAt[occ.meetingID] else { return false }
                 return occ.scheduledStart >= added
             }
             .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+    }
+
+    /// The `lastRun` to walk from. A stored value in the future (the clock was set ahead, then
+    /// corrected) counts as `now`: that run fills nothing and the next one walks from `now`, so
+    /// no class is skipped until real time catches up and nothing retroactive is created.
+    /// The app then stores `now` as the next `lastRun`, never the later of the two.
+    public static func effectiveLastRun(stored: Date?, now: Date) -> Date? {
+        stored.map { min($0, now) }
+    }
+
+    /// The days to list occurrences for: from the day **before** `lastRun`'s day (a class that
+    /// starts the evening before can fall due after `lastRun`, past midnight) through `now`'s day,
+    /// at most `maxDays` (the most recent ones). Results are deduplicated by `hasResult`.
+    public static func daysToWalk(lastRun: Date, now: Date, calendar: Calendar,
+                                  maxDays: Int) -> (first: Date, count: Int) {
+        let last = calendar.startOfDay(for: now)
+        let lastRunDay = calendar.startOfDay(for: min(lastRun, now))
+        var first = calendar.date(byAdding: .day, value: -1, to: lastRunDay) ?? lastRunDay
+        let span = (calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1
+        let cap = max(maxDays, 1)
+        if span > cap, let cut = calendar.date(byAdding: .day, value: -(cap - 1), to: last) {
+            first = cut
+        }
+        let count = max((calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1, 1)
+        return (first, count)
     }
 
     /// `known` plus every meeting in `meetingIDs` it doesn't have yet, dated `now`. Known meetings

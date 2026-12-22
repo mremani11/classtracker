@@ -82,7 +82,12 @@ final class TrackingEngine: NSObject {
                                      "appGroup": AppGroup.isAvailable, "location": locationOn])
 
         guard locationOn else {
+            // iOS keeps significant-change, visit and region monitoring registered across launches,
+            // and the old build started them whenever location was allowed. Remove them here, or iOS
+            // keeps relaunching the app for location events while the setting is off.
             TrackingLog.write("launch.location_off")
+            stopAllLocationWork(trigger: "launch")
+            CLMonitorAB.shared.removeLeftovers()
             return
         }
         guard manager.authorizationStatus != .notDetermined else {
@@ -144,7 +149,7 @@ final class TrackingEngine: NSObject {
             reconcile()
             LocationSetting.set(false)
             TrackingLog.write("location.setting", ["on": false])
-            stopAllLocationWork()
+            stopAllLocationWork(trigger: "setting")
         }
         NotificationCenter.default.post(name: Self.authorizationChanged, object: nil)
     }
@@ -154,16 +159,26 @@ final class TrackingEngine: NSObject {
         manager.requestAlwaysAuthorization()
     }
 
-    private func stopAllLocationWork() {
+    /// Stops every location service, including ones left registered by an earlier launch or build
+    /// (stopping a service that isn't running is harmless).
+    private func stopAllLocationWork(trigger: String) {
         if isTrackingContinuously { stopContinuous(reason: "setting-off") }
+        manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
-        for region in manager.monitoredRegions { manager.stopMonitoring(for: region) }
+        let regions = manager.monitoredRegions
+        for region in regions { manager.stopMonitoring(for: region) }
         servicesStarted = false
         serviceSession = nil
         CLMonitorAB.shared.stop()
         HealthCheck.clearLocationProblems()
-        TrackingLog.write("services.stop", ["trigger": "setting"])
+        TrackingLog.write("services.stop", ["trigger": trigger, "regions": regions.count])
+    }
+
+    /// A region event with the setting off: that region was left over, so stop watching it.
+    private func dropLeftoverRegion(_ region: CLRegion) {
+        manager.stopMonitoring(for: region)
+        TrackingLog.write("region.dropped_location_off")
     }
 
     // MARK: Read-only state for the test UI (screens never touch CoreLocation directly)
@@ -174,6 +189,8 @@ final class TrackingEngine: NSObject {
     var monitoredRegionIdentifiers: [String] { manager.monitoredRegions.map(\.identifier).sorted() }
 
     /// One-shot reading (the result arrives through the delegate and updates `lastKnownLocation`).
+    /// Callers gate it on the Location setting; only the Debug "Test classes" screen, an explicit
+    /// developer action, asks with the setting off.
     func requestOneLocation() {
         manager.requestLocation()
     }
@@ -418,6 +435,10 @@ final class TrackingEngine: NSObject {
 extension TrackingEngine: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
+            // With the setting off, a reading (a one-off from the Debug screen, or one already
+            // in flight when it was turned off) is neither logged nor used; `manager.location`
+            // still holds it for that screen.
+            guard LocationSetting.isOn else { return }
             VisitStore.heartbeat()
             for loc in locations {
                 // Every reading is logged with the simulated-location flag (GeoPort/pymobiledevice3 tests).
@@ -436,6 +457,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         Task { @MainActor in
+            guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
             TrackingLog.write("region.enter", ["id": region.identifier])
             self.beginBackgroundWindow()
             self.manager.requestLocation()
@@ -445,6 +467,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         Task { @MainActor in
+            guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
             TrackingLog.write("region.exit", ["id": region.identifier])
             self.beginBackgroundWindow()
             self.evaluate(trigger: "exit:\(region.identifier)")
@@ -452,11 +475,18 @@ extension TrackingEngine: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
-        Task { @MainActor in TrackingLog.write("region.state", ["id": region.identifier, "state": state.rawValue]) }
+        Task { @MainActor in
+            guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
+            TrackingLog.write("region.state", ["id": region.identifier, "state": state.rawValue])
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         Task { @MainActor in
+            guard LocationSetting.isOn else {
+                self.manager.stopMonitoringVisits()
+                return
+            }
             TrackingLog.write("visit", [
                 "lat": visit.coordinate.latitude, "lon": visit.coordinate.longitude,
                 "arr": visit.arrivalDate == .distantPast ? 0 : visit.arrivalDate.timeIntervalSince1970,

@@ -290,7 +290,7 @@ struct CameraCheckInView: View {
     private func refreshGate() {
         let wasOpen = gate.isOpen
         gate = CheckInStatus.current(occurrenceID: occurrenceID)
-        if gate.location == .staleLocation, Date().timeIntervalSince(requestedFix) > 15 {
+        if LocationSetting.isOn, gate.location == .staleLocation, Date().timeIntervalSince(requestedFix) > 15 {
             // Inside, but the last reading is old: ask for one (arrives through the engine), so
             // location can confirm you're there.
             requestedFix = Date()

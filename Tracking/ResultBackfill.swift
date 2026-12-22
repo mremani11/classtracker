@@ -47,9 +47,12 @@ enum ResultBackfill {
         let added = Backfill.recordingNewMeetings(schedule.meetings.map(\.id), in: addedAt(), at: now)
         save(added)
 
-        let stored = defaults.object(forKey: lastRunKey) as? Double
-        let lastRun = stored.map(Date.init(timeIntervalSince1970:))
-        defaults.set(max(stored ?? now.timeIntervalSince1970, now.timeIntervalSince1970), forKey: lastRunKey)
+        // A stored lastRun in the future (clock set ahead, then corrected) counts as now, and the
+        // next lastRun is always now, so the walk resumes from real time.
+        let stored = (defaults.object(forKey: lastRunKey) as? Double).map(Date.init(timeIntervalSince1970:))
+        let lastRun = Backfill.effectiveLastRun(stored: stored, now: now)
+        defaults.set(now.timeIntervalSince1970, forKey: lastRunKey)
+        if let stored, stored > now { TrackingLog.write("backfill.clock_corrected", ["stored": stored.timeIntervalSince1970]) }
         guard let lastRun, lastRun < now else {
             if lastRun == nil { TrackingLog.write("backfill.first_run") }
             return 0
@@ -73,17 +76,12 @@ enum ResultBackfill {
         return results.count
     }
 
-    /// Every timetable occurrence on the days from `start` to `end`, as the domain sees them.
+    /// Every timetable occurrence on the days the walk covers (`Backfill.daysToWalk`: from the day
+    /// before `start` through `end`'s day), as the domain sees them.
     static func occurrences(_ schedule: Schedule, from start: Date, to end: Date,
                             calendar: Calendar) -> [TimetableOccurrence] {
-        let last = calendar.startOfDay(for: end)
-        var first = calendar.startOfDay(for: start)
-        if (calendar.dateComponents([.day], from: first, to: last).day ?? 0) >= maxDays,
-           let cut = calendar.date(byAdding: .day, value: -(maxDays - 1), to: last) {
-            first = cut
-        }
-        let days = max((calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1, 1)
-        return schedule.occurrences(from: first, days: days, calendar: calendar).map {
+        let walk = Backfill.daysToWalk(lastRun: start, now: end, calendar: calendar, maxDays: maxDays)
+        return schedule.occurrences(from: walk.first, days: walk.count, calendar: calendar).map {
             TimetableOccurrence(id: $0.id, meetingID: $0.meeting.id, scheduledStart: $0.start, scheduledEnd: $0.end)
         }
     }

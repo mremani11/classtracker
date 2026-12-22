@@ -77,7 +77,7 @@ struct TestClassView: View {
         .themedList()
         .navigationTitle("Test classes")
         .onAppear {
-            TrackingEngine.shared.requestOneLocation()
+            if LocationSetting.isOn { TrackingEngine.shared.requestOneLocation() }
             reload()
         }
         .refreshable { reload() }
