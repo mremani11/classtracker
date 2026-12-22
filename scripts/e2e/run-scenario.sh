@@ -29,12 +29,13 @@ fs_get() { curl -sfg -H "Authorization: Bearer owner" "$FS/$1"; }
 
 # Posting failed: is the photo lost, or does it still go out when Ana opens the app again?
 look_for_the_photo() {
-  local before
+  local before after
   before=$(captions)
   boot "$SIM_A"
   xcrun simctl launch "$SIM_A" "$APP_ID" -uitest
   sleep 45
-  if captions | grep -qF "$CAPTION"; then
+  after=$(captions)
+  if grep -qF "$CAPTION" <<<"$after"; then
     grep -qF "$CAPTION" <<<"$before" && echo "::notice::Ana's photo had reached Firestore all the same." \
       || echo "::notice::Ana's photo reached Firestore after opening the app again."
   else

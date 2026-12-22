@@ -32,7 +32,9 @@ expect_picture() {
   done
   fail "$2: the screen stays blank (picture $1.png)"
 }
-is_running() { xcrun simctl spawn "$SIM" launchctl list | grep -q "UIKitApplication:$APP_ID"; }
+# Opens the app and remembers its process (a simulated app is an ordinary process on this Mac).
+open_app() { PID=$(xcrun simctl launch "$SIM" "$APP_ID" | awk '{print $NF}'); echo "The app is process $PID"; }
+is_running() { ps -p "$PID" >/dev/null; }
 
 boot "$SIM"
 xcrun simctl ui "$SIM" appearance light
@@ -51,7 +53,7 @@ BEFORE=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
 xcrun simctl terminate "$SIM" "$APP_ID" 2>/dev/null || true
 xcrun simctl spawn "$SIM" defaults write "$BEFORE/Library/Preferences/$APP_ID" debug.useFakeData -bool false
 xcrun simctl spawn "$SIM" defaults read "$BEFORE/Library/Preferences/$APP_ID"
-xcrun simctl launch "$SIM" "$APP_ID"
+open_app
 sleep 3
 expect_picture "old-90-opened-again" "The old version"
 # Another app comes to the front: the old one goes to the background, as on a phone.
@@ -61,14 +63,14 @@ xcrun simctl install "$SIM" "$NEW_APP" || fail "The new version couldn't be inst
 AFTER=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
 echo "Data before: $BEFORE"
 echo "Data after:  $AFTER"
-xcrun simctl launch "$SIM" "$APP_ID"
+open_app
 sleep 10
 is_running || fail "The new version closed itself right after opening (a crash)"
 expect_picture "new-00-first-open" "The new version, first opened"
 # To the background and back.
 xcrun simctl launch "$SIM" com.apple.Preferences
 sleep 5
-xcrun simctl launch "$SIM" "$APP_ID"
+open_app
 sleep 5
 is_running || fail "The new version closed itself in the background"
 expect_picture "new-00-second-open" "The new version, back from the background"
