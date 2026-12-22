@@ -128,6 +128,7 @@ private struct MyStatsSection: View {
             }
 
             BadgesRow(badges: stats.badges)
+            NavigationLink("All your badges") { BadgeShelfView() }
         } header: {
             Text("You · \(weekRange(stats.weekInterval))")
         }
@@ -342,8 +343,8 @@ private struct AgreementSection: View {
 
 // MARK: - Recaps
 
-/// Last week's recap (it also takes over the screen once, on the first open after Sunday night),
-/// last month's, and the season's.
+/// Last week's recap (it also takes over the screen once, on the first open after Sunday night). The
+/// monthly and season ones are hidden until they're drawn; their data stays (`Recaps`).
 private struct RecapSection: View {
     @State private var showing: ShownRecap?
 
@@ -352,27 +353,12 @@ private struct RecapSection: View {
         if social.inGroup {
             let now = Date()
             let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
-            let lastMonth = Recaps.lastFinishedMonth(before: now, calendar: social.calendar)
             let week = social.recap(.week, containing: lastWeek.start, at: now)
             Section {
                 if let week, week.hasActivity {
                     Button { showing = ShownRecap(recap: week) } label: {
                         RecapRowLabel(title: "Last week's recap", detail: RecapCopy.crownLine(week, names: social.names),
                                       symbol: "crown.fill", tint: Theme.gold)
-                    }
-                }
-                Button {
-                    showing = social.recap(.month, containing: lastMonth.start, at: now).map(ShownRecap.init)
-                } label: {
-                    RecapRowLabel(title: "Last month's recap", detail: lastMonth.start.formatted(.dateTime.month(.wide)),
-                                  symbol: "calendar", tint: Theme.inkMute)
-                }
-                if AppDataModel.shared.stats?.season != nil {
-                    Button {
-                        showing = social.recap(.season, containing: now, at: now).map(ShownRecap.init)
-                    } label: {
-                        RecapRowLabel(title: "Season recap", detail: "So far, card by card",
-                                      symbol: "trophy.fill", tint: Theme.inkMute)
                     }
                 }
             } header: {

@@ -1,0 +1,55 @@
+import SwiftUI
+import UIKit
+import ClassDomain
+
+/// A round profile picture wearing up to 3 badges (`docs/design/source/PickShelf.html`). The badges
+/// stick out a little over the edge and scale with the picture; the frame is the picture's, so leave
+/// about an eighth of `size` free around it. Meant for big pictures, 64 pt and up: below that the
+/// badges are too small to read, use a plain `MemberAvatar`.
+///
+///     WornBadgesAvatar(memberID: id, name: name, size: 96)
+struct WornBadgesAvatar: View {
+    var image: UIImage?
+    var badges: [BadgeKind]
+    var size: CGFloat
+    /// The thin edge around each badge: the colour behind the picture.
+    var edge: Color = Theme.background
+
+    private struct Spot {
+        var x: CGFloat
+        var y: CGFloat
+        var tilt: Double
+    }
+
+    /// Centre of each badge in the mockup's 150 pt picture, and its tilt, in wearing order.
+    private static let spots = [Spot(x: 139, y: 119, tilt: 9), Spot(x: 9, y: 115, tilt: -10), Spot(x: 135, y: 19, tilt: 12)]
+
+    var body: some View {
+        let scale = size / 150
+        Avatar(image: image, size: size)
+            .overlay {
+                ZStack {
+                    ForEach(Array(badges.prefix(Self.spots.count).enumerated()), id: \.element) { index, kind in
+                        BadgeSquare(kind: kind, size: 54 * scale, border: edge, borderWidth: 4 * scale)
+                            .rotationEffect(.degrees(Self.spots[index].tilt))
+                            .position(x: Self.spots[index].x * scale, y: Self.spots[index].y * scale)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: size, height: size)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(badges.isEmpty ? "Profile picture"
+                                : "Profile picture with \(badges.map(BadgeWords.title).joined(separator: ", "))")
+    }
+}
+
+extension WornBadgesAvatar {
+    /// A Crew member's picture and the badges they wear.
+    @MainActor
+    init(memberID: String, name: String, size: CGFloat, edge: Color = Theme.background) {
+        let social = SocialModel.shared
+        self.init(image: ProfilePictureCache.shared.image(for: memberID, data: social.profilePicture(memberID)),
+                  badges: social.wornBadges(memberID), size: size, edge: edge)
+    }
+}

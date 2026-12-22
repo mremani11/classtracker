@@ -55,6 +55,7 @@ struct DebugView: View {
                     reload()
                 }
                 Button("Show setup again") { setupDone = false }
+                Button("Show a new badge") { BadgeCenter.shared.showNewestAgain() }
             }
             .cardRows()
         }
