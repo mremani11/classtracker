@@ -125,13 +125,17 @@ struct HowOftenPicker: View {
 struct ChoicePill: View {
     var title: String
     var selected: Bool
+    /// Long texts, on a row of their own: they take more lines when they don't fit, instead of making the
+    /// screen wider.
+    var wraps = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.figtree(size: 16, .bold, relativeTo: .body))
-                .fixedSize(horizontal: true, vertical: false)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: !wraps, vertical: wraps)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 48)

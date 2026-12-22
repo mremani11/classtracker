@@ -164,14 +164,14 @@ struct ImportCheckView: View {
         if let old = review.existingClass(for: item) { difference(item, old, review) }
         if !item.isSkipped, let other = review.clashingClass(for: item) {
             QuestionCard("You already have \(other.name) then", "Yours: \(ClassText.summary(ClassDraft(entry: other), showsEnd: true))") {
-                ChoicePill(title: "It’s the same class", selected: false) { change(item) { $0.sameAs = other.id } }
-                ChoicePill(title: "Keep both", selected: item.keepsClash) { change(item) { $0.keepsClash = true } }
+                ChoicePill(title: "It’s the same class", selected: false, wraps: true) { change(item) { $0.sameAs = other.id } }
+                ChoicePill(title: "Keep both", selected: item.keepsClash, wraps: true) { change(item) { $0.keepsClash = true } }
             }
         }
         if !item.isSkipped, let other = review.item(item.sameTimeAs) {
             QuestionCard("At the same time as \(other.draft.name.isEmpty ? "another one" : other.draft.name)", "You can only be in one of them. Is it the same class?") {
-                ChoicePill(title: "Remove this one", selected: false) { self.review?.remove(item.id) }
-                ChoicePill(title: "Keep both", selected: item.keepsSameTime) { change(item) { $0.keepsSameTime = true } }
+                ChoicePill(title: "Remove this one", selected: false, wraps: true) { self.review?.remove(item.id) }
+                ChoicePill(title: "Keep both", selected: item.keepsSameTime, wraps: true) { change(item) { $0.keepsSameTime = true } }
             }
         }
         ForEach(review.moves(item), id: \.self) { move in moveCard(item, move) }
@@ -197,17 +197,17 @@ struct ImportCheckView: View {
                 Yours: \(ClassText.summary(ClassDraft(entry: old), showsEnd: true))
                 Found: \(ClassText.summary(item.draft, showsEnd: true))
                 """) {
-                ChoicePill(title: "Change mine", selected: item.decision == .replace) { change(item) { $0.decision = .replace } }
-                ChoicePill(title: "Keep both", selected: item.decision == .keepBoth) { change(item) { $0.decision = .keepBoth } }
-                ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip) { change(item) { $0.decision = .skip } }
+                ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
+                ChoicePill(title: "Keep both", selected: item.decision == .keepBoth, wraps: true) { change(item) { $0.decision = .keepBoth } }
+                ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
             }
         case .otherDates:
             QuestionCard("You already have \(old.name)", """
                 Yours: \(ClassText.term(old.termStart, old.termEnd))
                 Found: \(ClassText.term(item.draft.termStart, review.shownLastDay(item)))
                 """) {
-                ChoicePill(title: "Change my dates", selected: item.decision == .replace) { change(item) { $0.decision = .replace } }
-                ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip) { change(item) { $0.decision = .skip } }
+                ChoicePill(title: "Change my dates", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
+                ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
             }
         case .new, .duplicate:
             EmptyView()
@@ -223,8 +223,8 @@ struct ImportCheckView: View {
         let crews = move.needsMark ? "\nYour Crews will see “Not on” for \(day(m.from))." : ""
         return QuestionCard("Your calendar moved \(item.draft.name.isEmpty ? "a class" : item.draft.name)",
                             "From \(day(m.from)) to \(day(m.to)), \(time).\(crews)") {
-            ChoicePill(title: "Move it", selected: answer == true) { change(item) { $0.follows[m] = true } }
-            ChoicePill(title: "Leave it on \(day(m.from))", selected: answer == false) { change(item) { $0.follows[m] = false } }
+            ChoicePill(title: "Move it", selected: answer == true, wraps: true) { change(item) { $0.follows[m] = true } }
+            ChoicePill(title: "Leave it on \(day(m.from))", selected: answer == false, wraps: true) { change(item) { $0.follows[m] = false } }
         }
     }
 
@@ -577,9 +577,9 @@ private struct NameCard: View {
     var body: some View {
         QuestionCard("Which one is the class?", "The other one is probably the room.") {
             ForEach(choices, id: \.self) { name in
-                ChoicePill(title: name, selected: false) { onPick(name) }
+                ChoicePill(title: name, selected: false, wraps: true) { onPick(name) }
             }
-            ChoicePill(title: "They’re all classes", selected: false, action: onAll)
+            ChoicePill(title: "They’re all classes", selected: false, wraps: true, action: onAll)
         }
     }
 }
