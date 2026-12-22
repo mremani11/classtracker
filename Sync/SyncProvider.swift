@@ -41,6 +41,9 @@ final class SyncProvider {
 
     private let store: CircleStore
     private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
+    private let currentUID: () -> String?
+    /// The waiting writes were checked in this run (`settlePendingWritesAtLaunch`).
+    @ObservationIgnored private var settledInThisRun = false
     @ObservationIgnored private var syncs: [String: FirebaseSync] = [:]
     @ObservationIgnored private var lightTasks: [String: Task<Void, Never>] = [:]
     /// Crews shown earlier in this run, most recent last: they keep their full listener set
@@ -56,11 +59,13 @@ final class SyncProvider {
     static let keptFullSets = 2
 
     init(isFirebaseConfigured: Bool = FirebaseBootstrap.isConfigured, store: CircleStore = CircleStore(),
+         currentUID: @escaping () -> String? = { FirebaseIdentity.currentUID },
          makeSync: @escaping (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync = {
              FirebaseSync(groupID: $0, fallbackDisplayName: $1, store: $2)
          }) {
         self.isFirebaseConfigured = isFirebaseConfigured
         self.store = store
+        self.currentUID = currentUID
         self.makeSync = makeSync
         crews = store.crews
         displayName = store.displayName
@@ -183,13 +188,21 @@ final class SyncProvider {
 
     /// Photos, signatures and "Not on this week" flags the servers of my Crews hadn't answered yet when
     /// the app was closed: checked, and sent again if they were refused (`FirebaseSync.settlePending`).
-    /// Call at launch and on foreground; free when nothing waits.
+    /// Call on foreground (and see `settlePendingWritesAtLaunch`); free when nothing waits, else one
+    /// read per write.
     func settlePendingWrites() {
-        guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = FirebaseIdentity.currentUID else { return }
+        guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = currentUID() else { return }
+        settledInThisRun = true
         for id in crews.groupIDs where !store.pending(groupID: id, memberID: uid).isEmpty {
             guard let sync = sync(for: id) else { continue }
             Task { if await sync.settlePending() { AppDataModel.shared.reload() } }
         }
+    }
+
+    /// The launch check: `settlePendingWrites`, but only the first time in a run. Called with every
+    /// reload, because the first one that has real data and a signed-in user is the launch.
+    func settlePendingWritesAtLaunch() {
+        if !settledInThisRun { settlePendingWrites() }
     }
 
     /// Full set for the Crew on screen (and the recently shown ones), light for the others
@@ -235,7 +248,8 @@ final class SyncProvider {
     func leave(_ groupID: String? = nil) async throws {
         guard let id = groupID ?? crews.selectedID, crews.crew(id) != nil else { return }
         try await CircleService.leave(groupID: id)
-        if let uid = FirebaseIdentity.currentUID {
+        syncs[id]?.markLeft()   // first, so nothing it is settling right now is saved again
+        if let uid = currentUID() {
             store.clearLedger(groupID: id, memberID: uid)
             store.savePending(PendingWrites(), groupID: id, memberID: uid)
         }
@@ -270,7 +284,7 @@ final class SyncProvider {
     func resendPictureIfNeeded(groupID: String, snapshot: GroupSnapshot) {
         guard isFirebaseConfigured, !DataFlags.useFakeData,
               let mine = ProfilePictureStore.shared.data,
-              let uid = FirebaseIdentity.currentUID,
+              let uid = currentUID(),
               let member = snapshot.member(uid),
               member.profilePicture != mine,
               let sync = sync(for: groupID) else { return }
@@ -306,7 +320,7 @@ final class SyncProvider {
     func resendWornBadgesIfNeeded(groupID: String, snapshot: GroupSnapshot) {
         guard isFirebaseConfigured, !DataFlags.useFakeData,
               let mine = wornBadges,
-              let uid = FirebaseIdentity.currentUID,
+              let uid = currentUID(),
               let member = snapshot.member(uid),
               member.wornBadges != mine,
               !badgeAttempts.contains(Self.badgeAttempt(mine, groupID)),
