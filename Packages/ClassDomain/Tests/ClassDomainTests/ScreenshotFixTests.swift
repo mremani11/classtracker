@@ -421,4 +421,62 @@ final class ScreenshotFixTests: XCTestCase {
             XCTAssertTrue(list(["BIO 201 MWF 9:00AM - 9:50AM \(dates)"]).classes[0].notes.contains(.ownDates), dates)
         }
     }
+
+    // MARK: Many timetables
+
+    /// The same ones every time.
+    private struct Dice: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            return state
+        }
+    }
+
+    /// Week grids of all sorts, most with one or two day headings that weren't recognised. No class may end up
+    /// on a wrong day, and none may disappear: under a missed heading its day is asked.
+    func testNoClassMovesOrDisappearsUnderAMissedHeading() {
+        let subjects = [["BIO 201", "CHEM 110", "ECON 101", "STAT 230", "HIST 140"], ["Biology", "Maths", "History", "French", "Physics"]]
+        let weeks = [["Mon", "Tue", "Wed", "Thu", "Fri"], ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], ["M", "T", "W", "T", "F"],
+                     ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], ["MON 11", "TUE 12", "WED 13", "THU 14", "FRI 15"]]
+        let slots = [("9:00 - 9:50", 540), ("10:00 - 10:50", 600), ("11:00 - 11:50", 660), ("13:00 - 13:50", 780), ("14:00 - 14:50", 840)]
+        for seed in 1...800 {
+            var dice = Dice(state: UInt64(seed) &* 0x9E37_79B9_7F4A_7C15)
+            let names = subjects.randomElement(using: &dice)!, week = weeks.randomElement(using: &dice)!
+            let step = Double.random(in: 90...260, using: &dice), isCentred = Bool.random(using: &dice), hasTimes = Bool.random(using: &dice)
+            let letter = min(10, step / 13), left = hasTimes && Bool.random(using: &dice) ? 30.0 : 150.0
+            func put(_ text: String, _ column: Int, _ y: Double) -> RecognizedLine {
+                let width = Double(text.count) * letter, x = left + Double(column) * step
+                return line(text, isCentred ? x + step * 0.4 - width / 2 : x, y, width: width)
+            }
+            let missed = Set((0..<Int.random(in: 0...2, using: &dice)).map { _ in Int.random(in: 0..<week.count, using: &dice) })
+            var lines = week.indices.filter { !missed.contains($0) }.map { put(week[$0], $0, 60) }
+            if !hasTimes { lines += slots.enumerated().map { line($1.0, 10, 150 + Double($0) * 110, width: Double($1.0.count) * min(letter, 9)) } }
+            let room = [nil, "SCI 101", "Room 12"].randomElement(using: &dice)!
+            var drawn: [(name: String, day: Int, start: Int)] = []
+            for column in week.indices {
+                for (row, slot) in slots.enumerated() where Double.random(in: 0...1, using: &dice) < 0.45 {
+                    let name = names.randomElement(using: &dice)!
+                    drawn.append((name, week.count == 7 ? column + 1 : column + 2, slot.1))
+                    let texts = [name] + (hasTimes ? [slot.0] : []) + (room.map { [$0] } ?? [])
+                    let y = 150 + Double(row) * 110 - (hasTimes ? 0 : Double(texts.count - 1) * 12)
+                    lines += texts.enumerated().map { put($1, column, y + Double($0) * 24) }
+                }
+            }
+            let found = read(lines)
+            // Rows after each other with the same class are one long class.
+            func covers(_ c: ImportedClass, _ start: Int) -> Bool { c.startMinute == start || (c.startMinute ?? 1440) < start && start < (c.endMinute ?? 0) }
+            for c in found.classes {
+                for day in c.weekdays {
+                    XCTAssertTrue(drawn.contains { $0.name == c.name && $0.day == day && $0.start == c.startMinute }, "\(seed): \(text(c)) isn't there")
+                }
+            }
+            for d in drawn {
+                XCTAssertTrue(found.classes.contains { $0.name == d.name && covers($0, d.start) && ($0.weekdays.contains(d.day) || $0.weekdays.isEmpty) }
+                    || found.unplaced.contains(d.name), "\(seed): \(d) is lost")
+            }
+        }
+    }
 }

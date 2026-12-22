@@ -493,8 +493,10 @@ struct DayAxis {
     }
 
     private(set) var slots: [Slot]
-    /// From one day to the next.
+    /// From one heading to the next.
     let step: Double
+    /// From one day to the next: `step`, unless all headings are further apart than that ("Mon Wed Fri").
+    let oneDay: Double
     /// Neighbours further apart in the week than one day, while nothing shows how wide one day is: the days
     /// between them may be hidden, or missed. How many days apart, by the index of the first one.
     private var unproven: [Int: Int] = [:]
@@ -507,6 +509,7 @@ struct DayAxis {
     init(only day: Int?, leading: Double, width: Double) {
         slots = [Slot(day: day, leading: leading, middle: leading + width / 2)]
         step = max(width, 1)
+        oneDay = step
         isMeasured = true
         isOnly = true
     }
@@ -517,9 +520,9 @@ struct DayAxis {
         let gaps = pairs.map { $0.1.middle - $0.0.middle }
         let single = pairs.indices.filter { apart(pairs[$0].0, pairs[$0].1) == 1 }.map { gaps[$0] }.sorted()
         let measured = !single.isEmpty
-        let oneDay = measured ? single[single.count / 2] : gaps.min() ?? 1
         isMeasured = measured
-        step = max(oneDay, 1)
+        step = max(measured ? single[single.count / 2] : gaps.min() ?? 1, 1)
+        oneDay = measured ? step : max(pairs.indices.map { gaps[$0] / Double(max(apart(pairs[$0].0, pairs[$0].1), 1)) }.min() ?? step, 1)
         slots = headings.first.map { [$0] } ?? []
         for (i, pair) in pairs.enumerated() {
             let (a, b) = pair
@@ -548,8 +551,15 @@ struct DayAxis {
     }
 
     /// How many school days can still come before the first heading, and after the last one.
-    var roomBefore: Int { isOnly ? 0 : slots.first?.day.map { $0 == 1 ? 0 : min(($0 + 5) % 7, 4) } ?? 0 }
-    var roomAfter: Int { isOnly ? 0 : slots.last?.day.map { (2...6).contains($0) ? 6 - $0 : 0 } ?? 0 }
+    var roomBefore: Int {
+        guard !isOnly, let first = slots.first?.day, first != 1 else { return 0 }
+        // Up to Monday, or Sunday when the week goes on until Saturday.
+        return min((first + 5) % 7, 4) + (slots.last?.day == 7 ? 1 : 0)
+    }
+    var roomAfter: Int {
+        guard !isOnly, let last = slots.last?.day, (2...6).contains(last) else { return 0 }
+        return 6 - last + (slots.first?.day == 1 ? 1 : 0)
+    }
 
     /// Does something this far from slot `i` belong to it? Not when it's where a hidden day would be.
     func belongs(_ offset: Double, to i: Int) -> Bool {
@@ -566,8 +576,8 @@ struct DayAxis {
 
     /// Something this far before the first heading or after the last: where a missed day would be?
     func isWhereADayIsMissing(_ distance: Double, room: Int) -> Bool {
-        let days = (distance / step).rounded()
-        return days >= 1 && days <= Double(room) && abs(distance / step - days) < 0.25
+        let days = (distance / oneDay).rounded()
+        return days >= 1 && days <= Double(room) && abs(distance / oneDay - days) < 0.25
     }
 }
 
@@ -685,11 +695,8 @@ struct WeekGrid {
             let letters = words.compactMap { w in DayText.columnLetter(w.text).map { (options: $0, box: w.box) } }
             let texts = words.filter { $0.text.contains(where: \.isLetter) }.count
             if (letters.count >= 4 && texts <= letters.count + 1) || (letters.count == 3 && texts == 3) {
-                columns = []
-                for (i, l) in letters.enumerated() {
-                    let next = i + 1 < letters.count ? letters[i + 1].options : []
-                    columns.append((day: Self.day(l.options, after: columns.last?.day, before: next), box: l.box))
-                }
+                let days = Self.days(letters.map(\.options), at: letters.map(\.box.midX))
+                columns = zip(days, letters).map { (day: $0, box: $1.box) }
             }
         }
         guard Set(columns.map(\.day)).count >= count else { return nil }
@@ -702,15 +709,34 @@ struct WeekGrid {
         return Header(days: DayAxis(slots), boxes: columns, top: columns.map(\.box.minY).min() ?? 0, bottom: columns.map(\.box.maxY).max() ?? 0)
     }
 
-    /// Which day a letter stands for: "T" and "S" depend on their neighbours.
-    private static func day(_ options: [Int], after previous: Int?, before next: [Int]) -> Int {
-        guard options.count > 1 else { return options.first ?? 1 }
-        if options.contains(3) {
-            if previous == 2 { return 3 }
-            if previous == 4 || previous == 3 { return 5 }
-            return next == [4] ? 3 : 5
+    /// Which days letters stand for. "T" and "S" are two days each: the one that fits the others' order and
+    /// distances, also when some letters weren't recognised ("M   T F" with room for two: Thursday).
+    private static func days(_ options: [[Int]], at places: [Double]) -> [Int] {
+        var best: (days: [Int], error: Double)?
+        // The week starts on Monday or on Sunday.
+        for order in [{ ($0 + 5) % 7 }, { $0 - 1 }] as [(Int) -> Int] {
+            var all: [[Int]] = [[]]
+            for choices in options {
+                all = all.flatMap { days in
+                    choices.filter { day in days.last.map { order($0) < order(day) } ?? true }.map { days + [$0] }
+                }
+            }
+            for days in all {
+                let error = misfit(days.map { Double(order($0)) }, places)
+                if error < (best?.error ?? .infinity) { best = (days, error) }
+            }
         }
-        return previous == nil || previous == 7 ? 1 : 7
+        return best?.days ?? []
+    }
+
+    /// How far the places are from a straight line through the days.
+    private static func misfit(_ days: [Double], _ places: [Double]) -> Double {
+        let n = Double(days.count), x = days.reduce(0, +) / n, y = places.reduce(0, +) / n
+        let spread = days.reduce(0) { $0 + ($1 - x) * ($1 - x) }
+        guard spread > 0 else { return .infinity }
+        let slope = zip(days, places).reduce(0) { $0 + ($1.0 - x) * ($1.1 - y) } / spread
+        guard slope > 0 else { return .infinity }
+        return zip(days, places).reduce(0) { $0 + abs($1.1 - y - slope * ($1.0 - x)) } / slope
     }
 
     func read() -> TimetableImportResult {
@@ -744,11 +770,14 @@ struct WeekGrid {
     private func read(_ header: Header, _ below: [TextPiece]) -> [Week] {
         let axis = header.days, slots = axis.slots, width = axis.step
         let alignsLeft = Self.alignsLeft(slots, below, width)
+        // Half a day on both sides. When only every other day has a heading, the day in between may be a missed one.
+        let reach = axis.oneDay < width ? axis.oneDay * 0.6 : width / 2
         let edges = alignsLeft ? slots.map { $0.leading - width * 0.08 }
-            : [slots[0].middle - width / 2] + zip(slots, slots.dropFirst()).map { ($0.middle + $1.middle) / 2 }
-        let last = edges[edges.count - 1]
+            : [slots[0].middle - reach] + zip(slots, slots.dropFirst()).map { ($0.middle + $1.middle) / 2 }
+        // Where the last day ends.
+        let end = alignsLeft ? edges[edges.count - 1] + max(2 * reach, axis.oneDay) : slots[slots.count - 1].middle + reach
         // Text can also run into a day whose heading was missed.
-        let cuts = (axis.roomBefore > 0 ? [edges[0] - width] : []) + edges + (axis.roomAfter > 0 ? [last + width] : [])
+        let cuts = (axis.roomBefore > 0 ? [edges[0] - axis.oneDay] : []) + edges + (axis.roomAfter > 0 ? [end] : [])
         let cut = below.flatMap { $0.split(at: cuts, slack: width * 0.12) }
 
         let beside = cut.filter { $0.box.midX < edges[0] }.inBlocks()
@@ -758,10 +787,10 @@ struct WeekGrid {
         }
         let hours = HourAxis(zip(beside, isHours).filter(\.1).flatMap(\.0), style: style, vertical: true)
         let before = zip(beside, isHours).filter { !$0.1 }.map(\.0)
-        let after = cut.filter { $0.box.midX >= last + width }.inBlocks()
+        let after = cut.filter { $0.box.midX >= end }.inBlocks()
         var bySlot: [[[TextPiece]]] = []
         for i in slots.indices {
-            let right = i + 1 < edges.count ? edges[i + 1] : last + width
+            let right = i + 1 < edges.count ? edges[i + 1] : end
             bySlot.append(cut.filter { $0.box.midX >= edges[i] && $0.box.midX < right }.inBlocks())
         }
         let judge = CodeJudge(blocks: bySlot.flatMap { $0 } + before)
@@ -780,21 +809,28 @@ struct WeekGrid {
             }
         }
         // Beside the days we know: under a heading we missed, or no class at all.
-        func outside(_ block: [TextPiece], distance: Double, room: Int, week: Int, all: Bool) {
+        func outside(_ block: [TextPiece], _ distances: [Double], room: Int, week: Int, all: Bool) {
             let text = block.map(\.text).joined(separator: "\n")
             let hasTime = !ClockText.spans(in: text, joinNeighbours: true).isEmpty
             // The hours again, on the other side.
             if CourseText.codes(in: text).isEmpty && Self.titles(text).isEmpty { return }
-            if axis.isWhereADayIsMissing(distance, room: hasTime ? max(room, 1) : room) {
+            // With a time and without days of its own it's a class of a day we don't know. Without: when it's just
+            // where another day would be. A list of courses beside the grid is wider than that.
+            let ownDays = DayText.days(in: text.blanking(ClockText.spans(in: text, joinNeighbours: true).map(\.range)), allowCodes: true).days
+            let isAligned = distances.contains { axis.isWhereADayIsMissing($0, room: max(room, 1)) } && block.bounds.width < width
+            if (hasTime && ownDays.isEmpty) || isAligned {
                 weeks[week].classes += classes(in: [block], hours, judge, width, unplaced: &weeks[week].unplaced).map { $0.imported(days: []) }
             } else {
                 let codes = CourseText.codes(in: text).map(\.name)
                 weeks[week].unplaced += codes.isEmpty && all ? Self.titles(text) : codes
             }
         }
-        for block in before { outside(block, distance: place(slots[0]) - place(block), room: axis.roomBefore, week: 0, all: true) }
+        let first = slots[0], last = slots[slots.count - 1]
+        for block in before {
+            outside(block, [first.leading - block.bounds.minX, first.middle - block.bounds.midX], room: axis.roomBefore, week: 0, all: true)
+        }
         for block in after {
-            outside(block, distance: place(block) - place(slots[slots.count - 1]), room: axis.roomAfter, week: weeks.count - 1, all: false)
+            outside(block, [block.bounds.minX - last.leading, block.bounds.midX - last.middle], room: axis.roomAfter, week: weeks.count - 1, all: false)
         }
         return weeks
     }
