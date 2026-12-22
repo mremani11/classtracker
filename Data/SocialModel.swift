@@ -521,16 +521,26 @@ final class SocialModel {
         return image
     }
 
-    /// A shared photo's selfie, for the rounded inset (stage 5): from this phone when it's mine, else
-    /// downloaded with its photo from the Crew `groupID` (nil: the one on screen). Nil = it has none.
+    /// A shared photo's selfie, for the rounded inset (stage 5), as the Crew `groupID` (nil: the one on
+    /// screen) has it. Nil = it has none, also when I took one but the server refused it: my archive
+    /// keeps it (`PhotoStore.selfieData(for:)`), the Crew doesn't see it.
     func selfie(_ photoID: String, in groupID: String? = nil) async -> UIImage? {
         let key = "\(photoID)|selfie"
-        if let cached = cachedImage(key) { return cached }
-        var data = PhotoStore.shared.record(sharedPhotoID: photoID).flatMap { PhotoStore.shared.selfieData(for: $0) }
-        if data == nil, let service = service(for: groupID) { data = try? await service.selfieData(photoID) }
+        let mine = PhotoStore.shared.record(sharedPhotoID: photoID)
+        // Mine can still lose its selfie while the app runs, so its image isn't kept here. Asking again is
+        // cheap: the sync keeps the JPEG on this phone.
+        if mine == nil, let cached = cachedImage(key) { return cached }
+        let data = await Self.sharedSelfie(photoID, service: service(for: groupID),
+                                           archived: { mine.flatMap { PhotoStore.shared.selfieData(for: $0) } })
         guard let data, let image = UIImage(data: data) else { return nil }
-        images.setObject(image, forKey: key as NSString)
+        if mine == nil { images.setObject(image, forKey: key as NSString) }
         return image
+    }
+
+    /// What the Crew has; my archive's copy only when that can't be told (offline and never loaded).
+    static func sharedSelfie(_ photoID: String, service: (any SyncService)?, archived: () -> Data?) async -> Data? {
+        guard let service else { return archived() }
+        do { return try await service.selfieData(photoID) } catch { return archived() }
     }
 
     /// Sends my archive pins (photos posted to this Crew only) to my profile in the Crew on screen.

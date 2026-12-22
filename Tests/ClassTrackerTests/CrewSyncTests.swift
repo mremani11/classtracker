@@ -259,6 +259,8 @@ final class CrewListenerPlanTests: XCTestCase {
         XCTAssertFalse(hub.isStarted)
         let second = try XCTUnwrap(hub.claimAttachment())
         XCTAssertNotEqual(first, second)
+        XCTAssertFalse(hub.isCurrent(first), "its pipeline must not replace the newer one's")
+        XCTAssertTrue(hub.isCurrent(second))
         hub.receive(snap, attachment: first)
         XCTAssertNil(hub.current, "late callback from the old set is ignored")
         hub.receive(snap, attachment: second)

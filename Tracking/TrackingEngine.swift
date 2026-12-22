@@ -274,8 +274,14 @@ final class TrackingEngine: NSObject {
         let distance = place.distance(to: location)
         let inside = distance <= place.radius + min(location.horizontalAccuracy, 100)
         let t = location.timestamp
-        var rec = VisitStore.get(occ.id) ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
-                                                       scheduledStart: occ.start, scheduledEnd: occ.end)
+        let existing = VisitStore.get(occ.id)
+        let predates = existing == nil && ResultBackfill.predatesTimetable(occ)
+        // Added to the timetable after it started, and I'm not there: no record, so no result (`reconcile`).
+        if predates && !inside { return }
+        var rec = existing ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
+                                          scheduledStart: occ.start, scheduledEnd: occ.end)
+        // I am there: the minutes can count it, but the ones before it was added weren't measured.
+        if predates { rec.partUnwatched = true }
         let simulated = location.sourceInformation?.isSimulatedBySoftware == true
         if simulated { rec.usedSimulatedLocation = true }
         TrackingLog.write("presence", ["class": occ.meeting.className, "dist": Int(distance), "inside": inside,
