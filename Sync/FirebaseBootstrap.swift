@@ -35,10 +35,10 @@ enum FirebaseBootstrap {
 
         let settings = FirestoreSettings()
         settings.cacheSettings = PersistentCacheSettings(sizeBytes: NSNumber(value: cacheBytes))
-        Firestore.firestore().settings = settings
         #if DEBUG
-        UITestHooks.pointFirebaseAtEmulators()   // e2e test mode only (-uitest); inert otherwise
+        UITestHooks.pointFirebaseAtEmulators(settings)   // e2e test mode only (-uitest); inert otherwise
         #endif
+        Firestore.firestore().settings = settings
 
         isConfigured = true
         projectID = options.projectID

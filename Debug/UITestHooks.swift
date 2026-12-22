@@ -24,14 +24,18 @@ enum UITestHooks {
 
     static let isActive = ProcessInfo.processInfo.arguments.contains(launchArgument)
 
-    /// Auth on 9099 and Firestore on 8080 (`firebase/firebase.json`). Called right after the
-    /// Firestore settings are applied, before any read or write, so offline persistence stays on.
-    static func pointFirebaseAtEmulators() {
+    /// Auth on 9099 and Firestore on 8080 (`firebase/firebase.json`). Called with the Firestore
+    /// settings just before they are applied (before any read or write), so the cache settings
+    /// (offline persistence) stay as they are and only the host changes.
+    static func pointFirebaseAtEmulators(_ settings: FirestoreSettings) {
         guard isActive else { return }
-        let host = ProcessInfo.processInfo.environment["E2E_EMULATOR_HOST"] ?? "127.0.0.1"
+        let host = "127.0.0.1"
+        settings.host = "\(host):8080"
+        settings.isSSLEnabled = false
         Auth.auth().useEmulator(withHost: host, port: 9099)
-        Firestore.firestore().useEmulator(withHost: host, port: 8080)
+        Firestore.enableLogging(true)
         TrackingLog.write("uitest.emulators", ["host": host])
+        NSLog("E2E: Firebase pointed at the emulators on %@ (Auth 9099, Firestore 8080)", host)
     }
 
     /// Launch-time state for the scenario. Called once from `AppDelegate`.

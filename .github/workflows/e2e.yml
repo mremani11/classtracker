@@ -206,6 +206,7 @@ jobs:
           path: |
             build/e2e/logs
             build/e2e/build.log
+            firebase/*-debug.log
           if-no-files-found: ignore
           retention-days: 14
 

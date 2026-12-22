@@ -31,6 +31,10 @@ phase() {
   local name=$1 sim=$2 test=$3
   shift 3
   echo "::group::Phase $name ($test)"
+  # The app's own log (Firestore logging is on in test mode), for diagnosing sync problems.
+  xcrun simctl spawn "$sim" log stream --level debug --style compact \
+    --predicate 'process == "ClassTracker"' > "$OUT/logs/$name-app.log" 2>&1 &
+  local logger=$!
   env "$@" TEST_RUNNER_E2E_SCREENSHOT_DIR="$SHOTS" \
     xcodebuild test-without-building \
       -project ClassTracker.xcodeproj \
@@ -40,8 +44,10 @@ phase() {
       -clonedSourcePackagesDirPath SourcePackages \
       -only-testing:"ClassTrackerUITests/E2EScenarioTests/$test" \
       -resultBundlePath "$OUT/results/$name.xcresult" \
+      -collect-test-diagnostics never \
       2>&1 | tee "$OUT/logs/$name.log" | xcbeautify --renderer github-actions
   local status=${PIPESTATUS[0]}
+  kill "$logger" 2>/dev/null || true
   echo "::endgroup::"
   if [ "$status" -ne 0 ]; then
     echo "::error::Phase $name ($test) failed. Screenshots and the result bundle are in the artifacts."
