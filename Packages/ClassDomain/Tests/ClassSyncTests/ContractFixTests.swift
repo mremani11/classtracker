@@ -218,6 +218,29 @@ final class ContractFixTests: XCTestCase {
         XCTAssertEqual(flag.next(after: .unknown), .wait)
     }
 
+    func testAWriteIMayNotLookUpIsForgottenInTheEnd() throws {
+        for first in [photo, PendingWrite(notOnSummaryID: "bio:20261218")] {
+            var write = first
+            for n in 1..<PendingWrite.maxDenials {
+                guard case .askAgain(let next) = write.next(after: .denied) else { return XCTFail("ask \(n)") }
+                XCTAssertEqual(next.payload, first.payload)
+                XCTAssertEqual(next.tries, first.tries, "being refused a look isn't a refused write")
+                write = try JSONDecoder().decode(PendingWrite.self, from: JSONEncoder().encode(next))   // relaunched
+            }
+            XCTAssertEqual(write.next(after: .denied), .drop, "bounded")
+            XCTAssertEqual(write.next(after: .unknown), .wait, "offline never uses it up")
+            XCTAssertEqual(write.next(after: .stored), .done)
+        }
+        guard case .askAgain(let asked) = photo.next(after: .denied) else { return XCTFail("ask again") }
+        XCTAssertNil(asked.retried.denials, "sent again: counted from the start")
+    }
+
+    func testAPendingWriteSavedBeforeDenialsWereCountedStillLoads() throws {
+        let data = try JSONEncoder().encode(photo)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("denials"), "same shape as before")
+        XCTAssertEqual(try JSONDecoder().decode(PendingWrite.self, from: data), photo)
+    }
+
     func testPendingSignaturesAndProposalsKeepOnlyTheReducedWrite() throws {
         let signed = AgreementSignature(memberID: "a", signedAt: now, effectiveFrom: now.addingTimeInterval(86_400), strokes: strokes)
         guard case .signature(let s) = PendingWrite(signature: signed).payload else { return XCTFail("signature") }

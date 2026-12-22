@@ -31,8 +31,12 @@ enum ResultBackfill {
     /// True when the occurrence started before its meeting was first seen in the timetable (the
     /// tracker's reconcile skips those too). Unknown meetings (before the first run) don't predate it.
     static func predatesTimetable(_ occ: ClassOccurrence) -> Bool {
-        guard let added = addedAt()[occ.meeting.id] else { return false }
-        return occ.start < added
+        predatesTimetable(meetingID: occ.meeting.id, start: occ.start)
+    }
+
+    static func predatesTimetable(meetingID: String, start: Date) -> Bool {
+        guard let added = addedAt()[meetingID] else { return false }
+        return start < added
     }
 
     /// Fills every gap since the last run. Returns how many classes got a result.

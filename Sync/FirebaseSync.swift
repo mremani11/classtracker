@@ -70,6 +70,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// Pending writes sent in this run and not answered yet: their completion handler settles them.
     private var inFlight: Set<String> = []
     private var isSettling = false
+    /// I left this Crew (`markLeft`).
+    private var hasLeft = false
     private let identity: @Sendable () async throws -> String
     private let server: ServerLookup
     private let archive: SharedPhotoArchive
@@ -127,6 +129,11 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         hub.detachListeners()
     }
 
+    /// I left this Crew. From here on this instance saves and publishes nothing, whatever it was in the
+    /// middle of: a write it was settling can't come back and go out after I rejoin (that gets a new
+    /// instance). The caller then clears what was saved (`SyncProvider.leave`).
+    func markLeft() { lock.withLock { hasLeft = true } }
+
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
 
@@ -145,6 +152,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             throw SyncError.notCurrentMember(foreign.memberID)
         }
         let todo: [SessionSummary] = lock.withLock {
+            guard !hasLeft else { return [] }
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             let todo = ledger.changed(summaries)
             // A "Not on this week" flag is remembered until the server has it; any other version of
@@ -312,6 +320,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func unpublish(_ summaryIDs: [String]) async throws {
         guard !summaryIDs.isEmpty else { return }
         let uid = try await identity()
+        guard !lock.withLock({ hasLeft }) else { return }
         _ = try? hub.apply { $0.removeSummaries(summaryIDs, of: uid) }
         for id in summaryIDs { forgetPending(PendingWrite.notOnID(id), uid: uid) }
         lock.withLock {
@@ -615,11 +624,16 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             forgetPending(id, uid: uid)
             return false
         }
-        let step = write.next(after: await serverAnswer(write, uid: uid))
+        let answer = await serverAnswer(write, uid: uid)
+        guard !lock.withLock({ hasLeft }) else { return false }   // left the Crew while asking
+        let step = write.next(after: answer)
         TrackingLog.write("sync.settle", ["group": groupID, "what": id, "try": write.tries, "step": Self.name(step)])
         switch step {
-        case .done:
+        case .done, .drop:
             forgetPending(id, uid: uid)
+        case .askAgain(let asked):
+            _ = replacePending(asked, uid: uid)
+            _ = lock.withLock { inFlight.remove(id) }
         case .wait:
             _ = lock.withLock { inFlight.remove(id) }
         case .publishAgain:
@@ -648,20 +662,35 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             ref = collection(FirestoreLayout.summaries)
                 .document(FirestoreLayout.summaryDocID(memberID: uid, occurrenceID: summaryID))
         }
-        guard let fields = await server.fields(ref) else { return .unknown }
+        let fields: [String: Any]
+        do {
+            guard let found = try await server.fields(ref) else { return .unknown }
+            fields = found
+        } catch {
+            return ServerLookup.isDenied(error) ? .denied : .unknown
+        }
         if case .notOn = write.payload { return (fields["notOn"] as? NSNumber)?.boolValue == true ? .stored : .missing }
         return fields.isEmpty ? .missing : .stored
     }
 
-    /// Sends a refused write again without its optional part, under the same ids.
+    /// Sends a refused write again without its optional part, under the same ids. Not when its entry is
+    /// gone by now (I left the Crew, or withdrew it).
     private func resend(_ write: PendingWrite, uid: String) async {
-        remember(write, uid: uid)
+        var jpeg: Data?
+        if case .photo = write.payload {
+            jpeg = photoCache.data(for: write.id)
+            if jpeg == nil { jpeg = await archive.jpeg(write.id) }
+            guard jpeg != nil else { await giveUp(write, uid: uid); return }
+        }
+        // Nothing to wait for between this check and the write.
+        guard replacePending(write, uid: uid) else {
+            _ = lock.withLock { inFlight.remove(write.id) }
+            return
+        }
         let completion = answer(to: write, uid: uid)
         switch write.payload {
         case .photo(let metadata, let hasPost):
-            var jpeg = photoCache.data(for: write.id)
-            if jpeg == nil { jpeg = await archive.jpeg(write.id) }
-            guard let jpeg else { await giveUp(write, uid: uid); return }
+            guard let jpeg else { return }   // fetched above
             photoCache.store(FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(write.id))
             writePhoto(write.id, uid: uid, jpeg: jpeg, selfie: nil, metadata: metadata, hasPost: hasPost,
                        completion: completion)
@@ -686,6 +715,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// Saved before the write is sent, so closing the app at any moment after can't lose it.
     private func remember(_ write: PendingWrite, uid: String) {
         lock.withLock {
+            guard !hasLeft else { return }
             var pending = store.pending(groupID: groupID, memberID: uid)
             pending.put(write)
             store.savePending(pending, groupID: groupID, memberID: uid)
@@ -693,11 +723,23 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
     }
 
+    /// Saves a newer version of a write that is still remembered. False when it isn't any more: it is
+    /// never brought back.
+    private func replacePending(_ write: PendingWrite, uid: String) -> Bool {
+        lock.withLock {
+            var pending = store.pending(groupID: groupID, memberID: uid)
+            guard !hasLeft, pending.entry(write.id) != nil else { return false }
+            pending.put(write)
+            store.savePending(pending, groupID: groupID, memberID: uid)
+            return true
+        }
+    }
+
     private func forgetPending(_ id: String, uid: String) {
         lock.withLock {
             inFlight.remove(id)
             var pending = store.pending(groupID: groupID, memberID: uid)
-            guard pending.entry(id) != nil else { return }
+            guard !hasLeft, pending.entry(id) != nil else { return }
             pending.remove(id)
             store.savePending(pending, groupID: groupID, memberID: uid)
         }
@@ -706,6 +748,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// Forgets that a summary was sent, so the next publish writes it again.
     private func forgetPublished(_ key: String, uid: String) {
         lock.withLock {
+            guard !hasLeft else { return }
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             ledger.forget(key: key)
             store.saveLedger(ledger, groupID: groupID, memberID: uid)
@@ -729,6 +772,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         case .publishAgain: return "publishAgain"
         case .giveUp: return "giveUp"
         case .wait: return "wait"
+        case .askAgain: return "askAgain"
+        case .drop: return "drop"
         }
     }
 
@@ -825,9 +870,15 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             listeners.add { registration.remove() }
         }
         TrackingLog.write("sync.observe", ["group": groupID, "set": set.rawValue])
-        lock.withLock { pipeline = Pipeline(set: set, assembler: assembler, deliver: deliver, listeners: listeners) }
-        hub.onStop({ listeners.stop() }, attachment: attachment)
-        updateConversations()   // held since before this set was attached
+        // Checked under the same lock that stores it: if this set was replaced while it was being
+        // attached, the newer one's pipeline stays.
+        let isCurrent: Bool = lock.withLock {
+            guard hub.isCurrent(attachment) else { return false }
+            pipeline = Pipeline(set: set, assembler: assembler, deliver: deliver, listeners: listeners)
+            return true
+        }
+        hub.onStop({ listeners.stop() }, attachment: attachment)   // not current: stopped at once
+        if isCurrent { updateConversations() }   // held since before this set was attached
     }
 
     /// `name`, narrowed to `q`'s window when it has one.
@@ -921,16 +972,22 @@ struct ServerLookup: Sendable {
     /// the phone is online again.
     var waitForQueue: @Sendable (Firestore) async throws -> Void = { try await $0.waitForPendingWrites() }
 
-    /// The doc's fields on the server, empty when there is no such doc; nil when that can't be told
-    /// (offline, not allowed, or a newer write to it is still queued).
-    var fields: @Sendable (DocumentReference) async -> [String: Any]? = { ref in
+    /// The doc's fields on the server, empty when there is no such doc; nil when a newer write to it is
+    /// still queued. Throws Firestore's error (offline, or not allowed to look: `isDenied`).
+    var fields: @Sendable (DocumentReference) async throws -> [String: Any]? = { ref in
         do {
             let doc = try await ref.getDocument(source: .server)
             return doc.metadata.hasPendingWrites ? nil : doc.data() ?? [:]
         } catch {
             TrackingLog.write("sync.lookup_failed", ["err": "\(error)"])
-            return nil
+            throw error
         }
+    }
+
+    /// The rules don't let me read that doc (as opposed to being offline).
+    static func isDenied(_ error: Error) -> Bool {
+        let e = error as NSError
+        return e.domain == FirestoreErrorDomain && e.code == FirestoreErrorCode.permissionDenied.rawValue
     }
 }
 

@@ -8,7 +8,8 @@ public enum LocationVerdict {
     /// - Parameters:
     ///   - hasPlace: the class has a place to compare with. Without one it can't be tracked at all.
     ///   - partUnwatched: the class started while it was marked "Not on this week" and the mark was
-    ///     undone later, so only the minutes after the undo were measured (`NotOnThisWeek.undoLeavesGap`).
+    ///     undone later, so only the minutes after the undo were measured (`NotOnThisWeek.undoLeavesGap`);
+    ///     or it was added to the timetable after it had started.
     ///   - checkedInLate: the old backup reminder was tapped (saved records only).
     ///   - leaveUnseen: arrival seen, leave never seen, and the app stopped hearing from the phone.
     ///   - sawArrival: at least one reading inside the place.
