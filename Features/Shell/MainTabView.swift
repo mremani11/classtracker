@@ -58,6 +58,7 @@ struct MainTabView: View {
                             })
             }
         }
+        .newBadgeMoments()
         .onAppear { recaps.check() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { recaps.check() }

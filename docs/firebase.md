@@ -638,13 +638,20 @@ message to show. They work the same with real and with fake data.
 | Call | For |
 | --- | --- |
 | `SignatureStrokes(strokes:)` | From the finger: points divided by the box's width and height |
-| `SocialModel.proposeAgreement(_:strokes:)` | Write, sign, send: proposes the text and stores my drawing on the signature it makes. Pass strokes only when `signature(myID)` is nil, else it is refused ("You already signed") and nothing is proposed |
-| `SocialModel.signAgreement(strokes:)` | Signs; thins the drawing if it's too long. Signing again with a drawing is refused, a signature never changes |
+| `Bet.paper(for:settings:at:)` | The bet to show me: the one my signature is for, or would be for. If a change is agreed for Monday, whoever hasn't signed sees that one. `Bet.textToSign(_:)` is the text a signature put down now is for |
+| `SocialModel.proposeAgreement(_:strokes:seen:)` | Write, sign, send: proposes the text and stores my drawing on the signature it makes. Pass strokes only when `signature(myID)` is nil, else it is refused ("You already signed") and nothing is proposed. **Signing the first bet? Always pass `seen:`**, the text on my screen, also without strokes: if someone else is in the bet by now it is refused (`SocialError.notTheFirstBet`) and nothing is stored. Leave it out for a change |
+| `SocialModel.signAgreement(strokes:seen:)` | Signs; thins the drawing if it's too long. Signing again with a drawing is refused, a signature never changes. **Always pass `seen:`**, the text on my screen: if my signature would be for another bet by now it is refused (`SocialError.betChanged`) and nothing is stored |
 | `AgreementSignature.strokes` | Drawing it; nil = signed without one |
 | `Badges.earned(by:sessions:terms:calendar:at:crew:)` | The shelf (`HomeStats.badges` has mine). Pass `crew:` for Full house and Getting better |
 | `WornBadges.maxWorn`, `.validate(_:earned:)`, `SocialModel.setWornBadges(_:)` | Wearing up to 3, in every Crew |
 | `SocialModel.setPostBadge(_:at:on:in:)` | A badge on my own photo, in every Crew that has it, also last week's photo; `at:` a `BadgePosition(x:y:)` (0–1 of the photo, the badge's centre; nil = the default corner). A nil badge removes both |
 
 Below the app layer, `SyncService` has the same calls for one Crew: `publishPhoto(_:selfie:metadata:)`,
-`selfieData(_:)`, `proposeAgreement(_:strokes:)`, `signAgreement(strokes:)`, `setWornBadges(_:)`,
-`setPostBadge(_:at:on:)` and `unpublish(_:)`; `FakeSync` implements them all.
+`selfieData(_:)`, `proposeAgreement(_:strokes:seen:)`, `signAgreement(strokes:seen:)`, `setWornBadges(_:)`,
+`setPostBadge(_:at:on:)` and `unpublish(_:)`; `FakeSync` implements them all. `seen` is checked in the
+reducer against what this phone has at that moment, and nothing about it is written to Firestore. The
+calls without `seen` still exist and check nothing.
+
+What `seen` can't catch: two phones that are both offline, or haven't heard of each other's last change
+yet. Each signs what it shows, both writes are accepted, and on Monday the bet that was agreed last
+applies to both signatures.

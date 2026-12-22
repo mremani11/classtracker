@@ -16,8 +16,11 @@ struct Paper<Content: View>: View {
             .padding(.vertical, 30)
             .padding(.horizontal, 26)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.Bet.paper, in: RoundedRectangle(cornerRadius: 3))
-            .shadow(color: .black.opacity(0.35), radius: 15, x: 0, y: 16)
+            .background {
+                // The shadow belongs to the sheet only: on the whole view, the writing would cast one too.
+                RoundedRectangle(cornerRadius: 3).fill(Theme.Bet.paper)
+                    .shadow(color: .black.opacity(0.35), radius: 15, x: 0, y: 16)
+            }
             .rotationEffect(.degrees(tilt))
             .environment(\.colorScheme, .light)
     }
@@ -32,5 +35,14 @@ struct Handwriting: View {
         Text(text)
             .font(.handwriting(size: size))
             .foregroundStyle(Theme.Bet.pen)
+            .unclippedHandwriting()
+    }
+}
+
+extension View {
+    /// Reenie Beanie's tall letters lean out of their box and get cut off at the start of a line: draws
+    /// the text with some room around it. The layout doesn't change.
+    func unclippedHandwriting(_ room: CGFloat = 10) -> some View {
+        padding(room).drawingGroup().padding(-room)
     }
 }
