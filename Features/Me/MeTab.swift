@@ -310,7 +310,11 @@ struct MyAvatar: View {
     var size: CGFloat
 
     var body: some View {
-        MemberAvatar(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, name: "", size: size)
+        if let image = ProfilePictureCache.shared.image(for: "\u{0}me", data: ProfilePictureStore.shared.data) {
+            Avatar(image: image, size: size)
+        } else {
+            MemberAvatar(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, name: "", size: size)
+        }
     }
 }
 

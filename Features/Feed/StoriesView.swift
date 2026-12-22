@@ -40,7 +40,7 @@ struct StoriesView: View {
             if let photo = run.current, let person = run.person {
                 playing(photo, person: person)
             } else {
-                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, close: { dismiss() }, watch: watch, playRecap: { recap = $0 })
+                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, close: { dismiss() }, watch: watch, playRecap: { recap = ShownRecap(recap: $0) })
             }
         }
         .foregroundStyle(.white)
