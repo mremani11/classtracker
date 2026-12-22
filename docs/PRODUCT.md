@@ -8,7 +8,7 @@ _Last updated 21 Dec 2026. The name is "Tendance" ("attendance" without the "at"
 
 ## Who it's for
 
-College students and their close friends: groups of about 3 to 12 people who already have a group chat. Later, bigger "Community" circles (for example a whole engineering program) may come, but **Crews come first**.
+College students and their close friends: groups of about 3 to 12 people who already have a group chat (up to 30 per Crew, proposed). Later, bigger "Community" circles (for example a whole engineering program) may come, but **Crews come first**.
 
 ## What makes it different
 
@@ -164,7 +164,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Outside the app.** Lock Screen card when a class starts, a widget with the latest photo, and widgets for who made it today and your rank.
 
-**Welcome, invite and join.** Not designed yet. Order: one values screen → create or join a Crew → timetable. Being invited should feel like an honour.
+**Welcome, invite and join.** "Jo saved you a seat." The logo is an empty seat, and your picture completes it. Order: welcome → take a seat or start a Crew → your picture and name → timetable. One link invites everyone; nobody types a friend's name.
 
 ## Reference apps to look at
 
