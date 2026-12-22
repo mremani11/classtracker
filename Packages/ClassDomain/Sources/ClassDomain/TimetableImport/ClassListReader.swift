@@ -272,6 +272,7 @@ struct ClassList {
         var pendingTitles: [String] = []
         var pendingWeeks: ImportNote?
         var pendingCancelled = false
+        var pendingRoom: String?
         /// Days that wait for their time.
         var waiting: (found: DayText.Found, row: Row)?
         var unplaced: [CourseText.Code] = []
@@ -351,15 +352,16 @@ struct ClassList {
                 c.hasCode = name.isCode
                 c.choices = choices
             }
-            if !sureName { c.notes.append(.checkName) }
+            if !sureName || CourseText.codes(in: c.name).contains(where: { CourseText.roles.doubtful.contains($0.prefix) }) { c.notes.append(.checkName) }
             if row.hardToRead { c.notes.append(.hardToRead) }
             if row.isCancelled || pendingCancelled { c.notes.append(.cancelled) }
             if row.spans.count < 2, CourseText.hasDates(row.text) || CourseText.isOnADate(row.bare) { c.notes.append(.ownDates) }
             if CourseText.isDoubtful(c.name) { c.notes.append(.maybeNotAClass) }
             c.weeks = CourseText.weekNote(row.bare) ?? pendingWeeks ?? weekSection
+            c.room = row.room ?? row.codes.dropFirst().first.map(\.name) ?? pendingRoom
             pendingWeeks = nil
             pendingCancelled = false
-            c.room = row.room ?? row.codes.dropFirst().first.map(\.name)
+            pendingRoom = nil
             if row.room == nil, let other = row.codes.first, name?.isCode == true, other.name != name?.text { c.room = other.name }
             if let room = c.room, c.name.hasPrefix(room) || c.choices.contains(room) { c.room = nil }
             if let above = roomAbove, c.room == nil {
@@ -367,6 +369,7 @@ struct ClassList {
                 if !judge.isRoom(above.prefix) || !judge.isKnownRoom(above.prefix) { c.notes.append(.tookAsRoom(above.name)) }
             }
             BlockReader.apply(span?.resolved(style: style), span, to: &c)
+            if let room = CourseText.roles.doubt(c.room) { c.notes.append(.tookAsRoom(room)) }
             var d = found.days
             // Under "Monday", the "F" in "BIO 201 F 9:00" is a section.
             if d.isEmpty || (found.isOneLetter && section?.sure == true), let section {
@@ -441,6 +444,8 @@ struct ClassList {
                 } else if let room = row.room {
                     if pendingCodes.isEmpty, pendingTitles.isEmpty, let i = classes.indices.last {
                         classes[i].room = classes[i].room ?? room
+                    } else {
+                        pendingRoom = room
                     }
                 } else if !usesCodes, let title = row.titles.first, waiting == nil {
                     pendingTitles.append(title)

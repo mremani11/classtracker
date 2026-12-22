@@ -13,10 +13,16 @@ import Foundation
 /// (cancelled, an exam) is left out with the reason (`TimetableImportResult.leftOut`).
 public enum ScreenshotTimetable {
     public static func read(_ lines: [RecognizedLine]) -> TimetableImportResult {
-        let pieces = withoutStatusBarClock(lines.compactMap(TextPiece.init))
+        let pieces = WeekGrid.withoutDayStrips(withoutStatusBarClock(lines.compactMap(TextPiece.init)))
         guard !pieces.isEmpty else { return TimetableImportResult() }
         let style = ClockStyle.of(pieces.map(\.text))
-        if let grid = WeekGrid(pieces, style: style)?.read(), !grid.classes.isEmpty { return grid }
+        let isGrid = WeekGrid(pieces, style: style) != nil || TurnedGrid(pieces, style: style) != nil
+        let roles = CodeRoles(pieces, isGrid: isGrid)
+        return CourseText.$roles.withValue(roles) { read(roles.cuttingOutRooms(pieces), style: style) }
+    }
+
+    private static func read(_ pieces: [TextPiece], style: ClockStyle) -> TimetableImportResult {
+        if let grid = WeekGrid(pieces, style: style)?.read(), grid.classes.contains(where: { !$0.name.isEmpty || !$0.nameChoices.isEmpty }) { return grid }
         if let day = WeekGrid(dayView: pieces, style: style)?.read(), !day.classes.isEmpty { return day }
         if let turned = TurnedGrid(pieces, style: style)?.read(), !turned.classes.isEmpty { return turned }
         if let columns = ColumnsWithoutDays(pieces, style: style)?.read(), !columns.classes.isEmpty { return columns }
@@ -277,6 +283,7 @@ enum BlockReader {
         switch judge.pick(codes) {
         case .one(let code, let room, let sure):
             finish(code, room: room?.name)
+            if CourseText.roles.doubtful.contains(code.prefix) { c.notes.append(.checkName) }
             if let room, !sure { c.notes.append(.tookAsRoom(room.name)) }
         case .several(let codes), .ask(let codes):
             c.hasCode = true
@@ -284,6 +291,7 @@ enum BlockReader {
             c.room = place
         case .none:
             title(block, lines, columnWidth, into: &c)
+            if let room = CourseText.roles.doubt(c.room) { c.notes.append(.tookAsRoom(room)) }
         }
         if activity == nil, lines.contains(where: CourseText.isDoubtful) { c.notes.append(.maybeNotAClass) }
         return c
@@ -594,6 +602,8 @@ struct WeekGrid {
                 found = Self.header(rows[i], atLeast: 2).map { [$0] } ?? []
             }
         }
+        let named = found.filter { header in rows.contains { Self.isName($0, of: header, codesOnly: found.count == 1) } }
+        if found.count == 1 || named.count == found.count { found.removeAll { h in named.contains { $0.top == h.top } } }
         func count(_ h: Header) -> Int { Set(h.boxes.map(\.day)).count }
         guard let most = found.map(count).max() else { return nil }
         // Two grids under each other ("Week A", "Week B") have the same header twice, maybe with a heading
@@ -601,6 +611,48 @@ struct WeekGrid {
         headers = found.filter { count($0) >= max(min(3, most), most - 2) }
         self.pieces = pieces
         self.style = style
+    }
+
+    /// The days on top of a day's list, to choose one: what is under them doesn't belong to the first one.
+    /// The text runs on under the other days, which it can't in a grid.
+    static func withoutDayStrips(_ pieces: [TextPiece]) -> [TextPiece] {
+        let rows = pieces.inRows()
+        var out = pieces
+        for row in rows {
+            // The days of one class, on its card, are read as such.
+            guard let header = header(row, atLeast: 3), let first = header.days.slots.first, let last = header.days.slots.last,
+                  !rows.contains(where: { isName($0, of: header, codesOnly: true) }) else { continue }
+            let step = header.days.step
+            let below = pieces.filter { p in
+                p.box.midY > header.bottom && p.box.midX > first.leading - step / 2 && p.box.minX < last.middle + step / 2
+                    && (p.text.contains(where: \.isLetter) || p.text.contains(":"))
+            }
+            let running = below.filter { p in
+                p.box.width > step * 1.3 && CourseText.codes(in: p.text).count < 2 && ClockText.spans(in: p.text, joinNeighbours: false).count < 2
+                    && !zip(p.words, p.words.dropFirst()).contains { $1.box.minX - $0.box.maxX > p.box.height * 0.8 }
+            }
+            let hasHours = pieces.contains { p in
+                p.box.midY > header.bottom && p.box.maxX <= first.leading && !ClockText.spans(in: p.text, joinNeighbours: false).isEmpty
+            }
+            // "Wednesday, January 13" under the days: that's the one that was chosen.
+            let isOneDay = rows.contains { r in r.count == 1 && r[0].box.midY > header.bottom && DayText.heading(r[0].text) != nil }
+            let rest = out.filter { p in !row.contains { $0.box == p.box } }
+            let runsOn = (running.count > 1 && running.count * 10 >= below.count * 3) || (!running.isEmpty && running.count * 2 >= below.count)
+            if isOneDay || (!hasHours && (runsOn
+                                          || WeekGrid(dayView: rest, style: .unknown) != nil)) {
+                out = rest
+            }
+        }
+        return out
+    }
+
+    /// "BIO 201" right above the days: those are the days of one class, on a card, not the top of a grid.
+    private static func isName(_ row: [TextPiece], of header: Header, codesOnly: Bool) -> Bool {
+        let box = row.bounds
+        return box.maxY <= header.top + box.height * 0.3 && header.top - box.maxY < box.height * 1.5
+            && row.contains { p in
+                !CourseText.codes(in: p.text).isEmpty || (!codesOnly && !CourseText.isNoise(p.text) && CourseText.weekNote(p.text) == nil)
+            }
     }
 
     /// One day of a calendar app: the hours down the side, one after the other, and the classes beside them.
@@ -682,6 +734,10 @@ struct WeekGrid {
                 raw[i].add(.everyOtherWeek)
             }
         }
+        // Everything on one of many days: maybe the view of the day that was chosen.
+        if raw.count > 1, headers[0].days.slots.count > 2, Set(raw.map(\.weekdays)).count == 1 {
+            for i in raw.indices { raw[i].add(.checkDays) }
+        }
         return ScreenshotTimetable.result(raw, unplaced: weeks.flatMap(\.unplaced))
     }
 
@@ -727,6 +783,8 @@ struct WeekGrid {
         func outside(_ block: [TextPiece], distance: Double, room: Int, week: Int, all: Bool) {
             let text = block.map(\.text).joined(separator: "\n")
             let hasTime = !ClockText.spans(in: text, joinNeighbours: true).isEmpty
+            // The hours again, on the other side.
+            if CourseText.codes(in: text).isEmpty && Self.titles(text).isEmpty { return }
             if axis.isWhereADayIsMissing(distance, room: hasTime ? max(room, 1) : room) {
                 weeks[week].classes += classes(in: [block], hours, judge, width, unplaced: &weeks[week].unplaced).map { $0.imported(days: []) }
             } else {
@@ -854,7 +912,12 @@ struct WeekGrid {
                 if toMiddle < width * 0.1, toMiddle < toLeft - width * 0.03 { centre += 1 }
             }
         }
-        return left > centre
+        if left != centre { return left > centre }
+        // No text fits exactly: the closest wins.
+        func distance(_ to: (DayAxis.Slot, TextPiece) -> Double) -> Double {
+            below.filter { $0.box.midX > (slots.first?.leading ?? 0) }.reduce(0) { sum, p in sum + (slots.map { abs(to($0, p)) }.min() ?? 0) }
+        }
+        return distance { $1.box.minX - $0.leading } < distance { $1.box.midX - $0.middle }
     }
 }
 

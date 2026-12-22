@@ -42,7 +42,16 @@ enum CourseText {
 
     static func isSubject(_ prefix: String) -> Bool { subjects.contains(prefix) }
 
+    /// What the codes on the picture that's being read are.
+    @TaskLocal static var roles = CodeRoles()
+
+    /// Codes that could name a class.
     static func codes(in text: String) -> [Code] {
+        let rooms = roles.rooms
+        return rooms.isEmpty ? allCodes(in: text) : allCodes(in: text).filter { !rooms.contains($0.prefix) }
+    }
+
+    static func allCodes(in text: String) -> [Code] {
         pattern.matches(in: text).compactMap { m in
             guard let rawPrefix = m.groups[1], let rawNumber = m.groups[3] else { return nil }
             let prefix = rawPrefix.replacingOccurrences(of: "0", with: "O")
@@ -99,7 +108,7 @@ enum CourseText {
     // MARK: Not a class
 
     private static let cancelled = Pattern(
-        #"\bcancel(?:l?ed|lation)\b|\bno (?:class|lecture|lab|lesson|seminar|tutorial|section)(?:es|s)?\b(?! ?room)|\bpostponed\b|\bcalled off\b|\bnot meeting\b|\b(?:dropped|withdrawn)\b"#)
+        #"\bcancel(?:l?ed|lation)\b|\bno (?:class|lecture|lesson)(?:es|s)?\b(?! ?room)|\bpostponed\b|\bcalled off\b|\bnot meeting\b|\b(?:dropped|withdrawn)\b"#)
 
     static func isCancelled(_ text: String) -> Bool { cancelled.matches(text) }
     static func blankingCancelled(_ text: String) -> String { text.blanking(cancelled.matches(in: text).map(\.range)) }
@@ -151,6 +160,7 @@ enum CourseText {
     /// The text, when it reads as a place.
     static func room(in text: String) -> String? {
         let t = text.tidied
+        if !roles.rooms.isEmpty, allCodes(in: t).contains(where: { roles.rooms.contains($0.prefix) }) { return t }
         return roomPattern.matches(t) && !roomHeadings.contains(t.lowercased()) ? t : nil
     }
 
@@ -171,8 +181,12 @@ enum CourseText {
     static func isNoise(_ text: String) -> Bool {
         let t = text.tidied
         if shortSubject.matches(t) { return false }
+        if person.matches(t) { return true }
         return t.filter(\.isLetter).count < 3 || noise.matches(t)
     }
+
+    /// "J. Smith", "Smith, J."
+    private static let person = Pattern(#"^(?:[A-Z]\. ?)+[A-Z][A-Za-z'’-]+$|^[A-Z][A-Za-z'’-]+, ?(?:[A-Z]\.? ?)+$"#, caseInsensitive: false)
 
     /// "PE", "IT".
     private static let shortSubject = Pattern("^(?!AM|PM|MO|TU|WE|TH|FR|SA|SU|OK|NO|ID|CR)[A-Z]{2}$", caseInsensitive: false)

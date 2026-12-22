@@ -259,6 +259,25 @@ final class ScreenshotFixTests: XCTestCase {
         XCTAssertEqual(list.classes.map(\.nameChoices), [["KRB 101", "ZOL 201"]])
     }
 
+    func testCodedRoomsBesideTitles() {
+        // "SCI 101" looks like a course, but it's where Biology is. Never two subjects under one room's name.
+        let agenda = list(["Monday", "9:00 - 9:50 Biology SCI 101", "10:00 - 10:50 World History KRB 220", "Tuesday", "9:00 - 9:50 Maths SCI 101"])
+        XCTAssertEqual(summary(agenda), ["Biology Mon 9:00-9:50", "World History Mon 10:00-10:50", "Maths Tue 9:00-9:50"])
+        XCTAssertEqual(agenda.classes.map(\.room), ["SCI 101", "KRB 220", "SCI 101"])
+        let cards = read(cell(["Biology", "SCI 101", "MWF 9:00 - 9:50"], 20, 100) + cell(["World History", "TTh 9:00 - 9:50", "SCI 220"], 20, 220))
+        XCTAssertEqual(summary(cards), ["Biology Mon Wed Fri 9:00-9:50", "World History Tue Thu 9:00-9:50"])
+        XCTAssertEqual(cards.classes.map(\.room), ["SCI 101", "SCI 220"])
+        let grid = read(header(["Mon", "Tue", "Wed"]) + cell(["Biology", "SCI 101", "9:00 - 9:50"], 100, 200) + cell(["SCI 101", "Maths", "9:00 - 9:50"], 300, 200))
+        XCTAssertEqual(summary(grid), ["Biology Mon 9:00-9:50", "Maths Tue 9:00-9:50"])
+        // A code that comes first is the class, and its title follows. Only a look when we don't know the prefix.
+        let zoology = read(header(["Mon", "Tue", "Wed"]) + cell(["ZOL 201", "Invertebrates", "9:00 - 9:50"], 100, 200))
+        XCTAssertEqual(summary(zoology), ["ZOL 201 Mon 9:00-9:50"])
+        XCTAssertTrue(zoology.classes[0].notes.contains(.checkName))
+        let title = read(header(["Mon", "Tue", "Wed"]) + cell(["Introduction to Biology", "BIO 201", "9:00 - 9:50"], 100, 200))
+        XCTAssertEqual(summary(title), ["BIO 201 Mon 9:00-9:50"])
+        XCTAssertEqual(title.classes[0].notes, [])
+    }
+
     func testARoomHasDifferentClassesInIt() {
         // KRB is with two different subjects: it's the building.
         let r = read(header(["Mon", "Tue", "Wed"]) + cell(["KRB 101", "ZOL 201", "9:00 - 9:50"], 100, 200) + cell(["KRB 120", "QUA 110", "9:00 - 9:50"], 300, 200))
@@ -283,6 +302,40 @@ final class ScreenshotFixTests: XCTestCase {
         XCTAssertEqual(found(read(agenda("Tuesday")), "ART 110").map(\.weekdays), [[2]], "a long lunch")
         // The first one missed.
         XCTAssertEqual(list(["9:00 - 9:50 Biology", "Tuesday", "9:00 - 9:50 Art history"]).classes.map(\.weekdays), [[3], []])
+    }
+
+    func testTheDaysAboveOneDayAreNotAGrid() {
+        // Calendar apps show the week as a strip to choose a day from. What is under "Mon" isn't on Monday.
+        let strip = header(week, from: 20, step: 80, y: 60)
+        let agenda = read(strip + [line("9:00 - 9:50 BIO 201", 20, 140), line("11:00 - 11:50 CHEM 110", 20, 180)])
+        XCTAssertEqual(summary(agenda), ["BIO 201 ? 9:00-9:50", "CHEM 110 ? 11:00-11:50"])
+        let cards = read(strip + cell(["BIO 201", "SCI 101", "9:00 - 9:50"], 20, 140) + cell(["CHEM 110", "SCI 120", "11:00 - 11:50"], 20, 260))
+        XCTAssertEqual(summary(cards), ["BIO 201 ? 9:00-9:50", "CHEM 110 ? 11:00-11:50"])
+        let named = read(strip + [line("Wednesday, January 13", 20, 100), line("9:00 - 9:50 BIO 201", 20, 140)])
+        XCTAssertEqual(summary(named), ["BIO 201 Wed 9:00-9:50"])
+        // The iPhone's own day view.
+        let letters = header(["S", "M", "T", "W", "T", "F", "S"], from: 30, step: 55, y: 60)
+        let hours = ["9 AM", "10 AM", "11 AM", "12 PM", "1 PM"].enumerated().map { line($1, 10, 200 + Double($0) * 60) }
+        let events = cell(["BIO 201"], 75, 205) + cell(["CHEM 110"], 75, 330)
+        XCTAssertEqual(summary(read(letters + hours + events)), ["BIO 201 ? 9:00-?", "CHEM 110 ? 11:00-?"])
+        XCTAssertEqual(summary(read(letters + [line("Wednesday - Jan 13, 2027", 80, 130)] + hours + events)), ["BIO 201 Wed 9:00-?", "CHEM 110 Wed 11:00-?"])
+    }
+
+    func testAllOnOneDayIsWorthALook() {
+        let r = read(header(week) + cell(["BIO 201", "9:00 - 9:50"], 100, 200) + cell(["CHEM 110", "10:00 - 10:50"], 100, 300))
+        XCTAssertTrue(r.classes.allSatisfy { $0.notes.contains(.checkDays) })
+    }
+
+    func testDaysOnACard() {
+        let r = read(cell(["BIO 201"], 20, 100) + header(["Mon", "Wed", "Fri"], from: 20, step: 80, y: 130) + cell(["9:00 - 9:50"], 20, 160)
+            + cell(["CHEM 110"], 20, 260) + header(["Tue", "Thu"], from: 20, step: 80, y: 290) + cell(["11:00 - 11:50"], 20, 320))
+        XCTAssertEqual(summary(r), ["BIO 201 Mon Wed Fri 9:00-9:50", "CHEM 110 Tue Thu 11:00-11:50"])
+    }
+
+    func testHoursOnBothSides() {
+        func hours(_ x: Double) -> [RecognizedLine] { ["9:00", "10:00", "11:00"].enumerated().map { line($1, x, 200 + Double($0) * 100) } }
+        let r = read(header(week, from: 200) + hours(20) + hours(1200) + cell(["BIO 201"], 200, 200) + cell(["HIST 140"], 1000, 300))
+        XCTAssertEqual(summary(r), ["BIO 201 Mon 9:00-?", "HIST 140 Fri 10:00-?"])
     }
 
     func testCardsBesideEachOther() {

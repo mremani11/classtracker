@@ -134,5 +134,5 @@ struct EventTitle {
 
     /// Notes about a change, not part of the name.
     private static let changes = Pattern(
-        #"\b(?:moved|rescheduled|new (?:room|time|location)|room change|time change|updated|online(?: today)?|tentative|accepted|fwd?|re|invitation|invite)\b:?"#)
+        #"\b(?:moved|rescheduled|new (?:room|time|location)|room change|time change|online(?: today)?)\b:?|\b(?:updated|tentative|accepted|fwd?|re|invitation|invite)\s*:"#)
 }
