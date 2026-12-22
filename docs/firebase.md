@@ -189,9 +189,11 @@ first circle, `CrewPhotoSharing`).
 **Listener sets.** `SyncProvider` caches one `FirebaseSync` per Crew. The Crew on screen gets the full
 listener set; every other Crew a light one (`CrewListenerPlan`, table under "Reads" below). Home
 (`AppDataModel`) and `SocialModel` both observe the selected Crew's instance, so its listeners
-(`SnapshotHub`) are attached once and feed both. Switching Crews detaches the old full set and
-attaches a light one there, and the other way round for the new Crew (`useListenerSet`); observers
-stay subscribed. Joining, creating or leaving a Crew calls `AppDataModel.reload()`, which re-points
+(`SnapshotHub`) are attached once and feed both. Switching Crews attaches the new Crew's full set
+(`useListenerSet`); the Crew it replaces keeps its full set for the rest of the run (at most the 2
+most recently shown, `SyncProvider.keptFullSets`), so switching back and forth reads only changes.
+Older ones drop back to light. Observers stay subscribed. In fake data mode every Crew's listeners
+are removed. Joining, creating or leaving a Crew calls `AppDataModel.reload()`, which re-points
 `SocialModel` too, so Home and the Feed switch without a relaunch.
 
 Creating or joining a Crew switches "Use fake data" off. CI: the archive job decodes the
@@ -413,8 +415,10 @@ older start, which only means a few extra docs. If a social listener fails (rule
 counts as empty so sessions still sync.
 
 **Read estimate per app open.** Firestore bills one read per doc a listener returns when it is
-attached, then one per changed doc. A listener re-attached within 30 minutes (the app was only in
-the background) reads only changes; after that, or on a cold start, it reads its whole result again.
+attached, then one per changed doc. While the app runs (and after a short trip to the background:
+the same query resumed within 30 minutes) only changes are read. A cold start, or coming back after
+more than 30 minutes away, is billed like a brand-new query: every doc in each listener's result
+again, even though the docs are in the phone's cache. That is the "cold open" below.
 Assumptions: a Crew of 5, 12 classes a week each, week 8 of a term, ~6 photos a week each, a typical
 amount of reactions and comments.
 
@@ -432,10 +436,16 @@ amount of reactions and comments.
 | 1 | ~700 | ~700 |
 | 10 (the most) | ~700 + 9 × 105 ≈ 1 650 | ~7 000 |
 
-Switching to another Crew attaches its full set (up to ~700 reads, fewer if it was on screen in the
-last 30 minutes). Against Spark's 50 000 reads a day for the whole project, 10 friends each opening
-the app cold 3 times a day in 1 Crew use ~21 000; in 10 Crews each, ~50 000, the limit, so a very
-large web of Crews would pause sync for the rest of a day (the app keeps working offline). Writes:
+Switching Crews: the first switch to a Crew in a run costs its full set, about 700 reads (its light
+set's docs are billed again: the full set's queries are different ones). Switching back to one of
+the last 2 shown costs only changes, because their full sets stay attached.
+
+**The limit, plainly.** Spark allows 50 000 reads a day for the whole project, shared by everyone.
+That is about 70 cold opens a day with 1 Crew each, or about 30 with 10 Crews each (plus ~700 per
+first switch). 10 friends opening cold 3 times a day use ~21 000 with 1 Crew each, and ~50 000,
+the whole allowance, with 10 Crews each. Past it, sync pauses until midnight Pacific time; the app
+keeps working offline and catches up the next day. The friends test (a handful of people, one or two
+Crews each) is far below it; a large web of Crews would need the paid plan or a leaner design. Writes:
 attendance goes to every Crew, so ~3 summary writes a day per person per Crew, 10 Crews ≈ 30 a day
 per person, far below 20 000.
 

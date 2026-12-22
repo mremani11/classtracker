@@ -40,6 +40,15 @@ final class SyncProvider {
     private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
     @ObservationIgnored private var syncs: [String: FirebaseSync] = [:]
     @ObservationIgnored private var lightTasks: [String: Task<Void, Never>] = [:]
+    /// Crews shown earlier in this run, most recent last: they keep their full listener set
+    /// (only changes are read), so switching back costs nothing. At most `keptFullSets`.
+    @ObservationIgnored private var recentlyShown: [String] = []
+    /// Picture pushes tried in this run, as "group|picture hash": a refused write (rules not pasted
+    /// yet) is retried on the next launch, never in a loop.
+    @ObservationIgnored private var pictureAttempts: Set<String> = []
+
+    /// Crews besides the one on screen that keep a full listener set (`recentlyShown`).
+    static let keptFullSets = 2
 
     init(isFirebaseConfigured: Bool = FirebaseBootstrap.isConfigured, store: CircleStore = CircleStore(),
          makeSync: @escaping (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync = {
@@ -95,8 +104,13 @@ final class SyncProvider {
             sync = makeSync(groupID, displayName, store)
             syncs[groupID] = sync
         }
-        sync.useListenerSet(groupID == crews.selectedID ? .full : .light)
+        sync.useListenerSet(listenerSet(for: groupID))
         return sync
+    }
+
+    /// Full for the Crew on screen and the ones shown recently in this run, light otherwise.
+    private func listenerSet(for groupID: String) -> ListenerSet {
+        groupID == crews.selectedID || recentlyShown.contains(groupID) ? .full : .light
     }
 
     /// Every Crew's sync, the one on screen first. Attendance is published to all of them.
@@ -112,6 +126,11 @@ final class SyncProvider {
         var list = crews
         list.select(groupID)
         guard list != crews else { return }
+        if let previous = crews.selectedID {
+            recentlyShown.removeAll { $0 == previous || $0 == groupID }
+            recentlyShown.append(previous)
+            if recentlyShown.count > Self.keptFullSets { recentlyShown.removeFirst(recentlyShown.count - Self.keptFullSets) }
+        }
         crews = list
         store.crews = list
         applyListenerPlan()
@@ -125,15 +144,23 @@ final class SyncProvider {
         AppDataModel.shared.reload()
     }
 
-    /// Keeps a light listener set on every Crew not on screen (live only; none in fake data mode)
-    /// and its latest snapshot in `otherCrewSnapshots`. Cheap to call often (AppDataModel.reload).
+    /// Keeps a listener set on every Crew not on screen (light, or full if shown recently; live only)
+    /// and its latest snapshot in `otherCrewSnapshots`. In fake data mode every Crew's listeners
+    /// are released. Cheap to call often (AppDataModel.reload).
     func observeOtherCrews() {
-        let others: Set<String> = (isFirebaseConfigured && !DataFlags.useFakeData)
-            ? Set(crews.groupIDs.filter { $0 != crews.selectedID }) : []
+        let live = isFirebaseConfigured && !DataFlags.useFakeData
+        let others: Set<String> = live ? Set(crews.groupIDs.filter { $0 != crews.selectedID }) : []
         for (id, task) in lightTasks where !others.contains(id) {
             task.cancel()
             lightTasks[id] = nil
             otherCrewSnapshots[id] = nil
+        }
+        if !live {
+            // Nobody watches them now: remove their listeners and forget the instances.
+            for sync in syncs.values { sync.stopListening() }
+            syncs = [:]
+            recentlyShown = []
+            return
         }
         for id in others.sorted() where lightTasks[id] == nil {
             guard let sync = sync(for: id) else { continue }
@@ -141,15 +168,17 @@ final class SyncProvider {
                 for await snap in await sync.observeGroup() {
                     guard let self, !Task.isCancelled else { return }
                     self.otherCrewSnapshots[id] = snap
+                    self.resendPictureIfNeeded(groupID: id, snapshot: snap)
                 }
             }
         }
     }
 
-    /// Full set for the Crew on screen, light for the others (`CrewListenerPlan`).
+    /// Full set for the Crew on screen (and the recently shown ones), light for the others
+    /// (`CrewListenerPlan`).
     private func applyListenerPlan() {
-        let plan = CrewListenerPlan.sets(crewIDs: crews.groupIDs, selectedID: crews.selectedID)
-        for (id, sync) in syncs { sync.useListenerSet(plan[id] ?? .light) }
+        recentlyShown.removeAll { crews.crew($0) == nil || $0 == crews.selectedID }
+        for (id, sync) in syncs { sync.useListenerSet(listenerSet(for: id)) }
         observeOtherCrews()
     }
 
@@ -170,12 +199,15 @@ final class SyncProvider {
         try joined(m)
     }
 
-    /// Joining a Crew I'm already in just shows it (even with the most Crews).
+    /// Joining a Crew I'm already in just shows it, with no network call (the server would refuse
+    /// a second member doc).
     func join(code: String) async throws {
         let normalized = InviteCode.normalize(code)
-        if crews.isFull, !crews.crews.contains(where: { $0.inviteCode == normalized }) {
-            throw CrewError.limitReached(CrewList.maxCrews)
+        if let normalized, let existing = crews.crews.first(where: { $0.inviteCode == normalized }) {
+            select(existing.groupID)
+            return
         }
+        if crews.isFull { throw CrewError.limitReached(CrewList.maxCrews) }
         let m = try await CircleService.join(code: code, displayName: displayName)
         try joined(m)
     }
@@ -190,6 +222,7 @@ final class SyncProvider {
         list.remove(id)
         crews = list
         store.crews = list
+        syncs[id]?.stopListening()
         syncs[id] = nil
         lightTasks[id]?.cancel()
         lightTasks[id] = nil
@@ -206,13 +239,34 @@ final class SyncProvider {
 
     /// Sends my profile picture (nil: removes it) to every Crew I'm in.
     func pushProfilePicture(_ jpeg: Data?) {
-        for sync in allSyncs {
-            Task {
-                do {
-                    try await sync.setProfilePicture(jpeg)
-                } catch {
-                    TrackingLog.write("sync.picture_failed", ["group": sync.groupID, "err": "\(error)"])
-                }
+        for sync in allSyncs { push(jpeg, to: sync) }
+    }
+
+    /// Called with each snapshot of a Crew: if my picture there isn't the one on this phone (e.g.
+    /// the first write was refused because the rules weren't pasted yet), sends it again. Once per
+    /// Crew and picture per run, so a write the server keeps refusing doesn't loop. Only sends a
+    /// picture, never removes one: a phone without the file (reinstall) leaves the Crew's alone.
+    func resendPictureIfNeeded(groupID: String, snapshot: GroupSnapshot) {
+        guard isFirebaseConfigured, !DataFlags.useFakeData,
+              let mine = ProfilePictureStore.shared.data,
+              let uid = FirebaseIdentity.currentUID,
+              let member = snapshot.member(uid),
+              member.profilePicture != mine,
+              let sync = sync(for: groupID) else { return }
+        let key = "\(groupID)|\(mine.hashValue)"
+        guard !pictureAttempts.contains(key) else { return }
+        pictureAttempts.insert(key)
+        TrackingLog.write("sync.picture_resend", ["group": groupID])
+        push(mine, to: sync)
+    }
+
+    private func push(_ jpeg: Data?, to sync: FirebaseSync) {
+        if let jpeg { pictureAttempts.insert("\(sync.groupID)|\(jpeg.hashValue)") }
+        Task {
+            do {
+                try await sync.setProfilePicture(jpeg)
+            } catch {
+                TrackingLog.write("sync.picture_failed", ["group": sync.groupID, "err": "\(error)"])
             }
         }
     }
@@ -227,7 +281,7 @@ final class SyncProvider {
         DataFlags.useFakeData = false
         applyListenerPlan()
         if let picture = ProfilePictureStore.shared.data, let sync = sync(for: m.groupID) {
-            Task { try? await sync.setProfilePicture(picture) }
+            push(picture, to: sync)
         }
         AppDataModel.shared.reload()
     }

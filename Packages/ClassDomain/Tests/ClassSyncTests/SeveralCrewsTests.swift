@@ -72,7 +72,9 @@ final class SeveralCrewsTests: XCTestCase {
         XCTAssertEqual(a.map(\.photoID), ["local-1", nil])
         XCTAssertEqual(b.map(\.photoID), [nil, nil])
         XCTAssertEqual(b.map(\.classPhotoTaken), [true, false])
-        // A photo id this phone knows nothing about (a resolution, an old record) stays where it was.
+        // A photo id the map doesn't cover counts as not posted to this Crew: the fact only, never a
+        // link to a photo the Crew may not have. (The app always covers every id: its
+        // `CrewPhotoSharing` maps ids missing from the archive to the Crew of the time.)
         let unknown = CrewFanout.summaries(mine, forCrew: "crew-b", photoCrews: [:])
         XCTAssertEqual(unknown.first?.photoID, nil)
         XCTAssertEqual(unknown.first?.classPhotoTaken, true)

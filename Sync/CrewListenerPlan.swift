@@ -10,7 +10,8 @@ import ClassDomain
 ///   photo posts, enough for this week's rank, the gap and unseen photos. Ten Crews then cost
 ///   about one full set plus nine small ones, not ten full ones.
 ///
-/// Selecting a Crew swaps its light set for the full one; the Crew it replaces drops back to light.
+/// Selecting a Crew swaps its light set for the full one. The Crews shown just before keep their
+/// full set for the run (`SyncProvider.keptFullSets`), so switching back reads only changes.
 enum ListenerSet: String, Equatable, Sendable {
     case full, light
 }

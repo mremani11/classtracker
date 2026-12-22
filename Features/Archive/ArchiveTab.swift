@@ -214,12 +214,21 @@ struct PhotoDetailView: View {
                     .font(.figtree(.caption))
                     .foregroundStyle(.white.opacity(0.5))
             }
-            Text(photo.sharedPhotoID == nil
-                 ? "Not posted to this Crew: your profile there can't show it."
-                 : "Posted to this Crew: pinned, it shows on your profile there.")
+            Text(postedNote(photo))
                 .font(.figtree(.caption))
                 .foregroundStyle(.white.opacity(0.5))
         }
+    }
+
+    /// Whether the Crew on screen got this photo (pins are per Crew).
+    private func postedNote(_ photo: PhotoRecord) -> String {
+        let social = SocialModel.shared
+        let crew = social.circleName ?? "this Crew"
+        let posted = social.selectedCrewID.flatMap {
+            CrewPhotoSharing.sharedID(of: photo, in: $0, legacyGroupID: SyncProvider.shared.legacyGroupID)
+        } != nil
+        return posted ? "Posted to \(crew): pinned, it shows on your profile there."
+                      : "Not posted to \(crew): your profile there can't show it."
     }
 
     private func pin(_ photo: PhotoRecord) {

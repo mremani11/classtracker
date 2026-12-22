@@ -109,6 +109,18 @@ final class SnapshotHub: @unchecked Sendable {
 
     func onStop(_ stop: @escaping () -> Void) { lock.withLock { stopper = stop } }
 
+    /// Hands over how to remove listener set `attachment`. If that set was detached (or the hub
+    /// stopped) while it was being attached, `stop` runs at once, so no registration is left behind
+    /// and a newer set's `stop` is never overwritten.
+    func onStop(_ stop: @escaping () -> Void, attachment: Int) {
+        let isCurrent: Bool = lock.withLock {
+            guard self.attachment == attachment, started else { return false }
+            stopper = stop
+            return true
+        }
+        if !isCurrent { stop() }
+    }
+
     /// Removes the listeners but keeps the observers, so a new listener set can be attached
     /// (`claimStart` works again). The latest snapshot is dropped: it came from the old set, and
     /// commands must not run on a light one. Observers keep what they last got until the new set
@@ -131,7 +143,7 @@ final class SnapshotHub: @unchecked Sendable {
     /// Removes the listeners and ends every stream.
     func stop() {
         let (stop, conts): ((() -> Void)?, [AsyncStream<GroupSnapshot>.Continuation]) = lock.withLock {
-            defer { stopper = nil; observers = [:] }
+            defer { stopper = nil; observers = [:]; attachment += 1 }
             return (stopper, Array(observers.values))
         }
         stop?()

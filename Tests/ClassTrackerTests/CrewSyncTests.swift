@@ -139,6 +139,18 @@ final class CrewStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testJoiningACrewImAlreadyInNeedsNoNetwork() async throws {
+        let s = store()
+        let old = CircleMembership(groupID: "g1", groupName: "Flat 4", inviteCode: "ABCDEF")
+        s.membership = old
+        // Not configured: a network join would fail, so getting through proves there was none.
+        let provider = SyncProvider(isFirebaseConfigured: false, store: s)
+        try await provider.join(code: "abc-def")
+        XCTAssertEqual(provider.crews.crews, [old])
+        XCTAssertEqual(provider.crews.selectedID, "g1")
+    }
+
+    @MainActor
     func testProviderListsMigratedCrew() {
         let s = store()
         let old = CircleMembership(groupID: "g1", groupName: "Flat 4", inviteCode: "ABCDEF")
@@ -228,6 +240,22 @@ final class CrewListenerPlanTests: XCTestCase {
         XCTAssertNil(hub.current, "late callback from the old set is ignored")
         hub.receive(snap, attachment: second)
         XCTAssertNotNil(hub.current)
+        hub.stop()
+    }
+
+    func testStopFromADetachedSetRunsAtOnce() throws {
+        // A set detached between claiming and handing over its stop: its registrations go at once,
+        // and the newer set's stop is kept.
+        let hub = SnapshotHub()
+        let first = try XCTUnwrap(hub.claimAttachment())
+        hub.detachListeners()
+        let second = try XCTUnwrap(hub.claimAttachment())
+        var removed: [String] = []
+        hub.onStop({ removed.append("second") }, attachment: second)
+        hub.onStop({ removed.append("first") }, attachment: first)
+        XCTAssertEqual(removed, ["first"])
+        hub.detachListeners()
+        XCTAssertEqual(removed, ["first", "second"])
         hub.stop()
     }
 }

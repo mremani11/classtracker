@@ -78,7 +78,9 @@ final class AppDataModel {
         savedSeason = seasons.get()
 
         let firebase = isFake ? nil : SyncProvider.shared.firebaseSync
-        if firebase == nil { stopObserving() }
+        // A different Crew (or none): stop following the old one at once. Its sync has already
+        // dropped to the light, this-week-only set, which must not drive Home's scores.
+        if firebase == nil || (observedSync != nil && observedSync !== firebase) { stopObserving() }
         SyncProvider.shared.observeOtherCrews()
 
         if isFake {

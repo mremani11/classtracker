@@ -100,6 +100,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         startListening()
     }
 
+    /// Removes the listeners (observers stay subscribed, without updates). For a Crew no longer
+    /// watched: the next `observeGroup()` or command attaches them again.
+    func stopListening() {
+        guard hub.isStarted else { return }
+        TrackingLog.write("sync.listeners_released", ["group": groupID])
+        hub.detachListeners()
+    }
+
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
 
@@ -439,7 +447,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
         TrackingLog.write("sync.observe", ["group": groupID, "set": set.rawValue])
         let all = regs
-        hub.onStop { all.forEach { $0.remove() } }
+        hub.onStop({ all.forEach { $0.remove() } }, attachment: attachment)
     }
 
     /// `name`, narrowed to `q`'s window when it has one.

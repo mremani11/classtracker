@@ -52,6 +52,8 @@ struct CameraCheckInView: View {
     @State private var postToCircle = true
     /// Several Crews: which ones get the photo (nil until changed: the remembered choice).
     @State private var crewChoice: PhotoCrewChoice?
+    /// Crews this photo already went to (a post to several where some failed): never sent twice.
+    @State private var postedCrews: Set<String> = []
     @State private var caption = CaptionDraft()
     @State private var posting = false
     @State private var postError: String?
@@ -239,14 +241,23 @@ struct CameraCheckInView: View {
 
     private var choice: PhotoCrewChoice { crewChoice ?? SocialModel.shared.photoCrewChoice() }
 
+    /// The picked Crews that haven't got the photo yet.
+    private var targets: [String] {
+        let social = SocialModel.shared
+        let picked = hasSeveralCrews ? choice.chosen : (postToCircle ? social.crewChoices.map(\.groupID) : [])
+        return picked.filter { !postedCrews.contains($0) }
+    }
+
     /// Post (rather than just close) on the button.
     private var willPost: Bool {
-        guard SocialModel.shared.inGroup else { return false }
-        return hasSeveralCrews ? choice.canPost : postToCircle
+        SocialModel.shared.inGroup && !targets.isEmpty
     }
 
     private var postFootnote: String {
-        if !willPost { return "Only you will see it, in your archive." }
+        if !willPost {
+            return postedCrews.isEmpty ? "Only you will see it, in your archive."
+                                       : "Posted where it's ticked as posted · kept in your archive"
+        }
         if hasSeveralCrews && !choice.isAll {
             return "Visible to the Crews you ticked until Sunday · your other Crews only see that you went · kept in your archive"
         }
@@ -263,10 +274,16 @@ struct CameraCheckInView: View {
                 crewChoice = c
             }
             ForEach(SocialModel.shared.crewChoices) { crew in
-                tickRow(crew.groupName, isOn: choice.isPicked(crew.groupID)) {
-                    var c = choice
-                    c.toggle(crew.groupID)
-                    crewChoice = c
+                if postedCrews.contains(crew.groupID) {
+                    Label("\(crew.groupName): posted", systemImage: "checkmark.circle.fill")
+                        .font(.figtree(.body))
+                        .foregroundStyle(.white.opacity(0.7))
+                } else {
+                    tickRow(crew.groupName, isOn: choice.isPicked(crew.groupID)) {
+                        var c = choice
+                        c.toggle(crew.groupID)
+                        crewChoice = c
+                    }
                 }
             }
         }
@@ -337,24 +354,18 @@ struct CameraCheckInView: View {
             return
         }
         let social = SocialModel.shared
-        let targets: [String]
-        if hasSeveralCrews {
-            social.rememberPhotoCrewChoice(choice)
-            targets = choice.chosen
-        } else {
-            targets = social.crewChoices.map(\.groupID)
-        }
+        let targets = self.targets
+        if hasSeveralCrews && postedCrews.isEmpty { social.rememberPhotoCrewChoice(choice) }
         posting = true
         postError = nil
         Task {
-            let message = await social.publishPhoto(record, caption: caption.caption, to: targets)
+            let result = await social.publishPhoto(record, caption: caption.caption, to: targets)
             posting = false
-            if let message {
-                postError = "Not posted: \(message)"
-                postToCircle = false
-                var none = choice
-                none.setAll(false)
-                crewChoice = none
+            postedCrews.formUnion(result.posted)
+            if let message = result.failure {
+                // The Crews that failed stay picked, so Post tries them again; the X closes.
+                postError = message
+                if !hasSeveralCrews { postToCircle = false }
             } else {
                 dismiss()
             }

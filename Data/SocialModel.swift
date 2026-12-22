@@ -135,6 +135,10 @@ final class SocialModel {
             pushedPins = true
             Task { await syncPins() }
         }
+        // My picture in this Crew, sent again if an earlier write didn't land (once per run).
+        if !isFake, let snapshot {
+            SyncProvider.shared.resendPictureIfNeeded(groupID: snapshot.group.id, snapshot: snapshot)
+        }
         RecapCenter.shared.check()
     }
 
@@ -317,39 +321,55 @@ final class SocialModel {
 
     // MARK: - Photos
 
+    /// What posting a photo to several Crews did.
+    struct PhotoPostResult {
+        /// The Crews that got it.
+        var posted: [String] = []
+        /// Nil when every Crew got it; else what to show (partial when some did).
+        var failure: String?
+    }
+
     /// Posts a photo's ~60 KB share variant, with an optional one-line caption, to the feed of each
     /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`).
-    /// Returns the first failure's message, naming the Crew when there are several.
-    func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> String? {
-        guard sync != nil, inGroup else { return SocialErrorText.notInCircle }
+    func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
+        guard sync != nil, inGroup else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
         guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
-            return "The photo file is missing."
+            return PhotoPostResult(failure: "The photo file is missing.")
         }
         var metadata = record.syncMetadata
         metadata.caption = caption
-        var failure: String?
-        var posted = false
+        var result = PhotoPostResult()
+        var failed: [(groupID: String, reason: String)] = []
         for groupID in groupIDs {
-            guard let service = service(for: groupID) else { continue }
+            guard let service = service(for: groupID) else {
+                failed.append((groupID: groupID, reason: SocialErrorText.notInCircle))
+                continue
+            }
             do {
                 let id = try await service.publishPhoto(data, metadata: metadata)
-                posted = true
+                result.posted.append(groupID)
                 // Fake ids are in-memory only; remember real ones (for summaries and profile pins).
                 if !isFake { PhotoStore.shared.markShared(record.id, photoID: id, groupID: groupID) }
                 if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }
                 TrackingLog.write("social.photo_posted", ["photo": id, "group": groupID, "bytes": data.count])
             } catch {
                 TrackingLog.write("social.photo_post_failed", ["group": groupID, "err": "\(error)"])
-                if failure == nil {
-                    let reason = SocialErrorText.message(for: error)
-                    let name = crewChoices.first { $0.groupID == groupID }?.groupName
-                    failure = groupIDs.count > 1 && name != nil ? "\(name ?? ""): \(reason)" : reason
-                }
+                failed.append((groupID: groupID, reason: SocialErrorText.message(for: error)))
+            }
+        }
+        if let first = failed.first {
+            if groupIDs.count == 1 {
+                result.failure = "Not posted: \(first.reason)"
+            } else {
+                let names = failed.map { f in crewChoices.first { $0.groupID == f.groupID }?.groupName ?? "a Crew" }
+                let postedNames = result.posted.compactMap { id in crewChoices.first { $0.groupID == id }?.groupName }
+                let notTo = "Not posted to \(names.joined(separator: ", ")): \(first.reason)"
+                result.failure = postedNames.isEmpty ? notTo : "Posted to \(postedNames.joined(separator: ", ")). \(notTo)"
             }
         }
         // My summaries now carry the photo id in the Crews that got it.
-        if posted { AppDataModel.shared.reload() }
-        return failure
+        if !result.posted.isEmpty { AppDataModel.shared.reload() }
+        return result
     }
 
     func cachedImage(_ photoID: String) -> UIImage? { images.object(forKey: photoID as NSString) }
