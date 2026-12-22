@@ -6,10 +6,12 @@ import ClassSync
 /// The data Home and the session screens show. Screens read this; they never touch CoreLocation,
 /// the tracker's stores or sync directly.
 ///
-/// Three sources. The Debug toggle "Use fake data" picks fake vs live; `SyncProvider` picks the live circle:
-/// - fake (default until friends week): a fully seeded history (`SeedData`), signed in as its first member;
-/// - live, in a Firebase circle: my sessions from the tracker (`VisitStore` + `Schedule`, via
-///   `SessionAdapter`) published through `FirebaseSync`; friends come from one long-lived snapshot listener;
+/// Three sources. The Debug toggle "Use fake data" picks fake vs live; `SyncProvider` picks the live Crew:
+/// - fake (default until friends week): a fully seeded history (`SeedData`, two Crews), signed in as
+///   its first member;
+/// - live, in Firebase Crews: my sessions from the tracker (`VisitStore` + `Schedule`, via
+///   `SessionAdapter`) published to every Crew through `FirebaseSync`; friends in the Crew on screen
+///   come from one long-lived snapshot listener;
 /// - live, no circle (or no Firebase in this build): my sessions published into a local `FakeSync`
 ///   circle whose other members come from `SeedData`.
 /// Local resolutions (`ResolutionStore`) are applied to my sessions in both.
@@ -77,14 +79,18 @@ final class AppDataModel {
 
         let firebase = isFake ? nil : SyncProvider.shared.firebaseSync
         if firebase == nil { stopObserving() }
+        SyncProvider.shared.observeOtherCrews()
 
         if isFake {
-            let me = seed.members[0]
-            let summaries = seed.summaries.map { s in
+            // Fake data has two Crews (`SeedData.crews`); show the one picked on screen.
+            let fakeCrewID = SyncProvider.shared.fakeCrewID
+            let shown = [seed, SeedData.secondCrew(from: seed)].first { $0.group.id == fakeCrewID } ?? seed
+            let me = shown.members[0]
+            let summaries = shown.summaries.map { s in
                 s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: s) : s
             }
-            publish(me: me, group: seed.group, members: seed.members, summaries: summaries,
-                    terms: seed.terms, sampleSeason: seed.season,
+            publish(me: me, group: shown.group, members: shown.members, summaries: summaries,
+                    terms: shown.terms, sampleSeason: shown.season,
                     classesLeft: SeedData.classesLeftThisWeek(memberID: me.id, now: now, calendar: calendar),
                     now: now, calendar: calendar)
             return
@@ -92,7 +98,8 @@ final class AppDataModel {
 
         let schedule = TrackingEngine.shared.schedule
         if let firebase {
-            reloadFirebase(firebase, schedule: schedule, resolutions: saved, token: token, now: now, calendar: calendar)
+            reloadFirebase(firebase, crews: SyncProvider.shared.allSyncs, legacyGroupID: SyncProvider.shared.legacyGroupID,
+                           schedule: schedule, resolutions: saved, token: token, now: now, calendar: calendar)
             return
         }
 
@@ -124,9 +131,11 @@ final class AppDataModel {
         }
     }
 
-    /// Live data in a Firebase circle: publish my changed sessions (offline-first), and keep one
-    /// snapshot listener running for everybody's. Home updates on every snapshot.
-    private func reloadFirebase(_ sync: FirebaseSync, schedule: Schedule, resolutions: [String: SessionResolution],
+    /// Live data in my Crews: publish my changed sessions to every Crew (offline-first; each Crew
+    /// gets a class photo's id only if the photo was posted there, `CrewFanout`), and keep one
+    /// snapshot listener running on the Crew on screen (`sync`). Home updates on every snapshot.
+    private func reloadFirebase(_ sync: FirebaseSync, crews: [FirebaseSync], legacyGroupID: String?,
+                                schedule: Schedule, resolutions: [String: SessionResolution],
                                 token: Int, now: Date, calendar: Calendar) {
         let terms = SessionAdapter.terms(for: schedule, calendar: calendar)
         let records = Array(VisitStore.all().values)
@@ -143,10 +152,13 @@ final class AppDataModel {
             let mine = SessionAdapter.summaries(records: records, schedule: schedule, memberID: me.id,
                                                 resolutions: resolutions, countTestClasses: countTests,
                                                 classPhotos: classPhotos, now: now, calendar: calendar)
-            do {
-                try await sync.publish(mine)
-            } catch {
-                TrackingLog.write("home.publish_failed", ["err": "\(error)"])
+            let photoCrews = CrewPhotoSharing.photoCrews(for: mine, records: classPhotos, legacyGroupID: legacyGroupID)
+            for crew in crews {
+                do {
+                    try await crew.publish(CrewFanout.summaries(mine, forCrew: crew.groupID, photoCrews: photoCrews))
+                } catch {
+                    TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
+                }
             }
             guard let self, token == self.generation else { return }
             self.liveContext = (me, mine, terms)
@@ -185,7 +197,7 @@ final class AppDataModel {
         if !members.contains(where: { $0.id == ctx.me.id }) { members.insert(ctx.me, at: 0) }
         let others = (snap?.summaries ?? []).filter { $0.memberID != ctx.me.id }
         var group = snap?.group ?? FriendGroup(id: observedSync?.groupID ?? "circle",
-                                               name: SyncProvider.shared.membership?.groupName ?? "Circle",
+                                               name: SyncProvider.shared.membership?.groupName ?? "Crew",
                                                memberIDs: [], agreement: "")
         group.memberIDs = members.map(\.id)
         publish(me: ctx.me, group: group, members: members, summaries: others + ctx.mine,

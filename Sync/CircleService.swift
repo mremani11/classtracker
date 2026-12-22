@@ -11,14 +11,14 @@ enum CircleError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidCode: return "A code is 6 letters and numbers, like ABC-DEF."
-        case .invalidName: return "Names are 1 to \(CircleNames.maxDisplayName) characters (circle names up to \(CircleNames.maxGroupName))."
-        case .codeNotFound: return "No circle has that code. Check it with the friend who sent it."
+        case .invalidName: return "Names are 1 to \(CircleNames.maxDisplayName) characters (Crew names up to \(CircleNames.maxGroupName))."
+        case .codeNotFound: return "No Crew has that code. Check it with the friend who sent it."
         case .couldNotPickCode: return "Couldn't pick a free invite code. Try again."
         }
     }
 }
 
-/// Create, join and leave a circle on Firestore. Create and join need the network (they check the code
+/// Create, join and leave a Crew (a group) on Firestore. Create and join need the network (they check the code
 /// with the server first, which fails fast offline); leave and rename are queued offline like summaries.
 enum CircleService {
     private static var db: Firestore { Firestore.firestore() }
@@ -76,7 +76,7 @@ enum CircleService {
         try await memberRef(groupID: groupID, uid: uid).setData(member)
 
         let group = try? await db.collection(FirestoreLayout.groups).document(groupID).getDocument()
-        let name = group?.data()?["name"] as? String ?? "Circle"
+        let name = group?.data()?["name"] as? String ?? "Crew"
         TrackingLog.write("circle.joined", ["group": groupID])
         return CircleMembership(groupID: groupID, groupName: name, inviteCode: code)
     }
@@ -101,7 +101,7 @@ enum CircleService {
         }
     }
 
-    /// Members of one circle as they change (Your circle screen). Small: one doc per person.
+    /// Members of one Crew as they change (Your Crews screen). Small: one doc per person.
     static func observeMembers(groupID: String) -> AsyncStream<[Member]> {
         let (stream, continuation) = AsyncStream.makeStream(of: [Member].self, bufferingPolicy: .bufferingNewest(1))
         let listener = db.collection(FirestoreLayout.groups).document(groupID)

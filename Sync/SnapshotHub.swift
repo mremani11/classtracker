@@ -21,9 +21,17 @@ final class SnapshotAssembler: @unchecked Sendable {
     /// Optional part: starts empty, so a phone whose rules predate signatures still gets snapshots.
     private var signatures: [AgreementSignature] = []
 
-    init(groupID: String, calendar: Calendar = .current) {
+    /// - Parameter set: a light set (`CrewListenerPlan`) has no cancellations, proposals,
+    ///   reactions or comments listeners: those parts start empty so its snapshots come through.
+    init(groupID: String, calendar: Calendar = .current, set: ListenerSet = .full) {
         self.groupID = groupID
         self.calendar = calendar
+        if set == .light {
+            reactions = []
+            comments = []
+            proposals = []
+            cancellations = []
+        }
     }
 
     func update(groupFields: [String: Any]) -> GroupSnapshot? { modify { $0.groupFields = groupFields } }
@@ -63,7 +71,7 @@ enum SnapshotHubError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notSyncedYet: return "The circle hasn't loaded yet. Check your connection and try again."
+        case .notSyncedYet: return "This Crew hasn't loaded yet. Check your connection and try again."
         }
     }
 }
@@ -79,21 +87,46 @@ final class SnapshotHub: @unchecked Sendable {
     private var observers: [UUID: AsyncStream<GroupSnapshot>.Continuation] = [:]
     private var started = false
     private var stopper: (() -> Void)?
+    /// Bumped each time a listener set is attached, so a late callback from a detached set is ignored.
+    private var attachment = 0
 
     var current: GroupSnapshot? { lock.withLock { latest } }
     var observerCount: Int { lock.withLock { observers.count } }
     var isStarted: Bool { lock.withLock { started } }
 
     /// True exactly once: the caller then starts the listeners and hands over `stop` via `onStop`.
-    func claimStart() -> Bool {
+    func claimStart() -> Bool { claimAttachment() != nil }
+
+    /// Like `claimStart`, returning the attachment number to pass to `receive(_:attachment:)`.
+    func claimAttachment() -> Int? {
         lock.withLock {
-            if started { return false }
+            if started { return nil }
             started = true
-            return true
+            attachment += 1
+            return attachment
         }
     }
 
     func onStop(_ stop: @escaping () -> Void) { lock.withLock { stopper = stop } }
+
+    /// Removes the listeners but keeps the observers, so a new listener set can be attached
+    /// (`claimStart` works again). The latest snapshot is dropped: it came from the old set, and
+    /// commands must not run on a light one. Observers keep what they last got until the new set
+    /// delivers (from the cache, at once, for a Crew this phone has synced before).
+    func detachListeners() {
+        let stop: (() -> Void)? = lock.withLock {
+            defer { stopper = nil; started = false; latest = nil; attachment += 1 }
+            return stopper
+        }
+        stop?()
+    }
+
+    /// A snapshot from listener set `attachment`; dropped if that set was detached since.
+    func receive(_ snapshot: GroupSnapshot, attachment: Int) {
+        let isCurrent = lock.withLock { self.attachment == attachment && started }
+        guard isCurrent else { return }
+        receive(snapshot)
+    }
 
     /// Removes the listeners and ends every stream.
     func stop() {

@@ -42,7 +42,7 @@ enum FirestoreLayout {
 
     /// `memberIDs` come from the members subcollection, not from the group doc.
     static func group(id: String, fields: [String: Any], memberIDs: [String]) -> FriendGroup {
-        FriendGroup(id: id, name: fields["name"] as? String ?? "Circle", memberIDs: memberIDs,
+        FriendGroup(id: id, name: fields["name"] as? String ?? "Crew", memberIDs: memberIDs,
                     agreement: fields["agreement"] as? String ?? "")
     }
 
@@ -64,7 +64,19 @@ enum FirestoreLayout {
     static func member(id: String, fields: [String: Any]) -> Member {
         // A retired `optedOutOfMissedPosts` field on older docs is ignored.
         Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
-               pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]))
+               pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]),
+               profilePicture: profilePicture(fields[profilePictureField]))
+    }
+
+    /// My profile picture on my member doc in each Crew: a small JPEG as Bytes.
+    static let profilePictureField = "profilePicture"
+    /// Largest picture the rules accept. The app makes them ≤ `ProfilePicture.maxBytes` (20 KB).
+    static let maxProfilePictureBytes = 30_000
+
+    /// The picture's bytes, or nil (none, empty, wrong type, or over the cap).
+    static func profilePicture(_ value: Any?) -> Data? {
+        guard let data = value as? Data, !data.isEmpty, data.count <= maxProfilePictureBytes else { return nil }
+        return data
     }
 
     // MARK: - groups/{groupId}/summaries/{uid_occurrenceId}
@@ -84,6 +96,10 @@ enum FirestoreLayout {
             "schemaVersion": schemaVersion,
         ]
         if let photo = s.photoID { f["photoId"] = photo }
+        // Only where it adds something: in a Crew that didn't get the photo (`CrewFanout` never
+        // sets both). Summaries with a photo id keep the old shape, which rules pasted before
+        // several Crews still accept.
+        if s.classPhotoTaken { f["hasClassPhoto"] = true }
         if let note = s.resolutionNote { f["resolutionNote"] = note }
         return f
     }
@@ -106,7 +122,8 @@ enum FirestoreLayout {
                               isTest: (f["isTest"] as? NSNumber)?.boolValue ?? false,
                               isCancelled: (f["isCancelled"] as? NSNumber)?.boolValue ?? false,
                               photoID: f["photoId"] as? String,
-                              resolutionNote: f["resolutionNote"] as? String)
+                              resolutionNote: f["resolutionNote"] as? String,
+                              classPhotoTaken: (f["hasClassPhoto"] as? NSNumber)?.boolValue ?? false)
     }
 
     // MARK: - groups/{groupId}/photos/{uid_uuid}
@@ -169,21 +186,51 @@ struct PublishLedger: Codable, Equatable {
     mutating func forget(key: String) { written[key] = nil }
 }
 
-/// The circle this phone belongs to, if any.
-struct CircleMembership: Codable, Equatable, Sendable {
-    var groupID: String
-    var groupName: String
-    var inviteCode: String
-}
+/// One Crew this phone is in. The pre-Crews name; same fields and JSON (`ClassSync.CrewMembership`).
+typealias CircleMembership = CrewMembership
 
-/// Saved circle settings (UserDefaults). The Firebase uid is not stored here: Firebase Auth keeps it.
+/// Saved Crew settings (UserDefaults). The Firebase uid is not stored here: Firebase Auth keeps it.
+///
+/// Before several Crews a phone was in one circle, kept under `circle.membership`. That key is
+/// left as it is (never rewritten or removed): `crews` starts from it the first time
+/// (`CrewList.migrating`), and it still says which Crew photos shared before the update went to
+/// (`legacyGroupID`).
 struct CircleStore {
     static let membershipKey = "circle.membership"
+    static let crewsKey = "crews.list"
+    static let photoCrewChoiceKey = "crews.lastPhotoChoice"
     static let displayNameKey = "circle.displayName"
     static let ledgerKeyPrefix = "circle.publishLedger."
 
     var defaults: UserDefaults = .standard
 
+    /// My Crews and the one shown. Until first saved, the old single circle (if any).
+    var crews: CrewList {
+        get {
+            if let data = defaults.data(forKey: Self.crewsKey),
+               let list = try? JSONDecoder().decode(CrewList.self, from: data) {
+                return list
+            }
+            return CrewList.migrating(legacy: membership)
+        }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: Self.crewsKey) }
+        }
+    }
+
+    /// The Crew the phone was in before several Crews (nil: none).
+    var legacyGroupID: String? { membership?.groupID }
+
+    /// The Crews picked for the last photo (`PhotoCrewChoice.remembered`); nil = all Crews.
+    var lastPhotoCrews: [String]? {
+        get { defaults.stringArray(forKey: Self.photoCrewChoiceKey) }
+        nonmutating set {
+            if let newValue { defaults.set(newValue, forKey: Self.photoCrewChoiceKey) }
+            else { defaults.removeObject(forKey: Self.photoCrewChoiceKey) }
+        }
+    }
+
+    /// The old single circle (`circle.membership`). Read for the migration; only tests write it.
     var membership: CircleMembership? {
         get {
             guard let data = defaults.data(forKey: Self.membershipKey) else { return nil }

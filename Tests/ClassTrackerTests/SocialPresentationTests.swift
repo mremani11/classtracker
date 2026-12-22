@@ -332,9 +332,21 @@ final class SocialPresentationTests: XCTestCase {
             PhotoRecord(id: id, occurrenceID: "o", classID: "c", className: "Bio", takenAt: now, pinned: pinned,
                         pinnedAt: pinned ? now : nil, archiveBytes: 1, shareBytes: 1, sharedPhotoID: shared)
         }
-        let pins = PinSync.pins(from: [record("a", pinned: true, shared: "photo-a"),
-                                       record("b", pinned: true, shared: nil),
-                                       record("c", pinned: false, shared: "photo-c")])
+        // Photos from before several Crews belong to the circle of the time ("g1").
+        let records = [record("a", pinned: true, shared: "photo-a"),
+                       record("b", pinned: true, shared: nil),
+                       record("c", pinned: false, shared: "photo-c")]
+        let pins = PinSync.pins(from: records, groupID: "g1", legacyGroupID: "g1")
         XCTAssertEqual(pins, [PinnedPhoto(photoID: "photo-a", classLabel: "Bio", takenAt: now, pinnedAt: now)])
+        XCTAssertEqual(PinSync.pins(from: records, groupID: "g2", legacyGroupID: "g1"), [],
+                       "another Crew never got those photos")
+
+        // Since several Crews: each Crew sees the photos posted to it, by its id there.
+        var multi = record("d", pinned: true, shared: "photo-d1")
+        multi.sharedCrewPhotoIDs = ["g1": "photo-d1", "g3": "photo-d3"]
+        var unposted = record("e", pinned: true, shared: nil)
+        unposted.sharedCrewPhotoIDs = [:]
+        XCTAssertEqual(PinSync.pins(from: [multi, unposted], groupID: "g3", legacyGroupID: "g1").map(\.photoID), ["photo-d3"])
+        XCTAssertEqual(PinSync.pins(from: [multi, unposted], groupID: "g2", legacyGroupID: "g1"), [])
     }
 }

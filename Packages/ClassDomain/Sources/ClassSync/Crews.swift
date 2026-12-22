@@ -24,7 +24,7 @@ public struct CrewMembership: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-public enum CrewError: Error, Sendable, Hashable {
+public enum CrewError: Error, LocalizedError, Sendable, Hashable {
     /// Already in `limit` Crews: leave one first.
     case limitReached(Int)
 
@@ -33,6 +33,8 @@ public enum CrewError: Error, Sendable, Hashable {
         case .limitReached(let limit): return "You're in \(limit) Crews, the most there can be. Leave one first."
         }
     }
+
+    public var errorDescription: String? { message }
 }
 
 /// The Crews this phone is in, in joining order, and the one the screens show.
