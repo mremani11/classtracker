@@ -79,8 +79,8 @@ struct CalendarImportView: View {
             .cardRows()
 
             Section {
-                DatePicker("From", selection: $from, displayedComponents: .date)
-                DatePicker("To", selection: $to, in: from..., displayedComponents: .date)
+                DayRow(title: "From", date: $from)
+                DayRow(title: "To", date: $to, earliest: from)
             } header: {
                 Text("Dates to look at")
             } footer: {

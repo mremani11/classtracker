@@ -58,9 +58,9 @@ struct ClassList {
                 .filter { !CourseText.isNoise(CourseText.withoutComponent($0)) && CourseText.room(in: $0) == nil }
         }
 
-        /// Cells of a table, and what is in brackets, are separate texts.
+        /// Cells of a table (a border can be read as "|") and what is in brackets are separate texts.
         private static func parts(_ text: String) -> [String] {
-            text.replacingOccurrences(of: "(", with: "   ").replacingOccurrences(of: ")", with: "   ").components(separatedBy: "   ")
+            text.replacingOccurrences(of: #"[()|]"#, with: "   ", options: .regularExpression).components(separatedBy: "   ")
         }
 
         func isAfterTime(_ code: CourseText.Code) -> Bool { spans.contains { $0.range.upperBound <= code.range.location } }
@@ -69,8 +69,7 @@ struct ClassList {
         var isOnlyCode: Bool { codes.count == 1 && bare.blanking(codes.map(\.range)).tidied.isEmpty }
 
         /// "Main 4", "Hall 12".
-        var isPlaceLike: Bool { Self.placeLike.matches(bare.tidied) }
-        private static let placeLike = Pattern(#"^[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+)? \d{1,4}[A-Z]?$"#, caseInsensitive: false)
+        var isPlaceLike: Bool { CourseText.isPlaceLike(bare) }
 
         /// A code before the days and times names the class; one after them is usually the room.
         var leadingCode: CourseText.Code? {

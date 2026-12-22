@@ -42,8 +42,8 @@ struct ClassEditorView: View {
 
             if draft.howOften != .exactDays {
                 Section {
-                    DatePicker("First day", selection: $draft.termStart, displayedComponents: .date)
-                    DatePicker("Last day", selection: $draft.termEnd, displayedComponents: .date)
+                    DayRow(title: "First day", date: $draft.termStart)
+                    DayRow(title: "Last day", date: $draft.termEnd)
                 } header: {
                     Text("Term")
                 }

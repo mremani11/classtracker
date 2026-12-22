@@ -273,9 +273,12 @@ private struct ClassRow: View {
                     .font(.figtree(.caption))
                     .foregroundStyle(Theme.inkMute)
                 if !off.isEmpty {
-                    Label("Off on \(off.map(ClassText.shortDay).joined(separator: ", "))", systemImage: "calendar.badge.minus")
-                        .font(.figtree(.subheadline, .semibold))
-                        .foregroundStyle(Theme.inkSoft)
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar.badge.minus").accessibilityHidden(true)
+                        Text("Off on \(off.map(ClassText.shortDay).joined(separator: ", "))")
+                    }
+                    .font(.figtree(.subheadline, .semibold))
+                    .foregroundStyle(Theme.inkSoft)
                 }
             }
         }

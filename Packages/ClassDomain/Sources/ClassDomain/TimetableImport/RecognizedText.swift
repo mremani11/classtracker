@@ -98,6 +98,7 @@ struct TextPiece: Sendable {
         self.init(words: top.words + [dash] + bottom.words, confidence: min(top.confidence, bottom.confidence))
     }
 
+    fileprivate static let dash = Pattern("^[-–—~]$")
     fileprivate static let subject = Pattern("^[A-Z]{2,5}$", caseInsensitive: false)
     fileprivate static let number = Pattern(#"^\d{2,4}[A-Z]?$"#, caseInsensitive: false)
 
@@ -124,7 +125,9 @@ struct TextPiece: Sendable {
             for i in cuts where abs(cut(i) - edge) < max(slack * 3, box.height * 2) {
                 let gap = words[i].box.minX - words[i - 1].box.maxX
                 let (left, right) = split(before: i)
-                if gap > box.height * 0.8 || (left.hasContent && right.hasContent) {
+                // Never through "10:15 - 10:35".
+                if TextPiece.dash.matches(words[i - 1].text) || TextPiece.dash.matches(words[i].text) { continue }
+                if gap > box.height * 0.8 || (left.hasContent && right.hasContent) || left.isOnlyTime {
                     return left.split(at: edges, slack: slack) + right.split(at: edges, slack: slack)
                 }
             }
@@ -133,6 +136,12 @@ struct TextPiece: Sendable {
     }
 
     private func cut(_ i: Int) -> Double { (words[i - 1].box.maxX + words[i].box.minX) / 2 }
+
+    /// "10:15 - 10:35", without anything else: the hours beside a cell.
+    private var isOnlyTime: Bool {
+        let spans = ClockText.spans(in: text, joinNeighbours: false)
+        return !spans.isEmpty && text.blanking(spans.map(\.range)).allSatisfy(\.isWhitespace)
+    }
 
     private var hasContent: Bool {
         !CourseText.codes(in: text).isEmpty || !ClockText.spans(in: text, joinNeighbours: false).isEmpty

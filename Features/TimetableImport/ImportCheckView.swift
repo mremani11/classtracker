@@ -164,10 +164,8 @@ struct ImportCheckView: View {
     private var term: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Your term").titleFont(size: 20, relativeTo: .title3).accessibilityAddTraits(.isHeader)
-            DatePicker("First day", selection: Binding(
-                get: { review?.termStart ?? .now }, set: { review?.termStart = $0 }), displayedComponents: .date)
-            DatePicker("Last day", selection: Binding(
-                get: { review?.termEnd ?? .now }, set: { review?.termEnd = $0 }), displayedComponents: .date)
+            DayRow(title: "First day", date: Binding(get: { review?.termStart ?? .now }, set: { review?.termStart = $0 }))
+            DayRow(title: "Last day", date: Binding(get: { review?.termEnd ?? .now }, set: { review?.termEnd = $0 }))
         }
         .padding(20)
         .cardBackground()

@@ -16,6 +16,7 @@ struct ClassFormSections: View {
         Section("When") {
             if draft.howOften != .exactDays {
                 WeekdayPicker(selection: $draft.weekdays)
+                    .listRowSeparator(.hidden)
             }
             TimeRow(title: "Starts", minute: $draft.startMinute, suggestion: 9 * 60)
             TimeRow(title: "Ends", minute: $draft.endMinute, suggestion: (draft.startMinute ?? 9 * 60) + 50)
@@ -27,6 +28,7 @@ struct ClassFormSections: View {
 
         Section("How often") {
             HowOftenPicker(selection: $draft.howOften)
+                .listRowSeparator(.hidden)
             if draft.howOften == .everyTwoWeeks {
                 NextWeekRow(draft: $draft)
             }
@@ -64,6 +66,30 @@ private struct TimeRow: View {
                     .frame(minHeight: 44)
             }
         }
+    }
+}
+
+/// A date with its name, above it at the largest text sizes, where they don't fit side by side.
+struct DayRow: View {
+    var title: String
+    @Binding var date: Date
+    var earliest: Date = .distantPast
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).accessibilityHidden(true)
+                picker.labelsHidden()
+            }
+        } else {
+            picker
+        }
+    }
+
+    private var picker: some View {
+        DatePicker(title, selection: $date, in: earliest..., displayedComponents: .date)
     }
 }
 

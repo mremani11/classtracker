@@ -220,6 +220,27 @@ final class ScreenshotTimetableTests: XCTestCase {
         XCTAssertEqual(r.classes[2].missing, [.howOften])
     }
 
+    func testAnHourAndItsCellReadAsOneLine() {
+        // Apple's recogniser joined "10:15 - 10:35" with the cell next to it.
+        let r = read(header(["Monday", "Tuesday", "Wednesday"], from: 296, step: 286)
+            + [line("8:30 - 9:20", 11, 159), line("9:25 - 10:15", 11, 220), line("10:15 - 10:35 Break", 11, 284, width: 305),
+               line("10:35 - 11:25 Biology", 11, 365, width: 330)] + cell(["Maths"], 226, 159) + cell(["History"], 514, 365))
+        XCTAssertEqual(summary(r), ["Maths Mon 8:30-9:20", "Biology Mon 10:35-11:25", "History Tue 10:35-11:25"])
+    }
+
+    func testAPlaceUnderAWrappedTitle() {
+        let r = read(header(["Mon", "Tue", "Wed"], step: 90) + cell(["World", "History", "Main 12", "9:00-9:50"], 100, 200))
+        XCTAssertEqual(summary(r), ["World History Mon 9:00-9:50"])
+        XCTAssertEqual(r.classes[0].room, "Main 12")
+    }
+
+    func testTableBordersReadAsBars() {
+        let r = read(table([(100, ["CHEM 110 - General Chemistry"]), (140, ["LEC 002", "TuTh", "11:00AM - 12:15PM", "", "Hall 2 | Tom Reed | 01/04/2027"])])
+            .filter { !$0.text.isEmpty })
+        XCTAssertEqual(summary(r), ["CHEM 110 Tue Thu 11:00-12:15"])
+        XCTAssertEqual(r.classes[0].room, "Hall 2")
+    }
+
     func testLabsAreAskedAbout() {
         let r = read(header(["Mon", "Tue", "Wed", "Thu"]) + cell(["BIO 201 LAB 02", "14:30 - 16:30"], 700, 200)
             + cell(["BIO 201", "9:00 - 9:50"], 100, 200))

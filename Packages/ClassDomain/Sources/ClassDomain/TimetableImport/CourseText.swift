@@ -82,6 +82,11 @@ enum CourseText {
         return roomPattern.matches(t) && !roomHeadings.contains(t.lowercased()) ? t : nil
     }
 
+    private static let placeLike = Pattern(#"^[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+)? \d{1,4}[A-Z]?$"#, caseInsensitive: false)
+
+    /// "Main 4", "Hall 12": a place when it's a line of its own under a name.
+    static func isPlaceLike(_ text: String) -> Bool { placeLike.matches(text.tidied) }
+
     /// A column heading, not a place.
     private static let roomHeadings: Set<String> = ["room", "rm", "building", "bldg", "campus", "floor", "hall", "center", "centre"]
 

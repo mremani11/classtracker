@@ -217,6 +217,10 @@ enum BlockReader {
         }
         c.name = texts[i]
         while usable(i + 1), CourseText.room(in: texts[i + 1]) == nil {
+            if CourseText.isPlaceLike(texts[i + 1]) {
+                c.room = c.room ?? texts[i + 1]
+                break
+            }
             guard wraps(c.name, block[i], block[i + 1], columnWidth) else {
                 c.notes.append(.checkName)
                 break
@@ -310,7 +314,7 @@ struct HourAxis {
     var hasEnds: Bool { labels.filter { $0.end != nil }.count * 2 > labels.count }
 
     /// The time for a block from `from` to `to` along the axis, and whether it's only an estimate.
-    func time(from: Double, to: Double) -> (start: Int, end: Int?, estimated: Bool)? {
+    func time(from: Double, to: Double, lineHeight: Double) -> (start: Int, end: Int?, estimated: Bool)? {
         let middle = (from + to) / 2
         if hasEnds {
             guard let nearest = labels.min(by: { abs($0.position - middle) < abs($1.position - middle) }) else { return nil }
@@ -321,8 +325,10 @@ struct HourAxis {
         if to - from <= pitch * 0.9, let label = labels.first(where: { abs($0.position - middle) < pitch * 0.15 }) {
             return (label.start, nil, true)
         }
+        // In a tight table a line of text is nearly as high as its row, and starts well above the label's middle.
+        let slack = max(pitch * 0.25, min(pitch * 0.4, lineHeight * 0.9))
         // A calendar: the text starts just under the line of its hour, or halfway for half past.
-        guard let label = labels.last(where: { $0.position <= from + pitch * 0.25 }) else { return nil }
+        guard let label = labels.last(where: { $0.position <= from + slack }) else { return nil }
         let hours = max(0, (from - label.position) / hour)
         guard hours < 6, from < labels[labels.count - 1].position + 1.5 * hour else { return nil }
         return (label.start + Int((hours + 0.08) * 2) * 30, nil, true)
@@ -437,7 +443,7 @@ struct WeekGrid {
             for block in blocks {
                 for var c in Self.byRow(block, hours, votes).flatMap({ BlockReader.read($0, style: style, votes: votes, columnWidth: width) }) {
                     if c.start == nil, let hours {
-                        guard let time = hours.time(from: c.box.minY, to: c.box.maxY), time.end != nil || c.box.maxY > hours.labels[0].leading else {
+                        guard let time = hours.time(from: c.box.minY, to: c.box.maxY, lineHeight: block[0].box.height), time.end != nil || c.box.maxY > hours.labels[0].leading else {
                             // Under or above the hours: a list of courses, a legend.
                             unplaced += block.flatMap { CourseText.codes(in: $0.text) }.map(\.name)
                             continue
