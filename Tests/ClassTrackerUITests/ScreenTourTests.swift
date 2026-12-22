@@ -6,13 +6,13 @@ import XCTest
 ///
 /// The switches in Me → Settings → Debug settings ("Look at every state") are set for one launch at a time.
 final class ScreenTourTests: XCTestCase {
-    @MainActor func testTour_light() { tour("light", .light) }
-    @MainActor func testTour_dark() { tour("dark", .dark) }
+    // The script sets the phone's look before each: setting it from here (XCUIDevice.appearance) did nothing.
+    @MainActor func testTour_light() { tour("light", isDark: false) }
+    @MainActor func testTour_dark() { tour("dark", isDark: true) }
 
     @MainActor
-    private func tour(_ name: String, _ appearance: XCUIDevice.Appearance) {
+    private func tour(_ name: String, isDark: Bool) {
         continueAfterFailure = true
-        XCUIDevice.shared.appearance = appearance
         let t = TendanceApp(self, step: name)
 
         open(t, home: "newPhoto")
@@ -22,6 +22,8 @@ final class ScreenTourTests: XCTestCase {
         stories(t)
         board(t)
         me(t)
+        t.openTab("Me")
+        XCTAssertEqual(t.isScreenDark, isDark, "Me should be \(isDark ? "dark" : "light"): these pictures show the wrong look")
         settings(t)
         timetable(t)
 
@@ -46,7 +48,6 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("home-ten-crews-list")
 
         camera(t)
-        XCUIDevice.shared.appearance = .light
     }
 
     /// Starts the app again with these switches.
@@ -172,10 +173,20 @@ final class ScreenTourTests: XCTestCase {
         screenshot.tap()
         if pickNewestPhoto(t), t.reading("We found").waitForExistence(timeout: 60) {
             t.screenshot("timetable-import-check")
+            // The room in the picture looks like a course code, so it asks.
+            if t.reading("Which one is the class?").exists { t.tap(t.button("STAT 230"), "STAT 230") }
             t.tap(t.button("Every 2 weeks"), "every 2 weeks, for the lab")
             t.see(t.reading("Next one is on"), "which week the lab is on")
             t.screenshot("timetable-import-check-lab")
-            t.tap(t.button("Last day: set the day"), "Last day: set the day")
+            let setLastDay = t.see(t.button("Last day: set the day"), "Last day: set the day")
+            Thread.sleep(forTimeInterval: 2)   // surely done scrolling
+            print("Set the day is at \(setLastDay.frame)")
+            setLastDay.tap()
+            if !t.button("Use this day").waitForExistence(timeout: 5) {
+                t.screenshot("set-the-day-did-nothing")
+                XCTFail("Tapping Set the day did nothing the first time")
+                setLastDay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
             t.see(t.button("Use this day"), "Use this day")
             t.screenshot("timetable-import-check-last-day")
             let nextMonth = t.button("Next Month")
@@ -202,7 +213,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("class-editor")
         t.scrollToEnd()
         t.screenshot("class-editor-end")
-        t.tap(t.reading("Pick the exact days", as: .button), "Pick the exact days")
+        t.tap(t.frontButton("Pick the exact days"), "Pick the exact days")
         t.see(t.reading("Tap your"), "the month to tap days in")
         t.screenshot("class-editor-exact-days")
         for _ in 0..<2 { t.app.navigationBars.buttons.firstMatch.tap() }

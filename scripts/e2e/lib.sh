@@ -32,11 +32,26 @@ turn_off() {
   xcrun simctl shutdown "$sim" || true
 }
 
+# While a test runs: the first time it takes a FAILED picture, writes down what every thread of the app is
+# doing (logs/<name>-app-threads.txt). A frozen app shows where it is stuck.
+watch_for_failure() {
+  local name=$1 sim=$2 start pid
+  start=$(mktemp)
+  while sleep 1; do
+    [ -n "$(find "$SHOTS" -name '*FAILED*' -newer "$start" -print -quit)" ] || continue
+    pid=$(pgrep -f "$sim/.*/ClassTracker.app/ClassTracker" | head -1)
+    [ -n "$pid" ] && sample "$pid" 5 -file "$OUT/logs/$name-app-threads.txt" >/dev/null 2>&1
+    return
+  done
+}
+
 # ui_test <name> <simulator> <Class/test> <.xctestrun> [VAR=value ...]: runs one UI test on a phone that is
 # on; its exit code is xcodebuild's.
 ui_test() {
-  local name=$1 sim=$2 test=$3 run=$4 status
+  local name=$1 sim=$2 test=$3 run=$4 status watcher
   shift 4
+  watch_for_failure "$name" "$sim" &
+  watcher=$!
   for attempt in 1 2; do
     rm -rf "$OUT/results/$name.xcresult"
     env "$@" TEST_RUNNER_E2E_SCREENSHOT_DIR="$SHOTS" \
@@ -53,5 +68,10 @@ ui_test() {
     echo "xcodebuild didn't see the simulator; trying once more"
     sleep 20
   done
+  kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  if [ "$status" -ne 0 ]; then
+    xcrun simctl spawn "$sim" log show --last 5m --style compact --predicate 'process == "ClassTracker"' \
+      > "$OUT/logs/$name-system-log.txt" 2>/dev/null || true
+  fi
   return "$status"
 }

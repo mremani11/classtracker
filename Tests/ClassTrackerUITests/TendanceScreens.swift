@@ -85,6 +85,12 @@ final class TendanceApp {
 
     func button(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
 
+    /// The button with these words that a finger can reach: a sheet can cover another one with the same words.
+    func frontButton(_ words: String) -> XCUIElement {
+        let all = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words))
+        return all.allElementsBoundByIndex.first { $0.isHittable } ?? all.firstMatch
+    }
+
     // MARK: Seeing
 
     /// Where the part of the screen starts that something covers: the keyboard with its row of suggestions,
@@ -216,6 +222,8 @@ final class TendanceApp {
             let url = URL(fileURLWithPath: dir).appendingPathComponent(fileName + ".png")
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try? shot.pngRepresentation.write(to: url)
+            // The script sees this picture and writes down what the app is doing (scripts/e2e/lib.sh): keep it open.
+            if name.hasPrefix("FAILED") { Thread.sleep(forTimeInterval: 10) }
         }
     }
 
@@ -409,12 +417,15 @@ private struct ScreenPixels {
         return Double(count) / Double(max(1, bytes.count / 4))
     }
 
-    static func isBlack(_ image: UIImage, screen: CGRect) -> Bool {
-        (ScreenPixels(image, frame: nil, screen: screen)?.share { _, _, brightness in brightness < 0.12 } ?? 1) > 0.9
+    /// The part of the screen that is darker than this.
+    static func dark(below brightness: Double, _ image: UIImage, screen: CGRect) -> Double {
+        ScreenPixels(image, frame: nil, screen: screen)?.share { $2 < brightness } ?? 1
     }
 }
 
 extension TendanceApp {
     /// Nearly all of the screen is black (or the app's own near-black).
-    var isScreenBlack: Bool { ScreenPixels.isBlack(XCUIScreen.main.screenshot().image, screen: app.frame) }
+    var isScreenBlack: Bool { ScreenPixels.dark(below: 0.12, XCUIScreen.main.screenshot().image, screen: app.frame) > 0.9 }
+    /// On a screen without a photo: the dark look, not the light one.
+    var isScreenDark: Bool { ScreenPixels.dark(below: 0.3, XCUIScreen.main.screenshot().image, screen: app.frame) > 0.5 }
 }

@@ -18,12 +18,19 @@ OLD_APP="$(cd "$OLD_APP" && pwd)"
 
 fail() { echo "::error::$1"; xcrun simctl shutdown "$SIM"; exit 1; }
 picture() { xcrun simctl io "$SIM" screenshot "$SHOTS/$1.png" >/dev/null 2>&1; }
-# A picture of what a person sees; stops when it's (nearly) all black.
+# A picture of what a person sees once the app is open; fails when it stays blank (black, or the empty launch
+# screen) for a minute.
 expect_picture() {
-  picture "$1"
-  sips -s format bmp "$SHOTS/$1.png" --out "$OUT/logs/screen.bmp" >/dev/null
-  python3 "$HERE/is-black.py" "$OUT/logs/screen.bmp" && fail "$2: the screen is black (picture $1.png)"
-  rm -f "$OUT/logs/screen.bmp"
+  for _ in $(seq 1 20); do
+    picture "$1"
+    sips -s format bmp "$SHOTS/$1.png" --out "$OUT/logs/screen.bmp" >/dev/null
+    if ! python3 "$HERE/is-blank.py" "$OUT/logs/screen.bmp"; then
+      rm -f "$OUT/logs/screen.bmp"
+      return
+    fi
+    sleep 3
+  done
+  fail "$2: the screen stays blank (picture $1.png)"
 }
 is_running() { xcrun simctl spawn "$SIM" launchctl list | grep -q "UIKitApplication:$APP_ID"; }
 
@@ -45,7 +52,7 @@ xcrun simctl terminate "$SIM" "$APP_ID" 2>/dev/null || true
 xcrun simctl spawn "$SIM" defaults write "$BEFORE/Library/Preferences/$APP_ID" debug.useFakeData -bool false
 xcrun simctl spawn "$SIM" defaults read "$BEFORE/Library/Preferences/$APP_ID"
 xcrun simctl launch "$SIM" "$APP_ID"
-sleep 8
+sleep 3
 expect_picture "old-90-opened-again" "The old version"
 # Another app comes to the front: the old one goes to the background, as on a phone.
 xcrun simctl launch "$SIM" com.apple.Preferences

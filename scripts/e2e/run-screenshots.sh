@@ -14,6 +14,8 @@ xcrun simctl addmedia "$SIM" "$(dirname "$0")/made-up-timetable.png" || true
 failed=0
 for look in light dark; do
   echo "::group::The screens in $look mode"
+  xcrun simctl ui "$SIM" appearance "$look"
+  echo "The phone is set to: $(xcrun simctl ui "$SIM" appearance)"
   xcrun simctl uninstall "$SIM" "$APP_ID" 2>/dev/null || true
   if ui_test "screens-$look" "$SIM" "ScreenTourTests/testTour_$look" "$XCTESTRUN"; then
     echo "Done at $((SECONDS / 60)) min"
