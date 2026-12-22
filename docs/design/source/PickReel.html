@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reel 1</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#F2A27A}a:hover{color:#F2A27A}
+.bg{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em}
+button,input{font-family:Figtree,system-ui,sans-serif}
+input::placeholder{color:#B3A99D}
+</style>
+</helmet>
+<div style="width: 402px; height: 874px; position: relative; overflow: hidden; background: #141110; color: #F2ECE4; font-family: Figtree, system-ui, sans-serif">
+<sc-if value="{{playing}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; inset: 0; background: {{p.bg}}">
+<svg viewBox="0 -90 402 780" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M-60-300h522v560H-60z" fill="#FFFFFF" fill-opacity=".06"/><rect x="52" y="104" width="236" height="132" rx="8" fill="#FFFFFF" fill-opacity=".34"/><path d="M76 136h112M76 160h150M76 184h84" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/><g fill="#0A0C12" fill-opacity=".28"><circle cx="20" cy="292" r="17"/><rect x="-8" y="317" width="56" height="400" rx="24"/><circle cx="94" cy="298" r="17"/><rect x="66" y="323" width="56" height="400" rx="24"/><circle cx="168" cy="292" r="17"/><rect x="140" y="317" width="56" height="400" rx="24"/><circle cx="242" cy="298" r="17"/><rect x="214" y="323" width="56" height="400" rx="24"/><circle cx="316" cy="292" r="17"/><rect x="288" y="317" width="56" height="400" rx="24"/><circle cx="390" cy="298" r="17"/><rect x="362" y="323" width="56" height="400" rx="24"/></g><g fill="#0A0C12" fill-opacity=".42"><circle cx="-4" cy="372" r="28"/><rect x="-50" y="408" width="92" height="400" rx="39"/><circle cx="100" cy="378" r="28"/><rect x="54" y="414" width="92" height="400" rx="39"/><circle cx="204" cy="372" r="28"/><rect x="158" y="408" width="92" height="400" rx="39"/><circle cx="308" cy="378" r="28"/><rect x="262" y="414" width="92" height="400" rx="39"/><circle cx="412" cy="372" r="28"/><rect x="366" y="408" width="92" height="400" rx="39"/></g></svg>
+<div aria-hidden="true" style="position: absolute; right: 16px; top: 156px; width: 76px; height: 100px; border-radius: 20px; border: 2px solid #FFFFFF; overflow: hidden; background: {{p.selfie}}"><svg viewBox="0 0 66 88" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M8 92c0-24 10-34 25-34s25 10 25 34z" fill="#2B2320"/><circle cx="33" cy="38" r="15" fill="#E7C3A4"/><path d="M17 37c-1-15 7-21 16-21s18 6 16 21c-4-8-10-11-17-11s-12 4-15 11z" fill="#3A2922"/></svg></div>
+<div aria-hidden="true" style="position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0) 28%, rgba(0,0,0,0) 48%, rgba(0,0,0,0.82) 100%)"></div>
+</div>
+<div style="position: absolute; left: 20px; right: 20px; bottom: 56px; color: #FFFFFF">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.32) 0 21%, transparent 22%), radial-gradient(ellipse 60% 46% at 50% 104%, rgba(255,255,255,0.32) 0 98%, transparent 100%), {{p.av}}"></span><span style="font-size: 15px; color: rgba(255,255,255,0.88)">{{p.sub}}</span></div>
+<div class="bg" style="font-size: 36px; font-weight: 600; line-height: 1.08; margin-top: 12px">{{p.title}}</div>
+</div>
+</sc-if>
+<sc-if value="{{done}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; background: #2A2F33">
+<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; height: 520px; background: #3D6B8A"></div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.5) 0%, rgba(20,17,16,0.15) 22%, #141110 60%)"></div>
+<div style="position: absolute; left: 24px; right: 24px; top: 238px; text-align: center">
+<div style="width: 148px; height: 148px; margin: 0 auto; border-radius: 50%; border: 4px solid #E3B567; box-sizing: border-box; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.32) 0 21%, transparent 22%), radial-gradient(ellipse 60% 46% at 50% 104%, rgba(255,255,255,0.32) 0 98%, transparent 100%), #5F93AE"></div>
+<div class="bg" style="font-size: 42px; font-weight: 600; line-height: 1.05; margin-top: 22px">Jo wins the week</div>
+<div style="font-size: 17px; color: #D9CFC3; margin-top: 10px">Never missed a class. You were one behind.</div>
+<div style="display: inline-flex; align-items: center; gap: 12px; margin-top: 30px; padding: 10px 20px 10px 10px; border-radius: 32px; background: #221D19; text-align: left"><span style="width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.32) 0 21%, transparent 22%), radial-gradient(ellipse 60% 46% at 50% 104%, rgba(255,255,255,0.32) 0 98%, transparent 100%), #4B5190"></span><span style="font-size: 16px; font-weight: 600">Oscar’s buying coffee ☕</span></div>
+</div>
+</div></sc-if>
+<div style="position: absolute; left: 14px; right: 14px; top: 54px; display: flex; gap: 5px">
+<sc-for list="{{segs}}" as="s" hint-placeholder-count="6"><div style="flex: 1; text-align: center"><div style="height: 4px; border-radius: 2px; background: {{s.c}}"></div><div style="font-size: 13px; font-weight: {{s.wt}}; color: {{s.fg}}; margin-top: 7px">{{s.l}}</div></div></sc-for>
+</div>
+<div style="position: absolute; left: 20px; right: 10px; top: 92px; display: flex; align-items: center; justify-content: space-between; color: #FFFFFF"><span class="bg" style="font-size: 20px; font-weight: 600">Lab Rats</span><span style="width: 44px; height: 44px"></span></div>
+<button onClick="{{prev}}" aria-label="Back" style="position: absolute; left: 0; top: 150px; width: 33%; height: 560px; border: none; background: transparent"></button>
+<button onClick="{{next}}" aria-label="Next" style="position: absolute; right: 0; top: 150px; width: 67%; height: 560px; border: none; background: transparent"></button>
+<a href="PickHome.html" aria-label="Close" style="position: absolute; right: 10px; top: 92px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #FFFFFF"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></a>
+<sc-if value="{{done}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 20px; right: 20px; bottom: 40px; display: flex; gap: 10px"><button style="height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; flex: 1; background: #F2A27A; color: #5A1D11">Share recap</button><a href="PickWeek.html" style="height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; flex: 1; background: #221D19; color: #F2ECE4">This week’s page</a></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["start","winner"],"default":"start"},"$preview":{"width":402,"height":874}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const C = (day, who, av, title, sub, bg, hi, selfie) => ({ day, who, av, title, sub, bg, hi, selfie });
+    const clips = [
+      C('Mon', 'Jo', '#3D6B8A', 'First one in, every morning', 'Jo in CHEM 110', '#B0633F', '#DC9A72', '#B487AD'),
+      C('Tue', 'Ria', '#5E7E48', 'Ten classes in a row', 'Ria in PSYC 100', '#5E7E48', '#93B075', '#9A7F6E'),
+      C('Wed', 'Sam', '#94592F', '“snack break counts as studying”', 'Sam in ECON 101, made everyone laugh', '#94592F', '#C78A58', '#B487AD'),
+      C('Thu', 'You', '#A87AA1', 'Back after missing Tuesday', 'You earned the Comeback badge', '#3D6B8A', '#7FA9C2', '#9A7F6E'),
+      C('Fri', 'Oscar', '#4B5190', '“made it. barely.”', 'Oscar in HIST 140', '#4B5190', '#8086C2', '#B487AD')
+    ];
+    const n = this.state?.n ?? (this.props.start === 'winner' ? 5 : 0);
+    const segs = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Winner'].map((l, k) => ({ l, c: k <= n ? '#FFFFFF' : 'rgba(255,255,255,0.35)', wt: k === n ? 700 : 500, fg: k === n ? '#FFFFFF' : 'rgba(255,255,255,0.75)' }));
+    return { p: clips[Math.min(n, 4)], segs, playing: n < 5, done: n >= 5, prev: () => this.setState({ n: Math.max(0, n - 1) }), next: () => this.setState({ n: Math.min(5, n + 1) }) };
+  }
+}
+</script>
+</body>
+</html>

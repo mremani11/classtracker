@@ -37,31 +37,36 @@ struct SeasonEditorView: View {
             } footer: {
                 Text("The season has its own leaderboard and title. Only classes between the first and last day (both included) count. Weekly and monthly winners are separate.")
             }
+            .cardRows()
 
             if draft == nil {
-                Section { Text("The last day must be after the first day.").foregroundStyle(.orange) }
+                Section { Text("The last day must be after the first day.").foregroundStyle(Theme.accentLine) }
+                .cardRows()
             }
 
             if existing != nil {
                 Section {
                     Button(proposes ? "Propose no season" : "Remove season", role: .destructive) { remove() }
                 }
+                .cardRows()
             }
 
             Section {
                 if proposes {
                     Label("This is a circle setting. Saving sends a proposal: it applies only when everyone in \(social.circleName ?? "your circle") accepts, from the Monday after.",
                           systemImage: "person.3.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Theme.inkMute)
                 } else {
                     Text("No circle yet, so the season is saved on this phone only. Once you're in a circle, the season becomes a circle setting everyone agrees on, like the Agreement.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Theme.inkMute)
                 }
                 InlineError(message: error)
             }
+            .cardRows()
         }
+        .themedList()
         .navigationTitle(proposes ? "Propose a season" : (existing == nil ? "Set a season" : "Edit season"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

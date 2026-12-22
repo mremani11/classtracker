@@ -20,10 +20,9 @@ struct ProfileView: View {
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     MemberAvatar(memberID: memberID, name: name, size: 96)
-                        .shadow(color: CirclePalette.color(for: memberID).opacity(0.4), radius: 12, y: 6)
-                    Text(isMe ? "\(name) (you)" : name).font(.title.bold())
+                    Text(isMe ? "\(name) (you)" : name).font(.bricolage(.title)).tracking(AppFont.titleTracking(.title))
                     if let circle = social.circleName {
-                        Text(circle).font(.subheadline).foregroundStyle(.secondary)
+                        Text(circle).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                     }
                 }
                 .padding(.top, 8)
@@ -31,17 +30,17 @@ struct ProfileView: View {
                 let weeks = ProfilePins.weeks(member?.pinnedPhotos ?? [], at: .now, calendar: .current)
                 if weeks.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "pin.slash").font(.largeTitle).foregroundStyle(.secondary)
+                        Image(systemName: "pin.slash").font(.figtree(.largeTitle)).foregroundStyle(Theme.inkMute)
                         Text(isMe ? "Pin photos from your archive (Photos tab) to show them here." : "\(name) hasn't pinned anything yet.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(.figtree(.subheadline))
+                            .foregroundStyle(Theme.inkMute)
                             .multilineTextAlignment(.center)
                     }
                     .padding(.top, 30)
                 } else {
                     ForEach(weeks) { week in
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(weekTitle(week.start)).font(.headline)
+                            Text(weekTitle(week.start)).font(.figtree(.headline))
                             LazyVGrid(columns: columns, spacing: 6) {
                                 ForEach(week.pins) { pin in
                                     Button { viewing = pin } label: {
@@ -60,14 +59,14 @@ struct ProfileView: View {
                 }
                 if isMe && !social.isFake {
                     Text("Only photos you posted to your circle can show here. Pin them in the Photos tab.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Theme.inkMute)
                         .multilineTextAlignment(.center)
                 }
             }
             .padding()
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Theme.background)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(item: $viewing) { pin in
@@ -99,8 +98,8 @@ private struct PinnedPhotoViewer: View {
                     .padding(.horizontal, 8)
                 Spacer(minLength: 0)
                 VStack(spacing: 4) {
-                    Text(pin.classLabel).font(.title3.bold())
-                    Text(pin.takenAt.formatted(date: .complete, time: .shortened)).font(.subheadline).opacity(0.8)
+                    Text(pin.classLabel).font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
+                    Text(pin.takenAt.formatted(date: .complete, time: .shortened)).font(.figtree(.subheadline)).opacity(0.8)
                 }
                 .foregroundStyle(.white)
                 .padding(.bottom, 24)
@@ -109,7 +108,7 @@ private struct PinnedPhotoViewer: View {
         .overlay(alignment: .topLeading) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
+                    .font(.figtree(.title3))
                     .foregroundStyle(.white)
                     .padding(12)
                     .background(.white.opacity(0.15), in: Circle())

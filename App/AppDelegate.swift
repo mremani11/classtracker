@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
         // Test build A/B: re-create the CLMonitor on every launch so it can deliver its events.
         CLMonitorAB.shared.start()
+
+        // Tendance look for the UIKit bars SwiftUI doesn't style (navigation titles).
+        ThemeAppearance.apply()
         return true
     }
 

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Location</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#F2A27A}a:hover{color:#F2A27A}
+.bg{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em}
+button,input{font-family:Figtree,system-ui,sans-serif}
+input::placeholder{color:#B3A99D}
+</style>
+</helmet>
+<div style="width: 402px; height: 874px; position: relative; overflow: hidden; background: #141110; color: #F2ECE4; font-family: Figtree, system-ui, sans-serif">
+<a href="PickSet.html" aria-label="Back" style="position: absolute; left: 10px; top: 48px; width: 44px; height: 44px; color: #F2ECE4; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg></a><div style="position: absolute; left: 20px; right: 20px; top: 102px"><h1 class="bg" style="margin: 0; font-size: 38px; line-height: 1.08; font-weight: 600; text-wrap: balance; ">Count classes without a photo</h1><p style="margin: 0; font-size: 16px; line-height: 1.4; color: #B3A99D; margin-top: 12px">Your phone checks during class, and only then. Friends see that you went, never where you are.</p></div><div style="position: absolute; left: 20px; right: 20px; top: 290px; height: 440px"><span style="position: absolute; left: 0; top: 4px; font-size: 14px; color: #B3A99D">8:00</span><span style="position: absolute; left: 0; top: 76px; font-size: 14px; color: #B3A99D">9:00</span><span style="position: absolute; left: 0; top: 156px; font-size: 14px; color: #B3A99D">10:00</span><span style="position: absolute; left: 0; top: 228px; font-size: 14px; color: #B3A99D">13:00</span><span style="position: absolute; left: 0; top: 308px; font-size: 14px; color: #B3A99D">14:15</span><span style="position: absolute; left: 0; top: 420px; font-size: 14px; color: #B3A99D">Night</span><div style="position: absolute; left: 74px; right: 0; top: 0px; height: 62px; display: flex; align-items: center; color: #B3A99D; font-size: 16px; border-left: 2px dashed #4A3F37; padding-left: 16px; box-sizing: border-box">Off</div><div style="position: absolute; left: 74px; right: 0; top: 72px; height: 72px; border-radius: 22px; background: #F2A27A; color: #5A1D11; padding: 0 16px; display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7M12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6"></path></svg><span>Checking for BIO 201</span></div><div style="position: absolute; left: 74px; right: 0; top: 154px; height: 60px; display: flex; align-items: center; color: #B3A99D; font-size: 16px; border-left: 2px dashed #4A3F37; padding-left: 16px; box-sizing: border-box">Off</div><div style="position: absolute; left: 74px; right: 0; top: 224px; height: 72px; border-radius: 22px; background: #F2A27A; color: #5A1D11; padding: 0 16px; display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7M12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6"></path></svg><span>Checking for ECON 101</span></div><div style="position: absolute; left: 74px; right: 0; top: 306px; height: 132px; display: flex; align-items: center; color: #B3A99D; font-size: 16px; border-left: 2px dashed #4A3F37; padding-left: 16px; box-sizing: border-box">Off</div></div><button onClick="{{flip}}" style="height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; background: {{bg}}; color: #5A1D11; position: absolute; left: 20px; right: 20px; bottom: 34px">{{label}}</button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start": {"editor": "enum", "options": ["0"], "default": "0"}, "$preview": {"width": 402, "height": 874}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const on = this.state?.on ?? false;
+    return { label: on ? 'On ✓ Tap to turn off' : 'Turn it on', bg: on ? '#F2ECE4' : '#F2A27A', flip: () => this.setState({ on: !on }) };
+  }
+}
+</script>
+</body>
+</html>

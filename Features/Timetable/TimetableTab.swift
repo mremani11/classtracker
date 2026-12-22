@@ -27,7 +27,7 @@ private struct TimetableList: View {
         List {
             Section {
                 if active.isEmpty {
-                    Text("No classes yet. Tap + to add your first one.").foregroundStyle(.secondary)
+                    Text("No classes yet. Tap + to add your first one.").foregroundStyle(Theme.inkMute)
                 }
                 ForEach(active) { c in
                     NavigationLink {
@@ -42,6 +42,7 @@ private struct TimetableList: View {
             } footer: {
                 Text("Deleting a class stops it from today on; past sessions stay in your history.")
             }
+            .cardRows()
 
             Section {
                 ForEach(places) { p in
@@ -50,7 +51,7 @@ private struct TimetableList: View {
                     } label: {
                         PlaceRow(place: p, classCount: active.filter { $0.placeID == p.placeID }.count)
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Theme.ink)
                     .deleteDisabled(isUsed(p))
                 }
                 .onDelete(perform: deletePlaces)
@@ -65,15 +66,18 @@ private struct TimetableList: View {
             } footer: {
                 Text("Adding home is optional. It only helps the app wake up a little earlier before class, and your home location never leaves this phone. Without it, entering a class building or the campus ring (~600 m) still works. A building used by a class can't be deleted.")
             }
+            .cardRows()
 
             Section("Tracker") {
-                Text(trackerSummary).font(.footnote).foregroundStyle(.secondary)
+                Text(trackerSummary).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 Button("Re-send timetable to tracker") {
                     TimetableSync.push(context)
                     refreshSummary()
                 }
             }
+            .cardRows()
         }
+        .themedList()
         .navigationTitle("Timetable")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -168,11 +172,11 @@ private struct ClassRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(entry.name).font(.headline)
+            Text(entry.name).font(.figtree(.headline))
             Text("\(entry.weekdays.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.map(WeekdayPicker.short).joined(separator: " ")) · \(hm(entry.startMinute))–\(hm(entry.endMinute))")
-                .font(.subheadline)
+                .font(.figtree(.subheadline))
             Text("\(placeName) · \(entry.termStart.formatted(date: .abbreviated, time: .omitted)) – \(entry.termEnd.formatted(date: .abbreviated, time: .omitted))")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
         }
     }
 
@@ -191,7 +195,7 @@ private struct PlaceRow: View {
             VStack(alignment: .leading) {
                 Text(place.name)
                 Text("\(kindName) · \(Int(place.radius)) m" + (place.kind == .building ? " · \(classCount) class\(classCount == 1 ? "" : "es")" : ""))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
             }
         }
     }

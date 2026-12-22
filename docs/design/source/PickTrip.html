@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plan a field trip</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#F2A27A}a:hover{color:#F2A27A}
+.bg{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em}
+button,input{font-family:Figtree,system-ui,sans-serif}
+input::placeholder{color:#B3A99D}
+</style>
+</helmet>
+<div style="width: 402px; height: 874px; position: relative; overflow: hidden; background: #141110; color: #F2ECE4; font-family: Figtree, system-ui, sans-serif">
+<button aria-label="Back" style="position: absolute; left: 10px; top: 48px; width: 44px; height: 44px; border: none; background: transparent; color: #F2ECE4; display: flex; align-items: center; justify-content: center; cursor: pointer; "><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M15 5l-7 7 7 7"></path></svg></button><div style="position: absolute; left: 20px; right: 20px; top: 100px"><h1 class="bg" style="margin: 0; font-size: 34px; line-height: 1.08; font-weight: 600; text-wrap: balance; ">Which days are you out?</h1><div style="display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 8px"><span class="bg" style="font-size: 21px; font-weight: 600">January</span><span aria-live="polite" style="font-size: 15px; color: #D9CFC3">{{sum}}</span></div>
+<div style="display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 5px; justify-items: stretch; text-align: center"><span style="font-size: 14px; height: 22px; color: #B3A99D">Mon</span><span style="font-size: 14px; height: 22px; color: #B3A99D">Tue</span><span style="font-size: 14px; height: 22px; color: #B3A99D">Wed</span><span style="font-size: 14px; height: 22px; color: #B3A99D">Thu</span><span style="font-size: 14px; height: 22px; color: #B3A99D">Fri</span><span style="font-size: 14px; height: 22px; color: #B3A99D">Sat</span><span style="font-size: 14px; height: 22px; color: #B3A99D">Sun</span><sc-for list="{{cells}}" as="d"><button onClick="{{d.pick}}" aria-label="{{d.a}}" aria-pressed="{{d.on}}" style="height: 44px; padding: 0; border: 0; border-radius: {{d.r}}; background: {{d.bg}}; color: {{d.fg}}; font-size: 17px; font-weight: {{d.wt}}; cursor: pointer">{{d.n}}</button></sc-for></div></div>
+<div style="position: absolute; left: 20px; right: 14px; top: 510px"><div class="bg" style="font-size: 21px; font-weight: 600; margin-bottom: 12px">What are you up to?</div><div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{why}}" as="x"><button onClick="{{x.pick}}" aria-pressed="{{x.on}}" style="height: 46px; padding: 0 17px; border-radius: 23px; border: 0; background: {{x.bg}}; color: {{x.fg}}; font-size: 16px; font-weight: 600; cursor: pointer">{{x.l}}</button></sc-for></div></div>
+<p style="position: absolute; left: 20px; right: 20px; bottom: 104px; margin: 0; font-size: 15px; line-height: 1.4; color: #D9CFC3">{{note}}</p><a href="PickTripWeek.html" style="height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; background: #E3B567; color: #2A1C04; position: absolute; left: 20px; right: 20px; bottom: 34px">{{act}}</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start": {"editor": "enum", "options": ["0"], "default": "0"}, "$preview": {"width": 402, "height": 874}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p0 = this.props.start ?? '0';
+    const S = { a: 20, b: 22, w: 0, ...this.state };
+    const go = (o) => () => this.setState(o);
+    const n = [3, 2, 3, 3, 2, 0, 0], dn = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], wd = (d) => (d + 3) % 7;
+    let miss = 0; for (let d = S.a; d <= S.b; d++) miss += n[wd(d)] - (wd(d) === 3 && ![7, 21].includes(d) ? 1 : 0);
+    const cells = [...Array(4).fill(0), ...Array.from({ length: 31 }, (_, i) => i + 1)].map((d) => { if (!d) return { n: '', a: 'Empty', bg: 'transparent', fg: 'transparent', r: '0', wt: 500, on: 'false', pick: () => {} };
+      const o = d >= S.a && d <= S.b, L = d === S.a, R = d === S.b; return { n: d, a: dn[wd(d)] + ' ' + d + ' January', on: o ? 'true' : 'false', bg: o ? '#E3B567' : 'transparent', fg: o ? '#2A1C04' : wd(d) > 4 ? '#8F8070' : '#F2ECE4', wt: o ? 700 : 500, r: (L ? '22px ' : '0 ') + (R ? '22px 22px ' : '0 0 ') + (L ? '22px' : '0'), pick: () => this.setState(S.a === S.b && d > S.a ? { b: d } : { a: d, b: d }) }; });
+    const W = ['Festival', 'Trip', 'Family', 'Sick', 'Something else', 'Rather not say'], quiet = S.w > 2 && S.w !== 4;
+    return { cells, sum: (S.a === S.b ? dn[wd(S.a)] + ' ' + S.a : dn[wd(S.a)] + ' ' + S.a + ' to ' + dn[wd(S.b)] + ' ' + S.b) + ', ' + miss + (miss === 1 ? ' class' : ' classes'),
+      why: W.map((l, i) => ({ l, on: S.w === i ? 'true' : 'false', bg: S.w === i ? '#F2ECE4' : '#2E2722', fg: S.w === i ? '#1D1713' : '#F2ECE4', pick: go({ w: i }) })),
+      note: quiet ? 'Your crews will only see that you’re away.' : 'Your crews will see it, and you can post photos while you’re out. The classes still count as missed.', act: quiet ? 'Save my days off' : 'Start my field trip' };
+  }
+}
+</script>
+</body>
+</html>

@@ -40,7 +40,7 @@ struct FeedTab: View {
                     NoCircleView()
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Theme.background)
             .navigationTitle(social.circleName ?? "Feed")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -62,7 +62,7 @@ struct FeedTab: View {
                                 }
                             }
                         } label: {
-                            Image(systemName: "plus.circle.fill").font(.title3)
+                            Image(systemName: "plus.circle.fill").font(.figtree(.title3))
                         }
                         .accessibilityLabel("More")
                     }
@@ -97,7 +97,7 @@ struct FeedTab: View {
     private func feed(now: Date) -> some View {
         let entries = social.feed(at: now)
         ScrollView {
-            LazyVStack(spacing: 16) {
+            LazyVStack(spacing: 10) {
                 FeedWeekHeader(now: now)
                 AgreementBanner(now: now)
                 if let occ = gate.occurrence {
@@ -112,8 +112,8 @@ struct FeedTab: View {
                     }
                 }
                 Text("The feed clears every Monday at 00:00. Photos stay in each person's private archive.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.inkMute)
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 12)
             }
@@ -135,9 +135,9 @@ private struct FeedWeekHeader: View {
     var body: some View {
         let week = Feed.visibleWeek(at: now, calendar: .current)
         HStack {
-            Text("This week").font(.title3.bold())
+            Text("This week").font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
             Spacer()
-            Text(FeedCopy.weekTitle(week)).font(.subheadline).foregroundStyle(.secondary)
+            Text(FeedCopy.weekTitle(week)).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
         }
         .padding(.top, 4)
     }
@@ -155,30 +155,30 @@ private struct AgreementBanner: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("The Agreement", systemImage: "signature")
-                            .font(.caption.weight(.heavy))
+                            .font(.figtree(.caption, .bold))
                             .textCase(.uppercase)
-                            .foregroundStyle(.teal)
+                            .foregroundStyle(Theme.accentLine)
                         Spacer()
                         if !waiting.isEmpty {
                             Text(waiting.count == 1 ? "1 proposal needs you" : "\(waiting.count) proposals need you")
-                                .font(.caption.weight(.bold))
+                                .font(.figtree(.caption, .bold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Color.orange, in: Capsule())
-                                .foregroundStyle(.white)
+                                .background(Theme.accent, in: Capsule())
+                                .foregroundStyle(Theme.onAccent)
                         }
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.right").font(.figtree(.caption, .bold)).foregroundStyle(Theme.inkFaint)
                     }
                     Text(settings.agreement.text)
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .font(.figtree(.callout, .medium))
+                        .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.leading)
                         .lineLimit(3)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.teal.opacity(0.35)))
+                .cardBackground()
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.line))
             }
             .buttonStyle(.plain)
         }
@@ -192,17 +192,17 @@ private struct CheckInPrompt: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: "camera.fill").font(.title2)
+                Image(systemName: "camera.fill").font(.figtree(.title2))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("You're in \(className)").font(.headline)
-                    Text("Prove it. Snap a photo for the circle.").font(.subheadline).opacity(0.85)
+                    Text("You're in \(className)").font(.figtree(.headline))
+                    Text("Prove it. Snap a photo for the circle.").font(.figtree(.subheadline)).opacity(0.85)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onAccent)
             .padding()
-            .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -212,14 +212,14 @@ private struct QuietWeekCard: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("🦗").font(.system(size: 44))
-            Text("Quiet week so far").font(.headline)
+            Text("Quiet week so far").font(.figtree(.headline))
             Text("Photos, misses and cancellations show up here as the week goes on.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.figtree(.subheadline))
+                .foregroundStyle(Theme.inkMute)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .cardBackground()
     }
 }

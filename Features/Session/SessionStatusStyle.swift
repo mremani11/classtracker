@@ -23,13 +23,12 @@ extension SessionStatus {
         }
     }
 
+    /// Went = accent family, unsure = accent line, missed = grey (never red).
     var color: Color {
         switch self {
-        case .verified: return .green
-        case .estimated: return .teal
-        case .lateCheckIn: return .orange
-        case .unverified: return .yellow
-        case .missed: return .red
+        case .verified, .estimated, .lateCheckIn: return Theme.accentLine
+        case .unverified: return Theme.accentLine
+        case .missed: return Theme.onMissed
         }
     }
 }
@@ -86,15 +85,29 @@ enum SessionCapsule: Equatable {
         }
     }
 
-    var color: Color {
+    /// Chip colours from the design's calendar squares: went (seal, attended, late check-in) is
+    /// apricot with brick, needs proof is an apricot outline, missed is grey, cancelled is faint.
+    var fill: Color {
         switch self {
-        case .verifiedSeal: return .green
-        case .attended: return .teal
-        case .lateCheckIn: return .orange
-        case .needsProof: return .orange
-        case .missed: return .red
-        case .cancelled: return .secondary
+        case .verifiedSeal, .attended, .lateCheckIn: return Theme.accent
+        case .needsProof: return .clear
+        case .missed: return Theme.missed
+        case .cancelled: return Theme.raised
         }
+    }
+
+    var foreground: Color {
+        switch self {
+        case .verifiedSeal, .attended, .lateCheckIn: return Theme.onAccent
+        case .needsProof: return Theme.accentLine
+        case .missed: return Theme.onMissed
+        case .cancelled: return Theme.inkMute
+        }
+    }
+
+    /// Only "needs proof" is drawn as an outline.
+    var outline: Color {
+        self == .needsProof ? Theme.accentLine : .clear
     }
 }
 
@@ -105,11 +118,12 @@ struct StatusChip: View {
 
     var body: some View {
         Label(capsule.title, systemImage: capsule.symbol)
-            .font(.caption.weight(.semibold))
+            .font(.figtree(.caption, .semibold))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(capsule.color.opacity(0.18), in: Capsule())
-            .foregroundStyle(capsule.color)
+            .background(capsule.fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(capsule.outline, lineWidth: 1.5))
+            .foregroundStyle(capsule.foreground)
     }
 }
 

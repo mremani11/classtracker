@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PickHome</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#F2A27A}a:hover{color:#F2A27A}
+.bg{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em}
+</style>
+</helmet>
+<div style="width: 402px; height: 874px; position: relative; overflow: hidden; box-sizing: border-box; padding: 54px 12px 0; background: #FBF4E8; color: #2A1B14; font-family: Figtree, system-ui, sans-serif">
+
+<a href="{{h.href}}" aria-label="{{h.aria}}" style="position: relative; display: block; height: 452px; margin: -54px -12px 0; border-radius: 0 0 34px 34px; background: {{h.bg}}; overflow: hidden; color: #FFFFFF; text-decoration: none">
+<sc-if value="{{h.selfie}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 402 452" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M-60-300h522v560H-60z" fill="#FFFFFF" fill-opacity=".06"/><rect x="52" y="104" width="236" height="132" rx="8" fill="#FFFFFF" fill-opacity=".34"/><path d="M76 136h112M76 160h150M76 184h84" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/><g fill="#0A0C12" fill-opacity=".28"><circle cx="20" cy="292" r="17"/><rect x="-8" y="317" width="56" height="400" rx="24"/><circle cx="94" cy="298" r="17"/><rect x="66" y="323" width="56" height="400" rx="24"/><circle cx="168" cy="292" r="17"/><rect x="140" y="317" width="56" height="400" rx="24"/><circle cx="242" cy="298" r="17"/><rect x="214" y="323" width="56" height="400" rx="24"/><circle cx="316" cy="292" r="17"/><rect x="288" y="317" width="56" height="400" rx="24"/><circle cx="390" cy="298" r="17"/><rect x="362" y="323" width="56" height="400" rx="24"/></g><g fill="#0A0C12" fill-opacity=".42"><circle cx="-4" cy="372" r="28"/><rect x="-50" y="408" width="92" height="400" rx="39"/><circle cx="100" cy="378" r="28"/><rect x="54" y="414" width="92" height="400" rx="39"/><circle cx="204" cy="372" r="28"/><rect x="158" y="408" width="92" height="400" rx="39"/><circle cx="308" cy="378" r="28"/><rect x="262" y="414" width="92" height="400" rx="39"/><circle cx="412" cy="372" r="28"/><rect x="366" y="408" width="92" height="400" rx="39"/></g></svg><div style="position: absolute; right: 16px; top: 108px; width: 66px; height: 88px; border-radius: 18px; border: 2px solid #FFFFFF; overflow: hidden; background: #C98F6B"><svg viewBox="0 0 66 88" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M8 92c0-24 10-34 25-34s25 10 25 34z" fill="#2B2320"/><circle cx="33" cy="38" r="15" fill="#E7C3A4"/><path d="M17 37c-1-15 7-21 16-21s18 6 16 21c-4-8-10-11-17-11s-12 4-15 11z" fill="#3A2922"/></svg></div></sc-if>
+<sc-if value="{{h.isRecap}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px"><sc-for list="{{h.mosaic}}" as="m" hint-placeholder-count="9"><div style="position: relative; overflow: hidden; background: {{m.c}}"><svg viewBox="20 60 360 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M-60-300h522v560H-60z" fill="#FFFFFF" fill-opacity=".06"/><rect x="52" y="104" width="236" height="132" rx="8" fill="#FFFFFF" fill-opacity=".34"/><path d="M76 136h112M76 160h150M76 184h84" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/><g fill="#0A0C12" fill-opacity=".28"><circle cx="20" cy="292" r="17"/><rect x="-8" y="317" width="56" height="400" rx="24"/><circle cx="94" cy="298" r="17"/><rect x="66" y="323" width="56" height="400" rx="24"/><circle cx="168" cy="292" r="17"/><rect x="140" y="317" width="56" height="400" rx="24"/><circle cx="242" cy="298" r="17"/><rect x="214" y="323" width="56" height="400" rx="24"/><circle cx="316" cy="292" r="17"/><rect x="288" y="317" width="56" height="400" rx="24"/><circle cx="390" cy="298" r="17"/><rect x="362" y="323" width="56" height="400" rx="24"/></g><g fill="#0A0C12" fill-opacity=".42"><circle cx="-4" cy="372" r="28"/><rect x="-50" y="408" width="92" height="400" rx="39"/><circle cx="100" cy="378" r="28"/><rect x="54" y="414" width="92" height="400" rx="39"/><circle cx="204" cy="372" r="28"/><rect x="158" y="408" width="92" height="400" rx="39"/><circle cx="308" cy="378" r="28"/><rect x="262" y="414" width="92" height="400" rx="39"/><circle cx="412" cy="372" r="28"/><rect x="366" y="408" width="92" height="400" rx="39"/></g></svg></div></sc-for></div></sc-if>
+<sc-if value="{{h.isEvent}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 0; right: 0; top: 122px; display: flex; justify-content: center; align-items: baseline; gap: 18px"><div style="text-align: center"><div class="bg" style="font-size: 84px; font-weight: 600; line-height: 1">9</div><div style="font-size: 15px">Jo</div></div><div style="text-align: center"><div class="bg" style="font-size: 84px; font-weight: 600; line-height: 1; color: {{h.tint}}">8</div><div style="font-size: 15px">You</div></div></div></sc-if>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0) 30%, rgba(0,0,0,0) 42%, rgba(0,0,0,0.78) 100%)"></div>
+<div style="position: absolute; left: 20px; right: 20px; bottom: 18px">
+<div style="display: flex; justify-content: space-between; font-size: 14px; color: rgba(255,255,255,0.85)"><span>{{h.why}}</span><span>{{h.dotLabel}}</span></div>
+<div class="bg" style="font-size: 29px; font-weight: 600; line-height: 1.12; margin-top: 6px; text-wrap: balance">{{h.title}}</div>
+<div style="font-size: 14px; color: rgba(255,255,255,0.85); margin-top: 6px">{{h.sub}}</div>
+</div>
+</a>
+
+<div role="group" aria-label="Choose a crew" style="position: absolute; left: {{strip.l}}; right: {{strip.r}}; top: 48px; display: flex; justify-content: {{strip.j}}; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: {{strip.mask}}; mask-image: {{strip.mask}}">
+<sc-for list="{{names}}" as="x" hint-placeholder-count="3">
+<button onClick="{{x.pick}}" aria-label="{{x.aria}}" aria-pressed="{{x.pressed}}" style="border: 0; background: transparent; padding: 0 12px; font-family: Figtree, system-ui, sans-serif; cursor: pointer; position: relative; flex: none; white-space: nowrap; height: 44px; min-width: 44px; color: {{x.fg}}; font-size: 17px; font-weight: {{x.wt}}">{{x.name}}<span aria-hidden="true" style="position: absolute; left: 50%; margin-left: -10px; bottom: 5px; width: 20px; height: 3px; border-radius: 2px; background: {{x.bar}}"></span><sc-if value="{{x.dot}}"><span aria-hidden="true" style="position: absolute; right: 3px; top: 11px; width: 7px; height: 7px; border-radius: 50%; background: #F2A27A"></span></sc-if></button>
+</sc-for>
+</div>
+
+<sc-if value="{{many}}" hint-placeholder-val="{{ false }}"><button onClick="{{toggle}}" aria-label="See all crews" aria-expanded="{{openAttr}}" style="position: absolute; right: 8px; top: 48px; width: 44px; height: 44px; border: none; background: transparent; color: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button></sc-if>
+
+<div style="display: flex; gap: 10px; margin-top: 16px; padding: 0 8px">
+<sc-for list="{{people}}" as="p" hint-placeholder-count="6">
+<a href="PickStories.html" style="{{p.flex}}; display: flex; flex-direction: column; align-items: center; gap: 4px; color: #2A1B14; text-decoration: none">
+<div style="width: 50px; height: 50px; border-radius: 50%; padding: 2px; border: 2px solid {{p.ring}}; box-sizing: border-box"><div style="width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.32) 0 21%, transparent 22%), radial-gradient(ellipse 60% 46% at 50% 104%, rgba(255,255,255,0.32) 0 98%, transparent 100%), {{p.bg}}"></div></div>
+<div style="font-size: 13px; color: {{p.fg}}">{{p.name}}</div>
+</a>
+</sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px">
+<sc-for list="{{crews}}" as="c" hint-placeholder-count="2">
+<a href="PickReel.html" style="grid-column: {{c.span}}; position: relative; height: 128px; border-radius: 24px; overflow: hidden; color: #FFFFFF; text-decoration: none">
+<div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-columns: {{c.cols}}; gap: 2px"><sc-for list="{{c.mosaic}}" as="m" hint-placeholder-count="4"><div style="position: relative; overflow: hidden; background: {{m.c}}"><svg viewBox="20 60 360 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M-60-300h522v560H-60z" fill="#FFFFFF" fill-opacity=".06"/><rect x="52" y="104" width="236" height="132" rx="8" fill="#FFFFFF" fill-opacity=".34"/><path d="M76 136h112M76 160h150M76 184h84" stroke="#FFFFFF" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/><g fill="#0A0C12" fill-opacity=".28"><circle cx="20" cy="292" r="17"/><rect x="-8" y="317" width="56" height="400" rx="24"/><circle cx="94" cy="298" r="17"/><rect x="66" y="323" width="56" height="400" rx="24"/><circle cx="168" cy="292" r="17"/><rect x="140" y="317" width="56" height="400" rx="24"/><circle cx="242" cy="298" r="17"/><rect x="214" y="323" width="56" height="400" rx="24"/><circle cx="316" cy="292" r="17"/><rect x="288" y="317" width="56" height="400" rx="24"/><circle cx="390" cy="298" r="17"/><rect x="362" y="323" width="56" height="400" rx="24"/></g><g fill="#0A0C12" fill-opacity=".42"><circle cx="-4" cy="372" r="28"/><rect x="-50" y="408" width="92" height="400" rx="39"/><circle cx="100" cy="378" r="28"/><rect x="54" y="414" width="92" height="400" rx="39"/><circle cx="204" cy="372" r="28"/><rect x="158" y="408" width="92" height="400" rx="39"/><circle cx="308" cy="378" r="28"/><rect x="262" y="414" width="92" height="400" rx="39"/><circle cx="412" cy="372" r="28"/><rect x="366" y="408" width="92" height="400" rx="39"/></g></svg></div></sc-for></div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0.1), rgba(0,0,0,0.75))"></div>
+<div style="position: absolute; left: 14px; right: 14px; bottom: 12px">
+<div style="display: flex; align-items: baseline; justify-content: space-between"><span class="bg" style="font-size: 18px; font-weight: 700">{{c.pin}}{{c.name}}</span><span class="bg" style="font-size: 22px; font-weight: 600">{{c.rank}}</span></div>
+<div style="font-size: 13px; color: rgba(255,255,255,0.9)">{{c.gap}}</div>
+</div>
+</a>
+</sc-for>
+</div>
+
+<a href="PickCamLight.html" style="position: absolute; left: 50%; transform: translateX(-50%); bottom: 98px; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 24px; border-radius: 26px; background: #F2A27A; color: #5A1D11; text-decoration: none; font-size: 16px; font-weight: 700; white-space: nowrap">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Snap BIO 201</a>
+
+<nav style="position: absolute; left: 50px; right: 50px; bottom: 24px; height: 60px; border-radius: 30px; background: #F1E6D3; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; padding: 0 6px; box-sizing: border-box">
+<sc-for list="{{tabs}}" as="x" hint-placeholder-count="4">
+<a href="{{x.href}}" aria-label="{{x.label}}" style="height: 46px; margin: 0 3px; border-radius: 23px; background: {{x.dot}}; display: flex; align-items: center; justify-content: center; color: {{x.fg}}; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="{{x.d}}"></path></svg></a>
+</sc-for>
+</nav>
+<sc-if value="{{open}}" hint-placeholder-val="{{ false }}"><button onClick="{{toggle}}" aria-label="Close" style="position: absolute; inset: 0; width: 100%; border: none; background: rgba(0,0,0,0.55)"></button><div role="dialog" aria-label="Your crews" style="position: absolute; left: 0; right: 0; bottom: 0; height: 690px; border-radius: 34px 34px 0 0; background: #F1E6D3; overflow: hidden"><div class="bg" style="position: absolute; left: 22px; top: 24px; font-size: 22px; font-weight: 600">Your crews</div><div style="position: absolute; left: 0; right: 0; top: 62px; bottom: 0; overflow-y: auto; scrollbar-width: none; padding: 0 10px 34px; box-sizing: border-box"><sc-for list="{{picks}}" as="x" hint-placeholder-count="11"><button onClick="{{x.pick}}" aria-label="{{x.aria}}" aria-pressed="{{x.pressed}}" style="width: 100%; height: 58px; padding: 0 12px; box-sizing: border-box; border: none; border-radius: 20px; background: {{x.row}}; color: #2A1B14; font-family: Figtree, system-ui, sans-serif; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer"><span aria-hidden="true" style="width: 38px; height: 38px; border-radius: 50%; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; flex: none"><sc-for list="{{x.mosaic}}" as="m" hint-placeholder-count="4"><span style="background: {{m.c}}"></span></sc-for></span><span style="flex: 1"><span style="display: block; font-size: 16px; font-weight: 600">{{x.long}}</span><span style="display: block; font-size: 14px; color: #6B5648">{{x.note}}</span></span><span class="bg" style="font-size: 18px; font-weight: 600">{{x.rank}}</span><span aria-hidden="true" style="width: 14px; font-size: 16px; color: #F2A27A">{{x.check}}</span></button></sc-for></div></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["new","event","pinned","caught","recap"],"default":"new"},"crew":{"editor":"enum","options":["all","lab","roo"],"default":"all"},"crewCount":{"editor":"enum","options":["two","ten"],"default":"two"},"start":{"editor":"enum","options":["closed","open"],"default":"closed"},"$preview":{"width":402,"height":874}}'>
+class Component extends DCLogic {
+  state = {};
+  renderVals() {
+    const st = this.props.state ?? 'new';
+    const fade = 'linear-gradient(180deg, rgba(18,13,10,0.7) 0%, rgba(18,13,10,0) 26%, rgba(18,13,10,0.1) 50%, #120D0A 100%)';
+    const dotList = (n, on) => Array.from({ length: n }, (_, k) => ({ w: k === on ? '16px' : '6px', c: k === on ? '#FFFFFF' : 'rgba(255,255,255,0.45)' }));
+    const base = { href: 'PickStories.html', selfie: true, isRecap: false, isEvent: false, mosaic: [], shade: fade, textTop: '262px', size: '22px', whyBg: 'rgba(20,14,10,0.55)', whyFg: '#2A1B14', dots: true };
+    const H = {
+      new: { ...base, aria: 'Watch Jo\'s new photo', bg: '#3D6B8A', hi: '#7FA9C2', why: 'Jo in BIO 201', whyBg: 'rgba(242,162,122,0.3)', whyFg: '#FFE3D4',
+        kicker: 'JO · BIO 201 · 4 MIN AGO', title: '“front row for once, don’t get used to it”', sub: '4 minutes ago, verified ✓', dotList: dotList(4, 0), dotLabel: '1 of 4' },
+      event: { ...base, aria: 'Open the Lab Rats board', href: 'PickBoardLight.html', bg: '#2A2019', hi: '#2A2019', selfie: false, isEvent: true, dots: false, why: '⚡ Just happened',
+        shade: 'linear-gradient(180deg, rgba(18,13,10,0.2) 0%, rgba(18,13,10,0.2) 50%, #120D0A 100%)',
+        kicker: 'LAB RATS · 2 MIN AGO', title: 'Jo just went one class ahead of you', sub: 'ECON 101 at 13:00 ties it back up · tap for the board', size: '24px', textTop: '268px' },
+      pinned: { ...base, aria: 'Watch Priya\'s new photo', bg: '#B0633F', hi: '#DC9A72', why: '📌 Roomies · pinned', 
+        kicker: 'PRIYA · ARTH 210 · 12 MIN AGO', title: '“drew a horse. it’s a dog now”', sub: '✓ Verified · Lab Rats has 4 new below', dotList: dotList(2, 0), dotLabel: 'Photo 1 of 2 unseen in Roomies' },
+      caught: { ...base, aria: 'See today\'s most reacted photo', bg: '#4B5190', hi: '#8086C2', why: '✓ All caught up · most reacted today', dots: false,
+        kicker: 'OSCAR · HIST 140 · 9:31', title: '“made it. barely.”', sub: '😂 11 · 🔥 4 · from Lab Rats' },
+      recap: { ...base, aria: 'Watch the Lab Rats week 51 recap', href: 'PickReel.html', bg: '#120D0A', hi: 'transparent', selfie: false, isRecap: true, dots: false,
+        mosaic: ['#3D6B8A', '#94592F', '#5E7E48', '#80567A', '#4B5190', '#B0633F', '#5E7E48', '#3D6B8A', '#94592F'].map((c) => ({ c })),
+        shade: 'linear-gradient(180deg, rgba(18,13,10,0.75) 0%, rgba(18,13,10,0.45) 40%, #120D0A 100%)',
+        why: '▶ Sunday night · your recap is ready', whyBg: '#F2A27A', whyFg: '#5A1D11', textTop: '232px', size: '34px',
+        kicker: 'LAB RATS · WEEK 51', title: 'Jo wins. Oscar’s buying ☕', sub: 'You came 2nd · 89%' }
+    }[st];
+    const order = st === 'pinned'
+      ? [['Priya', '#B0633F', 1], ['Kat', '#B7A386', 1], ['Jo', '#3D6B8A', 1], ['Oscar', '#4B5190', 1], ['Ria', '#5E7E48', 1], ['Sam', '#94592F', 0]]
+      : [['Jo', '#3D6B8A', st === 'new' ? 1 : 0], ['Priya', '#B0633F', st === 'new' || st === 'event' ? 1 : 0], ['Oscar', '#4B5190', st === 'new' || st === 'event' ? 1 : 0], ['Ria', '#5E7E48', st === 'new' || st === 'event' ? 1 : 0], ['Dev', '#35776B', 0], ['Sam', '#94592F', 0]];
+    const crew = this.state.crew ?? this.props.crew ?? 'all';
+    const open = this.state.open ?? (this.props.start === 'open');
+    const solo = crew !== 'all';
+    const many = this.props.crewCount === 'ten';
+    const tones = ['#3D6B8A', '#B0633F', '#5E7E48', '#4B5190', '#94592F', '#35776B', '#80567A'];
+    const extra = many ? [['trk', 'Track Team', 2, '#4', '2 behind Eli'], ['chm', 'Chem Study', 1, '#1', '1 ahead'], ['bok', 'Book Club', 0, '#3', '1 behind Ana'], ['drm', 'Dorm 4B', 0, '#2', '1 behind Theo'], ['bnd', 'Band', 0, '#5', '2 behind Mia'], ['soc', 'Soccer', 0, '#6', '1 behind Zoe'], ['flm', 'Film Club', 0, '#1', '3 ahead'], ['cuz', 'Cousins', 0, '#2', '1 behind Noor']] : [];
+    const ex = extra.find((x) => x[0] === crew);
+    if (ex) { const t = extra.indexOf(ex); Object.assign(H, { href: 'PickStories.html', aria: 'Watch ' + ex[1], isEvent: false, isRecap: false, selfie: true, bg: tones[(t + 2) % 7], hi: 'rgba(255,255,255,0.28)', why: ex[2] ? '● New · 20 min ago' : '✓ All caught up', title: ex[2] ? '“nobody is awake in here”' : '“worth the walk”', sub: '✓ Verified · tap to watch', dotLabel: ex[2] ? ex[2] + ' unseen' : '' }); }
+    if ((st === 'new' || st === 'pinned') && crew === 'lab') Object.assign(H, { aria: 'Watch Jo\'s new photo', bg: '#3D6B8A', hi: '#7FA9C2', why: '● New · 4 min ago', title: '“front row for once, don’t get used to it”', sub: '✓ Verified · 2 more unseen · swipe for next', dotLabel: 'Photo 1 of 3 unseen' });
+    if (crew === 'roo' && st === 'recap') Object.assign(H, { aria: 'Watch the Roomies recap', title: 'You win. Kat’s on dishes', sub: 'You came 1st · 89%' });
+    else if (crew === 'roo' && st === 'caught') Object.assign(H, { bg: '#35776B', hi: '#6FAFA1', title: '“library counts, right?”', sub: '😂 6 · 🔥 2 · from Dev' });
+    else if (crew === 'roo') Object.assign(H, { href: 'PickStories.html', aria: 'Watch Priya\'s new photo', isEvent: false, selfie: true, bg: '#B0633F', hi: '#DC9A72', why: '● New · 12 min ago', title: '“drew a horse. it’s a dog now”', sub: '✓ Verified · tap to watch', dotLabel: '1 unseen photo' });
+    if (many && st === 'new' && !solo) Object.assign(H, { sub: '✓ Verified · 6 more unseen · swipe for next', dotLabel: 'Photo 1 of 7 unseen' });
+    const only = { lab: [['Jo', '#3D6B8A', 1], ['Oscar', '#4B5190', 1], ['Ria', '#5E7E48', 1], ['Sam', '#94592F', 0], ['Leo', '#B7A386', 0]], roo: [['Priya', '#B0633F', 1], ['Dev', '#35776B', 0], ['Kat', '#74483A', 0]], ...(ex ? { [crew]: [[ex[4].split(' ').pop().replace('ahead', 'Ben'), '#3D6B8A', ex[2] ? 1 : 0], ['Isla', '#5E7E48', ex[2] > 1 ? 1 : 0], ['Max', '#94592F', 0]] } : {}) }[crew];
+    const seen = st === 'caught' || st === 'recap';
+    const people = (only ? only.map(([n, b, f]) => [n, b, seen ? 0 : f]) : order).map(([name, bg, fresh]) => ({ name, bg, flex: solo ? 'flex: 0 0 54px' : 'flex: 1', ring: fresh ? '#A8321F' : '#B7A386', fg: fresh ? '#2A1B14' : '#6B5648' }));
+    const lab = { name: 'Lab Rats', pin: '', line: '6 people · 14 photos this week', rank: '#2', gap: '1 behind Jo', color: '#F2A27A', mosaic: ['#3D6B8A', '#4B5190', '#5E7E48', '#94592F'].map((c) => ({ c })) };
+    const roo = { name: 'Roomies', pin: st === 'pinned' ? '📌 ' : '', line: '4 people · 9 photos this week', rank: '#1', gap: '2 ahead', color: '#E3B567', mosaic: ['#B0633F', '#35776B', '#80567A', '#9A6A3A'].map((c) => ({ c })) };
+    const cards = solo ? [{ ...(crew === 'lab' ? lab : roo), name: crew === 'lab' ? 'Lab Rats reel' : 'Roomies reel', gap: crew === 'lab' ? 'You’re 1 behind Jo · 14 photos so far' : 'You’re 2 ahead · 9 photos so far' }] : st === 'pinned' ? [roo, lab] : [lab, roo];
+    if (ex) Object.assign(cards[0], { name: ex[1] + ' reel', rank: ex[3], gap: 'You’re ' + ex[4] });
+    const crews = cards.map((c) => ({ ...c, span: solo ? '1 / -1' : 'auto', cols: solo ? 'repeat(4, minmax(0, 1fr))' : '1fr 1fr' }));
+    const ex0 = (id) => { const i = extra.findIndex((x) => x[0] === id); return i < 0 ? (id === 'roo' ? roo : lab).mosaic : [0, 1, 2, 3].map((k) => ({ c: tones[(i * 2 + k) % 7] })); };
+    const picks = [['all', 'All crews', 'All', many ? 7 : 4, '', 'Newest first'], ['lab', 'Lab Rats', 'Lab Rats', 3, '#2', '1 behind Jo'], ['roo', 'Roomies', 'Roomies', 1, '#1', '2 ahead'], ...extra.map(([id, name, n, rank, note]) => [id, name, name, n, rank, note])].map(([id, long, name, n, rank, note]) => {
+      const on = id === crew, fresh = seen ? 0 : n;
+      return { long, name, rank, on, off: !on, dot: !on && id !== 'all' && fresh > 0, isAll: id === 'all', isCrew: id !== 'all',
+        note: note + (fresh ? ' · ' + fresh + ' new' : ''), aria: long + (fresh ? ', ' + fresh + ' new' : ''), pressed: on ? 'true' : 'false',
+        fg: on ? '#FFFFFF' : 'rgba(255,255,255,0.78)', wt: on ? 700 : 500, bar: on ? '#FFFFFF' : 'transparent', row: on ? 'rgba(255,255,255,0.08)' : 'transparent', check: on ? '✓' : '',
+        mosaic: ex0(id), pick: () => this.setState({ crew: id, open: false }) };
+    });
+    const at = picks.findIndex((x) => x.on);
+    const names = many && at > 2 ? [picks[0], picks[at], ...picks.filter((_, i) => i !== 0 && i !== at)] : picks;
+    const strip = many ? { l: '8px', r: '52px', j: 'flex-start', mask: 'linear-gradient(90deg, #000 86%, transparent)' } : { l: '0', r: '0', j: 'center', mask: 'none' };
+    const now = { ...picks.find((x) => x.on), more: picks.some((x) => x.dot) && solo };
+    const tabs = [
+      ['Home', 'PickHomeLight.html', 'M3 11l9-7 9 7v9h-6v-6H9v6H3z'],
+      ['Stories', 'PickStories.html', 'M9 5.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M15 14.5c2.6 0 4.6 1.5 5.4 4.5'],
+      ['Board', 'PickBoardLight.html', 'M4 20V12h4v8M10 20V6h4v14M16 20v-6h4v6'],
+      ['Me', 'PickMeLight.html', 'M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8M4 21c1-4 4-6 8-6s7 2 8 6']
+    ].map(([label, href, d], k) => ({ label, href, d, fg: k === 0 ? '#2A1B14' : '#86725F', dot: k === 0 ? '#E6D8C1' : 'transparent' }));
+    return { h: { ...H, tint: ({ new: '#A9BAC2', event: '#F2A27A', pinned: '#D9B497', caught: '#AEB6CA', recap: '#F2A27A' })[crew === 'roo' && st !== 'recap' ? (st === 'caught' ? 'caught' : 'pinned') : crew === 'lab' && st === 'pinned' ? 'new' : st] }, people, crews, tabs, many, names, strip, picks, now, open, openAttr: open ? 'true' : 'false', turn: open ? 'rotate(180deg)' : 'none', toggle: () => this.setState({ open: !open }) };
+  }
+}
+</script>
+</body>
+</html>

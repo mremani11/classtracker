@@ -1,0 +1,163 @@
+# Tendance design
+
+What the app should look like, for whoever builds it. Read in this order:
+
+1. `docs/PRODUCT.md`: what the app is and its rules.
+2. This file: the look, and one picture per screen.
+3. `docs/BUILD-PLAN.md`: what the code does today, what has to change, and in what order.
+
+| Folder | What's in it |
+|---|---|
+| `screens/` | A picture of every screen and state, 402 × 874 pt at 2x |
+| `source/` | The HTML mockup behind each picture. **Read these for exact sizes, spacing, icon paths and copy.** Not meant to be run or shipped |
+| `brand/` | The logo mark, and app icons at 1024 px |
+
+If a picture and the text disagree, `PRODUCT.md` wins on behaviour and the picture wins on looks.
+
+## What is a stand-in in the mockups
+
+There are no real photos in the mockups, so do not copy these literally:
+
+- **The drawn classroom** (blue, orange, green or purple with a whiteboard and heads) stands for a real photo.
+- **Flat coloured class squares** (BIO blue, ECON brown, STAT green, CHEM orange) on the calendar are also photos, drawn small. A class the user photographed shows **that photo**.
+- **Round head-and-shoulders pictures** stand for uploaded profile pictures.
+- The people, classes, captions and numbers are sample data. So is the fake phone wallpaper around the widgets.
+
+## Colour
+
+One accent, the same in light and dark. Only the background changes.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `accent` | `F2A27A` | `F2A27A` | Apricot. Buttons, "went" squares, badges for something new |
+| `onAccent` | `5A1D11` | `5A1D11` | Brick. Text and icons on apricot, always |
+| `accentLine` | `F2A27A` | `A8321F` | Thin lines, rings and small accent text (apricot is too pale on cream) |
+| `background` | `141110` | `FBF4E8` | Screen |
+| `card` | `1E1A17` | `F3E9D8` | Cards, rows |
+| `bar` | `221D19` | `F1E6D3` | Tab bar, sheets |
+| `raised` | `2E2722` | `E6D8C1` | Active tab, chips, buttons on cards |
+| `line` | `5A4E44` | `B7A386` | Outlines, upcoming classes |
+| `ink` | `F2ECE4` | `2A1B14` | Main text |
+| `inkSoft` | `D9CFC3` | `4B382D` | Secondary text |
+| `inkMute` | `B3A99D` | `6B5648` | Small labels |
+| `inkFaint` | `8F8070` | `86725F` | Inactive tab icons only, not text |
+| `missed` | `3C3D41` | `D8D9DD` | A missed class |
+| `onMissed` | `C3C4C9` | `55575E` | The ✕ and text on it |
+| `gold` | `E3B567` | `E3B567` | Field trips only (text on it: `2A1C04`), and the winner's ring |
+
+- **Apricot means "you showed up" or "do this now".** Don't use it for decoration.
+- **The selected tab is neutral** (`raised` behind it, `ink` icon), not apricot.
+- **Missed is grey, never red and never a class colour.** Nothing about a miss looks like punishment.
+- **Never colour alone.** Every status also has a shape: photo, logo mark, ✕, ? or an outline.
+- Text over photos is white on a dark gradient (up to 80% black at the bottom), in both modes. The Home head-to-head, stories, reel and camera look the same in light and dark.
+- Badge colours: Perfect week `E3B567`, Early bird `A9BAC2`, Comeback `F2A27A`, Getting better `C5CDA6`. Icons on them are dark.
+- The bet has its own warm brown desk (`5B3D2E`), paper (`F3EBDD`) and pen ink (`24324F`). The yearbook is a printed object: cream paper, brick cover, same in light and dark.
+
+## Type
+
+| Face | Use |
+|---|---|
+| **Bricolage Grotesque** 600, tracking −0.02 em | Titles, captions on photos, numbers |
+| **Figtree** 400 to 700 | Everything else |
+| **Reenie Beanie** | Handwriting: the bet, yearbook notes, polaroid captions |
+| **Alfa Slab One** | Yearbook and weekly page titles only |
+
+All four are on Google Fonts under the SIL Open Font License. **They are not in the repo yet**: add the font files and their licence files to the app and register them under `UIAppFonts`. Use `Font.custom(_:size:relativeTo:)` so text grows with the user's text size.
+
+Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card title 18 to 22, body 15 to 17, small label 13 to 14. Nothing under 13. Big score numbers 52 to 84.
+
+## Shape, spacing and touch
+
+- Side margin 16 to 20 pt. Gaps between cards 10 pt.
+- Corners: photo header 34 (bottom only), sheets 34 (top only), cards 24, calendar squares about 16 to 18, buttons and the tab bar are full pills.
+- Primary button 52 pt high. Every tap target at least 44 × 44 pt.
+- Tab bar: floating pill, 60 pt high, 24 pt from the bottom, four icons without labels (give each a VoiceOver label): **Home, Stories, Board, Me**.
+- No drop shadows except on paper things (the bet, polaroids).
+
+## Logo
+
+`brand/mark.svg`: a dot and a tall bar. It reads as a "d" and as a person with their hand up. The name is set next to it in lowercase Bricolage Grotesque 600: **tendance**.
+
+- One colour only: brick on apricot or cream, apricot on dark.
+- **Never mirror it, rotate it, or place two facing each other.**
+- App icon: `brand/app-icon-1024.png` (default) and `brand/app-icon-dark-1024.png` (dark variant). Both are square and opaque; iOS rounds the corners.
+
+## Calendar squares (Me, a friend's page)
+
+| State | Looks like |
+|---|---|
+| Went, with a photo | The photo, class name at the bottom |
+| Went, no photo | Apricot, brick logo mark, class name |
+| A friend confirmed it | The friend's picture on `raised`, class name and ✓ |
+| Missed | Grey, ✕, class name |
+| Unsure | Apricot **outline**, "?", class name |
+| Upcoming | Thin outline, class name |
+| Not on this week | Faint, "Off" |
+| On a field trip | The trip photo running down the whole day; gold outline for today |
+
+**Month:** one square per day. A photo wins; no photo but went is apricot with the mark; only a **fully** missed day is grey. A day with a photo and a miss keeps the photo and gets a small grey ✕ in the corner. Only the user sees their month.
+
+## Motion
+
+Celebrate winners, new badges and milestones only. Nothing happens on a miss. With Reduce Motion on, use fades. Stories and the reel advance on tap; don't put a visible countdown on them.
+
+## Screens
+
+### Home
+| Picture | State |
+|---|---|
+| [01-home](screens/01-home.jpg) | Newest unseen photo on top, friends, one card per Crew, "Snap BIO 201" only while a class is on |
+| [01-home-lab-rats](screens/01-home-lab-rats.jpg), [01-home-roomies](screens/01-home-roomies.jpg) | One Crew picked: only its photos and people |
+| [01-home-all-caught-up](screens/01-home-all-caught-up.jpg) | Nothing unseen: the most-reacted photo of the day |
+| [01-home-someone-passes-you](screens/01-home-someone-passes-you.jpg) | A friend just passed you |
+| [01-home-sunday-recap](screens/01-home-sunday-recap.jpg) | Sunday night: the recap takes the top |
+| [01-home-ten-crews](screens/01-home-ten-crews.jpg), [list](screens/01-home-ten-crews-list.jpg) | Many Crews: names slide sideways, the arrow opens the list |
+| [08-cancelled-vote](screens/08-cancelled-vote.jpg), [done](screens/08-cancelled-vote-done.jpg) | Vote card. Shows how many voted, never which way |
+| [07-friend-confirms](screens/07-friend-confirms.jpg), [done](screens/07-friend-confirms-done.jpg) | A friend asks you to confirm they were there |
+
+The Crew names are plain text on the photo with a short line under the selected one. No pills, no bar. An apricot dot means unseen photos.
+
+### Stories and comments
+[Stories](screens/02-stories.jpg): one friend after another, not one class after another. Tap right for next, left for back.
+[Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
+
+### Board
+[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. Crews where people take different classes are ranked by %, and the header shows % too. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
+
+### Me
+[Week](screens/04-me-week.jpg) opens first, [month](screens/04-me-month.jpg) is one tap away.
+Tap an upcoming class: [the choices](screens/04-class-not-on.jpg) → [done, with Undo](screens/04-class-not-on-done.jpg).
+Tap an unsure class: [Were you there?](screens/07-were-you-there-1.jpg) → [Who saw you?](screens/07-were-you-there-2-who-saw-you.jpg) → [waiting](screens/07-were-you-there-3-waiting.jpg) → [Ria saw you](screens/07-were-you-there-4-confirmed.jpg). "Write a note instead" also settles it.
+
+### Camera
+[Taking it](screens/05-camera.jpg) → [caption and Crews](screens/05-camera-post.jpg). With three or more Crews: [two buttons](screens/05-camera-post-ten-crews.jpg) and a [tick list](screens/05-camera-choose-crews.jpg). No countdown, no "late" label, no retake counter.
+
+### Weekly recap
+[Reel](screens/06-reel.jpg) (Monday to Friday) → [winner](screens/06-reel-winner.jpg) → [weekly page](screens/06-week-page.jpg).
+
+### The bet
+[Write it](screens/08-bet-write.jpg) → [sign it with a finger](screens/08-bet-sign.jpg) → [signed](screens/08-bet-signed.jpg). The text is anything people type; never add an icon for it.
+
+### Timetable
+[Import](screens/09-timetable-1-import.jpg) → [check what was found](screens/09-timetable-2-check.jpg) → [pick exact lab days](screens/09-timetable-3-lab-days.jpg).
+
+### Badges and settings
+[New badge](screens/10-badge-new.jpg), [on the photo](screens/10-badge-on-photo.jpg), [shelf](screens/10-badge-shelf.jpg). [Settings](screens/11-settings.jpg), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
+
+### Field trips
+[Plan](screens/12-trip-plan.jpg), [private reason](screens/12-trip-plan-private.jpg), [your week](screens/12-trip-week.jpg), [camera](screens/12-trip-camera.jpg), [post](screens/12-trip-camera-post.jpg), [what friends see](screens/12-trip-friend-view.jpg), [yearbook page](screens/12-trip-yearbook.jpg).
+
+### Yearbook
+[Cover](screens/13-yearbook-1-cover.jpg), [awards](screens/13-yearbook-2-awards.jpg), [your page](screens/13-yearbook-3-you.jpg), [every class](screens/13-yearbook-4-every-class.jpg), [notes](screens/13-yearbook-5-notes.jpg).
+
+### Outside the app
+[Lock Screen](screens/14-lock-screen.jpg), [photo widget](screens/14-widget-photo.jpg), [Crew and rank widgets](screens/14-widget-crew-rank.jpg).
+
+### Light mode
+[Home](screens/20-light-home.jpg), [Board](screens/20-light-board.jpg), [Me week](screens/20-light-me-week.jpg), [Me month](screens/20-light-me-month.jpg), [posting](screens/20-light-camera-post.jpg). Other screens weren't drawn in light: use the light column of the colour table.
+
+## Not designed yet
+
+- **Welcome, create a Crew, invite and join.** These are next. Don't invent them; keep the current setup and "Your circle" screens working, with the new colours and fonts, until the designs arrive.
+- Monthly and season recaps, and Crew settings (members, leaving, renaming).
+- Empty and error states. Until they're drawn: one plain sentence saying what's missing and one button that fixes it, on the normal background. No illustrations.

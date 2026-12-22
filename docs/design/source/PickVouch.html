@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Friend confirms</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#F2A27A}a:hover{color:#F2A27A}
+.bg{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em}
+button,input{font-family:Figtree,system-ui,sans-serif}
+input::placeholder{color:#B3A99D}
+</style>
+</helmet>
+<div style="width: 402px; height: 874px; position: relative; overflow: hidden; background: #141110; color: #F2ECE4; font-family: Figtree, system-ui, sans-serif">
+<svg viewBox="0 70 402 452" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; background: #3D6B8A; height: 452px; border-radius: 0 0 34px 34px"><rect x="60" y="180" width="282" height="150" rx="8" fill="#7FA9C2"/><path d="M92 225h150M92 255h104M92 285h128" stroke="#3D6B8A" stroke-width="7" stroke-linecap="round" opacity=".7"/><circle cx="40" cy="455" r="21" fill="#1E3444" opacity=".6"/><rect x="8" y="480" width="64" height="60" rx="26" fill="#1E3444" opacity=".6"/><circle cx="122" cy="455" r="21" fill="#1E3444" opacity=".6"/><rect x="90" y="480" width="64" height="60" rx="26" fill="#1E3444" opacity=".6"/><circle cx="204" cy="455" r="21" fill="#1E3444" opacity=".6"/><rect x="172" y="480" width="64" height="60" rx="26" fill="#1E3444" opacity=".6"/><circle cx="286" cy="455" r="21" fill="#1E3444" opacity=".6"/><rect x="254" y="480" width="64" height="60" rx="26" fill="#1E3444" opacity=".6"/><circle cx="368" cy="455" r="21" fill="#1E3444" opacity=".6"/><rect x="336" y="480" width="64" height="60" rx="26" fill="#1E3444" opacity=".6"/><circle cx="-4" cy="585" r="33" fill="#1E3444"/><rect x="-54" y="624" width="100" height="290" rx="42" fill="#1E3444"/><circle cx="112" cy="585" r="33" fill="#1E3444"/><rect x="62" y="624" width="100" height="290" rx="42" fill="#1E3444"/><circle cx="228" cy="585" r="33" fill="#1E3444"/><rect x="178" y="624" width="100" height="290" rx="42" fill="#1E3444"/><circle cx="344" cy="585" r="33" fill="#1E3444"/><rect x="294" y="624" width="100" height="290" rx="42" fill="#1E3444"/><circle cx="460" cy="585" r="33" fill="#1E3444"/><rect x="410" y="624" width="100" height="290" rx="42" fill="#1E3444"/></svg><div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; height: 452px; border-radius: 0 0 34px 34px; background: linear-gradient(180deg, rgba(0,0,0,0.6), rgba(0,0,0,0) 34%, rgba(0,0,0,0.8))"></div><div style="position: absolute; left: 0; right: 0; top: 60px; display: flex; justify-content: center; gap: 26px; font-size: 17px; color: #FFFFFF"><b>All</b><span>Lab Rats</span><span>Roomies</span></div><div style="position: absolute; left: 20px; right: 20px; top: 368px"><h1 class="bg" style="margin: 0; font-size: 28px; line-height: 1.08; font-weight: 600; text-wrap: balance; ">“front row for once”</h1><div style="font-size: 15px; margin-top: 6px">Jo, verified ✓</div></div><div style="position: absolute; left: 12px; right: 12px; top: 468px; border-radius: 30px; background: #F2ECE4; color: #1D1713; padding: 20px; box-sizing: border-box"><div style="display: flex; gap: 12px; align-items: center"><span role="img" aria-label="Maya" style="display: block; width: 44px; height: 44px; border-radius: 50%; box-sizing: border-box; flex: none; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.32) 0 21%, transparent 22%), radial-gradient(ellipse 60% 46% at 50% 104%, rgba(255,255,255,0.32) 0 98%, transparent 100%), #A87AA1; "></span><div><div class="bg" style="font-size: 22px; font-weight: 600; line-height: 1.1">Was Maya in CHEM?</div><div style="font-size: 15px; color: #5E5046; margin-top: 3px">Tuesday at 11:00</div></div></div><sc-if value="{{p0}}"><div style="display: flex; gap: 8px; margin-top: 18px"><button onClick="{{yes}}" style="height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; background: #1D1713; color: #F2ECE4; flex: 1">Yes, saw them</button><button onClick="{{no}}" style="height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; text-decoration: none; border: none; cursor: pointer; background: #DCCFBE; color: #1D1713; flex: 1">Not sure</button></div></sc-if><sc-if value="{{p1}}"><div style="display: flex; align-items: center; justify-content: space-between; margin-top: 18px; height: 54px; font-size: 16px"><b>{{done}}</b><button onClick="{{undo}}" style="height: 44px; border: 0; background: transparent; font-size: 16px; font-weight: 700; cursor: pointer; padding: 0 6px; color: #8F3A1A">Change</button></div></sc-if></div><nav style="position: absolute; left: 50px; right: 50px; bottom: 24px; height: 60px; border-radius: 30px; background: #221D19; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; padding: 0 6px; box-sizing: border-box">
+<sc-for list="{{tabs}}" as="x" hint-placeholder-count="4">
+<a href="{{x.href}}" aria-label="{{x.label}}" style="height: 46px; margin: 0 3px; border-radius: 23px; background: {{x.dot}}; display: flex; align-items: center; justify-content: center; color: {{x.fg}}; text-decoration: none"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="{{x.d}}"></path></svg></a>
+</sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start": {"editor": "enum", "options": ["0"], "default": "0"}, "$preview": {"width": 402, "height": 874}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p0 = this.props.start ?? '0';
+    const S = { p: 0, y: true, ...this.state };
+    const go = (o) => () => this.setState(o);
+    const tabs = [
+      ['Home', 'PickHome.html', 'M3 11l9-7 9 7v9h-6v-6H9v6H3z'],
+      ['Stories', 'PickStories.html', 'M9 5.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M15 14.5c2.6 0 4.6 1.5 5.4 4.5'],
+      ['Board', 'PickBoard.html', 'M4 20V12h4v8M10 20V6h4v14M16 20v-6h4v6'],
+      ['Me', 'PickMe.html', 'M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8M4 21c1-4 4-6 8-6s7 2 8 6']
+    ].map(([label, href, d], k) => ({ label, href, d, fg: k === 0 ? '#F2ECE4' : '#8F8070', dot: k === 0 ? '#2E2722' : 'transparent' }));
+    return { tabs, p0: S.p === 0, p1: S.p === 1, yes: go({ p: 1, y: true }), no: go({ p: 1, y: false }), undo: go({ p: 0 }), done: S.y ? 'It counts now ✓' : 'Okay, Maya can ask someone else' };
+  }
+}
+</script>
+</body>
+</html>

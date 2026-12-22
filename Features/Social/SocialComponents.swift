@@ -6,28 +6,26 @@ import ClassDomain
 /// opt-out badge and inline error text.
 
 enum CirclePalette {
-    static let colors: [Color] = [.orange, .pink, .teal, .indigo, .green, .purple, .blue, .mint, .red, .cyan]
+    /// Muted "class photo" tones from the mockups (BIO blue, ECON brown, STAT green, CHEM orange,
+    /// plum, and their lighter pairs). Only used for stand-in photo art, never for status.
+    static let colors: [Color] = ([0x3D6B8A, 0x94592F, 0x5E7E48, 0xB0633F, 0x80567A,
+                                   0x7FA9C2, 0xC78A58, 0x93B075, 0xDC9A72, 0xB487AD] as [UInt32])
+        .map { Color(uiColor: UIColor(hex: $0)) }
 
     /// The same colour for a member on every screen and every phone.
     static func color(for memberID: String) -> Color { StableHash.pick(colors, for: memberID) }
 }
 
+/// A member's picture. Nobody has one until stage 3 adds profile pictures, so this is the shared
+/// `Avatar` placeholder silhouette (never initials). `memberID` and `name` stay so the picture can
+/// be looked up here later without touching the call sites.
 struct MemberAvatar: View {
     var memberID: String
     var name: String
     var size: CGFloat = 36
 
     var body: some View {
-        let color = CirclePalette.color(for: memberID)
-        Circle()
-            .fill(color.gradient)
-            .frame(width: size, height: size)
-            .overlay {
-                Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.45, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-            .accessibilityHidden(true)
+        Avatar(size: size)
     }
 }
 
@@ -43,12 +41,11 @@ enum Haptics {
 struct VerifiedSeal: View {
     var body: some View {
         Label("Verified", systemImage: "checkmark.seal.fill")
-            .font(.caption.weight(.bold))
+            .font(.figtree(.caption, .bold))
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
-            .foregroundStyle(.primary)
+            .background(Theme.accent, in: Capsule())
+            .foregroundStyle(Theme.onAccent)
             .rotationEffect(.degrees(-3))
             .accessibilityLabel("Verified: location and photo")
     }
@@ -61,8 +58,8 @@ struct InlineError: View {
     var body: some View {
         if let message {
             Label(message, systemImage: "exclamationmark.circle.fill")
-                .font(.footnote)
-                .foregroundStyle(.red)
+                .font(.figtree(.footnote))
+                .foregroundStyle(Theme.accentLine)
                 .transition(.opacity)
         }
     }

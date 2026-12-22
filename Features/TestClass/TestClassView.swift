@@ -26,7 +26,7 @@ struct TestClassView: View {
                     .keyboardType(.numbersAndPunctuation)
                 Button("Use my current location") { fillCurrentLocation() }
                 if !locationNote.isEmpty {
-                    Text(locationNote).font(.footnote).foregroundStyle(.secondary)
+                    Text(locationNote).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 }
                 Stepper("Radius: \(Int(radius)) m", value: $radius, in: 50...1000, step: 25)
                 Stepper("Starts in \(startsInMinutes) min", value: $startsInMinutes, in: 0...720, step: 5)
@@ -34,35 +34,37 @@ struct TestClassView: View {
                 Button("Save test class") { save() }
                     .disabled(Double(latitude) == nil || Double(longitude) == nil || name.isEmpty)
                 if !message.isEmpty {
-                    Text(message).font(.footnote)
+                    Text(message).font(.figtree(.footnote))
                 }
             }
+            .cardRows()
 
             Section("Test classes") {
                 let tests = schedule.meetings.filter(\.isTest)
                 if tests.isEmpty {
-                    Text("None yet").foregroundStyle(.secondary)
+                    Text("None yet").foregroundStyle(Theme.inkMute)
                 }
                 ForEach(tests) { meeting in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(meeting.className).font(.headline)
+                        Text(meeting.className).font(.figtree(.headline))
                         Text(Self.describe(meeting, place: schedule.place(id: meeting.placeID)))
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                     }
                 }
                 .onDelete { offsets in delete(tests: tests, at: offsets) }
             }
+            .cardRows()
 
             Section("Today's records") {
                 if records.isEmpty {
-                    Text("No records today").foregroundStyle(.secondary)
+                    Text("No records today").foregroundStyle(Theme.inkMute)
                 }
                 ForEach(records, id: \.occurrenceID) { rec in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(schedule.meetings.first { $0.id == rec.meetingID }?.className ?? rec.meetingID)
-                            .font(.headline)
-                        Text(Self.summary(rec)).font(.footnote)
-                        Text(Self.timeline(rec)).font(.footnote).foregroundStyle(.secondary)
+                            .font(.figtree(.headline))
+                        Text(Self.summary(rec)).font(.figtree(.footnote))
+                        Text(Self.timeline(rec)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                     }
                 }
                 Button("Reconcile finished classes now") {
@@ -70,7 +72,9 @@ struct TestClassView: View {
                     reload()
                 }
             }
+            .cardRows()
         }
+        .themedList()
         .navigationTitle("Test classes")
         .onAppear {
             TrackingEngine.shared.requestOneLocation()

@@ -43,6 +43,7 @@ struct ClassEditorView: View {
             Section("Class") {
                 TextField("Name (e.g. Bio 101)", text: $name)
             }
+            .cardRows()
 
             Section {
                 if let p = newPlace {
@@ -59,13 +60,14 @@ struct ClassEditorView: View {
                 }
                 Button("Choose on map…") { showMap = true }
                 if !placeNote.isEmpty {
-                    Text(placeNote).font(.footnote).foregroundStyle(.secondary)
+                    Text(placeNote).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 }
             } header: {
                 Text("Building")
             } footer: {
                 Text("Classes in the same building share one zone. A pin within 30 m of a saved building reuses it.")
             }
+            .cardRows()
 
             Section("When") {
                 WeekdayPicker(selection: $weekdays)
@@ -73,6 +75,7 @@ struct ClassEditorView: View {
                 DatePicker("Ends", selection: $end, displayedComponents: .hourAndMinute)
                 LabeledContent("Length", value: "\(max(0, endMinute - startMinute)) min")
             }
+            .cardRows()
 
             Section {
                 DatePicker("First day", selection: $termStart, displayedComponents: .date)
@@ -84,11 +87,14 @@ struct ClassEditorView: View {
                     Text("Changes apply from the next session that hasn't started: today, or tomorrow if today's class has already begun. Past sessions keep the old time and place.")
                 }
             }
+            .cardRows()
 
             if let problem {
-                Section { Text(problem).foregroundStyle(.orange) }
+                Section { Text(problem).foregroundStyle(Theme.accentLine) }
+                .cardRows()
             }
         }
+        .themedList()
         .navigationTitle(existing == nil ? "Add class" : "Edit class")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -192,10 +198,10 @@ struct WeekdayPicker: View {
                     if on { selection.remove(day) } else { selection.insert(day) }
                 } label: {
                     Text(Self.short(day))
-                        .font(.caption.bold())
+                        .font(.figtree(.caption, .bold))
                         .frame(maxWidth: .infinity, minHeight: 34)
-                        .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .background(on ? Theme.ink : Theme.raised, in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(on ? Theme.background : Theme.ink)
                 }
                 .buttonStyle(.plain)
             }

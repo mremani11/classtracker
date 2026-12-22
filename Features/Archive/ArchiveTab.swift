@@ -23,6 +23,7 @@ struct ArchiveTab: View {
                 }
                 .padding(.vertical)
             }
+            .background(Theme.background)
             .navigationTitle("Photos")
             .fullScreenCover(item: $selected) { photo in
                 PhotoDetailView(photoID: photo.id)
@@ -40,29 +41,29 @@ struct ArchiveTab: View {
     private func checkInCard(_ occ: ClassOccurrence) -> some View {
         Button { showCamera = true } label: {
             HStack(spacing: 14) {
-                Image(systemName: "camera.fill").font(.title2)
+                Image(systemName: "camera.fill").font(.figtree(.title2))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Check in with a photo").font(.headline)
-                    Text("You're in \(occ.meeting.className)").font(.subheadline).opacity(0.85)
+                    Text("Check in with a photo").font(.figtree(.headline))
+                    Text("You're in \(occ.meeting.className)").font(.figtree(.subheadline)).opacity(0.85)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onAccent)
             .padding()
-            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .padding(.horizontal)
     }
 
     private var profileSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("My profile").font(.title2.bold()).padding(.horizontal)
+            Text("My profile").font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2)).padding(.horizontal)
             let pinned = store.pinnedPhotos
             if pinned.isEmpty {
                 Text("Pin photos from your archive to show them on your profile.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
                     .padding(.horizontal)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -83,12 +84,12 @@ struct ArchiveTab: View {
 
     private var archiveSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Archive").font(.title2.bold()).padding(.horizontal)
+            Text("Archive").font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2)).padding(.horizontal)
             let photos = store.photos
             if photos.isEmpty {
                 Text("Photos you take in class land here and stay forever. Only you see the archive.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
                     .padding(.horizontal)
             } else {
                 LazyVGrid(columns: columns, spacing: 2) {
@@ -100,7 +101,7 @@ struct ArchiveTab: View {
                                 .overlay(alignment: .topTrailing) {
                                     if photo.pinned {
                                         Image(systemName: "pin.fill")
-                                            .font(.caption)
+                                            .font(.figtree(.caption))
                                             .foregroundStyle(.white)
                                             .padding(5)
                                             .background(.black.opacity(0.45), in: Circle())
@@ -121,12 +122,12 @@ struct PhotoThumbnail: View {
     let photo: PhotoRecord
 
     var body: some View {
-        Color(.secondarySystemBackground)
+        Theme.card
             .overlay {
                 if let image = PhotoStore.shared.thumbnail(for: photo) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "photo").foregroundStyle(.secondary)
+                    Image(systemName: "photo").foregroundStyle(Theme.inkFaint)
                 }
             }
             .clipped()
@@ -155,9 +156,9 @@ struct PhotoDetailView: View {
                     }
                     Spacer(minLength: 0)
                     VStack(spacing: 4) {
-                        Text(photo.className).font(.title3.bold())
+                        Text(photo.className).font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
                         Text(photo.takenAt.formatted(date: .complete, time: .shortened))
-                            .font(.subheadline)
+                            .font(.figtree(.subheadline))
                             .opacity(0.8)
                     }
                     .foregroundStyle(.white)
@@ -170,7 +171,7 @@ struct PhotoDetailView: View {
         .overlay(alignment: .topLeading) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
+                    .font(.figtree(.title3))
                     .foregroundStyle(.white)
                     .padding(12)
                     .background(.white.opacity(0.15), in: Circle())
@@ -203,20 +204,20 @@ struct PhotoDetailView: View {
                 Button { pin(photo) } label: {
                     Label("Pin to profile", systemImage: "pin")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PrimaryButtonStyle(fullWidth: false))
             }
             Text(remaining == 1 ? "1 new pin left this week" : "\(remaining) new pins left this week")
-                .font(.footnote)
+                .font(.figtree(.footnote))
                 .foregroundStyle(.white.opacity(0.7))
             if photo.pinned {
                 Text("Unpinning doesn't give this week's pin back.")
-                    .font(.caption)
+                    .font(.figtree(.caption))
                     .foregroundStyle(.white.opacity(0.5))
             }
             Text(photo.sharedPhotoID == nil
                  ? "Not posted to your circle: your circle profile can't show it."
                  : "Posted to your circle: pinned, it shows on your circle profile.")
-                .font(.caption)
+                .font(.figtree(.caption))
                 .foregroundStyle(.white.opacity(0.5))
         }
     }
