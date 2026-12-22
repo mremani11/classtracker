@@ -59,6 +59,7 @@ struct CalendarSquare: View {
         .frame(maxWidth: .infinity, minHeight: minHeight)
         .background { fill }
         .clipShape(shape)
+        .contentShape(Rectangle())   // a wide photo sticks out: it would catch the neighbours' taps
         .overlay { outline }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(className), \(accessibilityState)")

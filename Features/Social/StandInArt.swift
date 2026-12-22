@@ -138,6 +138,7 @@ struct MemberPortrait: View {
             Color.clear
                 .overlay { Image(uiImage: image).resizable().scaledToFill() }
                 .clipped()
+                .contentShape(Rectangle())
         } else {
             PersonSilhouette(memberID: memberID, isPortrait: true)
         }
