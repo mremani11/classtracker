@@ -102,6 +102,14 @@ final class TendanceApp {
         return element
     }
 
+    /// Scrolls down a little if the element is below the fold or under the tab bar, so the next
+    /// screenshot shows it. Never fails: the assertions are separate.
+    func scrollIntoView(_ element: XCUIElement) {
+        for _ in 0..<4 where !(element.exists && element.isHittable) {
+            app.swipeUp(velocity: .slow)
+        }
+    }
+
     func type(_ text: String, into field: XCUIElement, _ what: String) {
         reveal(field, what).tap()
         field.typeText(text)

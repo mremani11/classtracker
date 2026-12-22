@@ -148,6 +148,7 @@ final class E2EScenarioTests: XCTestCase {
         a.expect(a.photoCard(caption: E2E.caption), timeout: 30, "my photo in Lab Rats")
         a.expect(a.element("feed.commentPreview", containing: E2E.comment), timeout: 60, "Ben's comment under my photo")
         a.expect(a.element("feed.reactionChip", containing: E2E.reaction), timeout: 30, "Ben's reaction")
+        a.scrollIntoView(a.element("feed.commentPreview", containing: E2E.comment))
         a.screenshot("lab-rats-comment")
 
         a.switchCrew(to: E2E.crewB)
@@ -170,6 +171,7 @@ final class E2EScenarioTests: XCTestCase {
             a.dismissRecapIfShown()
         }
         XCTAssertTrue(attended, "\(E2E.className) never showed as attended (Verified) on Home in Roomies")
+        a.scrollIntoView(a.sessionRow(E2E.className, status: "Verified"))
         a.screenshot("roomies-home-attended")
         a.letWritesReachTheServer()
     }
