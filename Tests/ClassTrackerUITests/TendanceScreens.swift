@@ -49,6 +49,12 @@ final class TendanceApp {
         launch()
     }
 
+    /// The app saves on the phone first and sends in the background: leave it open a moment before
+    /// the phase ends (which closes it).
+    func letWritesReachTheServer() {
+        Thread.sleep(forTimeInterval: 8)
+    }
+
     // MARK: Finding things
 
     func element(_ id: String) -> XCUIElement {
@@ -228,7 +234,11 @@ final class TendanceApp {
 
     // MARK: Home
 
-    func sessionStatus(_ className: String, _ status: String) -> XCUIElement {
-        element("session.status", containing: status)
+    /// The class's row under Recent sessions, with this status. A list row reads as one element
+    /// ("E2E Lab, test, Verified, Tue 22 Dec…"), so both are looked for in one label.
+    func sessionRow(_ className: String, status: String) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", className, status))
+            .firstMatch
     }
 }

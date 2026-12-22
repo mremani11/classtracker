@@ -102,6 +102,7 @@ final class E2EScenarioTests: XCTestCase {
         a.expect(a.element("feed.quietWeek"), timeout: 15, "Roomies' empty feed")
         XCTAssertFalse(a.photoCard(caption: E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("roomies-feed")
+        a.letWritesReachTheServer()
     }
 
     // MARK: 4. B reacts and comments
@@ -131,6 +132,7 @@ final class E2EScenarioTests: XCTestCase {
         b.element("comments.done").tap()
         b.expect(b.element("feed.commentPreview", containing: E2E.comment), timeout: 15, "my comment under the photo")
         b.screenshot("feed-after")
+        b.letWritesReachTheServer()
     }
 
     // MARK: 5. A sees the comment; Roomies sees the class, not the photo
@@ -159,10 +161,9 @@ final class E2EScenarioTests: XCTestCase {
         var attended = false
         while Date() < deadline {
             a.openTab("Home")
-            let row = a.element("session.class", containing: E2E.className)
-            if row.waitForExistence(timeout: 5) || revealIfPresent(a, row) {
-                attended = a.sessionStatus(E2E.className, "Verified").exists
-                if attended { break }
+            if revealIfPresent(a, a.sessionRow(E2E.className, status: "Verified")) {
+                attended = true
+                break
             }
             Thread.sleep(forTimeInterval: 30)
             a.relaunch()
@@ -170,8 +171,7 @@ final class E2EScenarioTests: XCTestCase {
         }
         XCTAssertTrue(attended, "\(E2E.className) never showed as attended (Verified) on Home in Roomies")
         a.screenshot("roomies-home-attended")
-        // Leave the app open a moment so the summaries reach the emulator before the script checks them.
-        Thread.sleep(forTimeInterval: 10)
+        a.letWritesReachTheServer()
     }
 
     /// Recent sessions is at the bottom of Home: scroll down a few times looking for the row.

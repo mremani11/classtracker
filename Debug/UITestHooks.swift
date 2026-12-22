@@ -33,7 +33,6 @@ enum UITestHooks {
         settings.host = "\(host):8080"
         settings.isSSLEnabled = false
         Auth.auth().useEmulator(withHost: host, port: 9099)
-        Firestore.enableLogging(true)
         TrackingLog.write("uitest.emulators", ["host": host])
         NSLog("E2E: Firebase pointed at the emulators on %@ (Auth 9099, Firestore 8080)", host)
     }
@@ -47,9 +46,9 @@ enum UITestHooks {
         }
     }
 
-    /// A test class from 5 minutes ago to 1 minute from now (minute precision, like the timetable),
+    /// A test class from 5 minutes ago to 3 minutes from now (minute precision, like the timetable),
     /// so its photo window (5 min before start to 5 min after end) is open now and closes about
-    /// 6 minutes later. Added once per launch that asks for it; an earlier one with the same name
+    /// 8 minutes later. Added once per launch that asks for it; an earlier one with the same name
     /// is replaced so relaunches stay deterministic.
     @MainActor
     private static func addClassInProgress(now: Date) {
@@ -57,7 +56,7 @@ enum UITestHooks {
         let day = calendar.startOfDay(for: now)
         let minuteNow = Int(now.timeIntervalSince(day) / 60)
         let startMinute = max(0, minuteNow - 5)
-        let endMinute = min(24 * 60 - 1, minuteNow + 1)
+        let endMinute = min(24 * 60 - 1, minuteNow + 3)
 
         var schedule = TrackingEngine.shared.schedule
         let old = Set(schedule.meetings.filter { $0.className == className }.map(\.placeID))

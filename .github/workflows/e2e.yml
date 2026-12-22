@@ -109,13 +109,14 @@ jobs:
             | first // empty')
           if [ -z "$RUNTIME" ] || [ -z "$DEVTYPE" ]; then echo "No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
           echo "Runtime $RUNTIME, device type $DEVTYPE"
+          # Spotlight indexing competes with the simulators for the runner's few cores.
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
           # Software keyboard on, so typing goes through the on-screen keyboard like on a phone.
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           A=$(xcrun simctl create "E2E Phone A" "$DEVTYPE" "$RUNTIME")
           B=$(xcrun simctl create "E2E Phone B" "$DEVTYPE" "$RUNTIME")
-          # Booting a fresh simulator takes minutes (data migration): boot both now, in the
-          # background, and wait for them after the build.
-          for udid in "$A" "$B"; do xcrun simctl boot "$udid"; done
+          # Not booted here: the runner is too small for two running phones (taps took 20 s and
+          # xcodebuild stopped seeing the simulators). run-scenario.sh turns on one at a time.
           echo "a=$A" >> "$GITHUB_OUTPUT"
           echo "b=$B" >> "$GITHUB_OUTPUT"
 
@@ -132,15 +133,9 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED_DATA" \
             -clonedSourcePackagesDirPath SourcePackages \
+            ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             2>&1 | tee "$OUT/build.log" | xcbeautify --renderer github-actions
-
-      - name: Wait for both simulators to finish booting
-        run: |
-          for udid in "${{ steps.sims.outputs.a }}" "${{ steps.sims.outputs.b }}"; do
-            xcrun simctl bootstatus "$udid" -b | tail -2
-          done
-          xcrun simctl list devices booted
 
       - uses: actions/setup-java@v4
         with:
@@ -167,7 +162,18 @@ jobs:
             > "../$OUT/logs/emulators.log" 2>&1 &
           for i in $(seq 1 90); do
             if curl -sf http://127.0.0.1:8080/ >/dev/null && curl -sf http://127.0.0.1:9099/ >/dev/null; then
-              echo "Emulators up after $((i * 2)) s"; exit 0
+              echo "Emulators up after $((i * 2)) s"
+              # Warm them up (class loading, compiling the rules): the app's first request must be
+              # answered within Firestore's 10 s, or it reports "client is offline". Refused by the
+              # rules (no sign-in), which is what makes them load.
+              for path in inviteCodes/ABCDEF groups/none groups/none/members/none; do
+                curl -sg -o /dev/null -w "warm-up $path: HTTP %{http_code} in %{time_total} s\n" \
+                  "http://127.0.0.1:8080/v1/projects/demo-tendance/databases/(default)/documents/$path"
+              done
+              curl -s -o /dev/null -w "warm-up auth: HTTP %{http_code} in %{time_total} s\n" \
+                -H 'Content-Type: application/json' -d '{"returnSecureToken":true}' \
+                "http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=placeholder"
+              exit 0
             fi
             sleep 2
           done
