@@ -1,6 +1,6 @@
 name: Build for the simulator tests
 description: >
-  Xcode, the generated project, one new iPhone simulator (starting while the build runs) and the app with its
+  Xcode, the generated project, one new iPhone simulator (starting when this ends) and the app with its
   UI tests, built for the simulator. Reads DERIVED_DATA and OUT from the job's env.
 
 inputs:
@@ -28,7 +28,7 @@ runs:
         sudo xcode-select -s "$XCODE/Contents/Developer"
         xcodebuild -version
 
-    - name: Start one new simulator
+    - name: Make one new simulator
       id: sim
       shell: bash
       run: |
@@ -47,8 +47,6 @@ runs:
         # Software keyboard on, so typing goes through the on-screen keyboard like on a phone.
         defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
         SIM=$(xcrun simctl create "E2E Phone A" "$DEVTYPE" "$RUNTIME")
-        # A phone's first start takes minutes: it goes on in the background while the app is built.
-        nohup xcrun simctl boot "$SIM" >/dev/null 2>&1 &
         echo "udid=$SIM" >> "$GITHUB_OUTPUT"
 
     # A config for the offline demo project, written at build time and never committed (.gitignore). The
@@ -112,3 +110,9 @@ runs:
           ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
           CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
           2>&1 | tee "$OUT/build.log" | xcbeautify --renderer github-actions
+
+    # Not earlier: a phone's first start takes the whole runner for minutes (Homebrew failed next to it, and
+    # the build took twice as long).
+    - name: Turn the simulator on
+      shell: bash
+      run: nohup xcrun simctl boot "${{ steps.sim.outputs.udid }}" >/dev/null 2>&1 &

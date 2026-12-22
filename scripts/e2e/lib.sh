@@ -18,6 +18,8 @@ boot() {
   xcrun simctl boot "$sim" 2>/dev/null || true
   xcrun simctl bootstatus "$sim" -b | tail -1
   echo "Booted after $((SECONDS - start)) s"
+  # No "Speed up your typing" page over the keyboard the first time it comes up.
+  xcrun simctl spawn "$sim" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
   for _ in 1 2 3; do
     idle=$(top -l 2 -n 0 -s 3 | awk '/CPU usage/ {v=$7} END {sub(/%/, "", v); print int(v)}')
     [ "${idle:-0}" -ge 40 ] && break

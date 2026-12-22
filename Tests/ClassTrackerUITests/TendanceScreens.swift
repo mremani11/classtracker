@@ -87,14 +87,18 @@ final class TendanceApp {
 
     // MARK: Seeing
 
-    /// Where the part of the screen starts that something covers: the keyboard, else the Snap button and
-    /// the tab bar when they are up (not under Stories, the camera or a sheet).
+    /// Where the part of the screen starts that something covers: the keyboard with its row of suggestions,
+    /// the Snap button and the tab bar, when they are up (not under Stories, the camera or a sheet).
     private var coveredFrom: CGFloat {
+        var edge = app.frame.maxY
         let keyboard = app.keyboards.firstMatch
-        if keyboard.exists, keyboard.frame.height > 0 { return keyboard.frame.minY }
-        for bar in bars where bar.exists && bar.isHittable { return bar.frame.minY }
-        return app.frame.maxY
+        if keyboard.exists, keyboard.frame.height > 0 { edge = min(edge, keyboard.frame.minY - Self.suggestions) }
+        for bar in bars where bar.exists && bar.isHittable { edge = min(edge, bar.frame.minY) }
+        return edge
     }
+
+    /// The row of suggestions isn't part of the keyboard's frame.
+    private static let suggestions: CGFloat = 45
 
     /// All of it is on the screen, and nothing that floats over the content covers it.
     private func isInView(_ element: XCUIElement, coveredFrom limit: CGFloat) -> Bool {
@@ -150,11 +154,12 @@ final class TendanceApp {
         }
     }
 
-    /// About a third of a screen, without momentum. Along the left edge, so it never draws in the signing
-    /// box of the bet.
+    /// About a third of a screen, without momentum, on the part nothing covers (a drag that starts on the
+    /// keyboard scrolls nothing). Along the left edge, so it never draws in the signing box of the bet.
     func scroll(down: Bool) {
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.035, dy: down ? 0.62 : 0.30))
-        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.035, dy: down ? 0.30 : 0.62))
+        let low = min(coveredFrom - 16, app.frame.height * 0.66), high = max(130, low - app.frame.height * 0.32)
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let from = corner.withOffset(CGVector(dx: 14, dy: down ? low : high)), to = corner.withOffset(CGVector(dx: 14, dy: down ? high : low))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
@@ -163,6 +168,9 @@ final class TendanceApp {
 
     func type(_ text: String, into field: XCUIElement, _ what: String) {
         tap(field, what)
+        // A new iPhone explains its keyboard first.
+        let tip = app.buttons["Continue"].firstMatch
+        if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch.exists, tip.exists { tip.tap() }
         field.typeText(text)
     }
 
