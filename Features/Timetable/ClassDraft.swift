@@ -263,11 +263,13 @@ enum ClassText {
 
     /// "Jan 11 to Apr 9", with the year when it isn't this one.
     static func term(_ first: Date, _ last: Date?) -> String {
-        func text(_ date: Date) -> String {
-            let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-            return date.formatted(isThisYear ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year())
-        }
-        return last.map { "\(text(first)) to \(text($0))" } ?? "From \(text(first))"
+        last.map { "\(date(first)) to \(date($0))" } ?? "From \(date(first))"
+    }
+
+    /// "Jan 11", with the year when it isn't this one.
+    static func date(_ date: Date) -> String {
+        let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+        return date.formatted(isThisYear ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year())
     }
 
     /// Whether to say "lab" on the screens that pick exact days.

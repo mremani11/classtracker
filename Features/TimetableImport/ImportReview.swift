@@ -50,6 +50,8 @@ struct ImportReview: Equatable {
         var marksMissing = false
         /// The answer for each class the calendar moved.
         var follows: [ImportedMove: Bool] = [:]
+        /// …and for each day added for an earlier move that the calendar has taken back.
+        var takesBack: [FollowedMove: Bool] = [:]
 
         /// Already there, or the user chose to leave the old one.
         var isSkipped: Bool {
@@ -82,6 +84,26 @@ struct ImportReview: Equatable {
         var needsMark: Bool
         /// The new day isn't in the timetable yet.
         var needsClass: Bool
+        /// It was moved before, and this is the day added for that: it goes.
+        var replaces: FollowedMove?
+        /// It was moved before to a day that has been, which stays.
+        var alsoOn: CalendarDay?
+    }
+
+    /// A move the user followed, which the calendar has taken back.
+    struct TakenBack: Hashable {
+        enum Reason: Hashable {
+            /// It's on its usual day again.
+            case putBack
+            case cancelled
+            /// It isn't on the new day any more.
+            case gone
+        }
+
+        var link: FollowedMove
+        var reason: Reason
+        /// The usual day is marked "Not on" and goes back on.
+        var unmarks: Bool
     }
 
     private(set) var items: [Item] = []
@@ -96,16 +118,19 @@ struct ImportReview: Equatable {
     private(set) var termEndIsFromClasses: Bool
     /// Days already marked "Not on", by class.
     private let marked: [String: Set<CalendarDay>]
+    /// Moves the user followed in an earlier import.
+    private let followed: [FollowedMove]
     private let lookedAt: ClosedRange<CalendarDay>?
     private let calendar: Calendar
     private let now: Date
     private let today: CalendarDay
 
-    init(result: TimetableImportResult, existing: [TimetableEntry], marked: [String: Set<CalendarDay>] = [:], now: Date = .now,
-         calendar: Calendar = .current) {
+    init(result: TimetableImportResult, existing: [TimetableEntry], marked: [String: Set<CalendarDay>] = [:], followed: [FollowedMove] = [],
+         now: Date = .now, calendar: Calendar = .current) {
         let active = existing.filter { !$0.isArchived }
         self.existing = active
         self.marked = marked
+        self.followed = followed
         self.now = now
         self.calendar = calendar
         lookedAt = result.lookedAt
@@ -183,6 +208,9 @@ struct ImportReview: Equatable {
             matches[item.id] = match == .new ? .differs(existingID: id) : match
             free.removeAll { $0.id == id }
         }
+        // A day added for a move belongs to its class: it isn't another BIO 201 to compare with.
+        let added = Set(followed.map(\.addedID))
+        free.removeAll { added.contains($0.id) }
         for sameSlot in [true, false] {
             for item in items where matches[item.id] == nil {
                 let match = match(item, free)
@@ -210,14 +238,14 @@ struct ImportReview: Equatable {
         for i in items.indices {
             let item = items[i]
             let others = existing.filter { !changing.contains($0.id) && $0.id != item.existingID }
-            let clash = item.isSkipped ? nil : TimetableImport.clashes(plain(item), with: others.map(plainExisting), calendar: calendar).first?.id
+            let clash = item.isSkipped ? nil : TimetableImport.clashes(planned(item), with: others.map(plainExisting), calendar: calendar).first?.id
             if clash != item.clash {
                 items[i].clash = clash
                 items[i].keepsClash = false
             }
         }
         for i in items.indices {
-            let other = items[i].isSkipped ? nil : items[..<i].first { !$0.isSkipped && TimetableImport.meetTogether(plain($0), plain(items[i]), calendar: calendar) }?.id
+            let other = items[i].isSkipped ? nil : items[..<i].first { !$0.isSkipped && TimetableImport.meetTogether(planned($0), planned(items[i]), calendar: calendar) }?.id
             if other != items[i].sameTimeAs {
                 items[i].sameTimeAs = other
                 items[i].keepsSameTime = false
@@ -238,6 +266,19 @@ struct ImportReview: Equatable {
         return c
     }
 
+    /// The same with the first day it will be saved with.
+    private func planned(_ item: Item) -> ImportedClass {
+        var c = plain(item)
+        if let start = keptStart(item) { c.firstDay = max(CalendarDay(start, calendar: calendar), today) }
+        return c
+    }
+
+    /// The first day of the saved class, when that one is changed and nothing says that it starts on another day.
+    private func keptStart(_ item: Item) -> Date? {
+        guard item.decision == .replace, !item.hasOwnStart else { return nil }
+        return existingClass(for: item)?.termStart
+    }
+
     /// Nil while nobody knows.
     private func lastDay(_ item: Item) -> CalendarDay? {
         if item.hasOwnEnd { return CalendarDay(item.draft.termEnd, calendar: calendar) }
@@ -247,6 +288,18 @@ struct ImportReview: Equatable {
     /// Its last day as far as anybody knows.
     func shownLastDay(_ item: Item) -> Date? {
         item.hasOwnEnd ? item.draft.termEnd : item.asksLastDay ? nil : termEnd
+    }
+
+    /// The dates that were found for a class that's already there, ready to show. A day we assumed (today, the
+    /// end of the term) isn't called found.
+    func foundDates(_ item: Item) -> String {
+        let end = shownLastDay(item)
+        switch (item.hasOwnStart, item.hasOwnEnd) {
+        case (true, true): return "Found: \(ClassText.term(item.draft.termStart, end))"
+        case (true, false): return "Found: from \(ClassText.date(item.draft.termStart))" + (end.map { "\nYour term: until \(ClassText.date($0))" } ?? "")
+        case (false, true): return "Found: until \(ClassText.date(item.draft.termEnd))"
+        case (false, false): return end.map { "Your term: until \(ClassText.date($0))" } ?? ""
+        }
     }
 
     func existingClass(for item: Item) -> TimetableEntry? { entry(item.existingID) }
@@ -259,7 +312,7 @@ struct ImportReview: Equatable {
     /// The class is on that day once this is saved: the saved one, the found one, or the saved one until the
     /// found one starts.
     private func isOn(_ item: Item, _ day: CalendarDay) -> Bool {
-        let c = plain(item)
+        let c = planned(item)
         if let old = existingClass(for: item), days(old, day, day) == [day],
            item.isSkipped || (item.decision == .replace && day < (c.firstDay ?? day)) { return true }
         guard !item.isSkipped else { return false }
@@ -298,13 +351,62 @@ struct ImportReview: Equatable {
     /// The moved classes that still need an answer or a change.
     func moves(_ item: Item) -> [Move] {
         let names = Set([item.draft.name, existingClass(for: item)?.name ?? ""].map(TimetableImport.nameKey))
+        let current = links(item)
         return item.source.moves.compactMap { m in
+            let link = current.first { $0.from == m.from }
+            // The day we have for it, when the calendar has another one now.
+            let replaces = link.flatMap { $0.to == m.to && $0.startMinute == m.startMinute && $0.endMinute == m.endMinute ? nil : $0 }
             let isThere = existing.contains { e in
-                names.contains(TimetableImport.nameKey(e.name)) && e.startMinute == m.startMinute && days(e, m.to, m.to) == [m.to]
+                e.id != replaces?.addedID && names.contains(TimetableImport.nameKey(e.name)) && e.startMinute == m.startMinute && days(e, m.to, m.to) == [m.to]
             }
             let isOver = m.to < today || (m.to == today && (m.endMinute ?? m.startMinute) <= ClassText.minute(of: now, calendar: calendar))
-            let move = Move(move: m, needsMark: canMark(item, m.from) && isOn(item, m.from), needsClass: !isThere && !isOver)
-            return move.needsMark || move.needsClass ? move : nil
+            var move = Move(move: m, needsMark: canMark(item, m.from) && isOn(item, m.from), needsClass: !isThere && !isOver, replaces: replaces)
+            if link == nil, move.needsClass { move.alsoOn = links(item, thatHaveBeen: true).first { $0.from == m.from && $0.to != m.to }?.to }
+            return move.needsMark || move.needsClass || replaces != nil ? move : nil
+        }
+    }
+
+    // MARK: Moves that were followed before
+
+    /// The days added for this class in an earlier import that can still change. A day that has been, or whose
+    /// class has begun, never does. One the user deleted or changed is theirs.
+    private func links(_ item: Item, thatHaveBeen: Bool = false) -> [FollowedMove] {
+        followed.filter { link in
+            guard let added = entry(link.addedID), case .dates(let days) = added.recurrence, days.contains(link.to),
+                  let day = link.to.date(in: calendar), isAbout(link, item) else { return false }
+            return (TimetableConversion.cutoverDay(added, now: now, calendar: calendar) > day) == thatHaveBeen
+        }
+    }
+
+    private func isAbout(_ link: FollowedMove, _ item: Item) -> Bool {
+        if let owner = items.first(where: { $0.existingID == link.classID }) { return owner.id == item.id }
+        // The class has another id by now: the one at that day and time.
+        guard let name = entry(link.addedID)?.name, let weekday = link.from.weekday(in: calendar) else { return false }
+        return items.first {
+            TimetableImport.nameKey($0.draft.name) == TimetableImport.nameKey(name) && $0.draft.weekdays.contains(weekday)
+                && $0.draft.startMinute == link.usualStart
+        }?.id == item.id
+    }
+
+    /// Followed moves the calendar has taken back: the class is on its usual day again, cancelled, or gone.
+    /// Only when we looked at one of its two days.
+    func takenBack(_ item: Item) -> [TakenBack] {
+        guard let lookedAt else { return [] }
+        let key = TimetableImport.nameKey(item.draft.name)
+        let all = items.filter { $0.id == item.id || TimetableImport.nameKey($0.draft.name) == key }.map(\.source)
+        return links(item).compactMap { link in
+            // Still moved, or on that day as a plain event.
+            guard !all.contains(where: { c in
+                c.moves.contains { $0.from == link.from } || c.replaces == link.from || (c.startMinute == link.startMinute && c.seenDays.contains(link.to))
+            }) else { return nil }
+            if item.source.seenDays.contains(link.from) {
+                let isMarked = [link.classID, item.existingID].contains { $0.map { marked[$0, default: []].contains(link.from) } ?? false }
+                let isPast = link.from < today || (link.from == today && (item.draft.endMinute ?? link.usualStart) <= ClassText.minute(of: now, calendar: calendar))
+                return TakenBack(link: link, reason: .putBack, unmarks: isMarked && !isPast)
+            }
+            if item.source.cancelledDays.contains(link.from) { return TakenBack(link: link, reason: .cancelled, unmarks: false) }
+            guard lookedAt.contains(link.from) || lookedAt.contains(link.to) else { return nil }
+            return TakenBack(link: link, reason: .gone, unmarks: false)
         }
     }
 
@@ -445,16 +547,21 @@ struct ImportReview: Equatable {
             if let problem = item.draft.problem(calendar: calendar) { return problem }
             if item.asksLastDay && item.draft.howOften != .exactDays { return "Set its last day." }
             if item.match != .new, item.decision == nil { return "Choose what to do with the one you already have." }
+            if let start = keptStart(item), let end = shownLastDay(item), item.draft.howOften != .exactDays, end < calendar.startOfDay(for: start) {
+                return "It ends before yours starts. Check its last day."
+            }
             if item.clash != nil && !item.keepsClash { return "It’s at the same time as a class you have. Choose what to do." }
             if item.sameTimeAs != nil && !item.keepsSameTime { return "It’s at the same time as another one. Choose what to do." }
         }
-        if moves(item).contains(where: { item.follows[$0.move] == nil }) { return "Say if you follow the change in your calendar." }
+        if moves(item).contains(where: { item.follows[$0.move] == nil }) || takenBack(item).contains(where: { item.takesBack[$0.link] == nil }) {
+            return "Say if you follow the change in your calendar."
+        }
         return nil
     }
 
     private func usesTerm(_ item: Item) -> Bool { !item.isSkipped && item.draft.howOften != .exactDays }
     /// Does anything still need the first or last day of the term?
-    var needsTermStart: Bool { items.contains { usesTerm($0) && !$0.hasOwnStart } }
+    var needsTermStart: Bool { items.contains { usesTerm($0) && !$0.hasOwnStart && keptStart($0) == nil } }
     var needsTermEnd: Bool { items.contains { usesTerm($0) && !$0.hasOwnEnd && !$0.asksLastDay } }
 
     var termProblem: String? {
@@ -477,8 +584,13 @@ struct ImportReview: Equatable {
         var inserts: [Change] = []
         /// Classes that change, by the user's choice only. The entry carries the existing class's id.
         var updates: [Change] = []
-        /// Days to mark "Not on".
+        /// Days to mark "Not on", or to put back on.
         var marks: [Mark] = []
+        /// Classes with exact days that have none left, by the user's choice only.
+        var removals: [String] = []
+        /// Followed moves to remember, and to forget.
+        var links: [FollowedMove] = []
+        var unlinks: [FollowedMove] = []
 
         struct Change: Equatable {
             var entry: TimetableEntry
@@ -490,9 +602,11 @@ struct ImportReview: Equatable {
             /// The class that is on that day: one of these.
             var classIDs: [String]
             var name: String
+            /// "Not on" goes away again.
+            var putsBack = false
         }
 
-        var isEmpty: Bool { inserts.isEmpty && updates.isEmpty && marks.isEmpty }
+        var isEmpty: Bool { inserts.isEmpty && updates.isEmpty && marks.isEmpty && removals.isEmpty }
     }
 
     /// Everything that will be saved, or nil while something still has to be answered.
@@ -527,6 +641,9 @@ struct ImportReview: Equatable {
             let followed = moves(item).filter { item.follows[$0.move] == true }
             days += followed.filter(\.needsMark).map(\.move.from)
             out.marks += Set(days).sorted().map { Plan.Mark(day: $0, classIDs: ids, name: name) }
+            let back = takenBack(item).filter { item.takesBack[$0.link] == true }
+            out.unlinks += followed.compactMap(\.replaces) + back.map(\.link)
+            for b in back where b.unmarks { out.marks.append(Plan.Mark(day: b.link.from, classIDs: ids + [b.link.classID], name: name, putsBack: true)) }
             // The moved classes at one time are one class with exact days.
             let extra = Dictionary(grouping: followed.filter(\.needsClass).map(\.move)) { [$0.startMinute, $0.endMinute ?? -1] }
             for moves in extra.values.sorted(by: { $0[0].to < $1[0].to }) {
@@ -543,6 +660,25 @@ struct ImportReview: Equatable {
                 draft.termEnd = days.max() ?? draft.termEnd
                 guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
                 out.inserts.append(Plan.Change(entry: entry, room: moves[0].room ?? ""))
+                for m in moves {
+                    // A class that changes later on is two: the one that is on that day.
+                    let isSecond = ids.count > 1 && m.from >= CalendarDay(item.draft.termStart, calendar: calendar)
+                    guard let id = isSecond ? ids[1] : ids.first else { continue }
+                    out.links.append(FollowedMove(classID: id, from: m.from, usualStart: item.source.startMinute ?? item.draft.startMinute ?? 0, to: m.to,
+                                                  startMinute: m.startMinute, endMinute: m.endMinute, addedID: entry.id))
+                }
+            }
+        }
+        // The days added for moves that are no more.
+        for (id, links) in Dictionary(grouping: out.unlinks, by: \.addedID).sorted(by: { $0.key < $1.key }) {
+            guard var added = entry(id), case .dates(let days) = added.recurrence, !out.updates.contains(where: { $0.entry.id == id }) else { continue }
+            let left = days.filter { day in !links.contains { $0.to == day } }
+            if left.contains(where: { $0 >= today }) {
+                added.recurrence = .exactDates(left)
+                added.weekdays = Set(left.compactMap { $0.weekday(in: calendar) }).sorted()
+                out.updates.append(Plan.Change(entry: added, room: ""))
+            } else {
+                out.removals.append(id)
             }
         }
         return out
@@ -554,7 +690,7 @@ struct ImportReview: Equatable {
         if case .otherDates = item.match {
             // Only its dates change.
             var entry = old
-            entry.termStart = min(old.termStart, draft.termStart)
+            if item.hasOwnStart { entry.termStart = min(old.termStart, draft.termStart) }
             entry.termEnd = draft.termEnd
             return Plan(updates: [Plan.Change(entry: entry, room: "")])
         }
@@ -567,7 +703,12 @@ struct ImportReview: Equatable {
             guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
             return Plan(inserts: [Plan.Change(entry: entry, room: draft.room)], updates: [Plan.Change(entry: until, room: "")])
         }
-        if !item.hasOwnStart || first <= today { draft.termStart = min(old.termStart, draft.termStart) }
+        if !item.hasOwnStart {
+            // A picture doesn't say when it starts: that stays as it was.
+            draft.termStart = old.termStart
+        } else if first <= today {
+            draft.termStart = min(old.termStart, draft.termStart)
+        }
         guard let entry = draft.entry(id: old.id, now: now, calendar: calendar) else { return nil }
         return Plan(updates: [Plan.Change(entry: entry, room: draft.room)])
     }

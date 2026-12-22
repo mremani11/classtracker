@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import PhotosUI
+import UIKit
 import ClassDomain
 
 /// "Bring in your timetable" (docs/design/screens/09-timetable-1-import.jpg): from a screenshot, from the
@@ -25,7 +26,8 @@ private struct ImportStartView: View {
         case accountHelp(CalendarAccount)
         case calendars
         case typeIn
-        case check(TimetableImportResult)
+        /// With the picture it was read from, which goes when this step does.
+        case check(TimetableImportResult, UIImage?)
     }
 
     var onClose: () -> Void
@@ -78,8 +80,8 @@ private struct ImportStartView: View {
                 CalendarImportView(onDone: onClose)
             case .typeIn:
                 ClassEditorView(existing: nil, onSaved: onClose)
-            case .check(let result):
-                ImportCheckView(result: result, onDone: onClose)
+            case .check(let result, let picture):
+                ImportCheckView(result: result, picture: picture, onDone: onClose)
             }
         }
         .onChange(of: picked) { _, item in
@@ -110,7 +112,7 @@ private struct ImportStartView: View {
         if result.classes.isEmpty && result.unplaced.isEmpty && result.leftOut.isEmpty {
             problem = "Try a screenshot where the days and times are easy to read, or type your classes in."
         } else {
-            step = .check(result)
+            step = .check(result, await Task.detached { ScreenshotPicture.image(from: data) }.value)
         }
     }
 

@@ -216,6 +216,32 @@ final class TimetableImportTests: XCTestCase {
         XCTAssertNil(r.classes.last?.recurrence, "labs are asked about")
     }
 
+    func testThePictureForTheCheckScreen() throws {
+        let small = try XCTUnwrap(ScreenshotPicture.image(from: picture(CGSize(width: 300, height: 200), [("BIO 201", 20, 30)])))
+        XCTAssertEqual([small.size.width, small.size.height], [900, 600], "as sharp as it was")
+        let large = try XCTUnwrap(ScreenshotPicture.image(from: picture(CGSize(width: 2000, height: 1000), [])))
+        XCTAssertEqual(large.size.width, 4096, accuracy: 1)
+        XCTAssertNil(ScreenshotPicture.image(from: Data("hello".utf8)))
+    }
+
+    func testAnEventShowsItsOwnTitleAndTheNameItIsSavedUnder() {
+        func event(_ title: String, _ day: Int) -> CalendarEvent {
+            let start = date(2027, 1, day, 9)
+            return CalendarEvent(title: title, start: start, end: start.addingTimeInterval(3000), rule: .weekly(1))
+        }
+        func find(_ events: [CalendarEvent]) -> [CalendarCandidate] {
+            CalendarRepetition.candidates(events, in: DateInterval(start: date(2027, 1, 4), end: date(2027, 2, 1)), calendar: calendar)
+        }
+        let plain = find([event("BIO 201", 4)])[0]
+        XCTAssertEqual([plain.savedAs, plain.otherTitles], [nil, nil])
+        let titled = find([event("BIO 201 - Introduction to Biology", 4)])[0]
+        XCTAssertEqual(titled.titles, ["BIO 201 - Introduction to Biology"])
+        XCTAssertEqual(titled.savedAs, "Saved as “BIO 201”")
+        let topics = find([event("BIO 201: A", 4), event("BIO 201: B", 11), event("BIO 201: C", 18), event("BIO 201: D", 25), event("BIO 201: E", 6)])[0]
+        XCTAssertEqual(topics.otherTitles, "Also “BIO 201: B”, “BIO 201: C”, “BIO 201: D” and 1 more")
+        XCTAssertNil(find([event("Counseling - SSB 210", 4)])[0].savedAs)
+    }
+
     func testAPictureWithoutTextOrThatIsNoPicture() async {
         do {
             _ = try await ScreenshotReader.classes(in: Data("hello".utf8))

@@ -77,14 +77,14 @@ struct CalendarImportView: View {
                     Text("No events with a time in these calendars and dates.").foregroundStyle(Theme.inkMute)
                 }
                 ForEach(candidates) { c in
-                    TickRow(title: c.name, detail: detail(c), ticked: ticked.contains(c.id)) {
+                    TickRow(title: c.titles.first ?? c.name, detail: detail(c), ticked: ticked.contains(c.id)) {
                         if ticked.contains(c.id) { ticked.remove(c.id) } else { ticked.insert(c.id) }
                     }
                 }
             } header: {
                 Text("Which events are classes?")
             } footer: {
-                Text("We ticked the ones with a course code. Nothing is uploaded while you choose. The names and times of the classes you save are shown to your Crews.")
+                Text("We ticked the ones that start with a course code. Nothing is uploaded while you choose. The names and times of the classes you save are shown to your Crews.")
             }
             .cardRows()
 
@@ -134,7 +134,7 @@ struct CalendarImportView: View {
         let when = c.classes.map { one in
             ClassText.summary(ClassDraft(imported: one, termStart: from, termEnd: to, calendar: .current), showsEnd: true)
         }.joined(separator: " · ")
-        return c.isCancelled ? "Cancelled · \(when)" : when
+        return [c.isCancelled ? "Cancelled · \(when)" : when, c.otherTitles, c.savedAs].compactMap { $0 }.joined(separator: "\n")
     }
 
     private func load() {
@@ -177,6 +177,19 @@ struct CalendarImportView: View {
         found = TimetableImportResult(classes: TimetableImport.ordered(picked.flatMap(\.classes)),
                                       lookedAt: CalendarDay(range.start, calendar: calendar)...CalendarDay(range.end.addingTimeInterval(-1), calendar: calendar))
     }
+}
+
+extension CalendarCandidate {
+    /// Events with other titles under the same tick, so none is hidden.
+    var otherTitles: String? {
+        let others = titles.dropFirst()
+        guard !others.isEmpty else { return nil }
+        let shown = others.prefix(3).map { "“\($0)”" }.joined(separator: ", ")
+        return "Also \(shown)" + (others.count > 3 ? " and \(others.count - 3) more" : "")
+    }
+
+    /// The name the Crews will see, when it isn't the event's own title.
+    var savedAs: String? { titles == [name] ? nil : "Saved as “\(name)”" }
 }
 
 /// A row with a tick: chosen or not.

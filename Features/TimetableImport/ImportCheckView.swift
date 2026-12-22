@@ -1,11 +1,14 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import ClassDomain
 
 /// "We found 5 classes" (docs/design/screens/09-timetable-2-check.jpg): always shown before anything is
 /// saved. Edit, remove or add; answer what couldn't be read; then "Looks right".
 struct ImportCheckView: View {
     let result: TimetableImportResult
+    /// The screenshot it was read from. Kept in memory while this screen is there, and nowhere else.
+    var picture: UIImage?
     var onDone: () -> Void
 
     @Environment(\.modelContext) private var context
@@ -49,7 +52,8 @@ struct ImportCheckView: View {
         .onAppear {
             guard review == nil else { return }
             let saved = (try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []
-            review = ImportReview(result: result, existing: saved.map(\.entry), marked: Self.marked())
+            review = ImportReview(result: result, existing: saved.map(\.entry), marked: Self.marked(),
+                                  followed: FollowedMoveStore.all())
             original = review
         }
         .sheet(item: $editing) { target in
@@ -84,6 +88,8 @@ struct ImportCheckView: View {
                     .titleFont(size: 36, relativeTo: .largeTitle)
                     .padding(.horizontal, 4)
                     .accessibilityAddTraits(.isHeader)
+
+                if let picture { PictureCheckCard(picture: picture) }
 
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(rows, id: \.element.id) { index, item in
@@ -175,6 +181,7 @@ struct ImportCheckView: View {
             }
         }
         ForEach(review.moves(item), id: \.self) { move in moveCard(item, move) }
+        ForEach(review.takenBack(item), id: \.self) { back in takenBackCard(item, back) }
         let off = review.offDays(item)
         if !off.cancelled.isEmpty {
             NotOnSwitch(text: "Cancelled in your calendar: \(ClassText.dates(off.cancelled)). Mark as not on",
@@ -204,7 +211,7 @@ struct ImportCheckView: View {
         case .otherDates:
             QuestionCard("You already have \(old.name)", """
                 Yours: \(ClassText.term(old.termStart, old.termEnd))
-                Found: \(ClassText.term(item.draft.termStart, review.shownLastDay(item)))
+                \(review.foundDates(item))
                 """) {
                 ChoicePill(title: "Change my dates", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
                 ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
@@ -217,14 +224,45 @@ struct ImportCheckView: View {
     /// "Your calendar moved BIO 201": both the new day and the old one, or neither.
     private func moveCard(_ item: ImportReview.Item, _ move: ImportReview.Move) -> some View {
         let m = move.move
-        func day(_ d: CalendarDay) -> String { d.date(in: .current).map(ClassText.shortDay) ?? "" }
-        let time = m.endMinute.map { ClassText.timeRange(m.startMinute, $0) } ?? ClassText.time(m.startMinute)
+        func time(_ start: Int, _ end: Int?) -> String { end.map { ClassText.timeRange(start, $0) } ?? ClassText.time(start) }
         let answer = item.follows[m]
-        let crews = move.needsMark ? "\nYour Crews will see “Not on” for \(day(m.from))." : ""
-        return QuestionCard("Your calendar moved \(item.draft.name.isEmpty ? "a class" : item.draft.name)",
-                            "From \(day(m.from)) to \(day(m.to)), \(time).\(crews)") {
+        let name = item.draft.name.isEmpty ? "a class" : item.draft.name
+        var text = "From \(Self.day(m.from)) to \(Self.day(m.to)), \(time(m.startMinute, m.endMinute))."
+        if let before = move.replaces { text += "\nYou have it on \(Self.day(before.to)), \(time(before.startMinute, before.endMinute)) now. That one goes." }
+        if let before = move.alsoOn { text += "\nYou also had it on \(Self.day(before)). That stays as it was." }
+        if move.needsMark { text += "\nYour Crews will see “Not on” for \(Self.day(m.from))." }
+        return QuestionCard("Your calendar moved \(name)\(move.replaces == nil ? "" : " again")", text) {
             ChoicePill(title: "Move it", selected: answer == true, wraps: true) { change(item) { $0.follows[m] = true } }
-            ChoicePill(title: "Leave it on \(day(m.from))", selected: answer == false, wraps: true) { change(item) { $0.follows[m] = false } }
+            ChoicePill(title: move.alsoOn != nil ? "Leave it as it is" : "Leave it on \(Self.day(move.replaces?.to ?? m.from))", selected: answer == false, wraps: true) {
+                change(item) { $0.follows[m] = false }
+            }
+        }
+    }
+
+    private static func day(_ d: CalendarDay) -> String { d.date(in: .current).map(ClassText.shortDay) ?? "" }
+
+    /// The calendar took back a move that was followed before: the day added for it goes, if the user agrees.
+    private func takenBackCard(_ item: ImportReview.Item, _ back: ImportReview.TakenBack) -> some View {
+        let link = back.link, name = item.draft.name, to = Self.day(link.to), from = Self.day(link.from)
+        let answer = item.takesBack[link]
+        let title: String, text: String, yes: String
+        switch back.reason {
+        case .putBack:
+            title = "Your calendar put \(name) back on \(from)"
+            text = "You have it on \(to) now. That one goes" + (back.unmarks ? ", and \(from) is on again." : ".")
+            yes = "Put it back"
+        case .cancelled:
+            title = "\(name) on \(to) is cancelled"
+            text = "You have it there because your calendar had moved it from \(from)."
+            yes = "Remove \(to)"
+        case .gone:
+            title = "\(name) on \(to) isn’t in your calendar any more"
+            text = "You have it there because your calendar had moved it from \(from)."
+            yes = "Remove \(to)"
+        }
+        return QuestionCard(title, text) {
+            ChoicePill(title: yes, selected: answer == true, wraps: true) { change(item) { $0.takesBack[link] = true } }
+            ChoicePill(title: "Keep it on \(to)", selected: answer == false, wraps: true) { change(item) { $0.takesBack[link] = false } }
         }
     }
 
@@ -275,6 +313,10 @@ struct ImportCheckView: View {
             Text("Your term").titleFont(size: 20, relativeTo: .title3).accessibilityAddTraits(.isHeader)
             if review.needsTermStart {
                 DayRow(title: "First day", date: Binding(get: { self.review?.termStart ?? .now }, set: { self.review?.setTerm(start: $0) }))
+                Text("Counting starts on this day. Change it if classes start later.")
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
+                    .padding(.bottom, 6)
             }
             if review.needsTermEnd {
                 DayQuestion(title: "Last day", date: review.termEnd, earliest: review.termStart) { self.review?.setTerm(end: $0) }
@@ -338,8 +380,11 @@ private extension ImportCheckView.Failure {
         switch self {
         case .notSaved: return "Nothing in your timetable has changed. Check that your phone has space left and try again."
         case .notMarked(let marks):
-            let days = marks.map { "\($0.name) on \(ClassText.dates([$0.day]))" }.joined(separator: ", ")
-            return "We couldn’t mark \(days) as not on. Open the class in your timetable and tap “It’s not on”."
+            func days(_ marks: [ImportReview.Plan.Mark]) -> String { marks.map { "\($0.name) on \(ClassText.dates([$0.day]))" }.joined(separator: ", ") }
+            let off = marks.filter { !$0.putsBack }, back = marks.filter(\.putsBack)
+            return [off.isEmpty ? nil : "We couldn’t mark \(days(off)) as not on. Open the class in your timetable and tap “It’s not on”.",
+                    back.isEmpty ? nil : "We couldn’t put \(days(back)) back on. Open the class in your timetable and tap “Undo”."]
+                .compactMap { $0 }.joined(separator: "\n")
         }
     }
 }
@@ -397,7 +442,8 @@ private struct OwnDates: View {
 
     var body: some View {
         if (item.hasOwnStart || item.hasOwnEnd) && item.draft.howOften != .exactDays {
-            Text(ClassText.term(item.draft.termStart, lastDay))
+            // Today, when nothing says when it starts, isn't its first day.
+            Text(item.hasOwnStart ? ClassText.term(item.draft.termStart, lastDay) : "Until \(ClassText.date(item.draft.termEnd))")
                 .font(.figtree(.subheadline))
                 .foregroundStyle(Theme.inkMute)
         }

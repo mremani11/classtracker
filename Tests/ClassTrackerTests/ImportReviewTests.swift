@@ -39,22 +39,24 @@ final class ImportReviewTests: XCTestCase {
     }
 
     private func review(_ classes: [ImportedClass], _ saved: [TimetableEntry] = [], looked: ClosedRange<CalendarDay>? = nil,
-                        marked: [String: Set<CalendarDay>] = [:], now: Date? = nil) -> ImportReview {
-        ImportReview(result: found(classes, looked: looked), existing: saved, marked: marked, now: now ?? self.now, calendar: calendar)
+                        marked: [String: Set<CalendarDay>] = [:], followed: [FollowedMove] = [], now: Date? = nil) -> ImportReview {
+        ImportReview(result: found(classes, looked: looked), existing: saved, marked: marked, followed: followed, now: now ?? self.now, calendar: calendar)
     }
 
     /// Events as they come from a calendar, all the way to the check screen.
     private func fromCalendar(_ events: [(title: String, day: Int, hour: Int, original: (day: Int, hour: Int)?)], _ saved: [TimetableEntry] = [],
-                              until: Date? = nil, count: Int? = nil, weeks: Int = 4) -> ImportReview {
+                              until: Date? = nil, count: Int? = nil, weeks: Int = 4, cancelled: Set<Int> = [],
+                              marked: [String: Set<CalendarDay>] = [:], followed: [FollowedMove] = [], now: Date? = nil) -> ImportReview {
         let range = DateInterval(start: date(2027, 1, 4), end: calendar.date(byAdding: .day, value: 7 * weeks, to: date(2027, 1, 4))!)
         let plain = events.map { e in
             let start = date(2027, 1, e.day, e.hour)
-            return CalendarEvent(title: e.title, start: start, end: start.addingTimeInterval(3000), isDetached: e.original != nil,
+            return CalendarEvent(title: e.title, start: start, end: start.addingTimeInterval(3000), isCancelled: cancelled.contains(e.day), isDetached: e.original != nil,
                                  originalStart: e.original.map { date(2027, 1, $0.day, $0.hour) }, rule: .weekly(1),
                                  seriesStart: date(2027, 1, 4, 9), seriesEnd: until, count: count)
         }
         let candidates = CalendarRepetition.candidates(plain, in: range, calendar: calendar)
-        return review(candidates.flatMap(\.classes), saved, looked: jan(4)...CalendarDay(range.end.addingTimeInterval(-1), calendar: calendar))
+        return review(candidates.flatMap(\.classes), saved, looked: jan(4)...CalendarDay(range.end.addingTimeInterval(-1), calendar: calendar),
+                      marked: marked, followed: followed, now: now)
     }
 
     // MARK: The term
@@ -256,6 +258,160 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(later.offDays(later.items[0]).cancelled, [])
     }
 
+    // MARK: A followed move that changes again
+
+    private typealias Event = (title: String, day: Int, hour: Int, original: (day: Int, hour: Int)?)
+    /// Every Monday but the 11th, and what became of that one.
+    private func mondays(_ more: Event...) -> [Event] { [("BIO 201", 4, 9, nil), ("BIO 201", 18, 9, nil), ("BIO 201", 25, 9, nil)] + more }
+
+    /// Saved for Mondays; 11 January was moved to the 12th at 13:00 and followed.
+    private func afterFollowing() throws -> (saved: [TimetableEntry], followed: [FollowedMove], marked: [String: Set<CalendarDay>]) {
+        let saved = existing([2])
+        var review = fromCalendar(mondays(("BIO 201", 12, 13, (11, 9))), [saved])
+        let move = try XCTUnwrap(review.moves(review.items[0]).first)
+        review.change(review.items[0].id) { $0.follows[move.move] = true }
+        let plan = try XCTUnwrap(review.plan(makeID: { "extra" }))
+        XCTAssertEqual(plan.links, [FollowedMove(classID: "bio", from: jan(11), usualStart: 540, to: jan(12), startMinute: 780, endMinute: 830, addedID: "extra")])
+        XCTAssertEqual(plan.unlinks, [])
+        return ([saved, plan.inserts[0].entry], plan.links, ["bio": [jan(11)]])
+    }
+
+    func testAFollowedMoveThatDidNotChangeAsksNothing() throws {
+        let (saved, followed, marked) = try afterFollowing()
+        let review = fromCalendar(mondays(("BIO 201", 12, 13, (11, 9))), saved, marked: marked, followed: followed)
+        XCTAssertEqual(review.moves(review.items[0]), [])
+        XCTAssertEqual(review.takenBack(review.items[0]), [])
+        XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan())
+    }
+
+    func testAClassMovedAgainReplacesTheDayThatWasAdded() throws {
+        let (saved, followed, marked) = try afterFollowing()
+        for (day, hour) in [(13, 13), (12, 15)] {
+            var review = fromCalendar(mondays(("BIO 201", day, hour, (11, 9))), saved, marked: marked, followed: followed)
+            XCTAssertEqual(review.items.map(\.match), [.duplicate(existingID: "bio")], "the added day isn't another BIO 201")
+            let move = try XCTUnwrap(review.moves(review.items[0]).first)
+            XCTAssertEqual(move.replaces, followed[0])
+            XCTAssertNil(review.plan(), "an answer first")
+            review.change(review.items[0].id) { $0.follows[move.move] = false }
+            XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan(), "it stays on the 12th")
+            review.change(review.items[0].id) { $0.follows[move.move] = true }
+            let plan = try XCTUnwrap(review.plan(makeID: { "again" }))
+            XCTAssertEqual(plan.removals, ["extra"])
+            XCTAssertEqual(plan.inserts.map(\.entry.startMinute), [hour * 60])
+            XCTAssertEqual(plan.inserts.flatMap { classDays($0.entry) }, [jan(day)])
+            XCTAssertEqual(plan.marks, [], "the 11th is off already")
+            XCTAssertEqual(plan.unlinks, followed)
+            XCTAssertEqual(plan.links.map(\.to), [jan(day)])
+            XCTAssertEqual(plan.links.map(\.from), [jan(11)])
+        }
+    }
+
+    func testAMoveThatIsPutBack() throws {
+        let (saved, followed, marked) = try afterFollowing()
+        var review = fromCalendar(mondays(("BIO 201", 11, 9, nil)), saved, marked: marked, followed: followed)
+        let back = try XCTUnwrap(review.takenBack(review.items[0]).first)
+        XCTAssertEqual(back.reason, .putBack)
+        XCTAssertNil(review.plan(), "nothing goes without asking")
+        review.change(review.items[0].id) { $0.takesBack[back.link] = false }
+        XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan())
+        review.change(review.items[0].id) { $0.takesBack[back.link] = true }
+        let plan = try XCTUnwrap(review.plan())
+        XCTAssertEqual(plan.removals, ["extra"])
+        XCTAssertEqual(plan.marks.map(\.day), [jan(11)])
+        XCTAssertEqual(plan.marks.map(\.putsBack), [true])
+        XCTAssertEqual(plan.unlinks, followed)
+        XCTAssertEqual(plan.inserts, [])
+    }
+
+    func testAMoveThatIsCancelledOrGone() throws {
+        let (saved, followed, marked) = try afterFollowing()
+        let cancelled = fromCalendar(mondays(("BIO 201", 11, 9, nil)), saved, cancelled: [11], marked: marked, followed: followed)
+        let gone = fromCalendar(mondays(), saved, marked: marked, followed: followed)
+        for (found, reason) in [(cancelled, ImportReview.TakenBack.Reason.cancelled), (gone, .gone)] {
+            var review = found
+            let back = try XCTUnwrap(review.takenBack(review.items[0]).first)
+            XCTAssertEqual(back.reason, reason)
+            XCTAssertNil(review.plan())
+            review.change(review.items[0].id) { $0.takesBack[back.link] = true }
+            let plan = try XCTUnwrap(review.plan())
+            XCTAssertEqual(plan.removals, ["extra"])
+            XCTAssertEqual(plan.marks, [], "the 11th stays off")
+        }
+    }
+
+    func testADayThatHasBeenIsNeverTakenBack() throws {
+        let (saved, followed, marked) = try afterFollowing()
+        // The added class is on the 12th from 13:00 to 13:50.
+        for (now, asks) in [(date(2027, 1, 12, 9), true), (date(2027, 1, 12, 13, 5), false), (date(2027, 1, 13, 9), false)] {
+            let gone = fromCalendar(mondays(), saved, marked: marked, followed: followed, now: now)
+            XCTAssertEqual(gone.takenBack(gone.items[0]).count, asks ? 1 : 0, "\(now)")
+        }
+        let late = date(2027, 1, 13, 9)
+        var again = fromCalendar(mondays(("BIO 201", 14, 13, (11, 9))), saved, marked: marked, followed: followed, now: late)
+        let move = try XCTUnwrap(again.moves(again.items[0]).first)
+        XCTAssertNil(move.replaces)
+        XCTAssertEqual(move.alsoOn, jan(12), "said on the card")
+        again.change(again.items[0].id) { $0.follows[move.move] = true }
+        let plan = try XCTUnwrap(again.plan())
+        XCTAssertEqual(plan.removals, [])
+        XCTAssertEqual(plan.updates, [])
+        // Put back after the 11th has been: that day stays off.
+        let back = fromCalendar(mondays(("BIO 201", 11, 9, nil)), saved, marked: marked, followed: followed, now: date(2027, 1, 12, 9))
+        XCTAssertEqual(back.takenBack(back.items[0]).map(\.unmarks), [false])
+    }
+
+    func testOnlyTheDayOfTheMoveGoes() throws {
+        // Two moves at one time are one class with two days.
+        let saved = existing([2])
+        let moved: [Event] = [("BIO 201", 4, 9, nil), ("BIO 201", 12, 13, (11, 9)), ("BIO 201", 19, 13, (18, 9)), ("BIO 201", 25, 9, nil)]
+        var review = fromCalendar(moved, [saved])
+        for m in review.moves(review.items[0]) { review.change(review.items[0].id) { $0.follows[m.move] = true } }
+        let plan = try XCTUnwrap(review.plan(makeID: { "extra" }))
+        XCTAssertEqual(plan.links.count, 2)
+        let all = [saved, plan.inserts[0].entry]
+        var next = fromCalendar([("BIO 201", 4, 9, nil), ("BIO 201", 11, 9, nil), ("BIO 201", 19, 13, (18, 9)), ("BIO 201", 25, 9, nil)], all,
+                                marked: ["bio": [jan(11), jan(18)]], followed: plan.links)
+        let back = next.takenBack(next.items[0])
+        XCTAssertEqual(back.map(\.link.to), [jan(12)])
+        next.change(next.items[0].id) { $0.takesBack[back[0].link] = true }
+        let last = try XCTUnwrap(next.plan())
+        XCTAssertEqual(last.removals, [])
+        XCTAssertEqual(last.updates.map(\.entry.id), ["extra"])
+        XCTAssertEqual(last.updates.flatMap { classDays($0.entry) }, [jan(19)])
+    }
+
+    func testNothingIsTakenBackWithoutLooking() throws {
+        let (saved, followed, marked) = try afterFollowing()
+        // Another class, a picture, other dates, or a day the user changed: the import says nothing.
+        let chem = ImportedClass(name: "CHEM 110", weekdays: [3], startMinute: 660, endMinute: 735)
+        let other = review([chem], saved, looked: jan(4)...jan(31), marked: marked, followed: followed)
+        XCTAssertEqual(other.items.flatMap(other.takenBack), [])
+        let picture = review([bio([2])], saved, marked: marked, followed: followed)
+        XCTAssertEqual(picture.items.flatMap(picture.takenBack), [])
+        let later = review([bio([2])], saved, looked: jan(18)...jan(31), marked: marked, followed: followed)
+        XCTAssertEqual(later.items.flatMap(later.takenBack), [])
+        var changed = saved
+        changed[1].recurrence = .exactDates([jan(14)])
+        let theirs = fromCalendar(mondays(), changed, marked: marked, followed: followed)
+        XCTAssertEqual(theirs.items.flatMap(theirs.takenBack), [])
+    }
+
+    func testFollowedMovesAreRemembered() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "ImportReviewTests"))
+        defaults.removePersistentDomain(forName: "ImportReviewTests")
+        func link(_ from: Int, _ to: Int) -> FollowedMove {
+            FollowedMove(classID: "bio", from: jan(from), usualStart: 540, to: jan(to), startMinute: 780, endMinute: 830, addedID: "extra")
+        }
+        XCTAssertEqual(FollowedMoveStore.all(defaults), [])
+        FollowedMoveStore.update(adding: [link(11, 12), link(18, 19)], removing: [], now: now, calendar: calendar, defaults: defaults)
+        XCTAssertEqual(FollowedMoveStore.all(defaults), [link(11, 12), link(18, 19)])
+        FollowedMoveStore.update(adding: [link(11, 13)], removing: [link(11, 12)], now: now, calendar: calendar, defaults: defaults)
+        XCTAssertEqual(FollowedMoveStore.all(defaults), [link(18, 19), link(11, 13)])
+        FollowedMoveStore.update(adding: [], removing: [], now: date(2027, 2, 16), calendar: calendar, defaults: defaults)
+        XCTAssertEqual(FollowedMoveStore.all(defaults), [link(18, 19)], "a month ago is history")
+        defaults.removePersistentDomain(forName: "ImportReviewTests")
+    }
+
     // MARK: 3. Terms
 
     func testTheSameClassInANewTermIsAdded() throws {
@@ -279,6 +435,43 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(entry.termEnd, date(2027, 4, 9))
         XCTAssertEqual(entry.termStart, date(2026, 9, 1))
         XCTAssertEqual([entry.name, entry.placeID], ["Bio 201", "sci"])
+    }
+
+    func testAPictureDoesNotMoveTheFirstDay() throws {
+        // Ours starts on 18 January; the picture has no dates.
+        var saved = existing([2])
+        saved.termStart = date(2027, 1, 18)
+        var times = review([bio([2], 600, end: 650)], [saved])
+        times.setTerm(end: date(2027, 4, 9))
+        times.change(times.items[0].id) { $0.decision = .replace }
+        let changed = try XCTUnwrap(times.plan()).updates[0].entry
+        XCTAssertEqual(changed.termStart, date(2027, 1, 18))
+        XCTAssertEqual(changed.startMinute, 600)
+        XCTAssertFalse(times.needsTermStart, "nothing uses it")
+
+        saved.termEnd = date(2027, 1, 29)
+        var dates = review([bio([2])], [saved])
+        dates.setTerm(end: date(2027, 4, 9))
+        XCTAssertEqual(dates.items.map(\.match), [.otherDates(existingID: "bio")])
+        XCTAssertFalse(dates.foundDates(dates.items[0]).contains("Found"), "nobody found a date")
+        XCTAssertFalse(dates.foundDates(dates.items[0]).contains(ClassText.date(now)))
+        dates.change(dates.items[0].id) { $0.decision = .replace }
+        let longer = try XCTUnwrap(dates.plan()).updates[0].entry
+        XCTAssertEqual([longer.termStart, longer.termEnd], [date(2027, 1, 18), date(2027, 4, 9)])
+    }
+
+    func testFoundDatesSayWhatWasFound() {
+        func text(_ first: CalendarDay?, _ last: CalendarDay?) -> String {
+            var c = bio([2])
+            (c.firstDay, c.lastDay) = (first, last)
+            var r = review([c])
+            r.setTerm(end: date(2027, 4, 9))
+            return r.foundDates(r.items[0])
+        }
+        XCTAssertEqual(text(jan(11), day(3, 26)), "Found: \(ClassText.term(date(2027, 1, 11), date(2027, 3, 26)))")
+        XCTAssertEqual(text(jan(11), nil), "Found: from \(ClassText.date(date(2027, 1, 11)))\nYour term: until \(ClassText.date(date(2027, 4, 9)))")
+        XCTAssertEqual(text(nil, day(3, 26)), "Found: until \(ClassText.date(date(2027, 3, 26)))")
+        XCTAssertEqual(text(nil, nil), "Your term: until \(ClassText.date(date(2027, 4, 9)))")
     }
 
     func testASeriesThatStopsEarlierIsAskedAbout() throws {

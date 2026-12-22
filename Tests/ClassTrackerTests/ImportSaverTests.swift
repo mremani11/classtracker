@@ -10,15 +10,18 @@ final class ImportSaverTests: XCTestCase {
 
     private var schedule = Schedule()
     private var recurrences: Data?
+    private var moves: Data?
 
     override func setUp() async throws {
         schedule = TrackingEngine.shared.schedule
         recurrences = AppGroup.defaults.data(forKey: TimetableRecurrenceStore.key)
+        moves = AppGroup.defaults.data(forKey: FollowedMoveStore.key)
     }
 
     override func tearDown() async throws {
         TrackingEngine.shared.schedule = schedule
         AppGroup.defaults.set(recurrences, forKey: TimetableRecurrenceStore.key)
+        AppGroup.defaults.set(moves, forKey: FollowedMoveStore.key)
         for id in ["saver-bio", "saver-lab"] { ClassRoomStore.set("", for: id) }
     }
 
@@ -76,6 +79,38 @@ final class ImportSaverTests: XCTestCase {
                                      updates: [.init(entry: entry("saver-bio", "BIO 201"), room: "")])
         XCTAssertThrowsError(try ImportSaver.save(plan, in: context, push: { _ in }))
         XCTAssertEqual(try saved(context), [])
+    }
+
+    func testADayThatIsTakenBackGoesAndItsUsualDayIsOnAgain() throws {
+        TrackingEngine.shared.schedule = Schedule()
+        let context = try context()
+        let bio = entry("saver-bio", "BIO 201"), extra = entry("saver-lab", "BIO 201", .exactDates([day(3)]))
+        let push: @MainActor (ModelContext) -> Void = { context in
+            let entries = ((try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []).map(\.entry)
+            TrackingEngine.shared.schedule = TimetableConversion.schedule(entries: entries, places: [], preserving: TrackingEngine.shared.schedule,
+                                                                          calendar: .current)
+        }
+        let link = FollowedMove(classID: "saver-bio", from: day(2), usualStart: 540, to: day(3), startMinute: 540, endMinute: 590, addedID: "saver-lab")
+        let mark = ImportReview.Plan.Mark(day: day(2), classIDs: ["saver-bio"], name: "BIO 201")
+        XCTAssertEqual(try ImportSaver.save(ImportReview.Plan(inserts: [.init(entry: bio, room: ""), .init(entry: extra, room: "SCI 1")], marks: [mark], links: [link]),
+                                            in: context, push: push), [])
+        XCTAssertEqual(FollowedMoveStore.all().filter { $0.addedID == "saver-lab" }, [link])
+        func marks() -> [CalendarDay] { (TrackingEngine.shared.schedule.notOn?.entries ?? []).map { CalendarDay($0.scheduledStart, calendar: .current) } }
+        XCTAssertEqual(marks(), [day(2)])
+
+        var back = mark
+        back.putsBack = true
+        let plan = ImportReview.Plan(marks: [back], removals: ["saver-lab"], unlinks: [link])
+        // A failed save leaves all of it.
+        XCTAssertThrowsError(try ImportSaver.save(plan, in: context, commit: { _ in throw NoSpace() }, push: push))
+        XCTAssertEqual(try saved(context).map(\.id), ["saver-bio", "saver-lab"])
+        XCTAssertEqual(FollowedMoveStore.all().filter { $0.addedID == "saver-lab" }, [link])
+        XCTAssertEqual(marks(), [day(2)])
+
+        XCTAssertEqual(try ImportSaver.save(plan, in: context, push: push), [])
+        XCTAssertEqual(try saved(context).map(\.id), ["saver-bio"], "it had no past, so nothing of it stays")
+        XCTAssertEqual(marks(), [])
+        XCTAssertEqual(FollowedMoveStore.all().filter { $0.addedID == "saver-lab" }, [])
     }
 
     func testMarksThatDontWorkAreReported() throws {
