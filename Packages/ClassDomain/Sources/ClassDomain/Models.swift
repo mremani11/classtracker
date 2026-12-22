@@ -43,8 +43,8 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     /// Cancelled sessions are excluded from every score, streak and badge.
     public var isCancelled: Bool
     /// An in-app camera photo taken during the class's photo window (5 min before start to 5 min
-    /// after end). Its presence counts the session as attended, and with location it earns the
-    /// Verified ✓ seal (see `AttendanceProof`).
+    /// after end). Its presence counts the session as attended and earns the Verified ✓ seal,
+    /// with or without location (see `AttendanceProof`).
     public var photoID: String?
     /// Free-text note the user gave to resolve an Unverified session.
     public var resolutionNote: String?

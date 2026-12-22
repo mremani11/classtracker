@@ -153,10 +153,10 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(s.photoID, "p1")
         XCTAssertEqual(s.scoringState(at: t(600)), .counted(attended: true))
         XCTAssertEqual(s.minutesPresent, 0, "a photo adds no hours")
-        XCTAssertFalse(s.hasVerifiedSeal)
+        XCTAssertTrue(s.hasVerifiedSeal, "an in-class photo alone is Verified")
     }
 
-    func testLocationAndPhotoGetTheSeal() {
+    func testLocationAndPhotoStillGetTheSeal() {
         let s = adapt([record(.verified)], photos: [photo("p1", at: 20)])[0]
         XCTAssertTrue(s.hasVerifiedSeal)
         XCTAssertEqual(s.minutesPresent, 45)
