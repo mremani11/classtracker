@@ -102,10 +102,13 @@ final class TendanceApp {
         return element
     }
 
-    /// Scrolls down a little if the element is below the fold or under the tab bar, so the next
-    /// screenshot shows it. Never fails: the assertions are separate.
+    /// Scrolls down until the element is above the floating tab bar, so the next screenshot shows
+    /// it. By position: `isHittable` is also true for what the bar covers. Never fails: the
+    /// assertions are separate.
     func scrollIntoView(_ element: XCUIElement) {
-        for _ in 0..<4 where !(element.exists && element.isHittable) {
+        let barTop = self.element("tab.home").frame.minY
+        for _ in 0..<4 {
+            if element.exists && element.frame.maxY < barTop { return }
             app.swipeUp(velocity: .slow)
         }
     }
