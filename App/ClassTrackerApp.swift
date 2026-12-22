@@ -7,21 +7,33 @@ struct ClassTrackerApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .photoNudgeRouting()   // Hook (Step 2 photos): photo-nudge tap → camera, full screen
+                .cameraRouting()   // class-start reminder tap → camera for that class, full screen
                 .tendanceTheme()
         }
     }
 }
 
 /// Setup first; once it is finished the tab shell.
+///
+/// Each time the app comes to the foreground: every class that ended since the last run gets a
+/// result (`ResultBackfill`), and the class-start reminders are topped up.
 struct RootView: View {
     @AppStorage(SetupView.doneKey) private var setupDone = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        if setupDone {
-            MainTabView()
-        } else {
-            SetupView { setupDone = true }
+        Group {
+            if setupDone {
+                MainTabView()
+            } else {
+                SetupView { setupDone = true }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            let filled = ResultBackfill.run()
+            ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
+            if filled > 0 { AppDataModel.shared.reload() }
         }
     }
 }

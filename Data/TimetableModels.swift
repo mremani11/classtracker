@@ -111,7 +111,7 @@ enum TimetableStore {
 @MainActor
 enum TimetableSync {
     /// Saves the context, converts the whole timetable and writes `TrackingEngine.shared.schedule`
-    /// (which re-registers regions and backup reminders). Test classes are preserved.
+    /// (which re-registers regions and class-start reminders). Test classes are preserved.
     static func push(_ context: ModelContext) {
         do { try context.save() } catch { TrackingLog.write("timetable.save_failed", ["err": "\(error)"]) }
         let classes = (try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []

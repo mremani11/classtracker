@@ -35,6 +35,11 @@ final class CLMonitorAB {
             TrackingLog.write("clmonitor.disabled")
             return
         }
+        // Location work only while Settings → Location is on.
+        guard LocationSetting.isOn else {
+            TrackingLog.write("clmonitor.skipped_location_off")
+            return
+        }
         let status = TrackingEngine.shared.authorizationStatus
         guard status == .authorizedAlways || status == .authorizedWhenInUse else {
             TrackingLog.write("clmonitor.skipped_not_authorized", ["auth": status.rawValue])

@@ -10,8 +10,8 @@
 //
 //   CameraCheckInView(occurrenceID: occ.id, onSaved: { photo in ... })
 //       The camera screen itself, if you present it yourself (sheet/fullScreenCover). It re-checks
-//       the gate every few seconds and again at the shutter, shows a "Verified ✓" capsule when location
-//       confirms you're there, asks for camera permission at first use, stamps class + date/time,
+//       the gate every few seconds and again at the shutter, shows what location says (only with the
+//       Location setting on), asks for camera permission at first use, stamps class + date/time,
 //       compresses (~200 KB archive + ~60 KB share variant) and saves to `PhotoStore.shared`. After the
 //       shot: a one-line caption (≤ 10 words, no links) and "Post to <circle>" (on by default, shown when
 //       in a circle), which publishes the ~60 KB share variant through `SyncService.publishPhoto` (via
@@ -118,14 +118,10 @@ struct CameraCheckInView: View {
             CameraPreview(session: camera.session)
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(alignment: .bottomLeading) {
-                    if gate.location?.isConfirmed == true {
-                        VerifiedSeal().environment(\.colorScheme, .dark).padding(12)
-                    }
-                }
                 .padding(.horizontal, 8)
                 .padding(.top, 12)
-            if let location = gate.location, !location.isConfirmed {
+            // Location's opinion only matters to people who turned it on (Settings → Location).
+            if LocationSetting.isOn, let location = gate.location, !location.isConfirmed {
                 Label(location.message, systemImage: location == .staleLocation ? "location.circle" : "location.slash")
                     .font(.figtree(.footnote))
                     .foregroundStyle(.white.opacity(0.75))
@@ -295,8 +291,8 @@ struct CameraCheckInView: View {
         let wasOpen = gate.isOpen
         gate = CheckInStatus.current(occurrenceID: occurrenceID)
         if gate.location == .staleLocation, Date().timeIntervalSince(requestedFix) > 15 {
-            // Inside, but the last reading is old: ask for one (arrives through the engine), so the
-            // photo can still earn the Verified seal.
+            // Inside, but the last reading is old: ask for one (arrives through the engine), so
+            // location can confirm you're there.
             requestedFix = Date()
             TrackingEngine.shared.requestOneLocation()
         }
@@ -382,13 +378,11 @@ struct CheckInButton: View {
 
     private var caption: String {
         switch gate {
-        case .open(let occ, let location):
+        case .open(let occ, _):
             if store.hasPhoto(occurrenceID: occ.id) {
                 return "Photo saved for \(occ.meeting.className). It counts the class. You can take another."
             }
-            return location.isConfirmed
-                ? "You're in \(occ.meeting.className). Camera ready: your photo gets the Verified ✓ seal."
-                : "\(occ.meeting.className) is on. A photo counts it, even without location."
+            return "\(occ.meeting.className) is on. A photo counts it and gets the Verified ✓ seal."
         case .refused(let refusal):
             return refusal.message
         }

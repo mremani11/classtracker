@@ -78,8 +78,8 @@ struct VisitRecord: Codable, Hashable {
         case watching        // class in progress, app tracking
         case verified        // arrival and stay seen
         case estimated       // arrival seen, leave never seen; capped at scheduled end
-        case lateCheckIn     // app was not running; you tapped the backup reminder
-        case unverified      // app knows it was not watching and you did not tap
+        case lateCheckIn     // app was not running; you tapped the old backup reminder (kept for saved records)
+        case unverified      // no result from location: "Unsure" on screen, asks "Were you there?"
         case missed          // app was watching and you stayed under half
     }
 
@@ -126,6 +126,14 @@ enum VisitStore {
     static func put(_ record: VisitRecord) {
         var records = all()
         records[record.occurrenceID] = record
+        if let data = try? JSONEncoder().encode(records) { AppGroup.defaults.set(data, forKey: visitsKey) }
+    }
+
+    /// Writes several records in one go (the backfill after a long gap).
+    static func putAll(_ batch: [VisitRecord]) {
+        guard !batch.isEmpty else { return }
+        var records = all()
+        for record in batch { records[record.occurrenceID] = record }
         if let data = try? JSONEncoder().encode(records) { AppGroup.defaults.set(data, forKey: visitsKey) }
     }
 

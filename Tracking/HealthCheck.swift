@@ -3,7 +3,10 @@ import CoreLocation
 import UIKit
 
 /// Runs on every wake. Anything that silently breaks background tracking gets an alert at once
-/// (at most once a day per problem) and a red banner in the app.
+/// (at most once a day per problem) and a banner in the app.
+///
+/// **Location problems only count while the Location setting is on** (`LocationSetting`): with it
+/// off, nobody is told that tracking "needs a fix". Only the signing-expiry warning shows either way.
 @MainActor
 enum HealthCheck {
     enum Problem: String, CaseIterable {
@@ -12,28 +15,53 @@ enum HealthCheck {
         case backgroundRefreshOff = "Background App Refresh is off for Tendance, so iOS may not wake it."
         case lowPowerMode = "Low Power Mode is on. Tracking may be less reliable until it's off."
         case signingExpiresSoon = "Tendance's 7-day signing runs out soon. Open SideStore to refresh it."
+
+        /// About location tracking (everything except the signing warning).
+        var isLocation: Bool { self != .signingExpiresSoon }
     }
 
     private(set) static var current: [Problem] = []
 
-    static func run(manager: CLLocationManager) {
+    /// The problems to report (pure). With location off, only the signing warning can show.
+    nonisolated static func problems(locationOn: Bool, authorization: CLAuthorizationStatus,
+                                     accuracy: CLAccuracyAuthorization, backgroundRefreshAvailable: Bool,
+                                     lowPowerMode: Bool, signingExpiry: Date?, now: Date) -> [Problem] {
         var problems: [Problem] = []
-        if manager.authorizationStatus != .authorizedAlways { problems.append(.notAlways) }
-        if manager.accuracyAuthorization != .fullAccuracy { problems.append(.notPrecise) }
-        if UIApplication.shared.backgroundRefreshStatus != .available { problems.append(.backgroundRefreshOff) }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { problems.append(.lowPowerMode) }
-        if let expiry = SigningExpiry.date, expiry.timeIntervalSinceNow < 2 * 86_400 { problems.append(.signingExpiresSoon) }
+        if locationOn {
+            if authorization != .authorizedAlways { problems.append(.notAlways) }
+            if accuracy != .fullAccuracy { problems.append(.notPrecise) }
+            if !backgroundRefreshAvailable { problems.append(.backgroundRefreshOff) }
+            if lowPowerMode { problems.append(.lowPowerMode) }
+        }
+        if let signingExpiry, signingExpiry.timeIntervalSince(now) < 2 * 86_400 { problems.append(.signingExpiresSoon) }
+        return problems
+    }
 
-        current = problems
+    static func run(manager: CLLocationManager) {
+        let locationOn = LocationSetting.isOn
+        let found = problems(locationOn: locationOn, authorization: manager.authorizationStatus,
+                             accuracy: manager.accuracyAuthorization,
+                             backgroundRefreshAvailable: UIApplication.shared.backgroundRefreshStatus == .available,
+                             lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                             signingExpiry: SigningExpiry.date, now: Date())
+
+        current = found
         TrackingLog.write("health", [
-            "problems": problems.map { "\($0)" },
+            "problems": found.map { "\($0)" },
+            "location": locationOn,
             "regions": manager.monitoredRegions.count,
             "lastHeartbeat": VisitStore.lastHeartbeat()?.timeIntervalSince1970 ?? 0,
         ])
 
-        for p in problems where shouldAlert(p) {
-            BackupReminders.postNow(title: "Class tracking needs a fix", body: p.rawValue, id: "health:\(p)")
+        for p in found where shouldAlert(p) {
+            ClassReminders.postNow(title: p.isLocation ? "Class tracking needs a fix" : "Tendance needs a refresh",
+                                   body: p.rawValue, id: "health:\(p)")
         }
+    }
+
+    /// The Location setting was turned off: drop location problems from the banner at once.
+    static func clearLocationProblems() {
+        current = current.filter { !$0.isLocation }
     }
 
     private static func shouldAlert(_ p: Problem) -> Bool {

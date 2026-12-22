@@ -14,9 +14,9 @@ enum SessionAdapter {
     /// - Local resolutions applied (note, photo).
     /// - **In-class photos applied**: the first archive photo taken for the session inside its photo
     ///   window (5 min before start to 5 min after end) becomes its `photoID`, which counts the class
-    ///   as attended (and, with location, earns the Verified seal). A photo whose class has no
-    ///   record at all (location never set up, so the tracker never ran) still yields a summary once
-    ///   the window is over: Unverified, 0 minutes, resolved by the photo. Hours never come from photos.
+    ///   as attended and earns the Verified seal. A photo whose class has no record yet (the
+    ///   backfill hasn't run since, or the class predates its timetable entry) still yields a summary
+    ///   once the window is over: Unverified, 0 minutes, resolved by the photo. Hours never come from photos.
     static func summaries(records: [VisitRecord], schedule: Schedule, memberID: String,
                           resolutions: [String: SessionResolution], countTestClasses: Bool,
                           classPhotos: [PhotoRecord] = [], now: Date = .now,

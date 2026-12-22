@@ -2,8 +2,10 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Home: health banner, my own stats first, then a very visible comparison with my circle this
-/// week, this month, the season, and my recent sessions.
+/// Home: health banner (location problems only with the Location setting on), "Were you there?"
+/// for Unsure classes, my own stats first, then a very visible comparison with my circle this week,
+/// this month, the season, and my recent sessions. Hours are only shown with location on (they
+/// only come from location; without it they're kept for tiebreaks only).
 struct HomeTab: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var problems: [HealthCheck.Problem] = []
@@ -19,6 +21,7 @@ struct HomeTab: View {
                         .listRowBackground(Theme.accent)
                 }
                 if let stats = model.stats {
+                    WereYouThereSection(sessions: model.unsureSessions(at: .now))
                     MyStatsSection(stats: stats)
                     CircleSection(stats: stats, groupName: model.group?.name)
                     RecapSection()
@@ -93,7 +96,9 @@ private struct MyStatsSection: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(String(format: "%.1f h", stats.week.hours)).font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2))
+                    if LocationSetting.isOn {
+                        Text(String(format: "%.1f h", stats.week.hours)).font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2))
+                    }
                     Text("\(stats.week.attendedCount) of \(stats.week.countedCount) classes")
                         .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                     if stats.week.pendingCount > 0 {
@@ -288,7 +293,9 @@ private struct LeaderboardRow: View {
             if row.pending > 0 {
                 Image(systemName: "hourglass").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
             }
-            Text(String(format: "%.1f h", row.hours)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).monospacedDigit()
+            if LocationSetting.isOn {
+                Text(String(format: "%.1f h", row.hours)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).monospacedDigit()
+            }
             Text(percentText(row.percent)).font(.figtree(.headline).monospacedDigit()).frame(width: 60, alignment: .trailing)
         }
     }
@@ -524,6 +531,13 @@ private struct RecentSection: View {
 struct SessionRow: View {
     var session: SessionSummary
 
+    /// Date and time, plus minutes present only with location on (they only come from location).
+    private var detail: String {
+        let when = session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        guard LocationSetting.isOn else { return when }
+        return "\(when) · \(session.minutesPresent)/\(session.scheduledMinutes) min"
+    }
+
     var body: some View {
         let now = Date()
         VStack(alignment: .leading, spacing: 3) {
@@ -534,8 +548,40 @@ struct SessionRow: View {
                 Spacer()
                 StatusChip(session: session, at: now)
             }
-            Text("\(session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) · \(session.minutesPresent)/\(session.scheduledMinutes) min")
+            Text(detail)
                 .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+        }
+    }
+}
+
+// MARK: - Were you there?
+
+/// My Unsure classes (no photo, no answer, under 24 h old), each asking "Were you there?". Tapping
+/// one opens the session, where a note settles it. Nothing here once they're answered or Missed.
+private struct WereYouThereSection: View {
+    var sessions: [SessionSummary]
+
+    var body: some View {
+        if !sessions.isEmpty {
+            Section {
+                ForEach(sessions) { s in
+                    NavigationLink {
+                        SessionDetailView(sessionID: s.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Were you there?").font(.figtree(.headline))
+                            Text("\(s.classLabel) · \(s.scheduledStart.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                            Text("Answer before \(s.unverifiedDeadline.formatted(.dateTime.weekday(.abbreviated).hour().minute())), or it counts as missed.")
+                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            } header: {
+                Label("Unsure", systemImage: "questionmark.circle")
+            }
+            .cardRows()
         }
     }
 }

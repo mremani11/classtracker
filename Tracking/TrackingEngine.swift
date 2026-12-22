@@ -5,12 +5,17 @@ import UIKit
 /// The layered tracker from the spec's "Automatic tracking" section.
 ///
 /// Wake-ups (any one is enough):  home ring exit · significant-change (~500 m) · campus ring entry ·
-/// building zone entry · visit delivery · backup-reminder tap · (phase 2) location push.
+/// building zone entry · visit delivery · (phase 2) location push.
 /// On any wake within 45 minutes of a class, or during one, it runs low-power continuous
 /// updates so arrival, minutes present and leaving come from real readings.
 ///
 /// Call `TrackingEngine.shared.bootstrap()` as the FIRST line of
 /// `application(_:didFinishLaunchingWithOptions:)`, before any other work.
+///
+/// **Location is optional** (Settings → Location, `LocationSetting`, off by default). Every piece of
+/// location work here (the service session, significant-change and visit monitoring, regions,
+/// approach mode, reconcile, health alerts, the swipe-away warning) runs only while it is on.
+/// The schedule, class-start reminders and the record store work either way.
 @MainActor
 final class TrackingEngine: NSObject {
     static let shared = TrackingEngine()
@@ -41,8 +46,10 @@ final class TrackingEngine: NSObject {
         }
         set {
             if let data = try? JSONEncoder().encode(newValue) { AppGroup.defaults.set(data, forKey: "schedule.v1") }
-            refreshRegions()
-            BackupReminders.rescheduleWeek(schedule: newValue)
+            // When each meeting was added, so the backfill never fills classes from before that.
+            ResultBackfill.noteMeetings(newValue.meetings.map(\.id))
+            refreshRegions()   // no-op with location off
+            ClassReminders.reschedule(schedule: newValue)
             // A class saved for "soon" should start approach mode now, not at the next wake
             // (iOS sends no region entry if you are already inside the zone when it is registered).
             if servicesStarted { evaluate(trigger: "schedule") }
@@ -53,10 +60,14 @@ final class TrackingEngine: NSObject {
 
     /// Must run within a few seconds of every launch (Apple DTS), so it does the minimum first.
     func bootstrap(launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
-        // 1. Re-take the "always" session immediately.
-        if #available(iOS 18.0, *) {
-            serviceSession = CLServiceSession(authorization: .always)
-        }
+        // 0. Location is a setting. Decided once for phones that already had location working
+        //    (finished the old setup with location allowed); everyone else starts with it off.
+        let locationOn = LocationSetting.migrateIfNeeded(
+            setupDone: UserDefaults.standard.bool(forKey: SetupView.doneKey),
+            authorization: manager.authorizationStatus)
+
+        // 1. Re-take the "always" session immediately (only with location on).
+        if locationOn { takeServiceSession() }
 
         // 2. Configure the manager and resume every service iOS may relaunch us for.
         manager.delegate = self
@@ -68,8 +79,12 @@ final class TrackingEngine: NSObject {
         let reason = launchOptions?[.location] != nil ? "location" : "other"
         TrackingLog.write("launch", ["reason": reason, "appState": UIApplication.shared.applicationState.rawValue,
                                      "auth": manager.authorizationStatus.rawValue,
-                                     "appGroup": AppGroup.isAvailable])
+                                     "appGroup": AppGroup.isAvailable, "location": locationOn])
 
+        guard locationOn else {
+            TrackingLog.write("launch.location_off")
+            return
+        }
         guard manager.authorizationStatus != .notDetermined else {
             TrackingLog.write("launch.skipped_not_authorized")
             return
@@ -77,9 +92,11 @@ final class TrackingEngine: NSObject {
         startServices(trigger: "launch")
     }
 
-    /// Resumes every background service. Runs at launch, and again when setup grants permission
-    /// (otherwise a first install would only start tracking after the next relaunch).
+    /// Resumes every background service. Runs at launch, and again when turning the Location setting
+    /// on grants permission (otherwise tracking would only start after the next relaunch).
     private func startServices(trigger: String) {
+        guard LocationSetting.isOn else { return }
+        takeServiceSession()
         if !servicesStarted {
             manager.startMonitoringSignificantLocationChanges()
             manager.startMonitoringVisits()
@@ -96,14 +113,57 @@ final class TrackingEngine: NSObject {
         reconcile()
     }
 
-    /// Call from the setup screen, with the app on screen.
-    func requestPermissionsDuringSetup() {
-        manager.delegate = self
-        manager.requestWhenInUseAuthorization()   // iOS asks for Always in a second step
+    private func takeServiceSession() {
+        guard serviceSession == nil else { return }
+        if #available(iOS 18.0, *) {
+            serviceSession = CLServiceSession(authorization: .always)
+        }
     }
 
+    // MARK: The Location setting
+
+    /// Settings → Location. Turning it on asks for permission at that moment (While Using first;
+    /// the Location screen then offers Always) and starts tracking once allowed. Turning it off
+    /// stops every location service and clears the location health problems.
+    func setLocationEnabled(_ on: Bool) {
+        if on {
+            LocationSetting.set(true)
+            TrackingLog.write("location.setting", ["on": true, "auth": manager.authorizationStatus.rawValue])
+            manager.delegate = self
+            switch manager.authorizationStatus {
+            case .notDetermined:
+                manager.requestWhenInUseAuthorization()   // the auth callback then starts services
+            case .authorizedAlways, .authorizedWhenInUse:
+                startServices(trigger: "setting")
+            default:
+                HealthCheck.run(manager: manager)          // denied or restricted: the screen links to Settings
+            }
+            CLMonitorAB.shared.start()
+        } else {
+            // Finish what location already saw, then stop everything.
+            reconcile()
+            LocationSetting.set(false)
+            TrackingLog.write("location.setting", ["on": false])
+            stopAllLocationWork()
+        }
+        NotificationCenter.default.post(name: Self.authorizationChanged, object: nil)
+    }
+
+    /// Asks for Always (from the Location screen, after While Using was granted).
     func requestAlwaysUpgrade() {
         manager.requestAlwaysAuthorization()
+    }
+
+    private func stopAllLocationWork() {
+        if isTrackingContinuously { stopContinuous(reason: "setting-off") }
+        manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
+        for region in manager.monitoredRegions { manager.stopMonitoring(for: region) }
+        servicesStarted = false
+        serviceSession = nil
+        CLMonitorAB.shared.stop()
+        HealthCheck.clearLocationProblems()
+        TrackingLog.write("services.stop", ["trigger": "setting"])
     }
 
     // MARK: Read-only state for the test UI (screens never touch CoreLocation directly)
@@ -126,6 +186,8 @@ final class TrackingEngine: NSObject {
     // MARK: Decision point (runs on every wake and every location reading)
 
     private func evaluate(trigger: String, location: CLLocation? = nil) {
+        // A one-off reading (the timetable's place picker) must not start tracking with location off.
+        guard LocationSetting.isOn else { return }
         let now = Date()
         let sched = schedule
 
@@ -203,7 +265,6 @@ final class TrackingEngine: NSObject {
         if inside {
             if rec.arrival == nil {
                 rec.arrival = t
-                BackupReminders.cancel(for: occ)
                 TrackingLog.write("arrival", ["class": occ.meeting.className, "dist": Int(distance)])
             }
             if let last = rec.lastInside, rec.leftAt == nil, t.timeIntervalSince(last) <= 15 * 60 {
@@ -226,9 +287,6 @@ final class TrackingEngine: NSObject {
             }
         }
         VisitStore.put(rec)
-        // Hook (Step 2 photos): random in-class photo nudge, posted at most once per class,
-        // only after an arrival. Pure timing logic in Photos/PhotoNudge.swift.
-        PhotoNudgeService.evaluate(occurrence: occ, record: rec)
     }
 
     private func extendLastInterval(_ rec: inout VisitRecord, to t: Date, from last: Date) {
@@ -236,25 +294,19 @@ final class TrackingEngine: NSObject {
         rec.intervals[rec.intervals.count - 1].end = t
     }
 
-    /// The user tapped "I'm here" on the backup reminder (app is now in the foreground).
-    func lateCheckIn(occurrenceID: String) {
-        manager.requestLocation()
-        guard let occ = schedule.occurrences(on: .now).first(where: { $0.id == occurrenceID }) else { return }
-        var rec = VisitStore.get(occ.id) ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
-                                                       scheduledStart: occ.start, scheduledEnd: occ.end)
-        rec.checkInTappedAt = .now
-        VisitStore.put(rec)
-        TrackingLog.write("late_checkin.tap", ["class": occ.meeting.className])
-        evaluate(trigger: "late-checkin")   // the next reading inside the radius logs the arrival
-    }
-
     // MARK: Final status for finished classes
 
+    /// The tracker's verdict on finished classes. Location only: without it, `ResultBackfill`
+    /// gives every past class its result.
     func reconcile(now: Date = .now) {
+        guard LocationSetting.isOn else { return }
         foldPushReadings()
         for occ in schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3) where occ.watchEnd < now {
-            var rec = VisitStore.get(occ.id) ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
-                                                           scheduledStart: occ.start, scheduledEnd: occ.end)
+            let existing = VisitStore.get(occ.id)
+            // Never a result for a class from before it was added to the timetable.
+            if existing == nil, ResultBackfill.predatesTimetable(occ) { continue }
+            var rec = existing ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
+                                              scheduledStart: occ.start, scheduledEnd: occ.end)
             guard rec.status == .watching else { continue }
 
             if rec.arrival != nil, rec.leftAt == nil, let last = rec.lastInside, !rec.intervals.isEmpty {
@@ -306,6 +358,7 @@ final class TrackingEngine: NSObject {
     // MARK: Regions (classic API; at most 20)
 
     func refreshRegions() {
+        guard LocationSetting.isOn else { return }
         let sched = schedule
         let today = Date()
         let soon = Set(sched.occurrences(from: today, days: 2).map(\.meeting.placeID))
@@ -335,8 +388,9 @@ final class TrackingEngine: NSObject {
     /// Call from `applicationWillTerminate`. Only runs if the app was alive (e.g. tracking in class).
     func appWillTerminate() {
         TrackingLog.write("will_terminate", ["tracking": isTrackingContinuously])
-        BackupReminders.postNow(title: "Tracking is off",
-                                body: "You closed Tendance, so it can't log class until you open it again.")
+        guard LocationSetting.isOn else { return }
+        ClassReminders.postNow(title: "Tracking is off",
+                               body: "You closed Tendance, so it can't log class until you open it again.")
     }
 
     // MARK: Runtime window
@@ -427,10 +481,14 @@ extension TrackingEngine: CLLocationManagerDelegate {
             TrackingLog.write("auth", ["status": status.rawValue,
                                        "precise": self.manager.accuracyAuthorization == .fullAccuracy])
             // iOS also calls this right after bootstrap sets the delegate; only start once.
-            if !self.servicesStarted, status == .authorizedAlways || status == .authorizedWhenInUse {
-                self.startServices(trigger: "auth")
-            } else {
-                HealthCheck.run(manager: self.manager)
+            // With the Location setting off, a change of permission starts nothing.
+            if LocationSetting.isOn {
+                if !self.servicesStarted, status == .authorizedAlways || status == .authorizedWhenInUse {
+                    self.startServices(trigger: "auth")
+                    CLMonitorAB.shared.start()
+                } else {
+                    HealthCheck.run(manager: self.manager)
+                }
             }
             NotificationCenter.default.post(name: TrackingEngine.authorizationChanged, object: nil)
         }

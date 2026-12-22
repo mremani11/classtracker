@@ -55,7 +55,7 @@ enum CheckInGate {
     enum LocationCheck: String, Equatable, CaseIterable {
         /// Location confirms you're there.
         case confirmed
-        /// No arrival logged (location off or denied, not there yet, or only "I'm here" tapped).
+        /// No arrival logged (location off or denied, or not there yet).
         case arrivalNotLogged
         case leftClass
         case notInside

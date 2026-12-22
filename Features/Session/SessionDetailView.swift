@@ -2,8 +2,9 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// One of my sessions: status with an honest explanation, minutes present vs scheduled, and
-/// (for an Unverified session) a way to resolve it.
+/// One of my sessions: status with an honest explanation, minutes present vs scheduled (only with
+/// the Location setting on: minutes only come from location), and for an Unsure (`unverified`)
+/// session the question "Were you there?" with a way to answer it.
 struct SessionDetailView: View {
     let sessionID: String
 
@@ -13,6 +14,7 @@ struct SessionDetailView: View {
     @State private var postingCancellation = false
 
     private var model: AppDataModel { AppDataModel.shared }
+    private var locationOn: Bool { LocationSetting.isOn }
 
     var body: some View {
         Group {
@@ -59,15 +61,19 @@ struct SessionDetailView: View {
             .cardRows()
 
             Section {
-                LabeledContent("Present", value: "\(s.minutesPresent) min")
-                LabeledContent("Scheduled", value: "\(s.scheduledMinutes) min")
-                LabeledContent("Presence", value: "\(Int(s.presencePercent.rounded())) %")
+                if locationOn {
+                    LabeledContent("Present", value: "\(s.minutesPresent) min")
+                    LabeledContent("Scheduled", value: "\(s.scheduledMinutes) min")
+                    LabeledContent("Presence", value: "\(Int(s.presencePercent.rounded())) %")
+                }
                 LabeledContent("Counts as", value: countsAs(s, now: now))
                 LabeledContent("Proof", value: proofText(s))
             } header: {
-                Text("Time")
+                Text(locationOn ? "Time" : "How it counts")
             } footer: {
-                Text("Hours come only from minutes location measured. A photo or a note counts the class, not the minutes.")
+                if locationOn {
+                    Text("Hours come only from minutes location measured. A photo or a note counts the class, not the minutes.")
+                }
             }
             .cardRows()
 
@@ -116,7 +122,7 @@ struct SessionDetailView: View {
         Section {
             TextField("What happened? (e.g. phone died, I was there)", text: $note, axis: .vertical)
                 .lineLimit(2...5)
-            Button(s.isResolved ? "Update note" : "Resolve with this note") {
+            Button(s.isResolved ? "Update note" : "I was there: save this note") {
                 ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
                 TrackingLog.write("session.resolve", ["id": s.id])
                 model.reload()
@@ -136,9 +142,9 @@ struct SessionDetailView: View {
                 Text(savedMessage).font(.figtree(.footnote)).foregroundStyle(Theme.accentLine)
             }
         } header: {
-            Text("Resolve")
+            Text("Were you there?")
         } footer: {
-            Text("A note (or an in-class photo, during class) counts this class as attended. Your hours only include time location actually measured.")
+            Text("A note (or an in-class photo, during class) counts this class as attended.")
         }
         .cardRows()
     }
