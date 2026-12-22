@@ -14,7 +14,6 @@ struct PhotoPostView: View {
     var retake: () -> Void
     var close: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var caption = CaptionDraft()
     /// The Crews picked here (empty = every Crew); nil until changed: the remembered choice.
     @State private var picked: [String]?
@@ -45,7 +44,6 @@ struct PhotoPostView: View {
             .ignoresSafeArea(.container)
         }
         .background(Theme.background.ignoresSafeArea())
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: typing)
         .sheet(isPresented: $showsList) {
             CrewChoiceList(audience: audience, posted: posted) { id in change { $0.toggle(id) } }
         }
