@@ -196,19 +196,6 @@ struct BadgeSticker: View {
     }
 }
 
-extension BadgeTone {
-    /// The design's badge colours. Teasing badges (Sleep-in Specialist) get none: they're grey.
-    static func of(_ kind: BadgeKind) -> BadgeTone? {
-        switch kind {
-        case .perfectWeek, .tenStreak, .fullTerm: return .perfectWeek
-        case .eightAMWarrior: return .earlyBird
-        case .comeback: return .comeback
-        case .gettingBetter: return .gettingBetter
-        case .sleepInSpecialist: return nil
-        }
-    }
-}
-
 // MARK: - Circle
 
 private struct CircleSection: View {

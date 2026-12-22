@@ -26,8 +26,9 @@ final class SeedDataTests: XCTestCase {
         XCTAssertEqual(seed.group.memberIDs, seed.members.map(\.id))
         XCTAssertFalse(seed.group.agreement.isEmpty)
 
-        // Nothing from the future, roughly six weeks back.
-        XCTAssertTrue(seed.summaries.allSatisfy { $0.scheduledEnd <= now })
+        // Nothing from the future (except this week's lab, marked "Not on this week"), roughly six
+        // weeks back.
+        XCTAssertTrue(seed.summaries.allSatisfy { $0.scheduledEnd <= now || $0.notOnThisWeek })
         let firstMonday = calendar.date(byAdding: .day, value: -35,
                                         to: Scoring.weekInterval(containing: now, calendar: calendar).start)!
         XCTAssertEqual(seed.summaries.map(\.scheduledStart).min().map { calendar.startOfDay(for: $0) }, firstMonday)

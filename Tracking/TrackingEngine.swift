@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import UIKit
+import ClassDomain
 
 /// The layered tracker from the spec's "Automatic tracking" section.
 ///
@@ -208,10 +209,11 @@ final class TrackingEngine: NSObject {
         let now = Date()
         let sched = schedule
 
-        if let current = sched.currentOccurrence(at: now) {
+        // Classes without a place are left to the photo path.
+        if let current = sched.currentOccurrence(at: now, trackable: true) {
             startContinuous(until: current.watchEnd, reason: "in-class:\(trigger)")
             if let loc = location ?? manager.location { handle(location: loc, for: current) }
-        } else if let next = sched.upcomingOccurrence(within: Self.approachWindow, at: now) {
+        } else if let next = sched.upcomingOccurrence(within: Self.approachWindow, at: now, trackable: true) {
             startContinuous(until: next.watchEnd, reason: "approach:\(trigger)")
         } else if isTrackingContinuously {
             stopContinuous(reason: "no-class:\(trigger)")
@@ -252,7 +254,7 @@ final class TrackingEngine: NSObject {
     /// While stationary the distance filter sends nothing, so record presence from the latest fix.
     private func sample() {
         VisitStore.heartbeat()
-        guard let current = schedule.currentOccurrence() else { evaluate(trigger: "sample"); return }
+        guard let current = schedule.currentOccurrence(trackable: true) else { evaluate(trigger: "sample"); return }
         if let loc = manager.location, loc.timestamp.timeIntervalSinceNow > -Self.sampleInterval * 2 {
             handle(location: loc, for: current)
         } else {
@@ -314,10 +316,12 @@ final class TrackingEngine: NSObject {
     // MARK: Final status for finished classes
 
     /// The tracker's verdict on finished classes. Location only: without it, `ResultBackfill`
-    /// gives every past class its result.
+    /// gives every past class its result. What each one becomes is `LocationVerdict`: a class it
+    /// couldn't have seen (no place, or put back on after it had started) ends Unsure, never Missed.
     func reconcile(now: Date = .now) {
         guard LocationSetting.isOn else { return }
         foldPushReadings()
+        let schedule = self.schedule
         for occ in schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3) where occ.watchEnd < now {
             let existing = VisitStore.get(occ.id)
             // Never a result for a class from before it was added to the timetable.
@@ -326,27 +330,22 @@ final class TrackingEngine: NSObject {
                                               scheduledStart: occ.start, scheduledEnd: occ.end)
             guard rec.status == .watching else { continue }
 
+            var leaveUnseen = false
             if rec.arrival != nil, rec.leftAt == nil, let last = rec.lastInside, !rec.intervals.isEmpty {
                 // Arrival seen, leave never seen: cap at the scheduled end, flag as estimated
                 // (only when the app stopped hearing from you, not when it watched you leave).
                 let watchedToEnd = VisitStore.wasAlive(between: occ.end.addingTimeInterval(-10 * 60), and: occ.watchEnd)
                 if !watchedToEnd {
                     rec.intervals[rec.intervals.count - 1].end = max(last, occ.end)
-                    rec.status = .estimated
+                    leaveUnseen = true
                 }
             }
 
-            if rec.status == .watching {
-                if rec.checkInTappedAt != nil {
-                    rec.status = .lateCheckIn
-                } else if rec.arrival != nil {
-                    rec.status = rec.attended ? .verified : .missed
-                } else if VisitStore.wasAlive(between: occ.watchStart, and: occ.watchEnd) {
-                    rec.status = .missed          // the app was watching and never saw you
-                } else {
-                    rec.status = .unverified      // the app was not running: never a silent miss
-                }
-            }
+            let verdict = LocationVerdict.status(
+                hasPlace: schedule.canTrack(occ), partUnwatched: rec.partUnwatched == true,
+                checkedInLate: rec.checkInTappedAt != nil, leaveUnseen: leaveUnseen, sawArrival: rec.arrival != nil,
+                attended: rec.attended, appWasWatching: VisitStore.wasAlive(between: occ.watchStart, and: occ.watchEnd))
+            rec.status = VisitRecord.Status(rawValue: verdict.rawValue) ?? .unverified   // same raw values
             VisitStore.put(rec)
             TrackingLog.write("final", ["class": occ.meeting.className, "status": rec.status.rawValue,
                                         "minutes": rec.minutesPresent, "simulated": rec.usedSimulatedLocation])

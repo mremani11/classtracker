@@ -56,6 +56,8 @@ public enum SocialError: Error, Sendable, Hashable {
     case notInTheBet
     /// There is no Agreement to sign yet.
     case noAgreementToSign
+    /// A drawn signature, but this member signed before: signatures never change.
+    case alreadySigned
     case cancellationNotFound(String)
     /// This member already posted a cancellation for that session.
     case duplicateCancellation(String)
@@ -71,6 +73,22 @@ public enum SocialError: Error, Sendable, Hashable {
     case posterCannotVote
     /// The vote is decided or its 48 h ran out.
     case votingClosed
+    /// Only a photo's author sets the badge shown on it.
+    case notYourPost
+    /// At most `limit` badges are worn at once (`WornBadges.maxWorn`).
+    case tooManyWornBadges(limit: Int)
+    /// A worn badge must be one you earned.
+    case badgeNotEarned
+    /// The finger signature is still too large after thinning (`SignatureStrokes.maxEncodedBytes`).
+    case signatureTooLarge
+    /// The shared photo is over `PhotoBudget.maxMainBytes`.
+    case photoTooLarge(bytes: Int, limit: Int)
+    /// The selfie is over `PhotoBudget.maxSelfieBytes`.
+    case selfieTooLarge(bytes: Int, limit: Int)
+    /// A photo or selfie with no bytes.
+    case emptyPhoto
+    /// This Crew's snapshot doesn't have what the command needs (`GroupSnapshot.loaded`).
+    case notLoaded
 
     public var message: String {
         switch self {
@@ -94,6 +112,7 @@ public enum SocialError: Error, Sendable, Hashable {
         case .invalidSeason: return "A season must end after it starts."
         case .notInTheBet: return "Only people in the bet vote on its changes. Sign the bet first."
         case .noAgreementToSign: return "There's no bet to sign yet. Propose one first."
+        case .alreadySigned: return "You already signed. Your first signature stays."
         case .cancellationNotFound: return "That cancellation is gone."
         case .duplicateCancellation: return "You already posted that cancellation."
         case .cancellationPostWindowClosed:
@@ -104,6 +123,14 @@ public enum SocialError: Error, Sendable, Hashable {
         case .notChallenged: return "Nobody challenged this cancellation."
         case .posterCannotVote: return "You posted this cancellation, so you don't vote."
         case .votingClosed: return "Voting on this cancellation is closed."
+        case .notYourPost: return "Only the person who posted can put a badge on it."
+        case .tooManyWornBadges(let limit): return "Wear up to \(limit) badges."
+        case .badgeNotEarned: return "You haven't earned that badge yet."
+        case .signatureTooLarge: return "That signature is too long. Clear it and sign again."
+        case .photoTooLarge: return "That photo is too large to share."
+        case .selfieTooLarge: return "That selfie is too large to share."
+        case .emptyPhoto: return "That photo is empty."
+        case .notLoaded: return "This Crew is still loading. Try again in a moment."
         }
     }
 }

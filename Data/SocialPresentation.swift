@@ -11,6 +11,7 @@ enum SocialErrorText {
     /// The line to show inline under the control that failed.
     static func message(for error: Error) -> String {
         if let e = error as? SocialError { return e.message }
+        if let e = error as? NotOnThisWeekError { return e.message }
         if let e = error as? CommentValidationError { return e.message }
         if let e = error as? SyncError {
             switch e {
@@ -483,6 +484,10 @@ enum BadgeCopy {
         case .gettingBetter: return "Getting Better"
         case .eightAMWarrior: return "8 a.m. Warrior"
         case .sleepInSpecialist: return "Sleep-in Specialist"
+        case .earlyBird: return "Early bird"
+        case .fullMonth: return "Full month"
+        case .photoStreak: return "Photo streak"
+        case .fullHouse: return "Full house"
         }
     }
 
@@ -495,6 +500,10 @@ enum BadgeCopy {
         case .gettingBetter: return "chart.line.uptrend.xyaxis.circle.fill"
         case .eightAMWarrior: return "sunrise.circle.fill"
         case .sleepInSpecialist: return "bed.double.circle.fill"
+        case .earlyBird: return "sunrise.fill"
+        case .fullMonth: return "calendar.circle.fill"
+        case .photoStreak: return "camera.circle.fill"
+        case .fullHouse: return "person.2.circle.fill"
         }
     }
 
@@ -508,16 +517,23 @@ enum BadgeCopy {
         case .gettingBetter: return "Biggest jump in the Crew"
         case .eightAMWarrior: return "Every early class for a month"
         case .sleepInSpecialist: return "Snoozed through three 8 a.m.s 😴"
+        case .earlyBird: return "Every early class of the week"
+        case .fullMonth: return "Every class for a whole month"
+        case .photoStreak: return "A photo in 10 classes in a row"
+        case .fullHouse: return "Everyone in the Crew made it that day"
         }
     }
 
-    /// "Calculus II" for per-class badges, the week or month otherwise.
+    /// "Calculus II" for per-class badges, the day, week or month otherwise.
     static func subtitle(_ badge: ClassDomain.Badge) -> String {
         if badge.kind.isPerClass { return badge.classLabel }
-        if badge.kind == .eightAMWarrior {
-            return badge.periodStart.formatted(.dateTime.month(.wide))
+        let day = badge.periodStart.formatted(.dateTime.day().month(.abbreviated))
+        switch badge.kind {
+        case .eightAMWarrior, .fullMonth: return badge.periodStart.formatted(.dateTime.month(.wide))
+        case .fullHouse: return day
+        case .photoStreak: return "Since \(day)"
+        default: return "Week of \(day)"
         }
-        return "Week of \(badge.periodStart.formatted(.dateTime.day().month(.abbreviated)))"
     }
 }
 

@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UserNotifications
+import ClassDomain
 import ClassSync
 
 /// One in-app camera photo. Every photo stays in the private archive forever.
@@ -23,6 +24,9 @@ struct PhotoRecord: Codable, Hashable, Identifiable {
     /// yet). Nil only on photos taken before several Crews: those belong to the one circle of the
     /// time (`CircleStore.legacyGroupID`), see `CrewPhotoSharing`.
     var sharedCrewPhotoIDs: [String: String]?
+    /// The optional selfie taken with the photo (stage 5): its JPEG's size, kept next to the photo
+    /// as `<id>-selfie.jpg`. Nil = no selfie (and on every photo taken before stage 5).
+    var selfieBytes: Int?
 
     /// What `SyncService.publishPhoto` takes, for the friends week.
     var syncMetadata: PhotoMetadata { PhotoMetadata(sessionID: occurrenceID, classID: classID, takenAt: takenAt) }
@@ -93,6 +97,17 @@ final class PhotoStore: ObservableObject {
         try? Data(contentsOf: fileURL(for: record, variant: variant))
     }
 
+    /// Where a photo's selfie is kept (stage 5). The file exists only when `selfieBytes` is set.
+    func selfieURL(for record: PhotoRecord) -> URL {
+        directory.appendingPathComponent("\(record.id)-selfie.jpg")
+    }
+
+    /// The selfie's JPEG (what `SyncService.publishPhoto(_:selfie:metadata:)` sends), or nil.
+    func selfieData(for record: PhotoRecord) -> Data? {
+        guard record.selfieBytes != nil else { return nil }
+        return try? Data(contentsOf: selfieURL(for: record))
+    }
+
     /// Small variant for grids (cached).
     func thumbnail(for record: PhotoRecord) -> UIImage? {
         if let cached = thumbnails.object(forKey: record.id as NSString) { return cached }
@@ -108,15 +123,20 @@ final class PhotoStore: ObservableObject {
     // MARK: Writing
 
     /// Saves both JPEGs and the metadata. Called by the camera after the gate let it capture.
+    /// `selfie`: the optional small front-camera JPEG (stage 5), at most `PhotoBudget.maxSelfieBytes`
+    /// (an empty or larger one is not kept); it is stored and shared next to the photo.
     @discardableResult
-    func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now) throws -> PhotoRecord {
+    func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now,
+             selfie: Data? = nil) throws -> PhotoRecord {
+        let keptSelfie = selfie.flatMap { $0.isEmpty || $0.count > PhotoBudget.maxSelfieBytes ? nil : $0 }
         let record = PhotoRecord(id: UUID().uuidString, occurrenceID: occurrence.id, classID: occurrence.meeting.id,
                                  className: occurrence.meeting.className, takenAt: takenAt,
                                  archiveBytes: photo.archive.count, shareBytes: photo.share.count,
-                                 sharedCrewPhotoIDs: [:])
+                                 sharedCrewPhotoIDs: [:], selfieBytes: keptSelfie?.count)
         do {
             try photo.archive.write(to: fileURL(for: record, variant: .archive), options: .atomic)
             try photo.share.write(to: fileURL(for: record, variant: .share), options: .atomic)
+            if let keptSelfie { try keptSelfie.write(to: selfieURL(for: record), options: .atomic) }
         } catch {
             TrackingLog.write("photo.save_failed", ["err": "\(error)"])
             throw StoreError.writeFailed
@@ -136,6 +156,18 @@ final class PhotoStore: ObservableObject {
         var crews = library.photos[index].sharedCrewPhotoIDs ?? [:]
         crews[groupID] = photoID
         library.photos[index].sharedCrewPhotoIDs = crews
+        try? save()
+    }
+
+    /// The Crew's server refused the photo for good: it no longer counts as posted there, so my summary
+    /// in that Crew stops pointing at it.
+    func markNotShared(photoID: String, groupID: String) {
+        guard let index = library.photos.firstIndex(where: { $0.sharedCrewPhotoIDs?[groupID] == photoID }) else { return }
+        library.photos[index].sharedCrewPhotoIDs?[groupID] = nil
+        if library.photos[index].sharedPhotoID == photoID {
+            let left = library.photos[index].sharedCrewPhotoIDs ?? [:]
+            library.photos[index].sharedPhotoID = left.keys.sorted().first.flatMap { left[$0] }
+        }
         try? save()
     }
 

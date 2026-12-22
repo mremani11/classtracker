@@ -52,6 +52,10 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     public var classPhotoTaken: Bool
     /// Free-text note the user gave to resolve an Unverified session.
     public var resolutionNote: String?
+    /// The member marked this class "Not on this week" (`NotOnThisWeek`): it doesn't count for or
+    /// against them, like a cancellation but with no vote, and it never asks "Were you there?".
+    /// Synced to every Crew, so friends see it was changed. False on everything written before.
+    public var notOnThisWeek: Bool
 
     public init(
         id: String,
@@ -66,7 +70,8 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
         isCancelled: Bool = false,
         photoID: String? = nil,
         resolutionNote: String? = nil,
-        classPhotoTaken: Bool = false
+        classPhotoTaken: Bool = false,
+        notOnThisWeek: Bool = false
     ) {
         self.id = id
         self.memberID = memberID
@@ -81,14 +86,16 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
         self.photoID = photoID
         self.resolutionNote = resolutionNote
         self.classPhotoTaken = classPhotoTaken
+        self.notOnThisWeek = notOnThisWeek
     }
 
     enum CodingKeys: String, CodingKey {
         case id, memberID, classID, classLabel, scheduledStart, scheduledEnd, minutesPresent, status
-        case isTest, isCancelled, photoID, classPhotoTaken, resolutionNote
+        case isTest, isCancelled, photoID, classPhotoTaken, resolutionNote, notOnThisWeek
     }
 
-    /// Tolerates summaries encoded before `classPhotoTaken` existed (e.g. a stored publish ledger).
+    /// Tolerates summaries encoded before `classPhotoTaken` or `notOnThisWeek` existed (e.g. a
+    /// stored publish ledger).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -104,6 +111,7 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
         photoID = try c.decodeIfPresent(String.self, forKey: .photoID)
         classPhotoTaken = try c.decodeIfPresent(Bool.self, forKey: .classPhotoTaken) ?? false
         resolutionNote = try c.decodeIfPresent(String.self, forKey: .resolutionNote)
+        notOnThisWeek = try c.decodeIfPresent(Bool.self, forKey: .notOnThisWeek) ?? false
     }
 
     /// Scheduled length in whole minutes (rounded, to absorb floating-point noise).
@@ -123,25 +131,32 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
     /// Profile picture: a small square JPEG (about 160 px, ≤ 20 KB), shared with every Crew the
     /// member is in. Nil = none (screens draw the silhouette, never initials).
     public var profilePicture: Data?
+    /// Up to 3 badge kinds the member wears on their profile picture (`WornBadges`), in the order
+    /// they chose. Shared with every Crew they're in. Empty = none.
+    public var wornBadges: [BadgeKind]
 
-    public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = [], profilePicture: Data? = nil) {
+    public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = [], profilePicture: Data? = nil,
+                wornBadges: [BadgeKind] = []) {
         self.id = id
         self.displayName = displayName
         self.pinnedPhotos = pinnedPhotos
         self.profilePicture = profilePicture
+        self.wornBadges = wornBadges
     }
 
     /// `optedOutOfMissedPosts` is gone (missed classes are no longer posted). Documents that
     /// still carry it decode fine: unknown keys are ignored.
-    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture }
+    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture, wornBadges }
 
-    /// Tolerates documents written before pins or pictures existed (missing key = none).
+    /// Tolerates documents written before pins, pictures or worn badges existed (missing key =
+    /// none), and badge kinds from a newer app (skipped).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         displayName = try c.decode(String.self, forKey: .displayName)
         pinnedPhotos = try c.decodeIfPresent([PinnedPhoto].self, forKey: .pinnedPhotos) ?? []
         profilePicture = try c.decodeIfPresent(Data.self, forKey: .profilePicture)
+        wornBadges = WornBadges.kinds(from: (try? c.decodeIfPresent([String].self, forKey: .wornBadges)) ?? [])
     }
 }
 

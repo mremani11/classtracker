@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import ClassDomain
 
 /// A place the app watches: a classroom building, the gym, or a ring (campus, home).
 struct WatchedPlace: Codable, Hashable, Identifiable {
@@ -22,9 +23,13 @@ struct WatchedPlace: Codable, Hashable, Identifiable {
 }
 
 /// One weekly meeting of a class, e.g. Bio 101 on Tuesdays 10:00 to 10:50 in the Science building.
+/// `recurrence` (stage 7) narrows which weeks it meets: nil = every week (all meetings saved
+/// before it existed), every two weeks, or only on exact dates.
 struct ClassMeeting: Codable, Hashable, Identifiable {
     var id: String
     var className: String
+    /// The place it is held in (`Schedule.places`), or `noPlaceID`: a class can do without one (imports
+    /// don't have any). It then follows the photo path, also with location on.
     var placeID: String
     /// 1 = Sunday ... 7 = Saturday (Calendar.weekday).
     var weekday: Int
@@ -35,6 +40,22 @@ struct ClassMeeting: Codable, Hashable, Identifiable {
     var termEnd: Date
     /// Test classes (home, library) never count toward a real bet.
     var isTest: Bool = false
+    /// Which weeks (or days) it meets; nil = weekly. Optional so saved schedules decode unchanged.
+    var recurrence: MeetingRecurrence? = nil
+
+    /// The one value that means "no place". A stored string like any other, so saved timetables and
+    /// schedules keep their format; no place ever has this id.
+    static let noPlaceID = ""
+
+    var hasPlace: Bool { placeID != Self.noPlaceID }
+
+    /// True when this meeting has a session on `day` (weekday, term and recurrence).
+    func meets(on day: Date, calendar: Calendar) -> Bool {
+        let midnight = calendar.startOfDay(for: day)
+        return calendar.component(.weekday, from: day) == weekday
+            && midnight >= calendar.startOfDay(for: termStart) && midnight <= termEnd
+            && MeetingRecurrence.resolved(recurrence).includes(midnight, calendar: calendar)
+    }
 }
 
 /// A concrete class session: one meeting on one date.
@@ -50,6 +71,12 @@ struct ClassOccurrence: Hashable, Identifiable {
     var watchEnd: Date { end.addingTimeInterval(5 * 60) }
     var halfwayPoint: Date { start.addingTimeInterval(end.timeIntervalSince(start) / 2) }
 
+    /// The day in an occurrence id (`meetingID:yyyyMMdd`), at midnight. Fake ids have the same form.
+    static func day(ofID id: String) -> Date? {
+        guard let colon = id.lastIndex(of: ":") else { return nil }
+        return dayKey.date(from: String(id[id.index(after: colon)...]))
+    }
+
     static let dayKey: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
@@ -62,37 +89,76 @@ struct ClassOccurrence: Hashable, Identifiable {
 struct Schedule: Codable {
     var places: [WatchedPlace] = []
     var meetings: [ClassMeeting] = []
+    /// Sessions marked "Not on this week" (stage 7). Optional so saved schedules decode unchanged;
+    /// nil = none. Screens change it through `NotOnThisWeekStore`, which also tells the Crews.
+    var notOn: NotOnThisWeek? = nil
 
     func place(id: String) -> WatchedPlace? { places.first { $0.id == id } }
 
-    /// All class sessions that start on the given day, in local time.
-    func occurrences(on day: Date, calendar: Calendar = .current) -> [ClassOccurrence] {
-        let weekday = calendar.component(.weekday, from: day)
+    /// Location can say something about this class: it has a place, and the place is known. Any other
+    /// class is never tracked and never Missed by the tracker (`LocationVerdict`).
+    func canTrack(_ occ: ClassOccurrence) -> Bool { occ.meeting.hasPlace && place(id: occ.meeting.placeID) != nil }
+
+    /// Occurrence ids marked "Not on this week".
+    var notOnIDs: Set<String> { notOn?.occurrenceIDs ?? [] }
+
+    /// All class sessions that start on the given day, in local time, honouring each meeting's
+    /// recurrence. Sessions marked "Not on this week" are left out (no tracking, reminder, camera
+    /// window, backfill result or "classes left"), unless `includingNotOn` (screens that list them
+    /// to offer the undo).
+    func occurrences(on day: Date, calendar: Calendar = .current, includingNotOn: Bool = false) -> [ClassOccurrence] {
         let midnight = calendar.startOfDay(for: day)
+        let skipped = includingNotOn ? [] : notOnIDs
         return meetings
-            .filter { $0.weekday == weekday && midnight >= calendar.startOfDay(for: $0.termStart) && midnight <= $0.termEnd }
-            .compactMap { m in
+            .filter { $0.meets(on: midnight, calendar: calendar) }
+            .compactMap { m -> ClassOccurrence? in
                 guard let start = calendar.date(byAdding: .minute, value: m.startMinute, to: midnight),
                       let end = calendar.date(byAdding: .minute, value: m.endMinute, to: midnight) else { return nil }
-                return ClassOccurrence(meeting: m, start: start, end: end)
+                let occ = ClassOccurrence(meeting: m, start: start, end: end)
+                return skipped.contains(occ.id) ? nil : occ
             }
             .sorted { $0.start < $1.start }
     }
 
-    func occurrences(from: Date, days: Int, calendar: Calendar = .current) -> [ClassOccurrence] {
+    func occurrences(from: Date, days: Int, calendar: Calendar = .current,
+                     includingNotOn: Bool = false) -> [ClassOccurrence] {
         (0..<days).flatMap { offset -> [ClassOccurrence] in
             guard let day = calendar.date(byAdding: .day, value: offset, to: from) else { return [] }
-            return occurrences(on: day, calendar: calendar)
+            return occurrences(on: day, calendar: calendar, includingNotOn: includingNotOn)
         }
     }
 
-    /// The class being watched right now (inside its grace window), if any.
-    func currentOccurrence(at now: Date = .now) -> ClassOccurrence? {
-        occurrences(on: now).first { $0.watchStart <= now && now <= $0.watchEnd }
+    /// The session with this occurrence id, also when it's marked "Not on this week".
+    func occurrence(id: String, calendar: Calendar = .current) -> ClassOccurrence? {
+        guard let day = ClassOccurrence.day(ofID: id) else { return nil }
+        return occurrences(on: day, calendar: calendar, includingNotOn: true).first { $0.id == id }
     }
 
-    /// The next class starting within `window` seconds, if any.
-    func upcomingOccurrence(within window: TimeInterval, at now: Date = .now) -> ClassOccurrence? {
-        occurrences(from: now, days: 2).first { $0.start > now && $0.start.timeIntervalSince(now) <= window }
+    /// Marks a session "Not on this week". Throws `NotOnThisWeekError.classEnded` once it is over.
+    mutating func markNotOn(_ occ: ClassOccurrence, at now: Date) throws {
+        var marks = notOn ?? NotOnThisWeek()
+        try marks.mark(TimetableOccurrence(id: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start,
+                                           scheduledEnd: occ.end), at: now)
+        notOn = marks
+    }
+
+    /// Undoes a mark, while the class hasn't ended. Not marked: nothing changes.
+    mutating func undoNotOn(_ occurrenceID: String, at now: Date) throws {
+        guard var marks = notOn else { return }
+        try marks.undo(occurrenceID, at: now)
+        notOn = marks.isEmpty ? nil : marks
+    }
+
+    /// The class being watched right now (inside its grace window), if any. `trackable`: only one
+    /// location can say something about (`canTrack`), as the tracker asks.
+    func currentOccurrence(at now: Date = .now, trackable: Bool = false) -> ClassOccurrence? {
+        occurrences(on: now).first { $0.watchStart <= now && now <= $0.watchEnd && (!trackable || canTrack($0)) }
+    }
+
+    /// The next class starting within `window` seconds, if any. `trackable` as above.
+    func upcomingOccurrence(within window: TimeInterval, at now: Date = .now, trackable: Bool = false) -> ClassOccurrence? {
+        occurrences(from: now, days: 2).first {
+            $0.start > now && $0.start.timeIntervalSince(now) <= window && (!trackable || canTrack($0))
+        }
     }
 }

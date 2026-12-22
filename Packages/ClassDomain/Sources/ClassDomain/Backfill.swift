@@ -43,15 +43,17 @@ public enum Backfill {
     ///   - addedAt: when each meeting was first seen in the timetable (see `recordingNewMeetings`).
     ///     A meeting with no date is treated as not added yet.
     ///   - hasResult: occurrence ids that already have a result.
+    ///   - notOn: occurrence ids marked "Not on this week" (`NotOnThisWeek`): they never get one.
     /// - Returns: every occurrence whose result fell due in `(lastRun, now]`, that started at or
-    ///   after its meeting was added, and has no result.
+    ///   after its meeting was added, has no result and isn't marked "Not on this week".
     public static func occurrencesNeedingResult(_ occurrences: [TimetableOccurrence], lastRun: Date?, now: Date,
-                                                addedAt: [String: Date], hasResult: Set<String>) -> [TimetableOccurrence] {
+                                                addedAt: [String: Date], hasResult: Set<String>,
+                                                notOn: Set<String> = []) -> [TimetableOccurrence] {
         guard let lastRun, lastRun < now else { return [] }
         return occurrences
             .filter { occ in
                 let due = resultDue(for: occ)
-                guard due > lastRun, due <= now, !hasResult.contains(occ.id),
+                guard due > lastRun, due <= now, !hasResult.contains(occ.id), !notOn.contains(occ.id),
                       let added = addedAt[occ.meetingID] else { return false }
                 return occ.scheduledStart >= added
             }

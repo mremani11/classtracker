@@ -8,7 +8,7 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 | --- | --- |
 | `ClassDomain` | `SessionSummary`, `SessionStatus`, `Member`, `FriendGroup`, `TermRange`, `Season`, `PresenceInterval`; `Attendance`, `Scoring`, `Streaks`, `Badges` |
 | `ClassDomain` (social, `Sources/ClassDomain/Social/`) | `FeedItem`, `Reaction`, `Comment`, `SettingProposal` (= `AgreementProposal`), `Agreement`, `Cancellation`; rules in `Comments`, `Reactions`, `Proposals`, `Cancellations`, `Feed`; errors `SocialError`, `CommentValidationError` |
-| `ClassSync` | `SyncService` protocol (one instance per Crew), `GroupSnapshot` (one stream with everything) and its shared command reducer (`GroupSnapshot+Social.swift`), `FakeSync` (in-memory actor), `SeedData` (deterministic fake history with a social week; `SeedData.crews` gives two Crews); several Crews in `Crews.swift`: `CrewList` (my Crews, the one shown, at most 10), `CrewFanout` (what each Crew gets of my sessions), `PhotoCrewChoice` (which Crews get a photo) |
+| `ClassSync` | `SyncService` protocol (one instance per Crew), `GroupSnapshot` (one stream with everything) and its shared command reducer (`GroupSnapshot+Social.swift`), `FakeSync` (in-memory actor), `SeedData` (deterministic fake history with a social week; `SeedData.crews` gives two Crews, or up to ten); several Crews in `Crews.swift`: `CrewList` (my Crews, the one shown, at most 10), `CrewFanout` (what each Crew gets of my sessions), `PhotoCrewChoice` (which Crews get a photo) |
 
 ## Social rules in one place
 
@@ -42,6 +42,19 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 - **A result for every past class** (`Backfill`): each app open walks the timetable from the
   last run to now and gives every finished class with no result an Unsure (`unverified`) one,
   never for classes from before the class was added, and nothing on the first run.
+- **Which weeks a class meets** (`MeetingRecurrence`): every week, every two weeks from an anchor
+  week (counted in calendar weeks, so year ends and clock changes don't shift it), or exact dates.
+- **"Not on this week"** (`NotOnThisWeek`): one class, marked or undone until it ends. Excluded
+  from every score, streak and badge like a cancellation, without a vote; no result, never Missed.
+  `SessionSummary.notOnThisWeek` tells the Crew.
+- **Badges** (`BadgeKind`, `Badges`): Early bird = every class before 9:00 attended in a week with at
+  least 2; Full month = every class of a calendar month, at least 8; Photo streak = a photo in 10
+  attended classes in a row; Full house = a day on which at least 3 Crew members had class and
+  nobody missed one (for those who had class). They never change a score. Up to 3 kinds are worn
+  (`WornBadges`).
+- **What location may say** (`LocationVerdict`): a class without a place, or put back on after it
+  started, ends Unsure, never Missed.
+- **Signature** (`SignatureStrokes`): the bet's finger signature, at most 8 000 bytes.
 - Servers are not trusted: every `SyncService` runs commands through the `GroupSnapshot`
   reducer, which calls these rules, before writing anything.
 

@@ -7,8 +7,8 @@ import ClassSync
 /// the tracker's stores or sync directly.
 ///
 /// Three sources. The Debug toggle "Use fake data" picks fake vs live; `SyncProvider` picks the live Crew:
-/// - fake (default until friends week): a fully seeded history (`SeedData`, two Crews), signed in as
-///   its first member;
+/// - fake (default until friends week): a fully seeded history (`SeedData`, two Crews, or ten with
+///   `DataFlags.fakeCrewCount`), signed in as its first member;
 /// - live, in Firebase Crews: my sessions from the tracker (`VisitStore` + `Schedule`, via
 ///   `SessionAdapter`) published to every Crew through `FirebaseSync`; friends in the Crew on screen
 ///   come from one long-lived snapshot listener;
@@ -40,7 +40,8 @@ final class AppDataModel {
     private(set) var mySessions: [String: SessionSummary] = [:]
     private(set) var lastLoaded: Date = .now
 
-    private var generation = 0
+    /// Which reload is the newest, and its turn to publish.
+    private let reloads = ReloadQueue()
     /// Home's observer of the circle's one listener pipeline (`SyncProvider`'s cached `FirebaseSync`,
     /// shared with `SocialModel`); re-made only when that instance changes.
     private var observeTask: Task<Void, Never>?
@@ -69,10 +70,8 @@ final class AppDataModel {
     /// Recomputes everything. Cheap enough to call on every appearance.
     func reload(now: Date = .now) {
         SocialModel.shared.refresh(now: now)
-        generation += 1
-        let token = generation
+        let token = reloads.begin()
         let calendar = Calendar.current
-        let seed = SeedData.generate(now: now, calendar: calendar)
         let saved = resolutions.all()
         isFake = DataFlags.useFakeData
         savedSeason = seasons.get()
@@ -82,18 +81,24 @@ final class AppDataModel {
         // dropped to the light, this-week-only set, which must not drive Home's scores.
         if firebase == nil || (observedSync != nil && observedSync !== firebase) { stopObserving() }
         SyncProvider.shared.observeOtherCrews()
+        SyncProvider.shared.settlePendingWrites()   // at launch; `RootView` does it on foreground
 
         if isFake {
-            // Fake data has two Crews (`SeedData.crews`); show the one picked on screen.
+            // Fake data has several Crews (`SeedData.crews`); show the one picked on screen.
             let fakeCrewID = SyncProvider.shared.fakeCrewID
-            let shown = [seed, SeedData.secondCrew(from: seed)].first { $0.group.id == fakeCrewID } ?? seed
+            let crews = SeedData.crews(now: now, calendar: calendar, count: DataFlags.fakeCrewCount)
+            let shown = crews.first { $0.group.id == fakeCrewID } ?? crews[0]
             let me = shown.members[0]
-            let summaries = shown.summaries.map { s in
+            // The classes I marked "Not on this week", or put back on, since the fake data was seeded.
+            let live = SocialModel.shared.crewSnapshots[shown.group.id]
+            let seeded = live.map { SeedData.applyingNotOn(of: me.id, from: $0, to: shown.summaries) } ?? shown.summaries
+            let summaries = seeded.map { s in
                 s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: s) : s
             }
             publish(me: me, group: shown.group, members: shown.members, summaries: summaries,
                     terms: shown.terms, sampleSeason: shown.season,
-                    classesLeft: SeedData.classesLeftThisWeek(memberID: me.id, now: now, calendar: calendar),
+                    classesLeft: SeedData.classesLeftThisWeek(memberID: me.id, now: now, calendar: calendar,
+                                                              notOn: live?.notOnIDs(of: me.id)),
                     now: now, calendar: calendar)
             return
         }
@@ -105,6 +110,7 @@ final class AppDataModel {
             return
         }
 
+        let seed = SeedData.generate(now: now, calendar: calendar)
         let me = Self.liveMember
         let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule,
                                             memberID: me.id, resolutions: saved,
@@ -127,7 +133,7 @@ final class AppDataModel {
                 TrackingLog.write("home.publish_failed", ["err": "\(error)"])
             }
             let snapshot = await sync.snapshot()
-            guard let self, token == self.generation else { return }
+            guard let self, self.reloads.isNewest(token) else { return }
             self.publish(me: me, group: snapshot.group, members: snapshot.members, summaries: snapshot.summaries,
                          terms: terms, sampleSeason: nil, now: now, calendar: calendar)
         }
@@ -155,14 +161,20 @@ final class AppDataModel {
                                                 resolutions: resolutions, countTestClasses: countTests,
                                                 classPhotos: classPhotos, now: now, calendar: calendar)
             let photoCrews = CrewPhotoSharing.photoCrews(for: mine, records: classPhotos, legacyGroupID: legacyGroupID)
-            for crew in crews {
-                do {
-                    try await crew.publish(CrewFanout.summaries(mine, forCrew: crew.groupID, photoCrews: photoCrews))
-                } catch {
-                    TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
+            // Only the newest reload publishes or withdraws, one at a time: an older one doesn't know a
+            // mark made or undone since.
+            guard let self else { return }
+            let isNewest = await self.reloads.run(token) {
+                for crew in crews {
+                    do {
+                        try await crew.publish(CrewFanout.summaries(mine, forCrew: crew.groupID, photoCrews: photoCrews))
+                        try await crew.withdrawUndoneNotOn(mine: mine)
+                    } catch {
+                        TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
+                    }
                 }
             }
-            guard let self, token == self.generation else { return }
+            guard isNewest else { return }
             self.liveContext = (me, mine, terms)
             self.startObserving(sync)
             self.recomputeFromSnapshot(now: now, calendar: calendar)

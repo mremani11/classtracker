@@ -103,6 +103,15 @@ enum FirestoreSelfTest {
         return fields.map { FirestoreLayout.member(id: memberID, fields: $0) }
     }
 
+    /// Puts a photo doc, as `FirebaseSync.publishPhoto` writes it, in the offline cache.
+    static func cachePhoto(_ photoID: String, groupID: String, jpeg: Data, selfie: Data?, takenAt: Date) async throws {
+        let db = try await offlineFirestore()
+        let ref = db.collection(FirestoreLayout.groups).document(groupID)
+            .collection(FirestoreLayout.photos).document(photoID)
+        ref.setData(FirestoreLayout.photoFields(memberID: "uidB", jpeg: jpeg, selfie: selfie,
+                                                metadata: PhotoMetadata(takenAt: takenAt)), completion: { _ in })
+    }
+
     /// The offline "selftest" Firestore (network disabled, memory cache), for tests that need a
     /// real `Firestore` (e.g. a `FirebaseSync` that must not touch the network).
     static func offlineFirestore() async throws -> Firestore {

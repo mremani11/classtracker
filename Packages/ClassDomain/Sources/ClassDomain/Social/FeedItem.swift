@@ -24,12 +24,48 @@ public struct FeedItem: Codable, Sendable, Hashable, Identifiable {
     /// When the item entered the feed. Decides which week it belongs to (weekly clearing).
     public var createdAt: Date
     public var kind: Kind
+    /// A badge the author chose to show on their own photo post (stage 8), set after posting
+    /// (`GroupSnapshot.setPostBadge`). Nil on everything else and on older posts.
+    public var badge: BadgeKind?
+    /// Where the author dragged that badge; nil = the default corner. Draw with `shownBadgePosition`.
+    public var badgePosition: BadgePosition?
 
-    public init(id: String, memberID: String, createdAt: Date, kind: Kind) {
+    /// Where to draw `badge`: the author's spot, else the default corner.
+    public var shownBadgePosition: BadgePosition { badgePosition ?? .defaultCorner }
+
+    public init(id: String, memberID: String, createdAt: Date, kind: Kind, badge: BadgeKind? = nil,
+                badgePosition: BadgePosition? = nil) {
         self.id = id
         self.memberID = memberID
         self.createdAt = createdAt
         self.kind = kind
+        self.badge = badge
+        self.badgePosition = badgePosition
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, memberID, createdAt, kind, badge, badgePosition
+    }
+
+    /// Tolerant: a missing badge or position, or a badge kind this build doesn't know, decodes as nil.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        memberID = try c.decode(String.self, forKey: .memberID)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        badge = ((try? c.decodeIfPresent(String.self, forKey: .badge)) ?? nil).flatMap(BadgeKind.init(rawValue:))
+        badgePosition = (try? c.decodeIfPresent(BadgePosition.self, forKey: .badgePosition)) ?? nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(memberID, forKey: .memberID)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(badge?.rawValue, forKey: .badge)
+        try c.encodeIfPresent(badgePosition, forKey: .badgePosition)
     }
 
     public enum Kind: Sendable, Hashable {
