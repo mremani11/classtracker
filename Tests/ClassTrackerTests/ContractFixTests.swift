@@ -184,10 +184,12 @@ final class RefusedPhotoTests: XCTestCase {
         // The Crew's summary then says "photo taken" and points at nothing.
         let mine = SessionSummary(id: "o", memberID: "uidA", classID: "bio", classLabel: "Bio", scheduledStart: start,
                                   scheduledEnd: start.addingTimeInterval(3000), minutesPresent: 0, status: .unverified, photoID: record.id)
-        let crews = CrewPhotoSharing.photoCrews(for: [mine], records: [after], legacyGroupID: nil)
-        XCTAssertNil(CrewFanout.summaries([mine], forCrew: "g1", photoCrews: crews)[0].photoID)
-        XCTAssertTrue(CrewFanout.summaries([mine], forCrew: "g1", photoCrews: crews)[0].hasClassPhoto)
-        XCTAssertEqual(CrewFanout.summaries([mine], forCrew: "g2", photoCrews: crews)[0].photoID, record.id)
+        func inCrew(_ id: String) -> SessionSummary {
+            CrewFanout.summaries([mine], photos: CrewPhotoSharing.photos(in: id, records: [after], legacyGroupID: nil))[0]
+        }
+        XCTAssertNil(inCrew("g1").photoID)
+        XCTAssertTrue(inCrew("g1").hasClassPhoto)
+        XCTAssertEqual(inCrew("g2").photoID, "uidA_2")
 
         store.markNotShared(photoID: "uidA_2", groupID: "g2")
         XCTAssertEqual(store.record(id: record.id)?.sharedCrewPhotoIDs, [:], "posted nowhere, not a photo from before Crews")

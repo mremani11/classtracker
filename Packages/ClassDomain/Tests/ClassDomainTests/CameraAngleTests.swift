@@ -19,6 +19,14 @@ final class CameraAngleTests: XCTestCase {
         XCTAssertNil(CameraAngle.change(to: nil, from: 90, isSupported: any), "not known yet")
     }
 
+    func testTheCameraIsReadyOnceEveryAngleIsKnown() {
+        XCTAssertTrue(CameraAngle.areKnown(["back": 90], for: ["back"]))
+        XCTAssertTrue(CameraAngle.areKnown(["back": 90, "front": 0], for: ["back", "front"]))
+        XCTAssertFalse(CameraAngle.areKnown([:], for: ["front"]), "just switched")
+        XCTAssertFalse(CameraAngle.areKnown(["back": 90], for: ["front"]), "the other camera's says nothing")
+        XCTAssertFalse(CameraAngle.areKnown(["back": 90], for: ["back", "front"]), "both take a picture")
+    }
+
     func testAPreviewThatIsNotOnScreenHasNoAngle() {
         // The system answers 0 then, which would lay the picture on its side.
         XCTAssertNil(CameraAngle.preview(reported: 0, isOnScreen: false))

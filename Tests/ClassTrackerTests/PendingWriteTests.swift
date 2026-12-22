@@ -223,12 +223,12 @@ final class PendingWriteTests: XCTestCase {
 
         try await old.publish([flagged])
         XCTAssertTrue(pending.isEmpty)
-        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [flagged], "nothing recorded as sent")
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged], weekStart: .distantPast), [flagged], "nothing recorded as sent")
 
         try await launch().publish([flagged])   // rejoined
         try await old.unpublish([flagged.id])
         XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.notOnID(flagged.id)])
-        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [])
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged], weekStart: .distantPast), [])
     }
 
     // MARK: My own selfie
@@ -311,11 +311,11 @@ final class PendingWriteTests: XCTestCase {
         let flagged = self.flagged
         try await launch().publish([flagged])
         XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.notOnID(flagged.id)])
-        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [], "counts as sent")
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged], weekStart: .distantPast), [], "counts as sent")
 
         let again = await launch(server: ["isCancelled": true]).settlePending()
         XCTAssertTrue(again, "a doc without the flag doesn't count: reload")
-        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [flagged], "goes out with the next publish")
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged], weekStart: .distantPast), [flagged], "goes out with the next publish")
         XCTAssertTrue(pending.isEmpty)
 
         try await launch().publish([flagged])
@@ -329,6 +329,40 @@ final class PendingWriteTests: XCTestCase {
         try await launch().publish([other])
         try await launch().unpublish([other.id])
         XCTAssertTrue(pending.isEmpty)
+    }
+
+    // MARK: Photo ids from older builds
+
+    func testAnUpdateSendsOnlyThisWeeksPhotoIDsAgain() async throws {
+        func bio(_ day: String, daysAgo: Double, photo: String?) -> SessionSummary {
+            let start = now.addingTimeInterval(-daysAgo * 86_400)
+            return SessionSummary(id: "bio:\(day)", memberID: me, classID: "bio", classLabel: "Bio 101", scheduledStart: start,
+                                  scheduledEnd: start.addingTimeInterval(3000), minutesPresent: 0, status: .unverified, photoID: photo)
+        }
+        // Tuesday, and Tuesday last week, as an older build sent them: with the archive's ids.
+        let mine = [bio("20261208", daysAgo: 9, photo: "local-1"), bio("20261215", daysAgo: 2, photo: "local-2")]
+        try await launch().publish(mine)
+
+        let photos = [CrewPhoto(archiveID: "local-1", sessionID: "bio:20261208", takenAt: mine[0].scheduledStart, sharedID: "uidA_1"),
+                      CrewPhoto(archiveID: "local-2", sessionID: "bio:20261215", takenAt: mine[1].scheduledStart, sharedID: "uidA_2")]
+        var updated = CrewFanout.summaries(mine, photos: photos)
+        try await launch().publish(updated)
+        var lastWeek = await read("summaries/uidA_bio:20261208"), thisWeek = await read("summaries/uidA_bio:20261215")
+        XCTAssertEqual(lastWeek?["photoId"] as? String, "local-1", "not written again")
+        XCTAssertEqual(thisWeek?["photoId"] as? String, "uidA_2", "the id of the photo in this Crew")
+
+        // Something else about the older class still goes out, with the right id.
+        updated[0].resolutionNote = "Phone died"
+        try await launch().publish(updated)
+        lastWeek = await read("summaries/uidA_bio:20261208")
+        XCTAssertEqual(lastWeek?["resolutionNote"] as? String, "Phone died")
+        XCTAssertEqual(lastWeek?["photoId"] as? String, "uidA_1")
+
+        // The server refuses this week's photo: the Crew is told there is one, not where.
+        try await launch().publish(CrewFanout.summaries(mine, photos: [photos[0]]))
+        thisWeek = await read("summaries/uidA_bio:20261215")
+        XCTAssertNil(thisWeek?["photoId"])
+        XCTAssertEqual(thisWeek?["hasClassPhoto"] as? Bool, true)
     }
 
     // MARK: A badge on last week's photo

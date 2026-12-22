@@ -1,4 +1,5 @@
 import XCTest
+import ClassDomain
 @testable import ClassTracker
 
 final class TimetableConversionTests: XCTestCase {
@@ -178,6 +179,54 @@ final class TimetableConversionTests: XCTestCase {
         XCTAssertEqual(result.revision, 0)
         XCTAssertTrue(result.retired.isEmpty)
         XCTAssertEqual(TimetableConversion.allMeetings(result, calendar: calendar).map(\.id), ["bio#r0#d2"])
+    }
+
+    // MARK: Moved to a time that has passed
+
+    /// Added on Tuesday 10 February at 8:00 for 14:00 (its first day), then moved at 13:00.
+    private func moved(to startMinute: Int) -> TimetableEntry {
+        var old = bio()
+        (old.termStart, old.startMinute, old.endMinute) = (date(2026, 2, 10), 840, 890)
+        var edited = old
+        (edited.startMinute, edited.endMinute) = (startMinute, startMinute + 50)
+        return TimetableConversion.applyEdit(old: old, edited: edited, now: date(2026, 2, 10, 13), calendar: calendar)
+    }
+
+    /// The classes that get an Unsure (later Missed) result on Tuesday evening.
+    @MainActor private func asked(_ entry: TimetableEntry) -> [String] {
+        let schedule = Schedule(places: [], meetings: TimetableConversion.allMeetings(entry, calendar: calendar))
+        // Every meeting id is dated the first time it's seen: the first ones at 8:00, new ones at 13:00.
+        let known = Backfill.recordingNewMeetings(["bio#r0#d3", "bio#r0#d5"], in: [:], at: date(2026, 2, 10, 8))
+        let added = Backfill.recordingNewMeetings(schedule.meetings.map(\.id), in: known, at: date(2026, 2, 10, 13))
+        let evening = date(2026, 2, 10, 20)
+        return Backfill.occurrencesNeedingResult(
+            ResultBackfill.occurrences(schedule, from: date(2026, 2, 10, 8), to: evening, calendar: calendar),
+            lastRun: date(2026, 2, 10, 8), now: evening, addedAt: added, hasResult: []).map(\.id)
+    }
+
+    @MainActor func testMovingTodaysClassIntoThePastIsNoMiss() {
+        for start in [720, 750, 780] {   // over, going on, starting this minute
+            let result = moved(to: start)
+            XCTAssertEqual(result.revision, 1, "\(start)")
+            XCTAssertTrue(result.retired.isEmpty, "nothing was held at the old time")
+            XCTAssertEqual(TimetableConversion.currentMeetings(result, calendar: calendar).map(\.id), ["bio#r1#d3", "bio#r1#d5"])
+        }
+        XCTAssertEqual(asked(moved(to: 720)), [])
+    }
+
+    @MainActor func testMovingTodaysClassToLaterStillCounts() {
+        let result = moved(to: 900)
+        XCTAssertEqual(result.revision, 0, "replaced in place")
+        XCTAssertEqual(asked(result), ["bio#r0#d3:20260210"])
+    }
+
+    func testMovingTheTermBackIsNoMissEither() {
+        var old = bio()
+        old.termStart = date(2026, 2, 12)
+        var edited = old
+        edited.termStart = date(2026, 2, 10)
+        let result = TimetableConversion.applyEdit(old: old, edited: edited, now: date(2026, 2, 11, 9), calendar: calendar)
+        XCTAssertEqual(result.revision, 1, "yesterday's class would be asked about")
     }
 
     func testRenameOnlyKeepsMeetingIDs() {

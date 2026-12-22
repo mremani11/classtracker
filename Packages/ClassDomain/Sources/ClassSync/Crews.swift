@@ -113,13 +113,52 @@ public enum CrewFanout {
         return out
     }
 
-    /// My summaries for one Crew. `photoCrews`: local photo id → the Crews it was sent to. A photo
-    /// id missing from it was sent nowhere this phone knows of, so no Crew gets the id.
-    public static func summaries(_ mine: [SessionSummary], forCrew groupID: String,
-                                 photoCrews: [String: Set<String>]) -> [SessionSummary] {
-        mine.map { s in
-            summary(s, photoVisible: s.photoID.map { photoCrews[$0]?.contains(groupID) ?? false } ?? false)
+    /// My summaries for one Crew, with the photo's id there instead of my archive's, so the Crew can find
+    /// it. `photos`: the photos that Crew has. A class whose own photo isn't among them gets the Crew's
+    /// earliest photo of that class, or only the fact that there is one.
+    public static func summaries(_ mine: [SessionSummary], photos: [CrewPhoto]) -> [SessionSummary] {
+        let own = Dictionary(photos.map { ($0.archiveID, $0) }, uniquingKeysWith: { a, _ in a })
+        let bySession = Dictionary(grouping: photos, by: \.sessionID)
+        return mine.map { s in
+            guard let photoID = s.photoID else { return s }
+            let earliest = bySession[s.id]?.min { ($0.takenAt, $0.sharedID) < ($1.takenAt, $1.sharedID) }
+            guard let photo = own[photoID] ?? earliest else { return summary(s, photoVisible: false) }
+            var out = s
+            out.photoID = photo.sharedID
+            return summary(out, photoVisible: true)
         }
+    }
+
+    /// Whether `written`, which a Crew has, is good enough and `new` needn't be sent. Older builds sent my
+    /// archive's photo ids. Correcting them all after an update would rewrite a whole term in every Crew,
+    /// and friends' photos are only shown for this week. So a class from before `weekStart` stays when only
+    /// its photo is said differently; it counts the same. An id the Crew does have (`{memberID}_…`) is
+    /// corrected at any age: it changes when the server refused that photo.
+    public static func canStay(_ written: SessionSummary, insteadOf new: SessionSummary, weekStart: Date) -> Bool {
+        guard new.scheduledStart < weekStart, written.hasClassPhoto, new.hasClassPhoto,
+              written.photoID?.hasPrefix("\(written.memberID)_") != true else { return false }
+        var same = written
+        same.photoID = new.photoID
+        same.classPhotoTaken = new.classPhotoTaken
+        return same == new
+    }
+}
+
+/// A photo from my archive that one Crew has.
+public struct CrewPhoto: Sendable, Hashable {
+    /// Its id in my archive, as in my own summaries.
+    public var archiveID: String
+    /// The class it was taken in (`SessionSummary.id`).
+    public var sessionID: String
+    public var takenAt: Date
+    /// Its id in that Crew (`publishPhoto`).
+    public var sharedID: String
+
+    public init(archiveID: String, sessionID: String, takenAt: Date, sharedID: String) {
+        self.archiveID = archiveID
+        self.sessionID = sessionID
+        self.takenAt = takenAt
+        self.sharedID = sharedID
     }
 }
 

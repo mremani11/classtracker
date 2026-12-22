@@ -44,7 +44,9 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     public var isCancelled: Bool
     /// An in-app camera photo taken during the class's photo window (5 min before start to 5 min
     /// after end). Its presence counts the session as attended and earns the Verified ✓ seal,
-    /// with or without location (see `AttendanceProof`).
+    /// with or without location (see `AttendanceProof`). In a Crew's snapshot it is the photo's id in
+    /// that Crew, as in its feed (`CrewFanout`; from an older build, an id nobody there can look up). In my
+    /// own sessions on my phone it is my archive's id.
     public var photoID: String?
     /// An in-class photo exists, but this Crew didn't get it, so there is no `photoID` here
     /// (several Crews: the photo goes only to the Crews its taker picks). Counts exactly like a
