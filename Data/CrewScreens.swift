@@ -115,11 +115,11 @@ enum CrewScreens {
         return Stories.photos(feeds(crews), copiesFrom: feeds(all))
     }
 
-    /// The photo as it is now, in the Crew `crewID`: also in a Crew that has only just loaded.
-    static func current(_ photo: StoryPhoto, in crewID: String, now: Date = .now) -> StoryPhoto {
-        let all = crews(now: now)
-        let live = photos(all).first { $0.id == photo.id }
-        return live?.shown(in: crewID) ?? photo.shown(in: crewID) ?? photo
+    /// The photo as it is now, in the Crew `crewID`: also in a Crew that has only just loaded. Nil when that
+    /// Crew doesn't have it (any more), never another Crew's copy: what I write would go to that one.
+    static func current(_ photo: StoryPhoto, in crewID: String, now: Date = .now) -> StoryPhoto? {
+        let live = photos(crews(now: now)).first { $0.id == photo.id }
+        return live?.shown(in: crewID) ?? photo.shown(in: crewID)
     }
 
     /// The Crews that have the photo, in the order of the names on Home.

@@ -46,15 +46,21 @@ struct CommentsScreen: View {
         _draft = State(initialValue: CommentDraft(text: draft))
     }
 
-    /// The photo in the Crew that's named.
-    private var photo: StoryPhoto { CrewScreens.current(opened, in: crewID) }
+    /// The photo as the Crew that's named has it; nil when it doesn't (any more).
+    private var copy: StoryPhoto? { CrewScreens.current(opened, in: crewID) }
+    /// For what is the same in every Crew: who took it, when, and the caption. Its conversation is `copy`'s.
+    private var photo: StoryPhoto { copy ?? opened }
 
     private var social: SocialModel { SocialModel.shared }
-    private var itemID: String { photo.item.id }
-    private var entry: FeedEntry? { CrewScreens.entry(photo) }
-    private var isLoaded: Bool { CrewScreens.conversationsLoaded(photo.crewID) }
+    private var entry: FeedEntry? { copy.flatMap { CrewScreens.entry($0) } }
+    private var isLoaded: Bool { CrewScreens.conversationsLoaded(crewID) }
     private var composer: CommentComposer {
-        CommentComposer.state(itemID: itemID, me: CrewScreens.myID, comments: social.crewSnapshots[photo.crewID]?.comments ?? [])
+        CommentComposer.state(itemID: copy?.item.id ?? "", me: CrewScreens.myID, comments: social.crewSnapshots[crewID]?.comments ?? [])
+    }
+    /// The Crews to switch between; the one that's named stays, also when the photo is gone there.
+    private var crews: [CrewMembership] {
+        let having = Set(CrewScreens.crewsWith(photo).map(\.groupID))
+        return social.crewChoices.filter { having.contains($0.groupID) || $0.groupID == crewID }
     }
 
     /// Where the name and class on the photo end.
@@ -84,7 +90,7 @@ struct CommentsScreen: View {
 
     private var photoTop: some View {
         let name = CrewScreens.name(photo.memberID)
-        let crews = CrewScreens.crewsWith(photo)
+        let crews = self.crews
         let place = "\(CrewScreens.label(photo)), \(CrewCopy.time(photo.createdAt))"
         return SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments)
             .frame(height: 330)
@@ -164,7 +170,6 @@ struct CommentsScreen: View {
     /// line on the photo names it).
     @ViewBuilder
     private var crewNames: some View {
-        let crews = CrewScreens.crewsWith(photo)
         if crews.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
@@ -295,7 +300,7 @@ struct CommentsScreen: View {
     private func comments(_ entry: FeedEntry) -> some View {
         VStack(alignment: .leading, spacing: 17) {
             if entry.threads.isEmpty {
-                Text(CrewScreens.crewsWith(photo).count > 1 ? "No comments in \(CrewScreens.crewName(crewID)) yet. One each, ten words."
+                Text(crews.count > 1 ? "No comments in \(CrewScreens.crewName(crewID)) yet. One each, ten words."
                      : "No comments yet. One each, ten words.")
                     .font(.figtree(.body))
                     .foregroundStyle(Theme.inkMute)
@@ -531,8 +536,8 @@ struct CommentsScreen: View {
     }
 
     private func send() {
-        guard draft.canSend, !sending else { return }
-        let text = draft.text, mode = self.mode, crewID = self.crewID, itemID = self.itemID
+        guard draft.canSend, !sending, let itemID = copy?.item.id else { return }
+        let text = draft.text, mode = self.mode, crewID = self.crewID
         sending = true
         Task {
             let message: String?

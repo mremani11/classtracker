@@ -86,15 +86,27 @@ final class Stage4FixTests: XCTestCase {
     func testEachCrewKeepsItsOwnConversation() async throws {
         let photo = try await freshPhoto()
         XCTAssertEqual(CrewScreens.crewsWith(photo).map(\.groupID), ["circle-1", "circle-2"])
-        let first = CrewScreens.current(photo, in: "circle-1"), second = CrewScreens.current(photo, in: "circle-2")
+        let first = try XCTUnwrap(CrewScreens.current(photo, in: "circle-1"))
+        let second = try XCTUnwrap(CrewScreens.current(photo, in: "circle-2"))
         XCTAssertEqual(CrewScreens.entry(first)?.messageCount, 0)
         XCTAssertEqual(CrewScreens.entry(second)?.messageCount, 1)
         XCTAssertEqual(CrewScreens.mostReactedCopy(photo).photo.crewID, "circle-2")
 
         let refused = await social.comment("in the first Crew only", on: first.item.id, in: first.crewID)
         XCTAssertNil(refused)
-        try await until { CrewScreens.entry(CrewScreens.current(photo, in: "circle-1"))?.messageCount == 1 }
-        XCTAssertEqual(CrewScreens.entry(CrewScreens.current(photo, in: "circle-2"))?.messageCount, 1)
+        try await until { CrewScreens.current(photo, in: "circle-1").flatMap { CrewScreens.entry($0) }?.messageCount == 1 }
+        XCTAssertEqual(CrewScreens.current(photo, in: "circle-2").flatMap { CrewScreens.entry($0) }?.messageCount, 1)
+    }
+
+    /// Opened from the first Crew, switched to the second, and then it's gone there: never the first one's
+    /// copy under the second one's name, or a comment would go to the wrong Crew.
+    func testAPhotoGoneFromACrewIsNotAnotherCrewsCopy() async throws {
+        let photo = try await freshPhoto()
+        let opened = try XCTUnwrap(StoryPhoto(crewID: "circle-1", item: photo.item))
+        XCTAssertEqual(CrewScreens.current(opened, in: "circle-2")?.crewID, "circle-2")
+        await social.changeFakeCrew("circle-2") { crew in crew.posts.removeAll { $0.memberID == "jo" } }
+        XCTAssertNil(CrewScreens.current(opened, in: "circle-2"))
+        XCTAssertEqual(CrewScreens.current(opened, in: "circle-1")?.crewID, "circle-1")
     }
 
     func testPickingOneCrewStillKnowsTheOtherOne() async throws {
@@ -248,6 +260,12 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(value(2, at: 11), "2@11")
         XCTAssertEqual(value(2, at: 5), "2@5", "the clock was set back")
         XCTAssertEqual(memo.made, 4)
+        // I land in another time zone: the week starts at another moment, so every board does too.
+        let travels = Memo<Int, String>()
+        for (zone, made) in [("Europe/Amsterdam", 1), ("Europe/Amsterdam", 1), ("America/New_York", 2)] {
+            _ = travels.value("a", key: 1, zone: TimeZone(identifier: zone)!, now: start, until: { start.addingTimeInterval(10) }) { zone }
+            XCTAssertEqual(travels.made, made, zone)
+        }
     }
 
     func testAConversationIsHeldOnceUntilStoriesClose() async throws {

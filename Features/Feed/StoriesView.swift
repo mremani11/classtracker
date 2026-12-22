@@ -47,7 +47,8 @@ struct StoriesView: View {
 
     /// The photo with the conversation of the Crew named on it.
     private func shown(_ photo: StoryPhoto) -> StoryPhoto {
-        CrewScreens.current(photo, in: pickedCrews[photo.id] ?? photo.crewID)
+        // Gone from the Crew picked under Comments: the one it opened in, which is then the one named.
+        pickedCrews[photo.id].flatMap { CrewScreens.current(photo, in: $0) } ?? CrewScreens.current(photo, in: photo.crewID) ?? photo
     }
 
     var body: some View {
