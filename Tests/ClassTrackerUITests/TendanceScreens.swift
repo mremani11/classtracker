@@ -172,7 +172,7 @@ final class TendanceApp {
 
     /// After Create or Join: the Crew's name appears at the top of Your Crews (the Crew section),
     /// or the screen's error line explains what went wrong.
-    func waitForCrewShown(_ name: String, timeout: TimeInterval = 45,
+    func waitForCrewShown(_ name: String, timeout: TimeInterval = 120,
                           file: StaticString = #filePath, line: UInt = #line) {
         let shown = app.descendants(matching: .any).matching(NSPredicate(
             format: "(identifier == 'crews.shown' AND (label CONTAINS %@ OR value == %@)) OR (elementType == \(XCUIElement.ElementType.staticText.rawValue) AND label == %@)",

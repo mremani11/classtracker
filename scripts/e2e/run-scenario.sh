@@ -32,8 +32,10 @@ phase() {
   shift 3
   echo "::group::Phase $name ($test)"
   # The app's own log (Firestore logging is on in test mode), for diagnosing sync problems.
+  # Filtered in logd (Firebase and the E2E lines only): a full debug stream slows the phone down.
   xcrun simctl spawn "$sim" log stream --level debug --style compact \
-    --predicate 'process == "ClassTracker"' > "$OUT/logs/$name-app.log" 2>&1 &
+    --predicate 'process == "ClassTracker" AND (subsystem BEGINSWITH "com.google.firebase" OR eventMessage CONTAINS "E2E")' \
+    > "$OUT/logs/$name-app.log" 2>&1 &
   local logger=$!
   env "$@" TEST_RUNNER_E2E_SCREENSHOT_DIR="$SHOTS" \
     xcodebuild test-without-building \
