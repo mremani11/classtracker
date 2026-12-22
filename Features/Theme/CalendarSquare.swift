@@ -17,6 +17,8 @@ enum CalendarSquareState {
     case upcoming
     /// Not on this week: faint, the name struck out, "Off".
     case notOnThisWeek
+    /// Over, without a result (from before the timetable was added): plain, nothing to say about it.
+    case noResult
     /// On a field trip: the trip photo; gold outline for today.
     case fieldTrip(photo: UIImage?, isToday: Bool)
 }
@@ -48,6 +50,10 @@ struct CalendarSquare: View {
                 .foregroundStyle(textColor)
                 .padding(.horizontal, 4)
                 .padding(.bottom, 9)
+                .frame(maxWidth: .infinity)
+                .background {
+                    if isPhoto { PhotoScrim(edge: .bottom, fade: 30, atEdge: 0.6).padding(.top, -30) }
+                }
             if isOff { Spacer(minLength: 0) }
         }
         .frame(maxWidth: .infinity, minHeight: minHeight)
@@ -61,6 +67,13 @@ struct CalendarSquare: View {
     private var isOff: Bool {
         if case .notOnThisWeek = state { return true }
         return false
+    }
+
+    private var isPhoto: Bool {
+        switch state {
+        case .wentWithPhoto, .fieldTrip: return true
+        default: return false
+        }
     }
 
     private var caption: String {
@@ -94,7 +107,7 @@ struct CalendarSquare: View {
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(Theme.inkMute)
                 .padding(.horizontal, 4)
-        case .wentWithPhoto, .upcoming, .fieldTrip:
+        case .wentWithPhoto, .upcoming, .noResult, .fieldTrip:
             EmptyView()
         }
     }
@@ -112,6 +125,8 @@ struct CalendarSquare: View {
             Theme.raised
         case .missed:
             Theme.missed
+        case .noResult:
+            Theme.card
         case .unsure, .upcoming, .notOnThisWeek:
             Color.clear
         }
@@ -136,7 +151,7 @@ struct CalendarSquare: View {
         case .wentWithPhoto, .fieldTrip: return .white
         case .wentNoPhoto: return Theme.onAccent
         case .missed: return Theme.onMissed
-        case .upcoming, .notOnThisWeek: return Theme.inkMute
+        case .upcoming, .notOnThisWeek, .noResult: return Theme.inkMute
         case .friendConfirmed, .unsure: return Theme.ink
         }
     }
@@ -150,12 +165,13 @@ struct CalendarSquare: View {
         case .unsure: return "unsure"
         case .upcoming: return "coming up"
         case .notOnThisWeek: return "not on this week"
+        case .noResult: return "not counted"
         case .fieldTrip(_, let isToday): return isToday ? "field trip, today" : "field trip"
         }
     }
 }
 
-/// A photo filling a square under a dark film so white text reads on it.
+/// A photo filling a square; the film for the text is behind the text.
 private struct PhotoFill: View {
     var image: UIImage?
     var standIn: Color
@@ -167,8 +183,6 @@ private struct PhotoFill: View {
             } else {
                 standIn
             }
-            LinearGradient(colors: [.black.opacity(0.12), .black.opacity(0.12), .black.opacity(0.5)],
-                           startPoint: .top, endPoint: .bottom)
         }
     }
 }

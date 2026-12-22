@@ -42,36 +42,89 @@ enum CrewScreens {
         let snapshots = social.crewSnapshots
         let me = myID
         let seen = SeenPhotosStore.shared.seen
-        return social.crewChoices.map { look($0.groupID, name: $0.groupName, snapshot: snapshots[$0.groupID], me: me, seen: seen, now: now) }
+        let answers = myAnswers
+        return social.crewChoices.map {
+            look($0.groupID, name: $0.groupName, snapshot: snapshots[$0.groupID], me: me, answers: answers, seen: seen, now: now)
+        }
     }
+
+    /// My answers to "Were you there?", which made-up Crews don't get.
+    private static var myAnswers: [String: SessionResolution] { social.isFake ? ResolutionStore.shared.all() : [:] }
 
     static func crew(_ id: String?, now: Date) -> CrewLook? {
         guard let id, let choice = social.crewChoices.first(where: { $0.groupID == id }) else { return nil }
-        return look(id, name: choice.groupName, snapshot: social.crewSnapshots[id], me: myID,
+        return look(id, name: choice.groupName, snapshot: social.crewSnapshots[id], me: myID, answers: myAnswers,
                     seen: SeenPhotosStore.shared.seen, now: now)
     }
 
-    private static func look(_ id: String, name: String, snapshot: GroupSnapshot?, me: String?, seen: Set<String>,
-                             now: Date) -> CrewLook {
+    /// What a Crew's board and photos are made from. A new comment or reaction isn't in it.
+    private struct BoardKey: Equatable {
+        var group: FriendGroup
+        var summaries: [SessionSummary]
+        var posts: [FeedItem]
+        var me: String?
+        var answers: [String: SessionResolution]
+        var isFake: Bool
+    }
+
+    private struct Board {
+        var sessions: [SessionSummary]
+        var board: [LeaderboardEntry]
+        var standing: CrewStanding?
+        var photos: [StoryPhoto]
+    }
+
+    private static let boards = Memo<BoardKey, Board>()
+
+    private static func look(_ id: String, name: String, snapshot: GroupSnapshot?, me: String?,
+                             answers: [String: SessionResolution], seen: Set<String>, now: Date) -> CrewLook {
         guard let snapshot else {
             return CrewLook(id: id, name: name, snapshot: nil, sessions: [], board: [], standing: nil, photos: [], unseen: 0)
         }
-        var sessions = snapshot.summaries
-        if social.isFake {
-            let answers = ResolutionStore.shared.all()
-            sessions = sessions.map { $0.memberID == me ? SessionAdapter.apply(answers[$0.id], to: $0) : $0 }
+        let calendar = social.calendar
+        let key = BoardKey(group: snapshot.group, summaries: snapshot.summaries, posts: snapshot.posts, me: me, answers: answers,
+                           isFake: social.isFake)
+        let made = boards.value(id, key: key, now: now, until: {
+            // A photo dated a little ahead (another phone's clock) comes in at its own time.
+            snapshot.posts.reduce(Standings.goodUntil(snapshot.summaries, at: now, calendar: calendar)) {
+                $1.createdAt > now ? min($0, $1.createdAt) : $0
+            }
+        }) {
+            let sessions = answers.isEmpty ? snapshot.summaries
+                : snapshot.summaries.map { $0.memberID == me ? SessionAdapter.apply(answers[$0.id], to: $0) : $0 }
+            let board = Scoring.weeklyLeaderboard(memberIDs: snapshot.group.memberIDs, sessions: sessions, weekContaining: now,
+                                                  calendar: calendar, at: now)
+            return Board(sessions: sessions, board: board, standing: me.flatMap { Standings.standing(of: $0, in: board) },
+                         photos: Stories.photos([(crewID: id, items: snapshot.feedItems(at: now, calendar: calendar))]))
         }
-        let board = Scoring.weeklyLeaderboard(memberIDs: snapshot.group.memberIDs, sessions: sessions, weekContaining: now,
-                                              calendar: social.calendar, at: now)
-        let photos = Stories.photos([(crewID: id, items: snapshot.feedItems(at: now, calendar: social.calendar))])
-        return CrewLook(id: id, name: snapshot.group.name, snapshot: snapshot, sessions: sessions, board: board,
-                        standing: me.flatMap { Standings.standing(of: $0, in: board) }, photos: photos,
-                        unseen: Stories.unseen(photos, seen: seen, me: me).count)
+        return CrewLook(id: id, name: snapshot.group.name, snapshot: snapshot, sessions: made.sessions, board: made.board,
+                        standing: made.standing, photos: made.photos, unseen: Stories.unseen(made.photos, seen: seen, me: me).count)
     }
 
+    /// How many boards were worked out so far (for tests).
+    static var boardsMade: Int { boards.made }
+
     /// The photos of these Crews together, each once, newest first.
-    static func photos(_ crews: [CrewLook]) -> [StoryPhoto] {
-        Stories.photos(crews.map { (crewID: $0.id, items: $0.photos.map(\.item)) })
+    ///
+    /// - Parameter all: every Crew of mine, when `crews` is the one picked: a photo then still knows the
+    ///   other Crews it's in.
+    static func photos(_ crews: [CrewLook], among all: [CrewLook] = []) -> [StoryPhoto] {
+        func feeds(_ list: [CrewLook]) -> [(crewID: String, items: [FeedItem])] {
+            list.map { (crewID: $0.id, items: $0.photos.map(\.item)) }
+        }
+        return Stories.photos(feeds(crews), copiesFrom: feeds(all))
+    }
+
+    /// The photo as it is now, in the Crew `crewID`: also in a Crew that has only just loaded.
+    static func current(_ photo: StoryPhoto, in crewID: String, now: Date = .now) -> StoryPhoto {
+        let all = crews(now: now)
+        let live = photos(all).first { $0.id == photo.id }
+        return live?.shown(in: crewID) ?? photo.shown(in: crewID) ?? photo
+    }
+
+    /// The Crews that have the photo, in the order of the names on Home.
+    static func crewsWith(_ photo: StoryPhoto) -> [CrewMembership] {
+        social.crewChoices.filter { crew in photo.copies.contains { $0.crewID == crew.groupID } }
     }
 
     /// The live state of a photo: its reactions and comments. Nil when it's no longer in the Crew's week.
@@ -86,13 +139,29 @@ enum CrewScreens {
         social.crewSnapshots[crewID]?.loaded.contains(.conversations) ?? false
     }
 
-    /// "BIO 201" for a photo.
-    static func className(_ photo: StoryPhoto) -> String {
-        social.photoCaption(memberID: photo.memberID, photoID: photo.photoID, sessionID: photo.sessionID, in: photo.crewID)
+    /// "BIO 201" for a photo. Nil while nobody knows: a friend's phone sends the class only once it's over.
+    static func className(_ photo: StoryPhoto) -> String? {
+        photo.copies.lazy.compactMap { copy -> String? in
+            guard case .photo(let photoID, let sessionID, _) = copy.item.kind else { return nil }
+            return social.photoClass(memberID: photo.memberID, photoID: photoID, sessionID: sessionID, in: copy.crewID)
+        }.first
     }
 
+    /// What a photo is called when it's drawn or can't be loaded.
+    static func label(_ photo: StoryPhoto) -> String { className(photo) ?? "In class" }
+
+    /// "Jo in BIO 201", or "Jo, in class".
+    static func place(_ photo: StoryPhoto) -> String { CrewCopy.place(name(photo.memberID), course: className(photo)) }
+
     static func isVerified(_ photo: StoryPhoto) -> Bool {
-        social.crewSnapshots[photo.crewID]?.hasVerifiedSeal(photo.item) ?? false
+        photo.isVerified(session: photo.copies.lazy.compactMap { social.crewSnapshots[$0.crewID]?.session(for: $0.item) }.first)
+    }
+
+    /// Reactions on it in the Crew that reacted most, with that Crew's copy.
+    static func mostReactedCopy(_ photo: StoryPhoto) -> (photo: StoryPhoto, count: Int) {
+        photo.copies.compactMap { photo.shown(in: $0.crewID) }
+            .map { copy in (photo: copy, count: entry(copy)?.reactions.reduce(0) { $0 + $1.count } ?? 0) }
+            .reduce((photo: photo, count: 0)) { $1.count > $0.count ? $1 : $0 }
     }
 
     static func crewName(_ id: String) -> String {
@@ -101,10 +170,26 @@ enum CrewScreens {
 
     static func name(_ memberID: String) -> String { memberID == myID ? "You" : social.name(memberID) }
 
-    /// My classes this week that haven't started, next first.
+    /// My classes this week that haven't started and will be on, next first.
     static func upcoming(now: Date) -> [PlannedClass] {
-        NotOnThisWeekStore.classes(in: Scoring.weekInterval(containing: now, calendar: social.calendar), now: now)
-            .filter { $0.scheduledStart > now && !$0.notOnThisWeek }
+        let cancelled = myCancelledClasses
+        return NotOnThisWeekStore.classes(in: Scoring.weekInterval(containing: now, calendar: social.calendar), now: now)
+            .filter { $0.scheduledStart > now && !$0.notOnThisWeek && !cancelled.contains($0.id) }
+    }
+
+    /// Classes I said are cancelled, in the Crew on screen (whose votes my week follows too), unless it was
+    /// voted down.
+    static var myCancelledClasses: Set<String> {
+        guard let snapshot = social.snapshot, let me = myID else { return [] }
+        return Set(snapshot.cancellations
+            .filter { $0.posterID == me && snapshot.cancellationStatus($0, at: .now).excludesSession }
+            .map(\.sessionID))
+    }
+
+    /// "ECON at 13:00 ties it": what my next class does about the person ahead of me, else nil.
+    static func nextClassNote(_ mine: ScoreLine, _ theirs: ScoreLine, now: Date) -> (label: String, when: String, does: Standings.NextClass)? {
+        guard let does = Standings.nextClass(for: mine, against: theirs), let next = upcoming(now: now).first else { return nil }
+        return (next.classLabel, CrewCopy.when(next.scheduledStart, now: now, calendar: .current), does)
     }
 }
 
@@ -113,6 +198,8 @@ enum CrewScreens {
 enum FakePreview {
     static let homeKey = "debug.fakeHomeState"
     static let unsureKey = "debug.fakeUnsureClass"
+    static let oldClassKey = "debug.fakeClassWithoutResult"
+    static let whitePhotosKey = "debug.fakeWhitePhotos"
 
     enum Home: String, CaseIterable, Identifiable {
         case automatic, newPhoto, caughtUp, passed, recap
@@ -136,4 +223,10 @@ enum FakePreview {
 
     /// My latest finished class has no photo and no answer: "Were you there?".
     static var unsureClass: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: unsureKey) }
+
+    /// My first class of the week is from before the timetable was added: it has no result.
+    static var classWithoutResult: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: oldClassKey) }
+
+    /// Every made-up photo is pure white: the hardest one to read text on.
+    static var whitePhotos: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: whitePhotosKey) }
 }

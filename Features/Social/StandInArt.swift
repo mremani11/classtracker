@@ -44,8 +44,14 @@ enum StandInArt {
 
     private static let cache = NSCache<NSString, UIImage>()
 
+    private static let white = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+        UIColor.white.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+    }
+
     /// The classroom: a whiteboard with three lines and two rows of heads (`PickHome.html`).
     static func classroom(_ label: String, crop: Crop) -> UIImage {
+        if FakePreview.whitePhotos { return white }
         let tone = classTone(label)
         let key = "\(tone)|\(crop.rawValue)" as NSString
         if let cached = cache.object(forKey: key) { return cached }

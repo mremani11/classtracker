@@ -5,6 +5,14 @@ import ClassDomain
 enum CrewCopy {
     // MARK: The gap
 
+    /// "Jo in BIO 201"; "Jo, in class" while the class isn't known.
+    static func place(_ name: String, course: String?) -> String { course.map { "\(name) in \($0)" } ?? "\(name), in class" }
+
+    /// On a Crew card and in the list of Crews. Nobody else in it: nobody to be behind.
+    static func short(_ standing: CrewStanding?, name: String) -> String {
+        standing?.neighbor == nil ? "Just you so far" : short(standing?.gap, name: name)
+    }
+
     /// On a Crew card: "1 behind Jo", "2 ahead", "Level with Jo".
     static func short(_ gap: ClassGap?, name: String) -> String {
         switch gap {
@@ -48,18 +56,26 @@ enum CrewCopy {
     ///   - nextClass: my next class this week and when it is ("at 13:00", "on Friday").
     ///   - left: my classes left this week.
     static func duelNote(_ standing: CrewStanding, nextClass: (label: String, when: String)?, left: Int) -> String {
-        guard standing.neighbor != nil else { return "" }
+        guard let neighbor = standing.neighbor else { return "" }
         guard standing.gap != nil else { return "Nobody has a class counted yet" }
         guard standing.countsClasses else { return "Goes by %" }
         switch standing.gap {
-        case .behind(1):
-            if let nextClass { return "\(nextClass.label) \(nextClass.when) ties it" }
-            return "No classes left this week"
-        case .behind, .ahead:
-            return left == 0 ? "No classes left this week" : "\(left) left this week"
+        case .behind:
+            guard let nextClass, let does = Standings.nextClass(for: standing.mine, against: neighbor) else { return leftNote(left) }
+            return "\(nextClass.label) \(nextClass.when) \(does == .ties ? "ties it" : "puts you ahead")"
+        case .ahead:
+            return leftNote(left)
         case .level, nil:
             return left == 0 ? "All level" : "All level, \(left) left"
         }
+    }
+
+    static func leftNote(_ left: Int) -> String { left == 0 ? "No classes left this week" : "\(left) left this week" }
+
+    /// Under "Jo just went one class ahead of you": the next chance, if there is one.
+    static func passedNote(_ next: (label: String, when: String, does: Standings.NextClass)?, left: Int) -> String {
+        if let next { return "\(next.label) \(next.when) \(next.does == .ties ? "ties it back up" : "puts you back ahead")" }
+        return left == 0 ? "" : leftNote(left)
     }
 
     /// "at 13:00" today, "on Friday" later.
@@ -124,12 +140,30 @@ enum CrewCopy {
         return "\(went) of \(counted) this week"
     }
 
+    /// "20 of 23 this month", "No classes in May".
+    static func month(went: Int, counted: Int, isThisMonth: Bool, name: String) -> String {
+        counted == 0 ? (isThisMonth ? "No classes counted yet" : "No classes in \(name)")
+            : "\(went) of \(counted) \(isThisMonth ? "this month" : "in \(name)")"
+    }
+
     /// "BIO, CHEM, STAT": my courses, the busiest first as they come up in the week.
     static func courses(_ classes: [CalendarClass], limit: Int = 5) -> String {
         var names: [String] = []
         for c in classes where !c.classID.isEmpty && !names.contains(c.shortLabel) { names.append(c.shortLabel) }
         let shown = names.prefix(limit).joined(separator: ", ")
         return names.count > limit ? "\(shown) +\(names.count - limit)" : shown
+    }
+
+    /// "Your crew", or "Your crews".
+    static func yourCrews(_ count: Int) -> String { count == 1 ? "Your crew" : "Your crews" }
+
+    /// On a friend's page, what a square can't say: the note that settled a class, and why one is off.
+    static func friendLine(_ c: CalendarClass, name: String, now: Date) -> String? {
+        let which = "\(weekday(c.start))’s \(c.shortLabel)"
+        if let note = c.note { return "\(which): \(quoted(note))" }
+        guard c.mark == .off else { return nil }
+        let verb = c.end > now ? "is" : "was"
+        return c.isCancelled ? "\(which) \(verb) cancelled" : "\(name) changed it: \(which) \(verb) off"
     }
 
     // MARK: The recap on Home

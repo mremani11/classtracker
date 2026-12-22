@@ -21,9 +21,11 @@ final class ScreenRenderTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for key in [DataFlags.useFakeDataKey, DataFlags.fakeCrewCountKey, FakePreview.homeKey, FakePreview.unsureKey] {
+        for key in [DataFlags.useFakeDataKey, DataFlags.fakeCrewCountKey, FakePreview.homeKey, FakePreview.unsureKey,
+                    FakePreview.oldClassKey, FakePreview.whitePhotosKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
+        SocialModel.shared.restartFakeCrews()
         router.select(.home)
         router.pickOnHome(nil)
         SeenPhotosStore.shared.forgetAll()
@@ -38,6 +40,8 @@ final class ScreenRenderTests: XCTestCase {
         }
         XCTAssertEqual(SocialModel.shared.crewSnapshots.count, crews)
     }
+
+    private func turnOn(_ key: String) { UserDefaults.standard.set(true, forKey: key) }
 
     private func preview(_ home: FakePreview.Home) { UserDefaults.standard.set(home.rawValue, forKey: FakePreview.homeKey) }
 
@@ -112,6 +116,139 @@ final class ScreenRenderTests: XCTestCase {
                     .background(Theme.background)
             }
         }
+    }
+
+    // MARK: Real life
+
+    /// Last week's photos under the recap: only the first fake Crew has them.
+    func testRecapOnTopWithPhotos() throws {
+        router.openBoard(crewID: "circle-1")
+        router.select(.home)
+        preview(.recap)
+        try shoot("home-recap") { MainTabView() }
+    }
+
+    /// Jo posts to both Crews during class: no class name yet, and two conversations.
+    func testAPhotoFromRightNowInTwoCrews() async throws {
+        await FakeMoments.photoInBothCrews()
+        preview(.newPhoto)
+        try shoot("home-fresh") { MainTabView() }
+        await FakeMoments.photoInBothCrews(caption: nil)
+        try shoot("home-fresh-no-caption", dark: true, light: false) { MainTabView() }
+        await FakeMoments.photoInBothCrews()
+        let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).first { $0.memberID == "jo" })
+        try shoot("stories-fresh", dark: true, light: false) { StoriesView(request: .init(start: .photo(photo.id))) }
+        try shoot("comments-two-crews") { CommentsScreen(photo: photo, in: "circle-2") }
+        try shoot("comments-two-crews-empty", dark: true, light: false) { CommentsScreen(photo: photo, in: "circle-1") }
+    }
+
+    func testTypingACommentAndAfter() async throws {
+        let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).first { $0.crewID == "circle-2" && $0.memberID == "jo" })
+        try shoot("comments-typing") { CommentsScreen(photo: photo, draft: "saving me a seat tomorrow right?") }
+        let refused = await SocialModel.shared.comment("saving me a seat tomorrow right?", on: photo.item.id, in: photo.crewID)
+        XCTAssertNil(refused)
+        for _ in 0..<50 where !(CrewScreens.entry(photo)?.comments.contains { $0.authorID == "alex" } ?? false) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try shoot("comments-done") { CommentsScreen(photo: photo) }
+    }
+
+    func testVoteCards() async throws {
+        await FakeMoments.undoubtedCancellation()
+        let crew = try XCTUnwrap(CrewScreens.crew("circle-1", now: .now))
+        let cancellations = try XCTUnwrap(crew.snapshot?.cancellations)
+        let doubted = try XCTUnwrap(cancellations.first { $0.challenge != nil })
+        let open = try XCTUnwrap(cancellations.first { $0.challenge == nil })
+        try shoot("vote-cards") {
+            VStack(spacing: 16) {
+                VoteCard(cancellation: doubted, crew: crew, now: .now, answered: .constant(false))
+                VoteCard(cancellation: doubted, crew: crew, now: .now, answered: .constant(true))
+                VoteCard(cancellation: open, crew: crew, now: .now, answered: .constant(false), asking: true)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+        }
+    }
+
+    /// White text on the brightest photo there is.
+    func testWhitePhotos() throws {
+        turnOn(FakePreview.whitePhotosKey)
+        preview(.newPhoto)
+        try shoot("white-home") { MainTabView() }
+        try shoot("white-stories", dark: true, light: false) { StoriesView(request: .init()) }
+        let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
+        try shoot("white-comments", dark: true, light: false) { CommentsScreen(photo: photo) }
+        router.select(.me)
+        try shoot("white-me", dark: true, light: false) { MainTabView() }
+        try shoot("white-month", dark: true, light: false) { MeTab(span: .month) }
+        let mine = MeCalendar.classes(in: Scoring.weekInterval(containing: .now, calendar: .current), now: .now).filter { !$0.photoIDs.isEmpty }
+        if !mine.isEmpty { try shoot("white-photo", dark: true, light: false) { PhotoViewer(request: PhotoViewerRequest(classes: mine)) } }
+    }
+
+    func testClassesThatDontCount() throws {
+        turnOn(FakePreview.oldClassKey)
+        router.select(.me)
+        try shoot("me-class-without-result") { MainTabView() }
+        let now = Date()
+        func item(_ mark: ClassMark, cancelled: Bool = false, photos: [String] = [], hours: Double) -> CalendarClass {
+            let start = now.addingTimeInterval(hours * 3600)
+            return CalendarClass(id: "x\(hours)", classID: "bio", label: "BIO 201", start: start, end: start.addingTimeInterval(3000), mark: mark,
+                                 photoIDs: photos, isCancelled: cancelled)
+        }
+        try shoot("class-notes") {
+            VStack(spacing: 28) {
+                ClassCard(item: item(.off, cancelled: true, hours: 20), now: now, close: {})
+                ClassCard(item: item(.off, cancelled: true, photos: ["a", "b"], hours: -20), now: now, close: {})
+                ClassCard(item: item(.off, photos: ["a"], hours: 20), now: now, close: {})
+                ClassCard(item: item(.noResult, hours: -40), now: now, close: {})
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+        }
+        try shoot("cancel-sheet") {
+            PostCancellationView(request: CancellationRequest(sessionID: "x", classID: "bio", classLabel: "BIO 201", scheduledStart: now.addingTimeInterval(72_000),
+                                                              scheduledEnd: now.addingTimeInterval(75_000)))
+        }
+    }
+
+    func testAFriendsNoteAndACrewOfOne() async throws {
+        await FakeMoments.noteAndChange()
+        try shoot("friend-note") { NavigationStack { FriendPageView(route: FriendRoute(memberID: "sam", crewID: "circle-1")) } }
+        await FakeMoments.aloneInSecondCrew()
+        router.pickOnHome("circle-2")
+        try shoot("home-alone") { MainTabView() }
+        router.openBoard(crewID: "circle-2")
+        try shoot("board-alone", dark: true, light: false) { MainTabView() }
+        let crews = CrewScreens.crews(now: .now)
+        try shoot("list-alone", dark: true, light: false) {
+            CrewListSheet(crews: crews, showsAll: true, selected: nil, pick: { _ in }).background(Theme.bar)
+        }
+    }
+
+    /// The largest text size there is.
+    func testLargestText() throws {
+        for tab in [TabRouter.Tab.home, .board, .me] {
+            router.select(tab)
+            try shoot("largest-\(tab)", dark: true, light: false) { MainTabView().dynamicTypeSize(.accessibility5) }
+            try assertClearsTheBar("largest-bottom-\(tab)") { MainTabView().dynamicTypeSize(.accessibility5) }
+        }
+        try shoot("largest-stories", dark: true, light: false) { StoriesView(request: .init()).dynamicTypeSize(.accessibility5) }
+        let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
+        try shoot("largest-comments", dark: true, light: false) { CommentsScreen(photo: photo).dynamicTypeSize(.accessibility5) }
+        try shoot("largest-settings", dark: true, light: false) { NavigationStack { SettingsView() }.dynamicTypeSize(.accessibility5) }
+    }
+
+    /// The page is exactly as wide as the screen: nothing in it pushes past the margins.
+    func testMeIsNoWiderThanTheScreen() throws {
+        router.select(.me)
+        var widths: [CGFloat] = []
+        _ = draw(MainTabView(), style: .dark) { window in
+            widths = Self.scrollViews(in: window).filter { $0.window != nil && $0.frame.height > 500 }.map(\.contentSize.width)
+        }
+        XCTAssertFalse(widths.isEmpty)
+        for width in widths { XCTAssertLessThanOrEqual(width, Self.size.width) }
     }
 
     func testSnapButtonAndLargestText() throws {

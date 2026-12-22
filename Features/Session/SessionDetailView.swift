@@ -92,7 +92,7 @@ struct SessionDetailView: View {
         .scrollContentBackground(.hidden)
         .onAppear { prefill(s) }
         .sheet(isPresented: $postingCancellation) {
-            PostCancellationView(preselected: CancellationRequest(session: s))
+            PostCancellationView(request: CancellationRequest(session: s))
         }
     }
 
@@ -116,22 +116,24 @@ struct SessionDetailView: View {
     @ViewBuilder
     private func cancellationSection(_ s: SessionSummary, now: Date) -> some View {
         let social = SocialModel.shared
-        if social.inGroup && !s.isTest {
+        if !social.crewChoices.isEmpty && !s.isTest {
             Section {
                 if let c = social.myCancellation(sessionID: s.id) {
                     CancellationCardContent(cancellation: c, now: now)
-                } else if now <= s.scheduledEnd.addingTimeInterval(Cancellations.postAfterWindow) {
+                }
+                // Also when only some of my Crews got it.
+                if PostCancellationView.canPost(CancellationRequest(session: s), now: now) {
                     Button { postingCancellation = true } label: {
                         Label("Class was cancelled", systemImage: "calendar.badge.minus")
                     }
-                } else {
+                } else if social.myCancellation(sessionID: s.id) == nil {
                     Text("Too late to post a cancellation: it's possible until 24 h after the class ends.")
                         .foregroundStyle(Theme.inkMute)
                 }
             } header: {
                 Text("Cancelled?")
             } footer: {
-                Text("A cancelled class doesn't count for or against you. Your Crew can challenge it for 48 h and vote it down.")
+                Text("A cancelled class doesn't count for or against you. It goes to all your Crews; they can challenge it for 48 h and vote it down.")
             }
             .cardRows()
         }

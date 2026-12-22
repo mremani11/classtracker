@@ -91,10 +91,10 @@ struct HomeHeader: View {
 
     /// As drawn: short with "All" and a Crew or two, with the counts for one Crew or many.
     private func unseenText(_ photo: StoryPhoto, position: Int, count: Int) -> PhotoText {
-        let who = CrewScreens.name(photo.memberID), course = CrewScreens.className(photo)
+        let whoAndWhere = CrewScreens.place(photo)
         let verified = CrewScreens.isVerified(photo)
-        let title = photo.caption.map(CrewCopy.quoted) ?? "\(who) in \(course)"
-        let place = photo.caption == nil ? "● New" : "\(who) in \(course)"
+        let title = photo.caption.map(CrewCopy.quoted) ?? whoAndWhere
+        let place = photo.caption == nil ? "● New" : whoAndWhere
         if picked == nil && crews.count <= 2 {
             return PhotoText(kicker: place, trailing: count > 1 ? "\(position + 1) of \(count)" : nil, title: title,
                              sub: CrewCopy.ago(photo.createdAt, now: now, style: .long) + (verified ? ", verified ✓" : ""))
@@ -107,7 +107,7 @@ struct HomeHeader: View {
     }
 
     private func spoken(_ photo: StoryPhoto, extra: String) -> String {
-        var parts = ["\(CrewScreens.name(photo.memberID)) in \(CrewScreens.className(photo))"]
+        var parts = [CrewScreens.place(photo)]
         if let caption = photo.caption { parts.append(caption) }
         parts.append(CrewCopy.ago(photo.createdAt, now: now, style: .long))
         if CrewScreens.isVerified(photo) { parts.append("verified") }
@@ -118,7 +118,7 @@ struct HomeHeader: View {
     // MARK: All caught up
 
     private func caughtUpCard(_ photo: StoryPhoto, isToday: Bool) -> some View {
-        let place = "\(CrewScreens.name(photo.memberID)) in \(CrewScreens.className(photo))"
+        let place = CrewScreens.place(photo)
         let reactions = (CrewScreens.entry(photo)?.reactions ?? []).sorted { $0.count > $1.count }
         let kicker = reactions.isEmpty ? "✓ All caught up" : "✓ All caught up · most reacted \(isToday ? "today" : "this week")"
         var parts = reactions.prefix(3).map { "\($0.emoji) \($0.count)" }
@@ -146,15 +146,13 @@ struct HomeHeader: View {
     private func passedCard(_ o: Overtake, crew: CrewLook) -> some View {
         let name = crew.memberName(o.memberID)
         let classes = o.classesAhead == 1 ? "one class" : "\(CrewCopy.spelled(o.classesAhead).lowercased()) classes"
-        var tie = ""
-        if o.classesAhead == 1, let next = CrewScreens.upcoming(now: now).first {
-            tie = "\(next.classLabel) \(CrewCopy.when(next.scheduledStart, now: now, calendar: .current)) ties it back up · "
-        }
-        let counts = crew.standing?.countsClasses ?? false
+        let chance = CrewCopy.passedNote(CrewScreens.nextClassNote(o.mine, o.theirs, now: now), left: CrewScreens.upcoming(now: now).count)
+        // About these two: the one next to me on the board can be someone else by now.
+        let counts = Standings.readsInClasses(o.mine, o.theirs)
         let theirs = counts ? "\(o.theirs.attendedCount)" : CrewCopy.percent(o.theirs)
         let mine = counts ? "\(o.mine.attendedCount)" : CrewCopy.percent(o.mine)
         return HomeTopCard(kicker: "⚡ Just happened", trailing: picked == nil && crews.count > 1 ? crew.name : nil,
-                           title: "\(name) just went \(classes) ahead of you", sub: tie.isEmpty ? "Tap for the board" : tie + "tap for the board") {
+                           title: "\(name) just went \(classes) ahead of you", sub: chance.isEmpty ? "Tap for the board" : "\(chance) · tap for the board") {
             plain.overlay(alignment: .top) {
                 if !textSize.isAccessibilitySize {   // the title below needs the room, and says the same
                     HStack(alignment: .firstTextBaseline, spacing: 18) {
@@ -167,7 +165,7 @@ struct HomeHeader: View {
         }
         .onTapGesture { openBoard(o, crew: crew) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Just happened in \(crew.name): \(name) just went \(classes) ahead of you. \(tie)")
+        .accessibilityLabel("Just happened in \(crew.name): \(name) just went \(classes) ahead of you. \(chance)")
         .accessibilityHint("Opens the board")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { openBoard(o, crew: crew) }
@@ -213,7 +211,7 @@ private struct PhotoTop: View {
 
     var body: some View {
         HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub) {
-            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: photo.crewID, crop: .home)
+            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home)
         }
         .overlay { PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 66) }
         .overlay(alignment: .topTrailing) {
@@ -254,6 +252,6 @@ private struct LastWeekMosaic: View {
     }
 
     private func tile(_ photo: StoryPhoto, crop: StandInArt.Crop) -> some View {
-        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: crewID, crop: crop)
+        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crewID, crop: crop)
     }
 }

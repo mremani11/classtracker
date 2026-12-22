@@ -11,6 +11,8 @@ struct HomeTab: View {
     @State private var joining = false
     /// Vote cards I answered since Home came up: they say so until I leave.
     @State private var answered: Set<String> = []
+    /// Where the Crew names on the photo end (they grow with the text size).
+    @State private var namesBottom: CGFloat = 0
 
     private var router: TabRouter { TabRouter.shared }
     private var social: SocialModel { SocialModel.shared }
@@ -50,18 +52,20 @@ struct HomeTab: View {
         // With one Crew there is nothing to pick: its card is the wide one.
         let picked = crews.first { $0.id == router.homeCrewID } ?? (crews.count == 1 ? crews.first : nil)
         let shown = picked.map { [$0] } ?? crews
-        let photos = CrewScreens.photos(shown)
+        let photos = CrewScreens.photos(shown, among: crews)
         let top = HomeTop.decide(crews: shown, photos: photos, recap: waitingRecap(now: now), seen: SeenPhotosStore.shared.seen,
                                  me: CrewScreens.myID, now: now, calendar: social.calendar, preview: FakePreview.home)
         return ScrollView {
             VStack(spacing: 0) {
                 HomeHeader(top: top, crews: crews, picked: picked, now: now,
                            openRecap: { recap = ShownRecap(recap: $0) }, join: { joining = true })
+                    .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
                     .overlay(alignment: .top) {
                         if crews.count > 1 {
                             CrewStrip(items: stripItems(crews), selected: router.homeCrewID, pick: { router.pickOnHome($0) },
                                       openList: { showCrewList = true })
                                 .padding(.top, 48)
+                                .onHeight { namesBottom = $0 }
                         }
                     }
                 VStack(spacing: 16) {
@@ -242,8 +246,7 @@ private struct CrewCard: View {
 
     private var gap: String {
         guard crew.snapshot != nil else { return "Loading…" }
-        guard crew.standing?.neighbor != nil else { return "Just you so far" }
-        guard isWide else { return CrewCopy.short(crew.standing?.gap, name: crew.neighborName) }
+        guard isWide, crew.standing?.neighbor != nil else { return CrewCopy.short(crew.standing, name: crew.neighborName) }
         let photos = crew.photos.count
         return CrewCopy.you(crew.standing?.gap, name: crew.neighborName)
             + (photos > 0 ? " · \(photos) \(photos == 1 ? "photo" : "photos") so far" : "")
@@ -262,7 +265,6 @@ private struct CrewCard: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 40)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(isWide && !crew.photos.isEmpty ? "\(crew.name) reel" : crew.name)
                         .titleFont(size: 18, relativeTo: .headline)
@@ -273,17 +275,20 @@ private struct CrewCard: View {
                         Text("#\(rank)").titleFont(size: 22, relativeTo: .title3)
                     }
                 }
-                Text(gap).font(.figtree(.caption)).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
+                Text(gap).font(.figtree(.caption)).foregroundStyle(PhotoText.soft).lineLimit(2)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
+            .padding(.top, 4)
             .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .photoScrim(.bottom, fade: 44)
+            .padding(.top, 36)
             .frame(maxWidth: .infinity, minHeight: 128, alignment: .bottomLeading)
             .background {
                 ZStack {
                     Theme.background
                     mosaic
-                    LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -311,7 +316,7 @@ private struct CrewCard: View {
     private func tile(_ i: Int) -> some View {
         let people = crew.memberIDs.filter { $0 != CrewScreens.myID }
         if i < crew.photos.count {
-            SharedPhotoView(photoID: crew.photos[i].photoID, label: CrewScreens.className(crew.photos[i]), crewID: crew.id,
+            SharedPhotoView(photoID: crew.photos[i].photoID, label: CrewScreens.label(crew.photos[i]), crewID: crew.id,
                             crop: .tile)
         } else if !people.isEmpty {
             MemberPortrait(memberID: people[(i - crew.photos.count) % people.count])
@@ -367,7 +372,8 @@ private struct SystemPostLine: View {
                 return Post(date: item.createdAt, crewID: crew.id, text: "New season\(place)\(from(id))", symbol: "calendar")
             case .cancellation(let id):
                 // Its own card asks for my vote; the line is for the rest.
-                guard let c = snapshot.cancellation(id) else { return nil }
+                // Someone who left has no name here any more.
+                guard let c = snapshot.cancellation(id), crew.memberIDs.contains(c.posterID) else { return nil }
                 if let me, let ask = CancellationAsk(c, for: me, memberIDs: crew.memberIDs, at: now), !ask.iVoted { return nil }
                 let who = c.posterID == me ? "You said" : "\(crew.memberName(c.posterID)) said"
                 return Post(date: item.createdAt, crewID: crew.id, text: "\(who) \(c.classLabel) was cancelled",

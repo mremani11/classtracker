@@ -202,30 +202,6 @@ struct CancellationPresentation: Equatable {
     }
 }
 
-/// Which of my sessions I can say were cancelled right now.
-enum CancellationCandidates {
-    /// Sessions in the posting window (a week ahead until 24 h after the end), not test classes,
-    /// not already posted by me. One per session id, soonest-to-now first.
-    static func eligible(sessions: [CancellationRequest], existing: [Cancellation], memberID: String,
-                         now: Date) -> [CancellationRequest] {
-        let posted = Set(existing.filter { $0.posterID == memberID }.map(\.sessionID))
-        var seen = Set<String>()
-        return sessions
-            .filter { r in
-                now >= r.scheduledStart.addingTimeInterval(-Cancellations.postAheadWindow)
-                    && now <= r.scheduledEnd.addingTimeInterval(Cancellations.postAfterWindow)
-                    && !posted.contains(r.sessionID)
-                    && seen.insert(r.sessionID).inserted
-            }
-            .sorted { abs($0.scheduledStart.timeIntervalSince(now)) < abs($1.scheduledStart.timeIntervalSince(now)) }
-    }
-
-    /// My summarised sessions as requests (test classes skipped).
-    static func requests(from summaries: [SessionSummary]) -> [CancellationRequest] {
-        summaries.filter { !$0.isTest }.map { CancellationRequest(session: $0) }
-    }
-}
-
 // MARK: - Proposals
 
 struct ProposalPresentation: Equatable {

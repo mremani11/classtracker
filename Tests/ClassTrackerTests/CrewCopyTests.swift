@@ -32,13 +32,55 @@ final class CrewCopyTests: XCTestCase {
 
     func testTheNoteBetweenTheTwoPhotos() throws {
         let next = (label: "ECON", when: "at 13:00")
-        let behind = try standing(line("me", 8, 9), line("jo", 9, 9))
+        let behind = try standing(line("me", 8, 9), line("jo", 9, 10))
         XCTAssertEqual(CrewCopy.duelNote(behind, nextClass: next, left: 2), "ECON at 13:00 ties it")
         XCTAssertEqual(CrewCopy.duelNote(behind, nextClass: nil, left: 0), "No classes left this week")
+        let perfect = try standing(line("me", 8, 9), line("jo", 9, 9))
+        XCTAssertEqual(perfect.gap, .behind(1))
+        XCTAssertEqual(CrewCopy.duelNote(perfect, nextClass: next, left: 2), "2 left this week", "no class ties 9 of 9")
         XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 8, 9), line("priya", 10, 12)), nextClass: next, left: 2), "Goes by %")
         XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 9, 9), line("jo", 7, 9)), nextClass: next, left: 2), "2 left this week")
         XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 0, 0), line("jo", 0, 0)), nextClass: next, left: 2),
                        "Nobody has a class counted yet")
+    }
+
+    func testTheNoteWhenSomeonePassesMe() {
+        XCTAssertEqual(CrewCopy.passedNote((label: "ECON 101", when: "at 13:00", does: .ties), left: 2), "ECON 101 at 13:00 ties it back up")
+        XCTAssertEqual(CrewCopy.passedNote((label: "ECON 101", when: "at 13:00", does: .passes), left: 2), "ECON 101 at 13:00 puts you back ahead")
+        XCTAssertEqual(CrewCopy.passedNote(nil, left: 2), "2 left this week")
+        XCTAssertEqual(CrewCopy.passedNote(nil, left: 0), "")
+    }
+
+    func testAPhotoWhoseClassIsntKnown() {
+        XCTAssertEqual(CrewCopy.place("Jo", course: "BIO 201"), "Jo in BIO 201")
+        XCTAssertEqual(CrewCopy.place("Jo", course: nil), "Jo, in class")
+    }
+
+    func testACrewOfOne() throws {
+        let alone = try XCTUnwrap(Standings.standing(of: "me", in: Scoring.rank([line("me", 3, 4)])))
+        XCTAssertEqual(CrewCopy.short(alone, name: ""), "Just you so far")
+        XCTAssertEqual(CrewCopy.short(try standing(line("me", 8, 9), line("jo", 9, 10)), name: "Jo"), "1 behind Jo")
+        XCTAssertEqual(CrewCopy.short(try standing(line("me", 0, 0), line("jo", 0, 0)), name: "Jo"), "No classes yet")
+    }
+
+    func testTheMonthHeadline() {
+        XCTAssertEqual(CrewCopy.month(went: 20, counted: 23, isThisMonth: true, name: "May"), "20 of 23 this month")
+        XCTAssertEqual(CrewCopy.month(went: 20, counted: 23, isThisMonth: false, name: "May"), "20 of 23 in May")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: true, name: "May"), "No classes counted yet")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May"), "No classes in May")
+    }
+
+    func testWhatAFriendsPageAddsToTheSquares() {
+        func item(_ mark: ClassMark, cancelled: Bool = false, note: String? = nil, endsIn: TimeInterval = -3600) -> CalendarClass {
+            CalendarClass(id: "x", classID: "c", label: "BIO 201", start: now, end: now.addingTimeInterval(endsIn), mark: mark, isCancelled: cancelled,
+                          note: note)
+        }
+        let day = CrewCopy.weekday(now)
+        XCTAssertEqual(CrewCopy.friendLine(item(.went, note: "Phone died"), name: "Sam", now: now), "\(day)’s BIO: “Phone died”")
+        XCTAssertEqual(CrewCopy.friendLine(item(.off), name: "Sam", now: now), "Sam changed it: \(day)’s BIO was off")
+        XCTAssertEqual(CrewCopy.friendLine(item(.off, endsIn: 3600), name: "Sam", now: now), "Sam changed it: \(day)’s BIO is off")
+        XCTAssertEqual(CrewCopy.friendLine(item(.off, cancelled: true), name: "Sam", now: now), "\(day)’s BIO was cancelled")
+        XCTAssertNil(CrewCopy.friendLine(item(.went), name: "Sam", now: now))
     }
 
     func testBoardRowsSayOneThingMore() {
@@ -141,6 +183,7 @@ final class HomeTopTests: XCTestCase {
         guard case .noCrew = top([]) else { return XCTFail("no Crew") }
         guard case .loading = top([crew([], loaded: false)]) else { return XCTFail("loading") }
         guard case .quiet = top([crew([])]) else { return XCTFail("quiet") }
+        guard case .loading = top([crew([]), crew([], loaded: false)]) else { return XCTFail("one Crew is still on its way") }
     }
 
     func testSeenIsRememberedAndOldEntriesGo() throws {

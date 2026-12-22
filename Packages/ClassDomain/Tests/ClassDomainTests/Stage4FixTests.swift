@@ -178,6 +178,17 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(missing("bio:1", ["rats": [theirs]]), ["rats", "roomies", "band"])
     }
 
+    func testPostingWindow() {
+        func canPost(startsIn hours: Double) -> Bool {
+            let start = now.adding(hours: hours)
+            return Cancellations.canPost(scheduledStart: start, scheduledEnd: start.adding(hours: 1), at: now)
+        }
+        XCTAssertTrue(canPost(startsIn: 20), "ahead of time")
+        XCTAssertTrue(canPost(startsIn: -10))
+        XCTAssertFalse(canPost(startsIn: -30))
+        XCTAssertFalse(canPost(startsIn: 8 * 24))
+    }
+
     func testOneFailedCrewIsNamed() {
         XCTAssertNil(CancellationPosting.problem(posted: ["Lab Rats"], failed: []))
         XCTAssertEqual(CancellationPosting.problem(posted: ["Lab Rats"], failed: [(name: "Roomies", reason: "No connection.")]),

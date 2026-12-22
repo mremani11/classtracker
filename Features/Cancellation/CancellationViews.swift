@@ -50,119 +50,88 @@ struct CancellationCardContent: View {
 
 // MARK: - Posting
 
-/// "My class was cancelled": pick one of my sessions in the posting window (a week ahead until
-/// 24 h after it ends) and add an optional note.
+/// "The class was cancelled": one of my classes, from a week ahead until 24 h after it ends, with an
+/// optional note. It goes to every Crew I'm in, and says so.
 struct PostCancellationView: View {
-    /// Pre-selected session (from Session detail). Nil = choose from the list.
-    var preselected: CancellationRequest?
+    var request: CancellationRequest
 
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedID: String?
     @State private var note = ""
     @State private var error: String?
     @State private var posting = false
 
     private var social: SocialModel { SocialModel.shared }
 
-    private var candidates: [CancellationRequest] {
-        guard let me = social.me?.id else { return [] }
-        var requests = CancellationCandidates.requests(from: Array(AppDataModel.shared.mySessions.values))
-        if !social.isFake { requests += Self.upcoming() }
-        if let preselected { requests.insert(preselected, at: 0) }
-        return CancellationCandidates.eligible(sessions: requests, existing: social.snapshot?.cancellations ?? [],
-                                               memberID: me, now: .now)
+    /// There's a Crew that doesn't have it yet, and it isn't too early or too late.
+    @MainActor
+    static func canPost(_ request: CancellationRequest, now: Date) -> Bool {
+        guard let me = CrewScreens.myID, !request.classID.isEmpty else { return false }
+        let social = SocialModel.shared
+        let missing = CancellationPosting.crewsWithout(sessionID: request.sessionID, by: me, crewIDs: social.crewChoices.map(\.groupID),
+                                                       cancellations: social.crewSnapshots.mapValues(\.cancellations))
+        return !missing.isEmpty && Cancellations.canPost(scheduledStart: request.scheduledStart, scheduledEnd: request.scheduledEnd, at: now)
     }
 
-    /// My timetable's next 7 days (live mode only; fake data has no timetable of mine).
-    @MainActor
-    private static func upcoming() -> [CancellationRequest] {
-        TrackingEngine.shared.schedule.occurrences(from: .now, days: 7)
-            .filter { !$0.meeting.isTest }
-            .map { occ in
-                CancellationRequest(sessionID: occ.id, classID: TimetableConversion.classID(fromMeetingID: occ.meeting.id),
-                                    classLabel: occ.meeting.className, scheduledStart: occ.start, scheduledEnd: occ.end)
-            }
-    }
+    private var isOver: Bool { request.scheduledEnd <= .now }
 
     var body: some View {
+        let crews = social.crewChoices.map(\.groupName)
         NavigationStack {
             Form {
-                if !social.inGroup {
-                    Section { Text(SocialErrorText.notInCircle) }
-                    .cardRows()
-                } else if candidates.isEmpty {
-                    Section {
-                        Text("No class you can cancel right now. You can post from a week before a class until 24 h after it ends.")
-                            .foregroundStyle(Theme.inkMute)
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(request.classLabel).font(.figtree(.headline)).foregroundStyle(Theme.ink)
+                        Text(request.scheduledStart.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute()))
+                            .font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                     }
-                    .cardRows()
-                } else {
-                    Section("Which class?") {
-                        ForEach(candidates, id: \.sessionID) { r in
-                            Button { selectedID = r.sessionID } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(r.classLabel).font(.figtree(.headline)).foregroundStyle(Theme.ink)
-                                        Text(r.scheduledStart.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute()))
-                                            .font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
-                                    }
-                                    Spacer()
-                                    if selectedID == r.sessionID {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accentLine)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .cardRows()
-                    Section {
-                        TextField("Note (optional): “Prof emailed”", text: $note)
-                    } footer: {
-                        Text("While it stands, this class doesn't count for or against you. Anyone in your Crew can challenge it for 48 h; then everyone but you votes, a majority overturns it, ties keep it.")
-                    }
-                    .cardRows()
-                    Section {
-                        Button(action: post) {
-                            HStack {
-                                Spacer()
-                                if posting { ProgressView() } else { Text("Post cancellation").font(.figtree(.body, .bold)) }
-                                Spacer()
-                            }
-                        }
-                        .disabled(selected == nil || posting)
-                        InlineError(message: error)
-                    }
-                    .cardRows()
+                    .accessibilityElement(children: .combine)
+                    TextField("Note (optional): “Prof emailed”", text: $note)
+                } footer: {
+                    Text("Goes to \(CancellationPosting.list(crews)). \(CrewCopy.yourCrews(crews.count)) can vote. While it stands, the class doesn’t count for or against you.")
                 }
+                .cardRows()
+                Section {
+                    Button(action: post) {
+                        HStack {
+                            Spacer()
+                            if posting { ProgressView() } else { Text(button(crews.count)).font(.figtree(.body, .bold)) }
+                            Spacer()
+                        }
+                        .frame(minHeight: 44)
+                    }
+                    .disabled(posting)
+                    InlineError(message: error)
+                }
+                .cardRows()
             }
             .themedList()
-            .navigationTitle("Class cancelled")
+            .navigationTitle(isOver ? "Class was cancelled" : "Class is cancelled")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .onAppear {
-                if selectedID == nil { selectedID = preselected?.sessionID ?? candidates.first?.sessionID }
+                ToolbarItem(placement: .cancellationAction) { Button(error == nil ? "Cancel" : "Close") { dismiss() } }
             }
         }
     }
 
-    private var selected: CancellationRequest? { candidates.first { $0.sessionID == selectedID } }
+    private func button(_ crews: Int) -> String {
+        if error != nil { return "Try again" }
+        return crews == 1 ? "Tell your crew" : "Tell your crews"
+    }
 
     private func post() {
-        guard var request = selected else { return }
+        var request = self.request
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         request.note = trimmed.isEmpty ? nil : trimmed
+        let ready = request
         posting = true
         Task {
-            let message = await social.postCancellation(request)
+            let message = await social.postCancellationEverywhere(ready)
             posting = false
             if let message {
-                withAnimation { error = message }
+                withAnimation(.easeInOut(duration: 0.2)) { error = message }
                 Haptics.warning()
             } else {
                 Haptics.success()
-                AppDataModel.shared.reload()
                 dismiss()
             }
         }

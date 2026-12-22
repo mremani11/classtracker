@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Routes a class-start reminder tap to the camera. AppDelegate sets `cameraRequest` (from the
-/// notification's userInfo); the root view observes it through `.cameraRouting()` and presents the
-/// camera full screen.
+/// The one way to the camera: a class-start reminder tap (`AppDelegate`), the Snap button and "Take the
+/// photo now". The root view observes it through `.cameraRouting()` and presents the camera full screen.
+/// Whatever is open over the app is closed first (`ScreenCloser`).
 @MainActor
 final class PhotoRouter: ObservableObject {
     static let shared = PhotoRouter()
@@ -12,11 +12,37 @@ final class PhotoRouter: ObservableObject {
         let occurrenceID: String
     }
 
+    /// The camera that's open, or nil.
     @Published var cameraRequest: CameraRequest?
+    private var latest: CameraRequest?
+    private let closeScreens: @MainActor () async -> Void
 
+    init(closeScreens: @escaping @MainActor () async -> Void = {
+        await ScreenCloser.closeAll()
+        TabRouter.shared.stories = nil
+    }) {
+        self.closeScreens = closeScreens
+    }
+
+    /// A class-start reminder was tapped.
     func openCamera(occurrenceID: String) {
         TrackingLog.write("class_reminder", ["action": "tapped", "occurrence": occurrenceID])
-        cameraRequest = CameraRequest(occurrenceID: occurrenceID)
+        show(occurrenceID: occurrenceID)
+    }
+
+    func show(occurrenceID: String) {
+        Task { await present(occurrenceID: occurrenceID) }
+    }
+
+    func present(occurrenceID: String) async {
+        // Already open for this class, maybe with a photo waiting to be posted: leave it.
+        guard cameraRequest?.occurrenceID != occurrenceID else { return }
+        let request = CameraRequest(occurrenceID: occurrenceID)
+        latest = request
+        cameraRequest = nil
+        await closeScreens()
+        // Another class's reminder was tapped meanwhile: that one wins.
+        if latest == request { cameraRequest = request }
     }
 }
 
@@ -32,6 +58,6 @@ struct CameraRouting: ViewModifier {
 }
 
 extension View {
-    /// Apply once at the app root: presents the camera when a class-start reminder is tapped.
+    /// Apply once at the app root: presents the camera when it's asked for.
     func cameraRouting() -> some View { modifier(CameraRouting()) }
 }

@@ -39,11 +39,12 @@ struct BadgeRow: View {
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)
                 }
-                .frame(width: 86)
+                .frame(maxWidth: 86)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Badge: \(BadgeCopy.title(kind)). \(BadgeCopy.blurb(kind))")
             }
-            Spacer(minLength: 0)
         }
+        // No spacer: its gap would make the row, and with it the whole page, wider than the screen allows.
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

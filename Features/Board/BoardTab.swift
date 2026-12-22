@@ -8,6 +8,8 @@ struct BoardTab: View {
     @State private var path = NavigationPath()
     @State private var showCrewList = false
     @State private var joining = false
+    /// Where the Crew names on the photos end.
+    @State private var namesBottom: CGFloat = 0
 
     private var social: SocialModel { SocialModel.shared }
 
@@ -35,11 +37,13 @@ struct BoardTab: View {
             ScrollView {
                 VStack(spacing: 14) {
                     DuelHeader(crew: crew, now: now)
+                        .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
                         .overlay(alignment: .top) {
                             if crews.count > 1 {
                                 CrewStrip(items: crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name) }, selected: crew.id,
                                           pick: { pick($0) }, openList: { showCrewList = true })
                                     .padding(.top, 48)
+                                    .onHeight { namesBottom = $0 }
                             }
                         }
                     VStack(spacing: 14) {
@@ -110,15 +114,28 @@ struct BoardTab: View {
 
     private func sub(_ entry: LeaderboardEntry, crew: CrewLook, inTheBet: Set<String>, now: Date) -> String {
         let id = entry.memberID
-        let week = Scoring.weekInterval(containing: now, calendar: social.calendar)
-        let photos = crew.sessions.filter {
-            $0.memberID == id && week.start <= $0.scheduledStart && $0.scheduledStart < week.end
-                && $0.hasClassPhoto && $0.scoringState(at: now).isAttended
-        }.count
-        let streak = Streaks.classStreaks(for: id, sessions: crew.sessions, at: now).values.map(\.current).max() ?? 0
-        return CrewCopy.boardRow(attended: entry.score.attendedCount, counted: entry.score.countedCount, photos: photos,
-                                 streak: streak, notInBet: !inTheBet.isEmpty && !inTheBet.contains(id))
+        let more = Self.extras.value("\(crew.id)|\(id)", key: crew.sessions, now: now, until: {
+            Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
+        }) {
+            let week = Scoring.weekInterval(containing: now, calendar: social.calendar)
+            let photos = crew.sessions.filter {
+                $0.memberID == id && week.start <= $0.scheduledStart && $0.scheduledStart < week.end
+                    && $0.hasClassPhoto && $0.scoringState(at: now).isAttended
+            }.count
+            let streak = Streaks.classStreaks(for: id, sessions: crew.sessions, at: now).values.map(\.current).max() ?? 0
+            return Extras(photos: photos, streak: streak)
+        }
+        return CrewCopy.boardRow(attended: entry.score.attendedCount, counted: entry.score.countedCount, photos: more.photos,
+                                 streak: more.streak, notInBet: !inTheBet.isEmpty && !inTheBet.contains(id))
     }
+
+    /// The second half of a row, from someone's whole history.
+    private struct Extras {
+        var photos: Int
+        var streak: Int
+    }
+
+    private static let extras = Memo<[SessionSummary], Extras>()
 }
 
 /// One person: rank, picture, "8 of 9, 5 photos", a small bar and their %.
@@ -183,19 +200,21 @@ private struct DuelHeader: View {
     var crew: CrewLook
     var now: Date
 
+    @Environment(\.crewNamesBottom) private var namesBottom
+
     var body: some View {
         let standing = crew.standing
         let neighbor = standing?.neighbor
         let counts = standing?.countsClasses ?? false
-        VStack {
-            Color.clear.frame(height: 100)
+        VStack(spacing: 0) {
+            Color.clear.frame(height: max(100, namesBottom + 8))
             Spacer(minLength: 0)
             HStack(alignment: .bottom, spacing: 8) {
                 side(standing.map { text($0.mine, counts: counts) } ?? "–", name: "You", tint: Theme.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(note)
                     .font(.figtree(.footnote))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(PhotoText.soft)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 150)
                     .padding(.bottom, 4)
@@ -204,15 +223,17 @@ private struct DuelHeader: View {
                     if let neighbor {
                         side(text(neighbor, counts: counts), name: crew.memberName(neighbor.memberID), tint: .white, alignment: .trailing)
                     } else {
-                        Text("Nobody else yet").font(.figtree(.footnote, .semibold))
+                        Text(crew.snapshot == nil ? "Loading…" : "Nobody else yet").font(.figtree(.footnote, .semibold))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+            // Darker than behind white text: my number is apricot.
+            .photoScrim(.bottom, fade: 84, strength: 0.68, atEdge: 0.92, color: Color(uiColor: UIColor(hex: 0x141110)))
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, minHeight: 262)
         .background {
             HStack(spacing: 3) {
@@ -220,10 +241,8 @@ private struct DuelHeader: View {
                 portrait(neighbor?.memberID)
             }
             .background(Theme.background)
-            .overlay {
-                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .black.opacity(0.05), location: 0.4),
-                                       .init(color: Color(uiColor: UIColor(hex: 0x141110)).opacity(0.92), location: 0.88)],
-                               startPoint: .top, endPoint: .bottom)
+            .overlay(alignment: .top) {
+                PhotoScrim(edge: .top, fade: 48, atEdge: 0.62).frame(height: max(56, namesBottom) + 48)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
@@ -265,6 +284,7 @@ private struct DuelHeader: View {
     }
 
     private var spoken: String {
+        guard crew.snapshot != nil else { return "\(crew.name) is loading" }
         guard let standing = crew.standing, let neighbor = standing.neighbor else { return "You’re the only one on this board" }
         let counts = standing.countsClasses
         return "You \(text(standing.mine, counts: counts)), \(crew.memberName(neighbor.memberID)) \(text(neighbor, counts: counts)). \(note)"

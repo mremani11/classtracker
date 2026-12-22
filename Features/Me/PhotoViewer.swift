@@ -4,8 +4,21 @@ import ClassDomain
 
 /// My photos of a class or a day, from the calendar.
 struct PhotoViewerRequest: Identifiable {
+    /// One photo and the class it's from.
+    struct Page: Identifiable, Equatable {
+        var item: CalendarClass
+        var photoID: String
+
+        var id: String { "\(item.id)|\(photoID)" }
+    }
+
     let id = UUID()
-    var classes: [CalendarClass]
+    /// Every photo of these classes, in order, whatever became of the class.
+    var pages: [Page]
+
+    init(classes: [CalendarClass]) {
+        pages = classes.flatMap { item in item.photoIDs.map { Page(item: item, photoID: $0) } }
+    }
 }
 
 /// One of my photos full screen, with its day, caption and class. Several photos: swipe. Only I open
@@ -18,11 +31,11 @@ struct PhotoViewer: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            if request.classes.count == 1 {
-                PhotoPage(item: request.classes[0])
+            if request.pages.count == 1 {
+                PhotoPage(page: request.pages[0])
             } else {
                 TabView {
-                    ForEach(request.classes) { PhotoPage(item: $0) }
+                    ForEach(request.pages) { PhotoPage(page: $0) }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .always))
                 .ignoresSafeArea()
@@ -42,11 +55,16 @@ struct PhotoViewer: View {
 }
 
 private struct PhotoPage: View {
-    var item: CalendarClass
+    var page: PhotoViewerRequest.Page
 
     @State private var image: UIImage?
     @State private var selfie: UIImage?
     @State private var commenting: StoryPhoto?
+
+    private var item: CalendarClass { page.item }
+    private var record: PhotoRecord? {
+        PhotoStore.shared.record(id: page.photoID) ?? PhotoStore.shared.record(sharedPhotoID: page.photoID)
+    }
 
     var body: some View {
         let story = findStory()
@@ -55,18 +73,13 @@ private struct PhotoPage: View {
                 .overlay {
                     if let image {
                         Image(uiImage: image).resizable().scaledToFill()
-                    } else if let id = item.photoID {
-                        MyPhotoView(photoID: id, label: item.label, crop: .story)
+                    } else {
+                        MyPhotoView(photoID: page.photoID, label: item.label, crop: .story)
                     }
                 }
                 .clipped()
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
-            LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .clear, location: 0.28),
-                                   .init(color: .clear, location: 0.48), .init(color: .black.opacity(0.82), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
             if let selfie {
                 Image(uiImage: selfie)
                     .resizable()
@@ -79,51 +92,68 @@ private struct PhotoPage: View {
                     .padding(.trailing, 16)
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(item.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                     .titleFont(size: 22, relativeTo: .title2)
-                    .frame(minHeight: 44)
-                    .padding(.trailing, 50)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.leading, 20)
+                    .padding(.trailing, 70)
+                    .background { PhotoScrim(edge: .top, fade: 56, atEdge: 0.62).padding(.bottom, -56).ignoresSafeArea() }
                 Spacer(minLength: 0)
-                Text(story?.caption.map(CrewCopy.quoted) ?? item.label)
-                    .titleFont(size: 32, relativeTo: .title)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(story?.caption == nil ? "\(CrewCopy.time(item.start)), verified ✓" : "\(item.label), verified ✓")
-                    .font(.figtree(.subheadline))
-                    .foregroundStyle(.white.opacity(0.88))
-                if let story {
-                    let count = CrewScreens.entry(story)?.messageCount ?? 0
-                    Button { commenting = story } label: {
-                        Text(count == 0 ? "Comments" : "\(count) \(count == 1 ? "comment" : "comments")")
-                            .font(.figtree(size: 16, .bold, relativeTo: .callout))
-                            .padding(.horizontal, 20)
-                            .frame(minHeight: 44)
-                            .background(.white.opacity(0.2), in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(story?.caption.map(CrewCopy.quoted) ?? item.label)
+                        .titleFont(size: 32, relativeTo: .title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(story?.caption == nil ? CrewCopy.time(record?.takenAt ?? item.start) : item.label), \(proof)")
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(PhotoText.soft)
+                    if let story { commentsButton(story) }
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background { PhotoScrim(edge: .bottom, fade: 130).padding(.top, -130).ignoresSafeArea() }
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
         }
-        .task(id: item.photoID) {
-            guard let id = item.photoID else { return }
+        .task(id: page.photoID) {
+            guard let record else { return }
             let store = PhotoStore.shared
-            if let record = store.record(id: id) ?? store.record(sharedPhotoID: id) {
-                image = store.image(for: record)
-                selfie = store.selfieData(for: record).flatMap(UIImage.init(data:))
-            }
+            image = await PhotoFiles.image(at: store.fileURL(for: record, variant: .archive))
+            if record.selfieBytes != nil { selfie = await PhotoFiles.image(at: store.selfieURL(for: record)) }
         }
         .fullScreenCover(item: $commenting) { CommentsScreen(photo: $0) }
     }
 
+    /// A photo of a class that didn't count proves nothing.
+    private var proof: String {
+        guard item.mark == .off else { return "verified ✓" }
+        return item.isCancelled ? "the class was cancelled" : "not on this week"
+    }
+
+    private func commentsButton(_ story: StoryPhoto) -> some View {
+        // Every Crew's, as far as they're here; without all of them no number.
+        let crews = story.copies.compactMap { story.shown(in: $0.crewID) }
+        let known = crews.allSatisfy { CrewScreens.conversationsLoaded($0.crewID) }
+        let count = known ? crews.reduce(0) { $0 + (CrewScreens.entry($1)?.messageCount ?? 0) } : 0
+        return Button { commenting = story } label: {
+            Text(count == 0 ? "Comments" : "\(count) \(count == 1 ? "comment" : "comments")")
+                .font(.figtree(size: 16, .bold, relativeTo: .callout))
+                .padding(.horizontal, 20)
+                .frame(minHeight: 44)
+                .background(.white.opacity(0.2), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+    }
+
     /// The same photo in this week's stories, for its caption and comments. Older captions went with
-    /// the feed.
+    /// the feed. A photo is known by who took it and when, also when a class has several.
     private func findStory() -> StoryPhoto? {
         guard let me = CrewScreens.myID else { return nil }
-        return CrewScreens.photos(CrewScreens.crews(now: .now)).first { $0.memberID == me && $0.sessionID == item.id }
+        let mine = CrewScreens.photos(CrewScreens.crews(now: .now)).filter { $0.memberID == me }
+        if let record { return mine.first { $0.id == StoryPhoto.id(memberID: me, takenAt: record.takenAt) } }
+        return mine.first { $0.photoID == page.photoID }
     }
 }

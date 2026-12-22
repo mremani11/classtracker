@@ -5,8 +5,15 @@ import ClassSync
 /// The comments of one photo (`docs/design/screens/02-comments*.jpg`): the photo on top, who reacted, then
 /// one comment per person (10 words, emoji free, no links). The photographer can answer each comment
 /// once. After you comment, the field becomes "You've commented · Edit".
+///
+/// A photo can be in several Crews, and each has its own conversation. The screen always names the Crew it
+/// shows; with more than one, their names switch between them, and what I write or tap goes to the one
+/// that's named.
 struct CommentsScreen: View {
-    let photo: StoryPhoto
+    /// As it was opened: the picture on top, and the Crew it starts with.
+    private let opened: StoryPhoto
+    /// Told when I go to another Crew's conversation.
+    private let picked: (String) -> Void
 
     /// What the text field is for right now.
     private enum Mode: Equatable {
@@ -26,6 +33,21 @@ struct CommentsScreen: View {
     @State private var sending = false
     @State private var choosingEmoji = false
     @FocusState private var focused: Bool
+    @State private var crewID: String
+    @State private var conversations = ConversationHolder()
+
+    /// - Parameters:
+    ///   - crewID: whose conversation comes first; nil: that of the photo's own copy.
+    ///   - draft: as if I had typed that already (tests).
+    init(photo: StoryPhoto, in crewID: String? = nil, pick: @escaping (String) -> Void = { _ in }, draft: String = "") {
+        opened = photo
+        picked = pick
+        _crewID = State(initialValue: crewID ?? photo.crewID)
+        _draft = State(initialValue: CommentDraft(text: draft))
+    }
+
+    /// The photo in the Crew that's named.
+    private var photo: StoryPhoto { CrewScreens.current(opened, in: crewID) }
 
     private var social: SocialModel { SocialModel.shared }
     private var itemID: String { photo.item.id }
@@ -50,26 +72,26 @@ struct CommentsScreen: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(Theme.card.ignoresSafeArea())
         .calmAnimation(focused, reduceMotion: reduceMotion)
-        .task(id: photo.crewID) { await social.followConversations(in: photo.crewID) }
+        .onChange(of: crewID, initial: true) { _, id in conversations.hold(id) }
+        .onDisappear { conversations.releaseAll() }
     }
 
     // MARK: The photo
 
     private var photoTop: some View {
         let name = CrewScreens.name(photo.memberID)
-        return SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: photo.crewID, crop: .comments)
+        let crews = CrewScreens.crewsWith(photo)
+        let place = "\(CrewScreens.label(photo)), \(CrewCopy.time(photo.createdAt))"
+        return SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments)
             .frame(height: 330)
-            .overlay {
-                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .clear, location: 0.45)],
-                               startPoint: .top, endPoint: .bottom)
-            }
             .overlay(alignment: .top) {
                 HStack(spacing: 10) {
                     MemberAvatar(memberID: photo.memberID, name: name, size: 40)
                         .overlay(Circle().strokeBorder(.white, lineWidth: 2))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(.figtree(size: 16, .bold, relativeTo: .callout))
-                        Text("\(CrewScreens.className(photo)), \(CrewCopy.time(photo.createdAt))").font(.figtree(.footnote))
+                        // With several Crews the picked name below says which one.
+                        Text(crews.count > 1 ? place : "\(place) · \(CrewScreens.crewName(crewID))").font(.figtree(.footnote))
                     }
                     .accessibilityElement(children: .combine)
                     Spacer(minLength: 0)
@@ -86,6 +108,8 @@ struct CommentsScreen: View {
                 .padding(.leading, 20)
                 .padding(.trailing, 10)
                 .padding(.top, 54)
+                .padding(.bottom, 4)
+                .photoScrim(.top, fade: 64, atEdge: 0.62)
             }
     }
 
@@ -101,6 +125,7 @@ struct CommentsScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.bottom, 14)
                 }
+                crewNames
                 if let entry, isLoaded {
                     reactions(entry)
                     comments(entry)
@@ -108,7 +133,7 @@ struct CommentsScreen: View {
                     Text("That photo is gone: photos clear every Sunday night.")
                         .foregroundStyle(Theme.inkMute)
                 } else {
-                    ProgressView("Loading the comments…")
+                    ProgressView("Loading the comments in \(CrewScreens.crewName(crewID))…")
                         .tint(Theme.inkMute)
                         .foregroundStyle(Theme.inkMute)
                 }
@@ -123,6 +148,56 @@ struct CommentsScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .background(Theme.card)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous))
+    }
+
+    // MARK: The Crews
+
+    /// Plain names, as on Home: whose conversation this is, and the others. Nothing for one Crew (the
+    /// line on the photo names it).
+    @ViewBuilder
+    private var crewNames: some View {
+        let crews = CrewScreens.crewsWith(photo)
+        if crews.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(crews) { crew in
+                        let on = crew.groupID == crewID
+                        Button { show(crew.groupID) } label: {
+                            Text(crew.groupName)
+                                .font(.figtree(size: 16, on ? .bold : .medium, relativeTo: .callout))
+                                .lineLimit(1)
+                                .foregroundStyle(on ? Theme.ink : Theme.inkMute)
+                                .padding(.horizontal, 10)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .overlay(alignment: .bottom) {
+                                    if on { Capsule().fill(Theme.ink).frame(width: 20, height: 3).padding(.bottom, 4) }
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Comments in \(crew.groupName)")
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("comments.crew.\(crew.groupName)")
+                    }
+                }
+            }
+            .padding(.horizontal, -10)
+            .padding(.top, -6)
+            .padding(.bottom, 12)
+            .disabled(sending)   // it's going to the Crew that's named
+        }
+    }
+
+    /// What I typed comes along; an answer or a correction belongs to the Crew it was started in.
+    private func show(_ id: String) {
+        guard id != crewID else { return }
+        Haptics.tap()
+        if mode != .comment { stopEditing() }
+        fieldError = nil
+        listError = nil
+        choosingEmoji = false
+        crewID = id
+        picked(id)
     }
 
     // MARK: Reactions
@@ -203,7 +278,8 @@ struct CommentsScreen: View {
 
     private func react(_ emoji: String, entry: FeedEntry) {
         Haptics.tap()
-        run { await social.toggleReaction(emoji, on: entry, in: photo.crewID) }
+        let crewID = self.crewID
+        run { await social.toggleReaction(emoji, on: entry, in: crewID) }
     }
 
     // MARK: Comments
@@ -211,7 +287,8 @@ struct CommentsScreen: View {
     private func comments(_ entry: FeedEntry) -> some View {
         VStack(alignment: .leading, spacing: 17) {
             if entry.threads.isEmpty {
-                Text("No comments yet. One each, ten words.")
+                Text(CrewScreens.crewsWith(photo).count > 1 ? "No comments in \(CrewScreens.crewName(crewID)) yet. One each, ten words."
+                     : "No comments yet. One each, ten words.")
                     .font(.figtree(.body))
                     .foregroundStyle(Theme.inkMute)
             }
@@ -425,11 +502,13 @@ struct CommentsScreen: View {
 
     private func delete(_ comment: Comment) {
         if case .edit(let c) = mode, c.id == comment.id { stopEditing() }
-        run { await social.deleteComment(comment.id, in: photo.crewID) }
+        let crewID = self.crewID
+        run { await social.deleteComment(comment.id, in: crewID) }
     }
 
     private func report(_ comment: Comment) {
-        run { await social.reportComment(comment.id, in: photo.crewID) }
+        let crewID = self.crewID
+        run { await social.reportComment(comment.id, in: crewID) }
     }
 
     private func run(_ action: @escaping () async -> String?) {
@@ -442,7 +521,7 @@ struct CommentsScreen: View {
 
     private func send() {
         guard draft.canSend, !sending else { return }
-        let text = draft.text, mode = self.mode, crewID = photo.crewID
+        let text = draft.text, mode = self.mode, crewID = self.crewID, itemID = self.itemID
         sending = true
         Task {
             let message: String?

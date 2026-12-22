@@ -117,29 +117,6 @@ final class SocialPresentationTests: XCTestCase {
         XCTAssertEqual(presentation(cancellation(postedAt: now.addingTimeInterval(-49 * 3600)), me: "alex").tone, .stands)
     }
 
-    func testCancellationCandidatesRespectTheWindowAndSkipPosted() {
-        func request(_ id: String, startsIn hours: Double) -> CancellationRequest {
-            let start = now.addingTimeInterval(hours * 3600)
-            return CancellationRequest(sessionID: id, classID: "x", classLabel: id, scheduledStart: start,
-                                       scheduledEnd: start.addingTimeInterval(3600))
-        }
-        let requests = [request("tomorrow", startsIn: 20), request("past-ok", startsIn: -10),
-                        request("too-old", startsIn: -30), request("too-far", startsIn: 8 * 24),
-                        request("posted", startsIn: -2), request("tomorrow", startsIn: 20)]
-        let posted = Cancellation(id: "c", posterID: "alex", sessionID: "posted", classID: "x", classLabel: "posted",
-                                  scheduledStart: now, scheduledEnd: now, postedAt: now)
-        let eligible = CancellationCandidates.eligible(sessions: requests, existing: [posted], memberID: "alex", now: now)
-        XCTAssertEqual(eligible.map(\.sessionID), ["past-ok", "tomorrow"])
-
-        let summaries = [
-            SessionSummary(id: "a", memberID: "alex", classID: "x", classLabel: "X", scheduledStart: now,
-                           scheduledEnd: now, minutesPresent: 0, status: .missed),
-            SessionSummary(id: "t", memberID: "alex", classID: "x", classLabel: "X", scheduledStart: now,
-                           scheduledEnd: now, minutesPresent: 0, status: .missed, isTest: true),
-        ]
-        XCTAssertEqual(CancellationCandidates.requests(from: summaries).map(\.sessionID), ["a"])
-    }
-
     // MARK: Proposals
 
     func testProposalPresentationForWaitingMember() {

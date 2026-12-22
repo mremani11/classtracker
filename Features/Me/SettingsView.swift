@@ -88,14 +88,8 @@ struct SettingsView: View {
             if phase == .active { refresh() }
         }
         .sheet(isPresented: $showTimetable, onDismiss: refresh) {
-            TimetableTab()
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Button("Done") { showTimetable = false }
-                        .buttonStyle(PillButtonStyle(fill: Theme.raised, text: Theme.ink))
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Theme.background)
-                }
+            // Swipe down to close: a button here would also sit on the class editor and drop its changes.
+            TimetableTab().presentationDragIndicator(.visible)
         }
     }
 

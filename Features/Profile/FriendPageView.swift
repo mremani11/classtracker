@@ -10,12 +10,21 @@ struct FriendPageView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var social: SocialModel { SocialModel.shared }
+    private static let earned = Memo<[SessionSummary], [BadgeKind]>()
 
     var body: some View {
         let now = Date()
         ScrollView {
-            if let crew = CrewScreens.crew(route.crewID, now: now), let member = crew.snapshot?.member(route.memberID) {
+            let crew = CrewScreens.crew(route.crewID, now: now)
+            if let crew, let member = crew.snapshot?.member(route.memberID) {
                 page(member, crew: crew, now: now)
+            } else if let crew, crew.snapshot == nil {
+                VStack(alignment: .leading, spacing: 20) {
+                    back
+                    ProgressView("Loading \(crew.name)…").foregroundStyle(Theme.inkMute)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
             } else {
                 VStack(alignment: .leading, spacing: 20) {
                     back
@@ -72,6 +81,7 @@ struct FriendPageView: View {
                 square(c, crew: crew)
             }
             .padding(.top, 16)
+            FriendLines(lines: classes.compactMap { CrewCopy.friendLine($0, name: member.displayName, now: now) })
             if crew.snapshot?.loaded.contains(.bet) == true {
                 // The whole history is only here for the Crew on screen.
                 StatsLine(stats: MeStats.make(memberID: member.id, crew: crew, now: now, calendar: calendar))
@@ -116,6 +126,7 @@ struct FriendPageView: View {
         case .photo, .went: return .wentNoPhoto
         case .missed: return .missed
         case .off: return .notOnThisWeek
+        case .noResult: return .noResult
         case .unsure: return .unsure
         case .upcoming: return .upcoming
         }
@@ -124,10 +135,31 @@ struct FriendPageView: View {
     @ViewBuilder
     private func badges(_ member: Member, crew: CrewLook, now: Date) -> some View {
         let isWhole = crew.snapshot?.loaded.contains(.bet) == true
-        let earned = isWhole ? Badges.earned(by: member.id, sessions: crew.sessions, terms: [], calendar: social.calendar, at: now,
-                                             crew: crew.memberIDs).reversed().map(\.kind) : []
+        let earned = isWhole ? Self.earned.value("\(crew.id)|\(member.id)", key: crew.sessions, now: now, until: {
+            Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
+        }) {
+            Badges.earned(by: member.id, sessions: crew.sessions, terms: [], calendar: social.calendar, at: now,
+                          crew: crew.memberIDs).reversed().map(\.kind)
+        } : []
         let kinds = Array((member.wornBadges + earned).uniqued().prefix(4))
         if !kinds.isEmpty { BadgeRow(kinds: kinds) }
+    }
+}
+
+/// "Tuesday’s ECON: “phone died, I was there”", under a friend's week. Nothing when the squares say it all.
+private struct FriendLines: View {
+    var lines: [String]
+
+    var body: some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(lines, id: \.self) { Text($0).lineLimit(3) }
+            }
+            .font(.figtree(.footnote))
+            .foregroundStyle(Theme.inkMute)
+            .padding(.horizontal, 4)
+            .padding(.top, 14)
+        }
     }
 }
 

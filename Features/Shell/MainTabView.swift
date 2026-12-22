@@ -12,7 +12,7 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var gate: CheckInGate.Result = .refused(.noClassNow)
-    @State private var showCamera = false
+    @ObservedObject private var camera = PhotoRouter.shared
     private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     private var router: TabRouter { TabRouter.shared }
@@ -50,7 +50,7 @@ struct MainTabView: View {
             .overlay(alignment: .bottom) {
                 VStack(spacing: SnapButton.gap) {
                     if let occurrence = gate.occurrence {
-                        SnapButton(className: occurrence.meeting.className) { showCamera = true }
+                        SnapButton(className: occurrence.meeting.className) { camera.show(occurrenceID: occurrence.id) }
                             .transition(.opacity)
                     }
                     FloatingTabBar(items: Self.tabs, selection: selection)
@@ -59,18 +59,15 @@ struct MainTabView: View {
                 .calmAnimation(snapShown, reduceMotion: reduceMotion)
             }
         }
-        .background {
-            // On its own view: one view presents one full-screen cover.
-            Color.clear.fullScreenCover(isPresented: $showCamera, onDismiss: refresh) {
-                CameraCheckInView(occurrenceID: gate.occurrence?.id)
-            }
-        }
         .fullScreenCover(item: Binding(get: { router.stories }, set: { router.stories = $0 })) { request in
             StoriesView(request: request)
         }
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }
         .onChange(of: router.tab) { _, _ in refresh() }
+        .onChange(of: camera.cameraRequest) { _, open in
+            if open == nil { refresh() }   // a photo may have been taken
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refresh() }
         }
@@ -85,7 +82,12 @@ struct MainTabView: View {
 
     private func refreshGate() {
         let now = CheckInStatus.current()
-        if now != gate { gate = now }
+        guard now != gate else { return }
+        let ended = gate.occurrence.map { $0.id != now.occurrence?.id } ?? false
+        gate = now
+        // A class is just over with the app open: it gets its result now (a photo, or "Were you there?"),
+        // not the next time the app comes to the front.
+        if ended, ResultBackfill.run() > 0 { AppDataModel.shared.reload() }
     }
 
     /// Everything the tabs show, recomputed; cheap (see `AppDataModel.reload`).

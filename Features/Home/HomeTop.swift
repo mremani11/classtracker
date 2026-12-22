@@ -52,11 +52,12 @@ enum HomeTop {
         let unseen = preview == .caughtUp ? [] : Stories.unseen(photos, seen: seen, me: me)
         if !unseen.isEmpty { return .unseen(unseen) }
 
-        let counts = Dictionary(photos.compactMap { photo in
-            CrewScreens.entry(photo).map { (photo.id, $0.reactions.reduce(0) { $0 + $1.count }) }
-        }, uniquingKeysWith: { a, _ in a })
-        guard let best = Stories.mostReacted(photos, reactions: counts, at: now, calendar: calendar) else { return .quiet }
-        return .caughtUp(best.photo, isToday: best.isToday)
+        let counts = Dictionary(photos.map { ($0.id, CrewScreens.mostReactedCopy($0).count) }, uniquingKeysWith: { a, _ in a })
+        guard let best = Stories.mostReacted(photos, reactions: counts, at: now, calendar: calendar) else {
+            // One Crew has nothing, but another is still on its way: too early to say "no photos".
+            return crews.allSatisfy { $0.snapshot != nil } ? .quiet : .loading
+        }
+        return .caughtUp(CrewScreens.mostReactedCopy(best.photo).photo, isToday: best.isToday)
     }
 
     /// Fake data, "Someone passes you": the friend right above me, as if they just got there.
@@ -67,7 +68,7 @@ enum HomeTop {
 }
 
 /// The big card at the top of Home: 452 pt of photo (or numbers, or last week's photos) with white text
-/// on a dark gradient. The same in light and dark.
+/// on a dark film (`PhotoScrim`). The same in light and dark.
 struct HomeTopCard<Art: View>: View {
     var kicker: String
     var trailing: String?
@@ -75,40 +76,46 @@ struct HomeTopCard<Art: View>: View {
     var sub: String
     @ViewBuilder var art: Art
 
+    @Environment(\.crewNamesBottom) private var namesBottom
+
     static var height: CGFloat { 452 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The crew names above need this much room, also with a large text size.
-            Color.clear.frame(height: 108)
+        VStack(alignment: .leading, spacing: 0) {
+            // The Crew names above need this much room, also with a large text size.
+            Color.clear.frame(height: max(108, namesBottom + 12))
             Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline) {
-                Text(kicker)
-                Spacer(minLength: 12)
-                if let trailing { Text(trailing) }
-            }
-            .font(.figtree(.footnote))
-            .foregroundStyle(.white.opacity(0.85))
-            BalancedText {
-                Text(title)
-                    .titleFont(size: 29, relativeTo: .title)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(sub)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(kicker)
+                    Spacer(minLength: 12)
+                    if let trailing { Text(trailing) }
+                }
                 .font(.figtree(.footnote))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(PhotoText.soft)
+                BalancedText {
+                    Text(title)
+                        .titleFont(size: 29, relativeTo: .title)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(sub)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(PhotoText.soft)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .photoScrim(.bottom, fade: 110)
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 18)
         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
         .background {
-            ZStack {
+            ZStack(alignment: .top) {
                 Color(uiColor: UIColor(hex: 0x120D0A))
                 art
-                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .clear, location: 0.3),
-                                       .init(color: .clear, location: 0.42), .init(color: .black.opacity(0.78), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
+                // Behind the clock and the Crew names.
+                PhotoScrim(edge: .top, fade: 56, atEdge: 0.62).frame(height: max(56, namesBottom) + 56)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))

@@ -12,7 +12,7 @@ public enum CancellationPosting {
         }
     }
 
-    /// Nil when every Crew got it.
+    /// Nil when every Crew has it.
     public static func problem(posted: [String], failed: [(name: String, reason: String)]) -> String? {
         guard let first = failed.first else { return nil }
         let not = "Not posted to \(list(failed.map(\.name))): \(first.reason)"
@@ -23,5 +23,12 @@ public enum CancellationPosting {
     public static func list(_ names: [String]) -> String {
         guard names.count > 1, let last = names.last else { return names.first ?? "" }
         return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+}
+
+extension Cancellations {
+    /// Whether a class can be said to be cancelled now: from 7 days before it starts until 24 h after it ends.
+    public static func canPost(scheduledStart: Date, scheduledEnd: Date, at now: Date) -> Bool {
+        now >= scheduledStart.addingTimeInterval(-postAheadWindow) && now <= scheduledEnd.addingTimeInterval(postAfterWindow)
     }
 }

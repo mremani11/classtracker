@@ -73,7 +73,7 @@ struct CrewStrip: View {
                 Text(item.name)
                     .font(.figtree(size: 17, on ? .bold : .medium, relativeTo: .headline))
                     .lineLimit(1)
-                    .foregroundStyle(.white.opacity(on ? 1 : 0.78))
+                    .foregroundStyle(on ? .white : PhotoText.soft)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .frame(minWidth: 44, minHeight: 44)
@@ -124,7 +124,7 @@ struct CrewListSheet: View {
                     }
                     ForEach(crews) { crew in
                         row(id: crew.id, title: crew.name,
-                            note: (crew.snapshot == nil ? "Loading…" : CrewCopy.short(crew.standing?.gap, name: crew.neighborName))
+                            note: (crew.snapshot == nil ? "Loading…" : CrewCopy.short(crew.standing, name: crew.neighborName))
                                 + (crew.unseen > 0 ? " · \(crew.unseen) new" : ""),
                             rank: crew.standing?.rank, people: crew.memberIDs)
                     }

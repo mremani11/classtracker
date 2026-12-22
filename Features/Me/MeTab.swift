@@ -175,7 +175,7 @@ struct MeTab: View {
             .padding(.leading, 4)
         WeekGrid(days: days, classes: classes, today: calendar.startOfDay(for: now), calendar: calendar) { c in
             Button { tap(c) } label: {
-                CalendarSquare(state: state(c), className: c.shortLabel, minHeight: selected == nil ? 108 : 92)
+                MyClassSquare(item: c, minHeight: selected == nil ? 108 : 92)
                     .overlay {
                         if c.id == selectedID, c.mark == .upcoming {
                             RoundedRectangle(cornerRadius: CalendarSquare.cornerRadius, style: .continuous)
@@ -184,7 +184,7 @@ struct MeTab: View {
                     }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c.mark))")
+            .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c))")
             .accessibilityHint(hint(c.mark))
             .accessibilityIdentifier("me.class")
         }
@@ -194,7 +194,8 @@ struct MeTab: View {
                 .padding(.top, 16)
         }
         if let selected {
-            ClassCard(item: selected, pointer: pointer(selected, days: days), now: now) { selectedID = nil }
+            ClassCard(item: selected, pointer: pointer(selected, days: days), now: now, close: { selectedID = nil },
+                      openPhotos: { viewing = PhotoViewerRequest(classes: [selected]) })
                 .id(selected.id)
                 .padding(.top, 14)
                 .transition(.opacity)
@@ -218,43 +219,26 @@ struct MeTab: View {
         days.firstIndex { calendar.isDate($0, inSameDayAs: c.start) }.map { (CGFloat($0) + 0.5) / CGFloat(max(1, days.count)) }
     }
 
-    private func state(_ c: CalendarClass) -> CalendarSquareState {
-        switch c.mark {
-        case .photo: return .wentWithPhoto(c.photoID.flatMap { MyPhotoView.image($0, label: c.label, crop: .square) })
-        case .went: return .wentNoPhoto
-        case .missed: return .missed
-        case .unsure: return .unsure
-        case .upcoming: return .upcoming
-        case .off: return .notOnThisWeek
-        }
-    }
-
     private func tap(_ c: CalendarClass) {
         switch c.mark {
         case .photo:
             viewing = PhotoViewerRequest(classes: [c])
-        case .unsure, .upcoming:
+        case .unsure, .upcoming, .off, .noResult:
             selectedID = selectedID == c.id ? nil : c.id
-        case .off:
-            // A cancelled class has its own story (the vote); one I marked can be put back.
-            if model.session(id: c.id)?.isCancelled == true {
-                route = .session(c.id)
-            } else {
-                selectedID = selectedID == c.id ? nil : c.id
-            }
         case .went, .missed:
             route = .session(c.id)
         }
     }
 
-    private func spoken(_ mark: ClassMark) -> String {
-        switch mark {
+    private func spoken(_ c: CalendarClass) -> String {
+        switch c.mark {
         case .photo: return "went, with a photo"
         case .went: return "went"
         case .missed: return "missed"
         case .unsure: return "unsure: were you there?"
         case .upcoming: return "coming up"
-        case .off: return "off this week"
+        case .off: return c.isCancelled ? "cancelled" : "off this week"
+        case .noResult: return "not counted"
         }
     }
 
@@ -264,6 +248,7 @@ struct MeTab: View {
         case .went, .missed: return "Opens the class"
         case .unsure: return "Answer below"
         case .upcoming, .off: return "More choices below"
+        case .noResult: return "Says why below"
         }
     }
 
@@ -276,7 +261,7 @@ struct MeTab: View {
         let score = ClassCalendar.score(classes)
         let isThisMonth = interval.contains(now)
         let name = interval.start.formatted(.dateTime.month(.wide))
-        title("\(score.went) of \(score.counted) \(isThisMonth ? "this month" : "in \(name)")")
+        title(CrewCopy.month(went: score.went, counted: score.counted, isThisMonth: isThisMonth, name: name))
         HStack(spacing: 0) {
             arrow(.chevronLeft, label: "Previous month", enabled: MeCalendar.earliest(now: now) < interval.start) { move(-1) }
             Text(calendar.isDate(interval.start, equalTo: now, toGranularity: .year) ? name
@@ -321,8 +306,37 @@ struct MeTab: View {
     }
 
     private func open(_ d: MonthDay) {
-        let photos = d.classes.filter { $0.mark == .photo }
-        if photos.isEmpty { day = d } else { viewing = PhotoViewerRequest(classes: photos) }
+        // A day that shows a photo opens all of its photos; the others list their classes.
+        if d.mark == .photo { viewing = PhotoViewerRequest(classes: d.classes) } else { day = d }
+    }
+}
+
+/// One of my classes on the week. Its photo is loaded and decoded away from the main thread.
+private struct MyClassSquare: View {
+    var item: CalendarClass
+    var minHeight: CGFloat
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        CalendarSquare(state: state, className: item.shortLabel, minHeight: minHeight)
+            .task(id: item.photoID) {
+                image = nil
+                if let id = item.photoID { image = await MyPhotos.load(id) }
+            }
+    }
+
+    private var state: CalendarSquareState {
+        switch item.mark {
+        case .photo:
+            return .wentWithPhoto(image ?? item.photoID.flatMap { MyPhotos.ready($0, label: item.label, crop: .square) })
+        case .went: return .wentNoPhoto
+        case .missed: return .missed
+        case .unsure: return .unsure
+        case .upcoming: return .upcoming
+        case .off: return .notOnThisWeek
+        case .noResult: return .noResult
+        }
     }
 }
 

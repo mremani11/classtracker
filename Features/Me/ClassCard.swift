@@ -12,16 +12,25 @@ struct ClassCard: View {
     var pointer: CGFloat?
     var now: Date
     var close: () -> Void
+    /// Shows the photos I took in it.
+    var openPhotos: () -> Void = {}
 
     var body: some View {
         switch item.mark {
         case .unsure:
-            UnsureCard(item: item, pointer: pointer, close: close)
-        case .off:
-            OffNote(item: item, now: now)
+            UnsureCard(item: item, pointer: pointer, now: now, close: close)
+        case .off, .noResult:
+            QuietNote(item: item, now: now, openPhotos: openPhotos)
         default:
             ChoicesCard(item: item, pointer: pointer, now: now)
         }
+    }
+}
+
+private extension CalendarClass {
+    /// To tell my Crews it's cancelled.
+    var cancellation: CancellationRequest {
+        CancellationRequest(sessionID: id, classID: classID, classLabel: label, scheduledStart: start, scheduledEnd: end)
     }
 }
 
@@ -35,6 +44,7 @@ private struct ChoicesCard: View {
     @State private var busy = false
     @State private var error: String?
     @State private var editing: EditedClass?
+    @State private var postingCancellation = false
 
     /// A class of my real timetable, for the editor.
     private struct EditedClass: Identifiable {
@@ -58,6 +68,11 @@ private struct ChoicesCard: View {
                             .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
                             .disabled(busy)
                     }
+                    if PostCancellationView.canPost(item.cancellation, now: now) {
+                        Button("The class is cancelled") { postingCancellation = true }
+                            .buttonStyle(PillButtonStyle(fill: .clear, text: InverseCard.text, height: 44))
+                            .padding(.bottom, -8)
+                    }
                     Button("Change the time", action: changeTime)
                         .buttonStyle(PillButtonStyle(fill: .clear, text: InverseCard.text, height: 44))
                 }
@@ -76,6 +91,9 @@ private struct ChoicesCard: View {
                     }
             }
             .modelContainer(TimetableStore.container)
+        }
+        .background {
+            Color.clear.sheet(isPresented: $postingCancellation) { PostCancellationView(request: item.cancellation) }
         }
     }
 
@@ -107,25 +125,38 @@ private struct ChoicesCard: View {
 
 // MARK: - Off
 
-/// "Friday’s BIO is off", with Undo until the class is over.
-private struct OffNote: View {
+/// A class that doesn't count, and why: "Friday’s BIO is off" with Undo until it's over, one that was
+/// cancelled with how the vote stands, or one from before it was in my timetable.
+private struct QuietNote: View {
     var item: CalendarClass
     var now: Date
+    var openPhotos: () -> Void
 
     @State private var busy = false
     @State private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("\(CrewCopy.weekday(item.start))’s \(item.shortLabel) \(item.end > now ? "is" : "was") off")
+            Text("\(CrewCopy.weekday(item.start))’s \(item.shortLabel) \(state)")
                 .titleFont(size: 23, relativeTo: .title2)
                 .foregroundStyle(Theme.ink)
-            Text(item.end > now ? "It won’t count for or against you. Your crews can see you changed it."
-                                : "It didn’t count for or against you. Your crews can see you changed it.")
+            Text(explanation)
                 .font(.figtree(size: 16, relativeTo: .callout))
                 .foregroundStyle(Theme.inkMute)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
-            if NotOnThisWeek.canChange(item.end, at: now) {
+            if !item.photoIDs.isEmpty {
+                Button(action: openPhotos) {
+                    Text(item.photoIDs.count == 1 ? "See your photo" : "See your \(item.photoIDs.count) photos")
+                        .font(.figtree(size: 16, .bold, relativeTo: .callout))
+                        .foregroundStyle(Theme.accentLine)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 6)
+            }
+            if item.mark == .off, !item.isCancelled, NotOnThisWeek.canChange(item.end, at: now) {
                 Button {
                     busy = true
                     Haptics.tap()
@@ -150,6 +181,28 @@ private struct OffNote: View {
         .padding(.top, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private var state: String {
+        if item.mark == .noResult { return "isn’t counted" }
+        return "\(item.end > now ? "is" : "was") \(item.isCancelled ? "cancelled" : "off")"
+    }
+
+    private var explanation: String {
+        if item.mark == .noResult {
+            return "It was over before it was in your timetable, so it doesn’t count for or against you."
+        }
+        let social = SocialModel.shared
+        let crews = social.crewChoices.count
+        let counts = item.end > now ? "It won’t count for or against you." : "It didn’t count for or against you."
+        guard item.isCancelled else {
+            return crews == 0 ? counts : "\(counts) \(CrewCopy.yourCrews(crews)) can see you changed it."
+        }
+        // How it stands in the Crew on screen, whose board my week follows.
+        guard let c = social.myCancellation(sessionID: item.id),
+              let status = social.snapshot?.cancellationStatus(c, at: now) else { return counts }
+        let p = CancellationPresentation(c, status: status, me: CrewScreens.myID, names: social.names, now: now)
+        return "\(counts) \(p.statusTitle). \(p.statusDetail)"
+    }
 }
 
 // MARK: - Were you there?
@@ -159,13 +212,13 @@ private struct OffNote: View {
 private struct UnsureCard: View {
     var item: CalendarClass
     var pointer: CGFloat?
+    var now: Date
     var close: () -> Void
 
     private enum Step { case ask, note, missed }
 
     @State private var step: Step = .ask
     @State private var note = ""
-    @State private var showCamera = false
     @State private var postingCancellation = false
     @FocusState private var focused: Bool
 
@@ -194,14 +247,7 @@ private struct UnsureCard: View {
             }
             .foregroundStyle(Theme.onAccent)
         }
-        .fullScreenCover(isPresented: $showCamera, onDismiss: { AppDataModel.shared.reload() }) {
-            CameraCheckInView(occurrenceID: item.id)
-        }
-        .background {
-            Color.clear.sheet(isPresented: $postingCancellation) {
-                PostCancellationView(preselected: AppDataModel.shared.session(id: item.id).map { CancellationRequest(session: $0) })
-            }
-        }
+        .sheet(isPresented: $postingCancellation) { PostCancellationView(request: item.cancellation) }
     }
 
     private var title: String {
@@ -215,7 +261,9 @@ private struct UnsureCard: View {
     private var explanation: String {
         switch step {
         case .ask: return "There’s no photo from \(CrewCopy.weekday(item.start))’s class. Without an answer by \(deadline), it counts as missed."
-        case .note: return "A short note counts it. Your crews can read it."
+        case .note:
+            let crews = SocialModel.shared.crewChoices.count
+            return crews == 0 ? "A short note counts it." : "A short note counts it. \(CrewCopy.yourCrews(crews)) can read it."
         case .missed: return "It counts as missed from \(deadline). Nothing is posted."
         }
     }
@@ -232,10 +280,10 @@ private struct UnsureCard: View {
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, border: Theme.onAccent))
             }
             if CheckInStatus.current(occurrenceID: item.id).isOpen {
-                Button("Take the photo now") { showCamera = true }
+                Button("Take the photo now") { PhotoRouter.shared.show(occurrenceID: item.id) }
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
             }
-            if SocialModel.shared.inGroup, AppDataModel.shared.session(id: item.id) != nil {
+            if PostCancellationView.canPost(item.cancellation, now: now) {
                 Button("The class was cancelled") { postingCancellation = true }
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
                     .padding(.bottom, -8)

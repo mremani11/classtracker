@@ -3,7 +3,7 @@ import UIKit
 import ClassDomain
 
 /// A shared photo, filling its frame. Made-up photos of fake data mode are drawn (`StandInArt`); a real
-/// photo that can't be loaded says so with a plain icon.
+/// photo that can't be loaded says so with a plain icon, and is asked for again while it's on screen.
 struct SharedPhotoView: View {
     let photoID: String
     /// The class, for the drawing and for what a missing photo is called.
@@ -37,9 +37,42 @@ struct SharedPhotoView: View {
             .clipped()
             .task(id: photoID) {
                 image = nil
-                image = await SocialModel.shared.image(photoID, in: crewID)
-                loadedID = photoID
+                var failed = 0
+                while !Task.isCancelled {
+                    image = await SocialModel.shared.image(photoID, in: crewID)
+                    loadedID = photoID
+                    // A made-up photo has no picture to wait for.
+                    if image != nil || SocialModel.shared.isFake { return }
+                    try? await Task.sleep(for: .seconds(RetryDelay.seconds(after: failed)))
+                    failed += 1
+                }
             }
+    }
+}
+
+/// My own photos as small pictures for the calendar, decoded once and off the main thread.
+@MainActor
+enum MyPhotos {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private static func record(_ photoID: String) -> PhotoRecord? {
+        PhotoStore.shared.record(id: photoID) ?? PhotoStore.shared.record(sharedPhotoID: photoID)
+    }
+
+    /// What can be drawn right now: the picture if it was loaded before, or the drawing for a made-up one.
+    static func ready(_ photoID: String, label: String, crop: StandInArt.Crop) -> UIImage? {
+        if let cached = cache.object(forKey: photoID as NSString) { return cached }
+        return SocialModel.shared.isFake && record(photoID) == nil ? StandInArt.classroom(label, crop: crop) : nil
+    }
+
+    /// Big enough for a square, or a photo's first moment full screen.
+    static func load(_ photoID: String) async -> UIImage? {
+        if let cached = cache.object(forKey: photoID as NSString) { return cached }
+        guard let record = record(photoID),
+              let image = await PhotoFiles.image(at: PhotoStore.shared.fileURL(for: record, variant: .share), maxPixels: 480)
+        else { return nil }
+        cache.setObject(image, forKey: photoID as NSString)
+        return image
     }
 }
 
@@ -49,26 +82,22 @@ struct MyPhotoView: View {
     var label: String
     var crop: StandInArt.Crop = .square
 
+    @State private var image: UIImage?
+
     var body: some View {
         Color.clear
             .overlay {
-                if let image = Self.image(photoID, label: label, crop: crop) {
+                if let image = image ?? MyPhotos.ready(photoID, label: label, crop: crop) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     Theme.raised
                 }
             }
             .clipped()
-    }
-
-    /// The small variant from my archive, or the drawing for a made-up photo.
-    @MainActor
-    static func image(_ photoID: String, label: String, crop: StandInArt.Crop) -> UIImage? {
-        let store = PhotoStore.shared
-        if let record = store.record(id: photoID) ?? store.record(sharedPhotoID: photoID) {
-            return store.thumbnail(for: record)
-        }
-        return SocialModel.shared.isFake ? StandInArt.classroom(label, crop: crop) : nil
+            .task(id: photoID) {
+                image = nil
+                image = await MyPhotos.load(photoID)
+            }
     }
 }
 
@@ -95,9 +124,19 @@ struct SelfieInset: View {
             }
         }
         .task(id: photoID) {
-            selfie = SocialModel.shared.cachedImage("\(photoID)|selfie")
-            if selfie == nil { selfie = await SocialModel.shared.selfie(photoID, in: crewID) }
+            let social = SocialModel.shared
+            selfie = social.cachedImage("\(photoID)|selfie")
             onLoad(selfie != nil)
+            var failed = 0
+            while selfie == nil, !Task.isCancelled {
+                // It comes with the photo: while that isn't here, "none" may just mean "not loaded".
+                let photoIsHere = social.isFake || social.cachedImage(photoID) != nil
+                selfie = await social.selfie(photoID, in: crewID)
+                onLoad(selfie != nil)
+                if selfie != nil || photoIsHere { return }
+                try? await Task.sleep(for: .seconds(RetryDelay.seconds(after: failed)))
+                failed += 1
+            }
         }
         .accessibilityHidden(true)
     }

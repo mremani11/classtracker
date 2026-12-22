@@ -14,8 +14,18 @@ enum MeCalendar {
         }
         let list = ClassCalendar.classes(sessions: Array(model.mySessions.values),
                                          planned: NotOnThisWeekStore.classes(in: interval, now: now), photos: photos,
-                                         in: interval, at: now)
-        return FakePreview.unsureClass ? withUnsureClass(list, now: now) : list
+                                         cancelled: CrewScreens.myCancelledClasses, in: interval, at: now)
+        return withPreviews(list, now: now)
+    }
+
+    /// Fake data: classes in a state that depends on the day or on luck.
+    private static func withPreviews(_ list: [CalendarClass], now: Date) -> [CalendarClass] {
+        var list = FakePreview.unsureClass ? withUnsureClass(list, now: now) : list
+        if FakePreview.classWithoutResult, let i = list.firstIndex(where: { $0.end <= now && !$0.classID.isEmpty }) {
+            list[i] = CalendarClass(id: list[i].id, classID: list[i].classID, label: list[i].label, start: list[i].start, end: list[i].end,
+                                    mark: .noResult)
+        }
+        return list
     }
 
     /// Fake data, "Were you there?": my latest finished class of the week asks, until I answer.
@@ -24,6 +34,7 @@ enum MeCalendar {
         guard let i = list.lastIndex(where: { $0.end <= now && !$0.classID.isEmpty && $0.mark != .off && $0.mark != .missed })
         else { return list }
         list[i].photoID = nil
+        list[i].photoIDs = []
         list[i].mark = ResolutionStore.shared.get(list[i].id)?.note == nil ? .unsure : .went
         return list
     }
@@ -83,13 +94,10 @@ struct PhotoSquare<Photo: View>: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 4)
             .padding(.bottom, 9)
+            .frame(maxWidth: .infinity)
+            .photoScrim(.bottom, fade: 30, atEdge: 0.6)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottom)
-            .background {
-                photo.overlay {
-                    LinearGradient(stops: [.init(color: .black.opacity(0.12), location: 0.4), .init(color: .black.opacity(0.5), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-            }
+            .background { photo }
             .clipShape(RoundedRectangle(cornerRadius: CalendarSquare.cornerRadius, style: .continuous))
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
@@ -162,7 +170,11 @@ struct MonthSquare: View {
             .foregroundStyle(textColor)
             .padding(.leading, 10)
             .padding(.top, 7)
-            .frame(maxWidth: .infinity, minHeight: 70, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if day.mark == .photo { PhotoScrim(edge: .top, fade: 24, atEdge: 0.6).padding(.bottom, -24) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 70, alignment: .top)
             .overlay(alignment: .bottomTrailing) { symbol }
             .overlay(alignment: .topTrailing) {
                 if day.missed > 0 {
@@ -193,7 +205,7 @@ struct MonthSquare: View {
             Text("?").titleFont(size: 19, relativeTo: .headline).foregroundStyle(Theme.accentLine).padding(.trailing, 10).padding(.bottom, 7)
         case .off:
             Text("Off").font(.figtree(.caption, .semibold)).foregroundStyle(Theme.inkMute).padding(.trailing, 10).padding(.bottom, 8)
-        case .photo, .upcoming, nil:
+        case .photo, .upcoming, .noResult, nil:
             EmptyView()
         }
     }
@@ -204,13 +216,10 @@ struct MonthSquare: View {
         case .photo:
             if let photo = day.classes.first(where: { $0.mark == .photo }), let id = photo.photoID {
                 MyPhotoView(photoID: id, label: photo.label)
-                    .overlay {
-                        LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .black.opacity(0.12), location: 0.4),
-                                               .init(color: .black.opacity(0.5), location: 1)], startPoint: .top, endPoint: .bottom)
-                    }
             }
         case .went: Theme.accent
         case .missed: Theme.missed
+        case .noResult: Theme.card
         case .unsure, .upcoming, .off, nil: Color.clear
         }
     }
@@ -232,7 +241,7 @@ struct MonthSquare: View {
         case .went: return Theme.onAccent
         case .missed: return Theme.onMissed
         case .unsure, .upcoming: return Theme.ink
-        case .off, nil: return Theme.inkMute
+        case .off, .noResult, nil: return Theme.inkMute
         }
     }
 
@@ -246,6 +255,7 @@ struct MonthSquare: View {
         case .unsure: parts.append("unsure")
         case .upcoming: parts.append("coming up")
         case .off: parts.append("off")
+        case .noResult: parts.append("not counted")
         case nil: parts.append("no class")
         }
         if day.missed > 0 { parts.append("missed \(day.missed)") }
@@ -257,13 +267,19 @@ struct MonthSquare: View {
 struct DaySheet: View {
     var day: MonthDay
     @Environment(\.dismiss) private var dismiss
+    @State private var viewing: PhotoViewerRequest?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 6) {
                     ForEach(day.classes) { c in
-                        if AppDataModel.shared.session(id: c.id) != nil {
+                        if !c.photoIDs.isEmpty {
+                            // Taken in a class that was cancelled or off: still mine to look at.
+                            Button { viewing = PhotoViewerRequest(classes: [c]) } label: { row(c, opens: true) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens your photo")
+                        } else if AppDataModel.shared.session(id: c.id) != nil {
                             NavigationLink { SessionDetailView(sessionID: c.id) } label: { row(c, opens: true) }.buttonStyle(.plain)
                         } else {
                             row(c, opens: false)
@@ -277,6 +293,7 @@ struct DaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .presentationDetents([.medium, .large])
         .presentationCornerRadius(34)
         .presentationDragIndicator(.visible)
@@ -289,7 +306,7 @@ struct DaySheet: View {
                 Text(CrewCopy.time(c.start)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
             }
             Spacer()
-            Text(word(c.mark)).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.inkSoft)
+            Text(word(c)).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.inkSoft)
             if opens { SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute) }
         }
         .padding(.horizontal, 16)
@@ -300,13 +317,14 @@ struct DaySheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func word(_ mark: ClassMark) -> String {
-        switch mark {
+    private func word(_ c: CalendarClass) -> String {
+        switch c.mark {
         case .photo, .went: return "Went"
         case .missed: return "✕ Missed"
         case .unsure: return "? Unsure"
         case .upcoming: return "Coming up"
-        case .off: return "Off"
+        case .off: return c.isCancelled ? "Cancelled" : "Off"
+        case .noResult: return "Not counted"
         }
     }
 }
@@ -314,7 +332,7 @@ struct DaySheet: View {
 // MARK: - The numbers
 
 /// "92% season", "6 week streak", "3 weeks won".
-struct MeStats {
+struct MeStats: Equatable {
     var percent: String
     /// "season", or "this month" while the Crew has no season.
     var percentLabel: String
@@ -323,8 +341,32 @@ struct MeStats {
 
     @MainActor
     static func make(memberID: String, crew: CrewLook?, now: Date, calendar: Calendar) -> MeStats {
-        let sessions = crew?.snapshot != nil ? crew?.sessions ?? [] : Array(AppDataModel.shared.mySessions.values)
+        let sessions = crew?.snapshot != nil ? crew?.sessions ?? []
+            : AppDataModel.shared.mySessions.values.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
         let season = AppDataModel.shared.stats?.season.flatMap { $0.contains(now) ? $0 : nil }
+        // The whole history, grouped by week: only when something in it changed.
+        let key = Key(sessions: sessions, memberIDs: crew?.memberIDs, season: season,
+                      month: Scoring.monthInterval(containing: now, calendar: calendar).start)
+        return known.value("\(crew?.id ?? "")|\(memberID)", key: key, now: now, until: {
+            Standings.goodUntil(sessions, at: now, calendar: calendar)
+        }) {
+            compute(memberID: memberID, crew: crew, sessions: sessions, season: season, now: now, calendar: calendar)
+        }
+    }
+
+    private struct Key: Equatable {
+        var sessions: [SessionSummary]
+        var memberIDs: [String]?
+        var season: Season?
+        var month: Date
+    }
+
+    @MainActor private static let known = Memo<Key, MeStats>()
+    /// How often they were worked out (for tests).
+    @MainActor static var made: Int { known.made }
+
+    private static func compute(memberID: String, crew: CrewLook?, sessions: [SessionSummary], season: Season?, now: Date,
+                                calendar: Calendar) -> MeStats {
         let line = Scoring.score(for: memberID, sessions: sessions,
                                  in: season?.interval ?? Scoring.monthInterval(containing: now, calendar: calendar), at: now)
         return MeStats(percent: CrewCopy.percent(line), percentLabel: season == nil ? "this month" : "season",

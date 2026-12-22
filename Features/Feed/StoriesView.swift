@@ -18,6 +18,9 @@ struct StoriesView: View {
     @State private var recap: ShownRecap?
     @State private var hasSelfie = false
     @State private var error: String?
+    /// Photos in several Crews: the Crew picked under Comments, by photo. The bar here goes with it.
+    @State private var pickedCrews: [String: String] = [:]
+    @State private var conversations = ConversationHolder()
 
     init(request: TabRouter.StoriesRequest) {
         self.request = request
@@ -28,34 +31,53 @@ struct StoriesView: View {
     private static func makeRun(crewID: String?, start: StoryRun.Start?) -> StoryRun {
         let now = Date()
         let all = CrewScreens.crews(now: now)
-        let crews = crewID.map { id in all.filter { $0.id == id } } ?? all
-        return StoryRun(people: Stories.people(CrewScreens.photos(crews), seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID),
+        let crews = Self.watched(crewID, among: all)
+        return StoryRun(people: Stories.people(CrewScreens.photos(crews, among: all), seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID),
                         start: start)
+    }
+
+    private static func watched(_ crewID: String?, among all: [CrewLook]) -> [CrewLook] {
+        crewID.map { id in all.filter { $0.id == id } } ?? all
     }
 
     private var social: SocialModel { SocialModel.shared }
 
+    /// The photo with the conversation of the Crew named on it.
+    private func shown(_ photo: StoryPhoto) -> StoryPhoto {
+        CrewScreens.current(photo, in: pickedCrews[photo.id] ?? photo.crewID)
+    }
+
     var body: some View {
+        let photo = run.current.map(shown)
+        let waiting = Self.watched(crewID, among: CrewScreens.crews(now: .now)).filter { $0.snapshot == nil }.count
         ZStack {
             Color(uiColor: UIColor(hex: ThemeToken.background.hex.dark)).ignoresSafeArea()
-            if let photo = run.current, let person = run.person {
-                playing(photo, person: person)
+            if let photo {
+                playing(photo)
             } else {
-                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, close: { dismiss() }, watch: watch, playRecap: { recap = ShownRecap(recap: $0) })
+                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: { dismiss() },
+                            back: run.people.isEmpty ? nil : { go { $0.back() } }, watch: watch,
+                            playRecap: { recap = ShownRecap(recap: $0) })
             }
         }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        // The Crew's reactions and comments, while its photos are open.
-        .task(id: run.current?.crewID) {
-            if let id = run.current?.crewID { await social.followConversations(in: id) }
+        // A Crew's reactions and comments stay from its first photo until Stories closes.
+        .onChange(of: photo?.crewID, initial: true) { _, id in conversations.hold(id) }
+        .onDisappear {
+            // Comments and the recap open over this without closing it.
+            if TabRouter.shared.stories?.id != request.id { conversations.releaseAll() }
+        }
+        // Opened before a Crew had loaded: its photos come in now.
+        .onChange(of: waiting) { _, _ in
+            if run.people.isEmpty { run = Self.makeRun(crewID: crewID, start: request.start) }
         }
         .onChange(of: run.current?.id, initial: true) { _, id in
             if let id { SeenPhotosStore.shared.mark(id) }
             error = nil
         }
         .fullScreenCover(item: $commenting) { photo in
-            CommentsScreen(photo: photo)
+            CommentsScreen(photo: run.current ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
         }
         .background {
             Color.clear.fullScreenCover(item: $recap) { shown in
@@ -80,33 +102,37 @@ struct StoriesView: View {
 
     // MARK: One photo
 
-    private func playing(_ photo: StoryPhoto, person: StoryPerson) -> some View {
-        let course = CrewScreens.className(photo)
+    /// `photo`: with the conversation shown. The picture itself always comes from the Crew it opened in, so
+    /// it isn't downloaded again for another one.
+    private func playing(_ photo: StoryPhoto) -> some View {
+        let picture = run.current ?? photo
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                SharedPhotoView(photoID: photo.photoID, label: course, crewID: photo.crewID, crop: .story)
+                SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story)
                     .id(photo.id)
                     .transition(.opacity)
-                LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .clear, location: 0.24),
-                                       .init(color: .clear, location: 0.55), .init(color: .black.opacity(0.8), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .allowsHitTesting(false)
                 PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 112)
-                SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 80, onLoad: { hasSelfie = $0 })
+                SelfieInset(photoID: picture.photoID, crewID: picture.crewID, width: 80, onLoad: { hasSelfie = $0 })
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 146)
                     .padding(.trailing, 16)
                     .allowsHitTesting(false)
                 tapZones
                 VStack(spacing: 0) {
-                    StoryProgress(run: run)
-                        .padding(.top, 52)
-                    header(photo, course: course)
-                        .padding(.top, 8)
+                    VStack(spacing: 0) {
+                        StoryProgress(run: run)
+                            .padding(.top, 52)
+                        header(photo)
+                            .padding(.top, 8)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 4)
+                    .photoScrim(.top, fade: 72, atEdge: 0.62)
                     Spacer(minLength: 0)
                     caption(photo)
+                        .padding(.horizontal, 14)
+                        .photoScrim(.bottom, fade: 160)
                 }
-                .padding(.horizontal, 14)
             }
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
             bar(photo)
@@ -130,15 +156,15 @@ struct StoriesView: View {
         .padding(.top, 146)
     }
 
-    private func header(_ photo: StoryPhoto, course: String) -> some View {
+    private func header(_ photo: StoryPhoto) -> some View {
         HStack(spacing: 10) {
             MemberAvatar(memberID: photo.memberID, name: CrewScreens.name(photo.memberID), size: 38)
                 .overlay(Circle().strokeBorder(.white, lineWidth: 2))
             VStack(alignment: .leading, spacing: 0) {
                 Text(CrewScreens.name(photo.memberID)).titleFont(size: 17, relativeTo: .headline)
-                Text("\(course) at \(CrewCopy.time(photo.createdAt)) · \(CrewScreens.crewName(photo.crewID))")
+                Text("\(CrewScreens.label(photo)) at \(CrewCopy.time(photo.createdAt)) · \(CrewScreens.crewName(photo.crewID))")
                     .font(.figtree(.caption))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(PhotoText.soft)
                     .lineLimit(2)
             }
             .accessibilityElement(children: .combine)
@@ -163,7 +189,7 @@ struct StoriesView: View {
             }
             Text(facts(photo))
                 .font(.figtree(.footnote))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(PhotoText.soft)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -334,7 +360,11 @@ private struct Shares: Layout {
 struct StoriesDone: View {
     var crewID: String?
     var isEmpty: Bool
+    /// Nothing yet, but a Crew is still on its way.
+    var isLoading = false
     var close: () -> Void
+    /// To the photo I came from; nil when there was none.
+    var back: (() -> Void)?
     var watch: (String) -> Void
     var playRecap: (Recap) -> Void
 
@@ -344,6 +374,22 @@ struct StoriesDone: View {
         let recap = lastWeek(now: now)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if let back {
+                    Button(action: back) {
+                        HStack(spacing: 6) {
+                            SVGIcon.chevronLeft.stroked(size: 20, lineWidth: 2.2)
+                            Text("Last photo").font(.figtree(size: 16, .semibold, relativeTo: .callout))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to the last photo")
+                    .accessibilityIdentifier("stories.back")
+                    .padding(.leading, -6)
+                    .padding(.bottom, -8)
+                }
                 HStack(alignment: .top) {
                     Text(sentence).font(.figtree(size: 16, relativeTo: .callout)).foregroundStyle(Theme.inkMute)
                         .padding(.top, 11)
@@ -379,6 +425,7 @@ struct StoriesDone: View {
     }
 
     private var sentence: String {
+        if isLoading { return "Getting your Crews’ photos…" }
         if isEmpty { return "No photos yet this week. They show up here when someone posts from class." }
         return crewID.map { "You’ve seen everything from \(CrewScreens.crewName($0))." } ?? "You’ve seen everything from this week."
     }
@@ -397,19 +444,16 @@ struct StoriesDone: View {
         let names = people.count > 3 ? "\(people.prefix(2).joined(separator: ", ")) and \(people.count - 2) more"
             : people.joined(separator: ", ")
         return VStack(alignment: .leading, spacing: 4) {
-            Spacer(minLength: 0)
             Text(crew.name).titleFont(size: 32, relativeTo: .title)
             Text("\(crew.unseen) new from \(names)").font(.figtree(.footnote))
         }
         .foregroundStyle(.white)
         .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .photoScrim(.bottom, fade: 80)
         .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
         .background {
-            ZStack {
-                SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: crew.id, crop: .home)
-                LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.75), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-            }
+            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crew.id, crop: .home)
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
