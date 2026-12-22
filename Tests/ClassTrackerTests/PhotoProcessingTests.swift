@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import ClassDomain
 @testable import ClassTracker
 
 final class PhotoProcessingTests: XCTestCase {
@@ -40,9 +41,9 @@ final class PhotoProcessingTests: XCTestCase {
         XCTAssertNotNil(UIImage(data: share))
     }
 
-    func testFullPipelineStampsAndCompressesBoth() throws {
+    func testFullPipelineCompressesBoth() throws {
         let image = noiseImage(width: 1500, height: 2000)
-        let out = try XCTUnwrap(PhotoProcessing.process(image, className: "Bio 101", takenAt: Date()))
+        let out = try XCTUnwrap(PhotoProcessing.process(image))
         XCTAssertLessThanOrEqual(out.archive.count, PhotoProcessing.archiveTargetBytes)
         XCTAssertLessThanOrEqual(out.share.count, PhotoProcessing.shareTargetBytes)
         let archive = try XCTUnwrap(UIImage(data: out.archive))
@@ -61,9 +62,46 @@ final class PhotoProcessingTests: XCTestCase {
         XCTAssertEqual(decoded.size.width * decoded.scale, 400, "never upscaled or needlessly shrunk")
     }
 
-    func testStampKeepsPixelSize() {
-        let image = noiseImage(width: 640, height: 480)
-        let stamped = PhotoProcessing.stamp(image, lines: ["Bio 101", "13 Jan 2026 at 10:23"])
-        XCTAssertEqual(PhotoProcessing.pixelSize(stamped), CGSize(width: 640, height: 480))
+    func testSelfieIsSmallAndInTheShapeOfItsCorner() throws {
+        // The worst case (noise) from a 16:9 and a 4:3 camera format, both held upright.
+        for image in [noiseImage(width: 1080, height: 1920), noiseImage(width: 960, height: 1280)] {
+            let data = try XCTUnwrap(PhotoProcessing.selfie(image))
+            XCTAssertLessThanOrEqual(data.count, PhotoBudget.targetSelfieBytes)
+            let out = try XCTUnwrap(UIImage(data: data))
+            XCTAssertEqual(out.size.width / out.size.height, 0.75, accuracy: 0.02)
+            XCTAssertLessThanOrEqual(out.size.height * out.scale, PhotoProcessing.selfieMaxDimension)
+        }
+    }
+
+    func testAMainPhotoAndItsSelfieFitTheBudget() throws {
+        let image = noiseImage(width: 1500, height: 2000)
+        let main = try XCTUnwrap(PhotoProcessing.process(image))
+        XCTAssertNoThrow(try PhotoBudget.check(main: main.share, selfie: PhotoProcessing.selfie(image)))
+    }
+
+    func testCropKeepsTheMiddle() {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        // Red, green, red stripes: a crop to the middle third is all green.
+        let striped = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 100), format: format).image { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 300, height: 100))
+            UIColor.green.setFill()
+            ctx.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
+        }
+        let out = PhotoProcessing.cropped(striped, aspect: 1)
+        XCTAssertEqual(PhotoProcessing.pixelSize(out), CGSize(width: 100, height: 100))
+        var pixels = [UInt8](repeating: 0, count: 100 * 100 * 4)
+        pixels.withUnsafeMutableBytes { raw in
+            let ctx = CGContext(data: raw.baseAddress, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            if let cg = out.cgImage { ctx?.draw(cg, in: CGRect(x: 0, y: 0, width: 100, height: 100)) }
+        }
+        for x in [2, 50, 97] {
+            let i = 50 * 400 + x * 4
+            XCTAssertGreaterThan(pixels[i + 1], 200, "green at \(x)")
+            XCTAssertLessThan(pixels[i], 60, "no red at \(x)")
+        }
     }
 }

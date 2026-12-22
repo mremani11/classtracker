@@ -16,7 +16,8 @@ import ClassDomain
 /// Location only decides the `LocationCheck` that comes with an open gate: `confirmed` when the
 /// tracker logged an arrival, hasn't confirmed you left (no pending "outside" reading after the last
 /// inside one), and the last inside reading is recent (`freshness`). The photo gets the Verified ✓
-/// seal either way: an in-class photo alone earns it.
+/// seal either way: an in-class photo alone earns it. For a class location can't track (no place) there
+/// is no check at all, so nothing is said about location.
 enum CheckInGate {
     /// How old the last inside reading may be. The engine samples every 5 minutes in class, and the
     /// camera screen asks for a fresh fix whenever this is the only thing missing.
@@ -77,7 +78,8 @@ enum CheckInGate {
     }
 
     enum Result: Equatable {
-        case open(ClassOccurrence, location: LocationCheck)
+        /// `location` is nil when location has no say: the class has no place it knows.
+        case open(ClassOccurrence, location: LocationCheck?)
         case refused(Refusal)
 
         var isOpen: Bool { if case .open = self { return true } else { return false } }
@@ -102,19 +104,23 @@ enum CheckInGate {
         }
         if let occurrenceID {
             guard let occ = current.first(where: { $0.id == occurrenceID }) else { return .refused(.notThisClass) }
-            return evaluate(occurrence: occ, record: records[occ.id], now: now)
+            return evaluate(occurrence: occ, record: records[occ.id], now: now, trackable: schedule.canTrack(occ))
         }
         // Overlapping classes: prefer the one location confirms, then one you were seen arriving at.
-        let results = current.map { evaluate(occurrence: $0, record: records[$0.id], now: now) }
+        let results = current.map {
+            evaluate(occurrence: $0, record: records[$0.id], now: now, trackable: schedule.canTrack($0))
+        }
         return results.first(where: { $0.location == .confirmed })
-            ?? results.first(where: { $0.location != .arrivalNotLogged })
+            ?? results.first(where: { $0.location != nil && $0.location != .arrivalNotLogged })
             ?? results[0]
     }
 
-    /// Checks one occurrence against its visit record.
-    static func evaluate(occurrence occ: ClassOccurrence, record: VisitRecord?, now: Date) -> Result {
+    /// Checks one occurrence against its visit record. `trackable`: location can say something about it
+    /// (`Schedule.canTrack`).
+    static func evaluate(occurrence occ: ClassOccurrence, record: VisitRecord?, now: Date,
+                         trackable: Bool = true) -> Result {
         guard isInCameraWindow(occ, now: now) else { return .refused(.noClassNow) }
-        return .open(occ, location: locationCheck(record: record, now: now))
+        return .open(occ, location: trackable ? locationCheck(record: record, now: now) : nil)
     }
 
     /// What location says about being in this class right now.

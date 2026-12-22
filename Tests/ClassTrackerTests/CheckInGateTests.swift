@@ -102,6 +102,36 @@ final class CheckInGateTests: XCTestCase {
         XCTAssertEqual(gate(rec, at: date(13, 12), id: occurrence.id), .refused(.notThisClass), "asked for it after it ended")
     }
 
+    func testNothingAboutLocationForAClassWithoutAPlace() {
+        // Location on or off, such a class can't be tracked: the photo counts and that's all there is to say.
+        var noPlace = schedule
+        noPlace.meetings[0].placeID = ClassMeeting.noPlaceID
+        var unknownPlace = schedule
+        unknownPlace.places = []
+        for s in [noPlace, unknownPlace] {
+            for id in [nil, occurrence.id] {
+                let result = CheckInGate.evaluate(occurrenceID: id, schedule: s, records: [:], now: date(13, 10, 10),
+                                                  calendar: calendar)
+                XCTAssertTrue(result.isOpen)
+                XCTAssertNil(result.location)
+            }
+        }
+    }
+
+    func testAnOverlappingClassWithoutAPlaceDoesNotHideTheOneISawYouAt() {
+        var both = schedule
+        var other = both.meetings[0]
+        other.id = "art"
+        other.className = "Art 1"
+        other.placeID = ClassMeeting.noPlaceID
+        both.meetings.insert(other, at: 0)
+        let rec = record(arrival: date(13, 10, 0), lastInside: date(13, 10, 1))
+        let result = CheckInGate.evaluate(occurrenceID: nil, schedule: both, records: [rec.occurrenceID: rec],
+                                          now: date(13, 10, 40), calendar: calendar)
+        XCTAssertEqual(result.occurrence?.meeting.id, "bio")
+        XCTAssertEqual(result.location, .staleLocation)
+    }
+
     func testEveryStateExplainsItself() {
         for refusal in CheckInGate.Refusal.allCases {
             XCTAssertFalse(refusal.message.isEmpty)
