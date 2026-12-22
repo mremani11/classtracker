@@ -16,16 +16,20 @@ import Foundation
 /// signing, which thins long strokes so the signature always fits.
 public struct SignatureStrokes: Sendable, Hashable {
     public struct Point: Sendable, Hashable {
-        public var x: Double
-        public var y: Double
+        public let x: Double
+        public let y: Double
 
-        /// Clamped into 0…1; NaN becomes 0.
+        /// Clamped into 0…1 (NaN becomes 0) and snapped to the encoding's 65 535-step grid, so a
+        /// signature decoded from its bytes equals the one that was drawn.
         public init(x: Double, y: Double) {
-            self.x = Self.clamp(x)
-            self.y = Self.clamp(y)
+            self.x = Self.snap(x)
+            self.y = Self.snap(y)
         }
 
-        static func clamp(_ v: Double) -> Double { v.isNaN ? 0 : min(max(v, 0), 1) }
+        static func snap(_ v: Double) -> Double {
+            let clamped = v.isNaN ? 0 : min(max(v, 0), 1)
+            return (clamped * SignatureStrokes.scale).rounded() / SignatureStrokes.scale
+        }
     }
 
     public enum EncodingError: Error, Sendable, Hashable {

@@ -26,8 +26,8 @@ public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
     case fullMonth
     /// `photoStreakLength` counted classes in a row, each attended with an in-class photo.
     case photoStreak
-    /// Crew-scoped: a finished day on which every Crew member (at least `fullHouseMinimumMembers`)
-    /// had a class and attended all of their classes. Every member earns it for that day.
+    /// Crew-scoped: a finished day on which at least `fullHouseMinimumMembers` Crew members had a
+    /// class and every one of them attended all of theirs. Each of them earns it for that day.
     case fullHouse
 
     /// Light teasing badges ("Sleep-in Specialist"): shown in the Crew like the others, styled as
@@ -98,7 +98,7 @@ public enum Badges {
     public static let fullMonthMinimumSessions = 8
     /// Photo streak: this many counted classes in a row attended with an in-class photo.
     public static let photoStreakLength = 10
-    /// Full house: the Crew needs at least this many members.
+    /// Full house: at least this many Crew members had a class that day.
     public static let fullHouseMinimumMembers = 3
 
     /// Every badge `memberID` has earned by `now`, oldest first.
@@ -307,12 +307,13 @@ public enum Badges {
     }
 
     /// Full house: each finished day (local calendar day of the class start) on which `memberID`
-    /// had a class and every member of `crew` (at least `fullHouseMinimumMembers`) had at least
-    /// one counted class, attended them all and has nothing pending.
+    /// and at least `fullHouseMinimumMembers` members of `crew` in all had a counted class, and
+    /// nobody in `crew` missed one or has one pending. Members with no counted class that day (day
+    /// off, cancelled, "Not on this week", or not in the Crew yet) neither earn it nor block it, so
+    /// someone joining later never takes away a badge.
     static func fullHouses(_ memberID: String, crew: [String], sessions: [SessionSummary],
                            calendar: Calendar, at now: Date) -> [Badge] {
         let members = Set(crew)
-        guard members.count >= fullHouseMinimumMembers else { return [] }
         let byDay = Dictionary(grouping: sessions.filter { members.contains($0.memberID) }) {
             calendar.startOfDay(for: $0.scheduledStart)
         }
@@ -320,12 +321,10 @@ public enum Badges {
         for (day, daySessions) in byDay {
             guard let end = calendar.date(byAdding: .day, value: 1, to: day), end <= now,
                   daySessions.contains(where: { $0.memberID == memberID }) else { continue }
-            let byMember = Dictionary(grouping: daySessions, by: \.memberID)
-            let full = members.allSatisfy { id in
-                let t = tally(byMember[id] ?? [], at: now)
-                return t.counted >= 1 && t.allAttended
-            }
-            if full {
+            let tallies = Dictionary(grouping: daySessions, by: \.memberID).mapValues { tally($0, at: now) }
+            let present = tallies.values.filter { $0.counted > 0 }.count
+            if tallies.values.allSatisfy(\.allAttended), present >= fullHouseMinimumMembers,
+               (tallies[memberID]?.counted ?? 0) > 0 {
                 badges.append(Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: end, periodStart: day))
             }
         }

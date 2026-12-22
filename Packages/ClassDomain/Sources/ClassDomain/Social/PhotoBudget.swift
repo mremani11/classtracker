@@ -1,10 +1,10 @@
 import Foundation
 
 /// Size caps for a shared in-class photo and its optional selfie (stage 5). The Firestore rules
-/// enforce the same two maxima on the photo document's `data` and `selfie` bytes, so a photo
+/// enforce the same two maxima on the photo document's `jpeg` and `selfie` bytes, so a photo
 /// over budget is refused by the server too. Compress to fit before publishing.
 public enum PhotoBudget {
-    /// The main photo's JPEG, at most (rules: `data.size() <= 150000`).
+    /// The main photo's JPEG, at most (rules: `jpeg.size() <= 150000`).
     public static let maxMainBytes = 150_000
     /// The selfie's JPEG, at most (rules: `selfie.size() <= 40000`).
     public static let maxSelfieBytes = 40_000

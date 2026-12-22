@@ -151,7 +151,7 @@ final class Stage8BadgeTests: XCTestCase {
     func testFullHouseBoundaries() {
         XCTAssertEqual(count(.fullHouse, "me", houseDay(crew, misses: ["sam"]), crew: crew), 0, "one class missed")
         XCTAssertEqual(count(.fullHouse, "me", houseDay(["me", "jo"]), crew: ["me", "jo"]), 0, "at least 3 members")
-        XCTAssertEqual(count(.fullHouse, "me", houseDay(["me", "jo"]), crew: crew), 0, "Sam had no class that day")
+        XCTAssertEqual(count(.fullHouse, "me", houseDay(["me", "jo"]), crew: crew), 0, "only two had a class that day")
         XCTAssertEqual(count(.fullHouse, "me", houseDay(crew), crew: crew, at: at(2026, 11, 3, 23)), 0,
                        "not before the day is over")
         XCTAssertEqual(count(.fullHouse, "me", houseDay(crew)), 0, "needs the Crew")
@@ -159,6 +159,23 @@ final class Stage8BadgeTests: XCTestCase {
         var unsure = houseDay(crew)
         unsure[5] = session(at(2026, 11, 3, 13), present: 0, status: .unverified, member: "sam")
         XCTAssertEqual(count(.fullHouse, "me", unsure, crew: crew, at: at(2026, 11, 4, 1)), 0)
+    }
+
+    func testFullHouseOnlyLooksAtMembersWhoHadAClassThatDay() {
+        // Dev has no class on Tuesdays (or joined later): the others still filled the house, and Dev
+        // doesn't get the badge. So a new member never takes away badges already earned.
+        let bigger = crew + ["dev"]
+        XCTAssertEqual(count(.fullHouse, "me", houseDay(crew), crew: bigger), 1)
+        XCTAssertEqual(count(.fullHouse, "dev", houseDay(crew), crew: bigger), 0)
+        // A day off ("Not on this week", cancelled) is the same as no class.
+        var off = session(at(2026, 11, 3, 9), present: 0, status: .unverified, member: "dev")
+        off.notOnThisWeek = true
+        XCTAssertEqual(count(.fullHouse, "me", houseDay(crew) + [off], crew: bigger), 1)
+        XCTAssertEqual(count(.fullHouse, "dev", houseDay(crew) + [off], crew: bigger), 0)
+        // But a member who had a class and missed it empties it for everyone.
+        XCTAssertEqual(count(.fullHouse, "me", houseDay(bigger, misses: ["dev"]), crew: bigger), 0)
+        // Someone who left the Crew doesn't count.
+        XCTAssertEqual(count(.fullHouse, "me", houseDay(crew + ["ex"], misses: ["ex"]), crew: crew), 1)
     }
 
     func testNewBadgesDontChangeScores() {

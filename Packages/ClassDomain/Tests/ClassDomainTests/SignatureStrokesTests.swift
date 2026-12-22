@@ -25,6 +25,12 @@ final class SignatureStrokesTests: XCTestCase {
         XCTAssertEqual(try back.encoded(), data)
     }
 
+    func testARoundTripIsExact() throws {
+        // Points snap to the encoding's grid when made, so what friends load equals what was signed.
+        let strokes = SignatureStrokes(strokes: [wave(points: 60, offset: 0.3)])
+        XCTAssertEqual(try SignatureStrokes(encoded: strokes.encoded()), strokes)
+    }
+
     func testPointsAreClampedIntoTheBox() throws {
         let strokes = SignatureStrokes(strokes: [[.init(x: -0.2, y: 1.7), .init(x: .nan, y: 0.5)]])
         let back = try SignatureStrokes(encoded: strokes.encoded())

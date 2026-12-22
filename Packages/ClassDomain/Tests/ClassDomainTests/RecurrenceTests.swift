@@ -13,6 +13,14 @@ final class RecurrenceTests: XCTestCase {
         XCTAssertEqual(d.weekday(in: newYork), 2, "4 Jan 2027 is a Monday")
     }
 
+    func testCalendarDaysAreGregorianWhateverThePhonesCalendar() {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = newYork.timeZone
+        let d = CalendarDay(at(2027, 1, 14, 10), calendar: buddhist)
+        XCTAssertEqual(d, CalendarDay(year: 2027, month: 1, day: 14))
+        XCTAssertEqual(d.date(in: buddhist), day(2027, 1, 14))
+    }
+
     func testWeeklyMeetsEveryWeek() {
         for week in 0..<10 {
             XCTAssertTrue(MeetingRecurrence.weekly.includes(day(2026, 12, 15).addingTimeInterval(Double(week) * 7 * 86_400),
@@ -91,5 +99,9 @@ final class RecurrenceTests: XCTestCase {
         // A kind written by a newer app.
         let unknown = try JSONDecoder().decode(MeetingRecurrence.self, from: Data(#"{"kind":"monthly"}"#.utf8))
         XCTAssertEqual(unknown, .weekly)
+        // Damaged details never take the whole saved schedule down with them.
+        for json in [#"{"kind":"everyTwoWeeks"}"#, #"{"kind":"dates","dates":"soon"}"#] {
+            XCTAssertEqual(try JSONDecoder().decode(MeetingRecurrence.self, from: Data(json.utf8)), .weekly, json)
+        }
     }
 }

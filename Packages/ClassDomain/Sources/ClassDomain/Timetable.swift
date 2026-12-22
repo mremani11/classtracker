@@ -2,7 +2,8 @@ import Foundation
 
 /// A day on the calendar (no time, no time zone): "14 Jan 2027". Exact class days and the anchor
 /// week of an every-2-weeks class are stored like this, so they don't move when the phone's time
-/// zone changes.
+/// zone changes. Always a Gregorian date, whatever calendar the phone is set to; `calendar`
+/// parameters only give the time zone.
 public struct CalendarDay: Codable, Sendable, Hashable, Comparable {
     public var year: Int
     public var month: Int
@@ -16,13 +17,20 @@ public struct CalendarDay: Codable, Sendable, Hashable, Comparable {
 
     /// The day `date` falls on in `calendar`.
     public init(_ date: Date, calendar: Calendar) {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = Self.gregorian(calendar).dateComponents([.year, .month, .day], from: date)
         self.init(year: c.year ?? 0, month: c.month ?? 1, day: c.day ?? 1)
     }
 
     /// Midnight starting this day in `calendar`.
     public func date(in calendar: Calendar) -> Date? {
-        calendar.date(from: DateComponents(year: year, month: month, day: day)).map(calendar.startOfDay(for:))
+        Self.gregorian(calendar).date(from: DateComponents(year: year, month: month, day: day))
+            .map(calendar.startOfDay(for:))
+    }
+
+    private static func gregorian(_ calendar: Calendar) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = calendar.timeZone
+        return c
     }
 
     /// Calendar weekday, 1 = Sunday … 7 = Saturday.
@@ -83,7 +91,8 @@ public enum MeetingRecurrence: Sendable, Hashable {
 }
 
 /// `{"kind": "weekly"}`, `{"kind": "everyTwoWeeks", "anchor": {…}}`, `{"kind": "dates", "dates": […]}`.
-/// A kind written by a newer app decodes as weekly, so an older build keeps the class.
+/// A kind written by a newer app, or damaged details, decodes as weekly: the class is kept and one
+/// bad value never makes the whole saved schedule unreadable.
 extension MeetingRecurrence: Codable {
     enum CodingKeys: String, CodingKey { case kind, anchor, dates }
 
@@ -91,9 +100,9 @@ extension MeetingRecurrence: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         switch try c.decodeIfPresent(String.self, forKey: .kind) {
         case "everyTwoWeeks":
-            self = .everyTwoWeeks(anchor: try c.decode(CalendarDay.self, forKey: .anchor))
+            self = (try? c.decode(CalendarDay.self, forKey: .anchor)).map { .everyTwoWeeks(anchor: $0) } ?? .weekly
         case "dates":
-            self = .exactDates(try c.decode([CalendarDay].self, forKey: .dates))
+            self = (try? c.decode([CalendarDay].self, forKey: .dates)).map { .exactDates($0) } ?? .weekly
         default:
             self = .weekly
         }
