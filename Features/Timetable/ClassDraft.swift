@@ -1,0 +1,289 @@
+import Foundation
+import SwiftUI
+import ClassDomain
+
+/// A class while it is being typed in, edited or checked after an import. Plain values; nothing is
+/// saved until `entry(id:calendar:now:)` goes through `TimetableConversion` and SwiftData.
+struct ClassDraft: Equatable {
+    enum HowOften: String, CaseIterable, Identifiable {
+        case weekly, everyTwoWeeks, exactDays
+        var id: String { rawValue }
+    }
+
+    var name = ""
+    /// Calendar weekdays, 1 = Sunday … 7 = Saturday.
+    var weekdays: Set<Int> = []
+    /// Minutes after midnight. Nil = not known yet (an import that couldn't read it).
+    var startMinute: Int?
+    var endMinute: Int?
+    /// Nil = not answered yet ("How often is BIO lab?").
+    var howOften: HowOften?
+    /// Every 2 weeks: a day in one of its weeks. Nil = the first one coming up.
+    var anchor: CalendarDay?
+    /// Exact days.
+    var dates: Set<CalendarDay> = []
+    var room = ""
+    var placeID = ClassMeeting.noPlaceID
+    var termStart: Date
+    var termEnd: Date
+
+    /// A new class: every week, 9:00 to 9:50, from today for four months.
+    init(now: Date = .now, calendar: Calendar = .current) {
+        startMinute = 9 * 60
+        endMinute = 9 * 60 + 50
+        howOften = .weekly
+        termStart = calendar.startOfDay(for: now)
+        termEnd = Self.defaultTermEnd(now: now, calendar: calendar)
+    }
+
+    static func defaultTermEnd(now: Date, calendar: Calendar) -> Date {
+        let today = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .month, value: 4, to: today) ?? today
+    }
+
+    /// A saved class. Its recurrence is kept, so saving without a change changes nothing.
+    init(entry: TimetableEntry, room: String = "") {
+        name = entry.name
+        weekdays = Set(entry.weekdays)
+        startMinute = entry.startMinute
+        endMinute = entry.endMinute
+        placeID = entry.placeID
+        termStart = entry.termStart
+        termEnd = entry.termEnd
+        self.room = room
+        set(entry.recurrence)
+    }
+
+    /// An imported class: what couldn't be read stays empty.
+    init(imported: ImportedClass, termStart: Date, termEnd: Date, calendar: Calendar) {
+        name = imported.name
+        weekdays = imported.weekdays
+        startMinute = imported.startMinute
+        endMinute = imported.endMinute
+        room = imported.room ?? ""
+        self.termStart = termStart
+        self.termEnd = imported.lastDay?.date(in: calendar) ?? termEnd
+        if let recurrence = imported.recurrence { set(recurrence) }
+        if anchor == nil { anchor = imported.seenOn }
+    }
+
+    private mutating func set(_ recurrence: MeetingRecurrence) {
+        switch recurrence {
+        case .weekly:
+            howOften = .weekly
+        case .everyTwoWeeks(let day):
+            howOften = .everyTwoWeeks
+            anchor = day
+        case .dates(let days):
+            howOften = .exactDays
+            dates = Set(days)
+        }
+    }
+
+    // MARK: Which days
+
+    /// Nil while it isn't clear yet: no answer, or no exact day picked.
+    func recurrence(now: Date = .now, calendar: Calendar = .current) -> MeetingRecurrence? {
+        switch howOften {
+        case .weekly: return .weekly
+        case .everyTwoWeeks:
+            guard let day = anchor ?? twoWeekChoices(now: now, calendar: calendar).first else { return nil }
+            return .everyTwoWeeks(anchor: day)
+        case .exactDays: return dates.isEmpty ? nil : .exactDates(Array(dates))
+        case nil: return nil
+        }
+    }
+
+    /// For "Next one is on": the first class day in each of the next two weeks it could be.
+    func twoWeekChoices(now: Date = .now, calendar: Calendar = .current) -> [CalendarDay] {
+        var out: [CalendarDay] = []
+        var weeks: [DateInterval] = []
+        for day in ClassDays.next(14, weekdays: weekdays, recurrence: .weekly, from: max(now, termStart), calendar: calendar) {
+            guard let date = day.date(in: calendar) else { continue }
+            let week = Scoring.weekInterval(containing: date, calendar: calendar)
+            if !weeks.contains(week) {
+                weeks.append(week)
+                out.append(day)
+            }
+            if out.count == 2 { break }
+        }
+        return out
+    }
+
+    /// The next day of an every-2-weeks class.
+    func nextTwoWeekDay(now: Date = .now, calendar: Calendar = .current) -> CalendarDay? {
+        guard howOften == .everyTwoWeeks, let recurrence = recurrence(now: now, calendar: calendar) else { return nil }
+        return ClassDays.next(1, weekdays: weekdays, recurrence: recurrence, from: max(now, termStart), calendar: calendar).first
+    }
+
+    // MARK: Saving
+
+    /// What stops it from being saved, ready to show. Nil = fine.
+    func problem(calendar: Calendar = .current) -> String? {
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the class a name." }
+        if howOften == nil { return "Choose how often it is." }
+        if howOften == .exactDays {
+            if dates.isEmpty { return "Pick at least one day." }
+        } else if weekdays.isEmpty {
+            return "Pick at least one weekday."
+        }
+        guard let startMinute else { return "Set when it starts." }
+        guard let endMinute else { return "Set when it ends." }
+        if endMinute <= startMinute { return "The class must end after it starts (same day)." }
+        if howOften != .exactDays, calendar.startOfDay(for: termEnd) < calendar.startOfDay(for: termStart) {
+            return "The term must end after it starts."
+        }
+        return nil
+    }
+
+    /// The timetable entry, or nil while there is a `problem`. Exact days are bounded by the term, so
+    /// the term is widened to cover all of them.
+    func entry(id: String, now: Date = .now, calendar: Calendar = .current) -> TimetableEntry? {
+        guard problem(calendar: calendar) == nil, let startMinute, let endMinute,
+              let recurrence = recurrence(now: now, calendar: calendar) else { return nil }
+        var first = calendar.startOfDay(for: termStart)
+        var last = calendar.startOfDay(for: termEnd)
+        var days = weekdays
+        if case .dates(let picked) = recurrence {
+            let all = picked.compactMap { $0.date(in: calendar) }
+            first = min(first, all.min() ?? first)
+            last = max(last, all.max() ?? last)
+            // The timetable's weekday stays, so the month calendar can keep pointing at it.
+            if days.isEmpty { days = recurrence.dateWeekdays(calendar: calendar) ?? [] }
+        }
+        return TimetableEntry(id: id, name: name.trimmingCharacters(in: .whitespaces), placeID: placeID,
+                              weekdays: days.sorted(), startMinute: startMinute, endMinute: endMinute,
+                              termStart: first, termEnd: last, recurrence: recurrence)
+    }
+}
+
+/// Days, times and dates of a class as text.
+enum ClassText {
+    /// "9:00" or "9:00 AM", as the phone is set.
+    static func time(_ minute: Int) -> String {
+        date(minute).formatted(date: .omitted, time: .shortened)
+    }
+
+    /// A clock time today, for the time wheels. Set by hour and minute, so a day when the clocks change
+    /// doesn't move it.
+    static func date(_ minute: Int, calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: .now)
+        return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: today)
+            ?? today.addingTimeInterval(Double(minute) * 60)
+    }
+
+    static func minute(of date: Date, calendar: Calendar = .current) -> Int {
+        let c = calendar.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+    }
+
+    static func timeRange(_ start: Int, _ end: Int) -> String { "\(time(start)) to \(time(end))" }
+
+    /// Monday first.
+    static func ordered(_ weekdays: some Sequence<Int>) -> [Int] {
+        Set(weekdays).sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }
+    }
+
+    /// "Mon". Calendar weekdays: 1 = Sunday.
+    static func shortWeekday(_ weekday: Int) -> String { Calendar.current.shortWeekdaySymbols[(weekday - 1 + 7) % 7] }
+
+    /// "Monday".
+    static func weekday(_ weekday: Int) -> String { Calendar.current.weekdaySymbols[(weekday - 1 + 7) % 7] }
+
+    /// "Mon, Wed, Fri".
+    static func days(_ weekdays: some Sequence<Int>) -> String {
+        ordered(weekdays).map(shortWeekday).joined(separator: ", ")
+    }
+
+    /// "Thursday", or "Mon, Wed" for several.
+    static func longDays(_ weekdays: some Collection<Int>) -> String {
+        guard weekdays.count == 1, let only = weekdays.first else { return days(weekdays) }
+        return weekday(only)
+    }
+
+    /// "7 January" in the phone's order.
+    static func day(_ day: CalendarDay, calendar: Calendar = .current) -> String {
+        guard let date = day.date(in: calendar) else { return "" }
+        return date.formatted(.dateTime.day().month(.wide))
+    }
+
+    /// "Thu 7 Jan".
+    static func shortDay(_ date: Date) -> String {
+        date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
+    /// "Jan 7, 21 · Feb 4".
+    static func dates(_ days: some Sequence<CalendarDay>, calendar: Calendar = .current) -> String {
+        let byMonth = Dictionary(grouping: days) { MonthGrid(containing: $0) }
+        return byMonth.keys.sorted().map { month in
+            let numbers = byMonth[month, default: []].sorted().map { "\($0.day)" }.joined(separator: ", ")
+            return "\(shortMonth(month, calendar: calendar)) \(numbers)"
+        }.joined(separator: " · ")
+    }
+
+    static func month(_ month: MonthGrid, calendar: Calendar = .current) -> String {
+        let first = CalendarDay(year: month.year, month: month.month, day: 1).date(in: calendar) ?? .now
+        let thisYear = calendar.component(.year, from: .now) == month.year
+        return thisYear ? first.formatted(.dateTime.month(.wide)) : first.formatted(.dateTime.month(.wide).year())
+    }
+
+    static func shortMonth(_ month: MonthGrid, calendar: Calendar = .current) -> String {
+        let first = CalendarDay(year: month.year, month: month.month, day: 1).date(in: calendar) ?? .now
+        return first.formatted(.dateTime.month(.abbreviated))
+    }
+
+    /// "Mon, Wed at 9:00", "Thu every 2 weeks at 14:30", "Jan 7, 21 at 14:30"; "?" for what's missing.
+    static func summary(_ draft: ClassDraft, calendar: Calendar = .current) -> String {
+        let at = draft.startMinute.map { " at \(time($0))" } ?? ""
+        if draft.howOften == .exactDays {
+            return (draft.dates.isEmpty ? "No days yet" : dates(draft.dates, calendar: calendar)) + at
+        }
+        let on = draft.weekdays.isEmpty ? "No day yet" : days(draft.weekdays)
+        return on + (draft.howOften == .everyTwoWeeks ? " every 2 weeks" : "") + at
+    }
+
+    /// Whether to say "lab" on the screens that pick exact days.
+    static func isLab(_ name: String) -> Bool {
+        name.range(of: #"\b(lab|labs|laboratory|practical)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+}
+
+/// The colour stripe of a class in the lists (from `docs/design/source/PickTime.html`), only to tell
+/// neighbours apart: the name is always next to it.
+struct ClassStripe: View {
+    var index: Int
+    var height: CGFloat = 42
+
+    static let fill = Color(uiColor: UIColor(hex: 0xB9C8CE))
+    static let onFill = Color(uiColor: UIColor(hex: 0x14202A))
+    private static let colours: [UInt32] = [0xB9C8CE, 0xF2A27A, 0xC5CDA6, 0xE3B567]
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(Color(uiColor: UIColor(hex: Self.colours[index % Self.colours.count])))
+            .frame(width: 14, height: height)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The room of each class ("SCI 101"), only to show it: it's text, not a watched place. Kept on this
+/// phone beside the timetable (a new App Group key), like `TimetableRecurrenceStore`; never sent anywhere.
+enum ClassRoomStore {
+    static let key = "timetable.room.v1"
+
+    static func room(for classID: String, defaults: UserDefaults = AppGroup.defaults) -> String {
+        all(defaults)[classID] ?? ""
+    }
+
+    static func set(_ room: String, for classID: String, defaults: UserDefaults = AppGroup.defaults) {
+        var map = all(defaults)
+        let trimmed = room.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (map[classID] ?? "") != trimmed else { return }
+        map[classID] = trimmed.isEmpty ? nil : trimmed
+        defaults.set(map, forKey: key)
+    }
+
+    private static func all(_ defaults: UserDefaults) -> [String: String] {
+        defaults.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+}

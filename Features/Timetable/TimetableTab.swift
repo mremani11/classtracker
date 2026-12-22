@@ -1,7 +1,9 @@
 import SwiftUI
 import SwiftData
+import ClassDomain
 
-/// The timetable (SwiftData is its source of truth): classes and watched places.
+/// The timetable (SwiftData is its source of truth): classes, bringing them in from a screenshot or a
+/// calendar, "Not on this week", and watched places when location is on.
 /// Every change is pushed into `TrackingEngine.shared.schedule`.
 struct TimetableTab: View {
     var body: some View {
@@ -20,62 +22,54 @@ private struct TimetableList: View {
     @State private var editingPlace: TimetablePlace?
     @State private var addingRing: RingChoice?
     @State private var trackerSummary = ""
+    @State private var importing = false
+    /// The class just taken off, shown with an Undo.
+    @State private var justOff: ClassOccurrence?
+    @State private var errorText: String?
 
     private var active: [TimetableClass] { classes.filter { $0.archivedAt == nil } }
 
     var body: some View {
         List {
+            if let occ = justOff, NotOnThisWeekStore.isMarked(occ.id) {
+                offNotice(occ)
+            }
+
             Section {
                 if active.isEmpty {
-                    Text("No classes yet. Tap + to add your first one.").foregroundStyle(Theme.inkMute)
-                }
-                ForEach(active) { c in
-                    NavigationLink {
-                        ClassEditorView(existing: c)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("You have no classes yet.").foregroundStyle(Theme.inkMute)
+                        Button("Bring in your timetable") { importing = true }
+                            .buttonStyle(PrimaryButtonStyle())
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    ForEach(Array(active.enumerated()), id: \.element.classID) { index, c in
+                        row(c, index)
+                    }
+                    .onDelete(perform: deleteClasses)
+                    Button {
+                        importing = true
                     } label: {
-                        ClassRow(entry: c.entry, placeName: placeName(c.placeID))
+                        Label("Bring in more classes", systemImage: "square.and.arrow.down")
+                            .font(.figtree(.body, .semibold))
+                            .frame(minHeight: 44)
                     }
                 }
-                .onDelete(perform: deleteClasses)
             } header: {
                 Text("Classes")
             } footer: {
-                Text("Deleting a class stops it from today on; past sessions stay in your history.")
+                if !active.isEmpty {
+                    Text("Deleting a class stops it from today on; past classes stay in your history.")
+                }
             }
             .cardRows()
 
-            Section {
-                ForEach(places) { p in
-                    Button {
-                        editingPlace = p
-                    } label: {
-                        PlaceRow(place: p, classCount: active.filter { $0.placeID == p.placeID }.count)
-                    }
-                    .foregroundStyle(Theme.ink)
-                    .deleteDisabled(isUsed(p))
-                }
-                .onDelete(perform: deletePlaces)
-                if !places.contains(where: { $0.kind == .homeRing }) {
-                    Button("Add home ring…") { addingRing = RingChoice(kind: .homeRing) }
-                }
-                if !places.contains(where: { $0.kind == .campusRing }) {
-                    Button("Add campus ring…") { addingRing = RingChoice(kind: .campusRing) }
-                }
-            } header: {
-                Text("Places")
-            } footer: {
-                Text("Adding home is optional. It only helps the app wake up a little earlier before class, and your home location never leaves this phone. Without it, entering a class building or the campus ring (~600 m) still works. A building used by a class can't be deleted.")
+            // Places only matter with location on, which most people never turn on.
+            if LocationSetting.isOn || !places.isEmpty {
+                placesSection
+                trackerSection
             }
-            .cardRows()
-
-            Section("Tracker") {
-                Text(trackerSummary).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                Button("Re-send timetable to tracker") {
-                    TimetableSync.push(context)
-                    refreshSummary()
-                }
-            }
-            .cardRows()
         }
         .themedList()
         .navigationTitle("Timetable")
@@ -87,6 +81,14 @@ private struct TimetableList: View {
                     Label("Add class", systemImage: "plus")
                 }
             }
+        }
+        .fullScreenCover(isPresented: $importing, onDismiss: refreshSummary) {
+            TimetableImportFlow { importing = false }
+        }
+        .alert("That didn't work", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorText ?? "")
         }
         .sheet(item: $editingPlace) { place in
             PlacePickerView(title: place.name,
@@ -121,8 +123,93 @@ private struct TimetableList: View {
         .onAppear(perform: refreshSummary)
     }
 
-    private func placeName(_ id: String) -> String {
-        places.first { $0.placeID == id }?.name ?? "Unknown place"
+    private func row(_ c: TimetableClass, _ index: Int) -> some View {
+        // Read so the row redraws after "It's not on" here, in the editor or on Me.
+        let _ = AppDataModel.shared.lastLoaded
+        let next = NextClasses.of(c.classID)
+        let off = next.filter { NotOnThisWeekStore.isMarked($0.id) }
+        return NavigationLink {
+            ClassEditorView(existing: c)
+        } label: {
+            ClassRow(entry: c.entry, index: index, place: placeText(c), off: off.map(\.start))
+        }
+        .swipeActions(edge: .leading) {
+            if let first = next.first {
+                let isOff = off.contains(first)
+                Button(isOff ? "Undo off" : "Not on \(ClassText.shortDay(first.start))") {
+                    errorText = NextClasses.set(!isOff, first)
+                    justOff = isOff || errorText != nil ? nil : first
+                }
+                .tint(Color(uiColor: ThemeToken.inkMute.uiColor))
+            }
+        }
+    }
+
+    /// "Friday's BIO is off", with Undo (docs/design/screens/04-class-not-on-done.jpg).
+    private func offNotice(_ occ: ClassOccurrence) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(occ.start.formatted(.dateTime.weekday(.wide)))’s \(occ.meeting.className) is off")
+                    .titleFont(size: 23, relativeTo: .title2)
+                Text("It won’t count for or against you. Your crews can see you changed it.")
+                    .font(.figtree(.callout))
+                    .foregroundStyle(Theme.inkMute)
+                Button("Undo") {
+                    errorText = NextClasses.set(false, occ)
+                    justOff = nil
+                }
+                .font(.figtree(size: 16, .bold, relativeTo: .body))
+                .foregroundStyle(Theme.accentLine)
+                .frame(minHeight: 44)
+                .buttonStyle(.borderless)
+            }
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private var placesSection: some View {
+        Section {
+            ForEach(places) { p in
+                Button {
+                    editingPlace = p
+                } label: {
+                    PlaceRow(place: p, classCount: active.filter { $0.placeID == p.placeID }.count)
+                }
+                .foregroundStyle(Theme.ink)
+                .deleteDisabled(isUsed(p))
+            }
+            .onDelete(perform: deletePlaces)
+            if !places.contains(where: { $0.kind == .homeRing }) {
+                Button("Add home ring…") { addingRing = RingChoice(kind: .homeRing) }
+            }
+            if !places.contains(where: { $0.kind == .campusRing }) {
+                Button("Add campus ring…") { addingRing = RingChoice(kind: .campusRing) }
+            }
+        } header: {
+            Text("Places")
+        } footer: {
+            Text("Adding home is optional. It only helps the app wake up a little earlier before class, and your home location never leaves this phone. Without it, entering a class building or the campus ring (~600 m) still works. A building used by a class can't be deleted.")
+        }
+        .cardRows()
+    }
+
+    private var trackerSection: some View {
+        Section("Tracker") {
+            Text(trackerSummary).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+            Button("Re-send timetable to tracker") {
+                TimetableSync.push(context)
+                refreshSummary()
+            }
+        }
+        .cardRows()
+    }
+
+    /// The room when there is one, else the watched building, else "No place".
+    private func placeText(_ c: TimetableClass) -> String {
+        let room = ClassRoomStore.room(for: c.classID)
+        if !room.isEmpty { return room }
+        guard c.placeID != ClassMeeting.noPlaceID else { return "No place" }
+        return places.first { $0.placeID == c.placeID }?.name ?? "Unknown place"
     }
 
     /// Used by any class, current or past (past sessions still point at it).
@@ -138,6 +225,7 @@ private struct TimetableList: View {
             if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: calendar) {
                 c.update(from: archived)
             } else {
+                ClassRoomStore.set("", for: c.classID)
                 context.delete(c)
             }
         }
@@ -168,20 +256,36 @@ private struct RingChoice: Identifiable {
 
 private struct ClassRow: View {
     var entry: TimetableEntry
-    var placeName: String
+    var index: Int
+    var place: String
+    /// The coming classes marked "Not on this week".
+    var off: [Date]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(entry.name).font(.figtree(.headline))
-            Text("\(entry.weekdays.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.map(WeekdayPicker.short).joined(separator: " ")) · \(hm(entry.startMinute))–\(hm(entry.endMinute))")
-                .font(.figtree(.subheadline))
-            Text("\(placeName) · \(entry.termStart.formatted(date: .abbreviated, time: .omitted)) – \(entry.termEnd.formatted(date: .abbreviated, time: .omitted))")
-                .font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+        HStack(spacing: 14) {
+            ClassStripe(index: index)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.name).titleFont(size: 20, relativeTo: .title3)
+                Text(ClassText.summary(ClassDraft(entry: entry)))
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
+                Text(details)
+                    .font(.figtree(.caption))
+                    .foregroundStyle(Theme.inkMute)
+                if !off.isEmpty {
+                    Label("Off on \(off.map(ClassText.shortDay).joined(separator: ", "))", systemImage: "calendar.badge.minus")
+                        .font(.figtree(.subheadline, .semibold))
+                        .foregroundStyle(Theme.inkSoft)
+                }
+            }
         }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
-    private func hm(_ minute: Int) -> String {
-        ClassEditorView.time(minute).formatted(date: .omitted, time: .shortened)
+    private var details: String {
+        guard !entry.recurrence.isExactDates else { return place }
+        return "\(place) · until \(entry.termEnd.formatted(date: .abbreviated, time: .omitted))"
     }
 }
 

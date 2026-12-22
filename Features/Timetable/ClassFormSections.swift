@@ -1,0 +1,191 @@
+import SwiftUI
+import ClassDomain
+
+/// The fields of a class, shared by the class editor and the check screen of an import: name, room, how
+/// often, days and time.
+struct ClassFormSections: View {
+    @Binding var draft: ClassDraft
+
+    var body: some View {
+        Section("Class") {
+            TextField("Name (e.g. BIO 201)", text: $draft.name)
+            TextField("Room (optional)", text: $draft.room)
+        }
+        .cardRows()
+
+        Section("When") {
+            if draft.howOften != .exactDays {
+                WeekdayPicker(selection: $draft.weekdays)
+            }
+            TimeRow(title: "Starts", minute: $draft.startMinute, suggestion: 9 * 60)
+            TimeRow(title: "Ends", minute: $draft.endMinute, suggestion: (draft.startMinute ?? 9 * 60) + 50)
+            if let start = draft.startMinute, let end = draft.endMinute, end > start {
+                LabeledContent("Length", value: "\(end - start) min")
+            }
+        }
+        .cardRows()
+
+        Section("How often") {
+            HowOftenPicker(selection: $draft.howOften)
+            if draft.howOften == .everyTwoWeeks {
+                NextWeekRow(draft: $draft)
+            }
+            NavigationLink {
+                ExactDaysView(draft: $draft)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Pick the exact days")
+                    if draft.howOften == .exactDays, !draft.dates.isEmpty {
+                        Text(ClassText.dates(draft.dates)).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
+                    }
+                }
+            }
+        }
+        .cardRows()
+    }
+}
+
+/// A time wheel that can also be empty: "Set" until an import's missing time is filled in.
+private struct TimeRow: View {
+    var title: String
+    @Binding var minute: Int?
+    var suggestion: Int
+
+    var body: some View {
+        if let value = minute {
+            DatePicker(title, selection: Binding(
+                get: { ClassText.date(value) },
+                set: { minute = ClassText.minute(of: $0) }
+            ), displayedComponents: .hourAndMinute)
+        } else {
+            LabeledContent(title) {
+                Button("Set the time") { minute = min(suggestion, 23 * 60 + 55) }
+                    .font(.figtree(.body, .bold))
+                    .frame(minHeight: 44)
+            }
+        }
+    }
+}
+
+/// "Every week" / "Every 2 weeks", two outlined pills. Exact days are picked on the month calendar.
+struct HowOftenPicker: View {
+    @Binding var selection: ClassDraft.HowOften?
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { pills }
+            VStack(spacing: 8) { pills }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("How often")
+    }
+
+    @ViewBuilder
+    private var pills: some View {
+        pill("Every week", .weekly)
+        pill("Every 2 weeks", .everyTwoWeeks)
+    }
+
+    private func pill(_ title: String, _ value: ClassDraft.HowOften) -> some View {
+        ChoicePill(title: title, selected: selection == value) { selection = value }
+    }
+}
+
+/// One of a few choices: filled apricot when picked, else an outline.
+struct ChoicePill: View {
+    var title: String
+    var selected: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.figtree(size: 16, .bold, relativeTo: .body))
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .foregroundStyle(selected ? Theme.onAccent : Theme.inkSoft)
+                .background(selected ? Theme.accent : Color.clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 2))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// "Next one is on   7 January": tap to choose the other week.
+struct NextWeekRow: View {
+    @Binding var draft: ClassDraft
+
+    var body: some View {
+        let choices = draft.twoWeekChoices()
+        let next = draft.nextTwoWeekDay()
+        if let next {
+            Menu {
+                ForEach(choices, id: \.self) { day in
+                    Button {
+                        draft.anchor = day
+                    } label: {
+                        if day == next {
+                            Label(ClassText.day(day), systemImage: "checkmark")
+                        } else {
+                            Text(ClassText.day(day))
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text("Next one is on").foregroundStyle(Theme.ink)
+                    Spacer(minLength: 12)
+                    Text(ClassText.day(next)).font(.figtree(size: 16, .bold, relativeTo: .body)).foregroundStyle(Theme.ink)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.inkMute)
+                        .accessibilityHidden(true)
+                }
+                .font(.figtree(size: 16, relativeTo: .body))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Next one is on \(ClassText.day(next))")
+            .accessibilityHint("Choose the other week")
+        } else {
+            Text("Pick the weekday first.").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
+        }
+    }
+}
+
+/// Seven toggle buttons, Monday first. Values are Calendar weekdays (1 = Sunday).
+struct WeekdayPicker: View {
+    @Binding var selection: Set<Int>
+
+    private static let order = [2, 3, 4, 5, 6, 7, 1]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Self.order, id: \.self) { day in
+                let on = selection.contains(day)
+                Button {
+                    if on { selection.remove(day) } else { selection.insert(day) }
+                } label: {
+                    Text(Self.short(day))
+                        .font(.figtree(.caption, .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(on ? Theme.ink : Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .foregroundStyle(on ? Theme.background : Theme.ink)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Self.full(day))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    static func short(_ weekday: Int) -> String { ClassText.shortWeekday(weekday) }
+    static func full(_ weekday: Int) -> String { ClassText.weekday(weekday) }
+}
