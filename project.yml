@@ -34,6 +34,8 @@ targets:
     sources:
       - path: App
       - path: Tracking
+      # Features/Theme/Fonts (.ttf + OFL licences) and App/Assets.xcassets (app icon) are copied
+      # as resources by XcodeGen's file-type defaults; the fonts are registered under UIAppFonts.
       - path: Features
       - path: Debug
       - path: Data
@@ -56,7 +58,8 @@ targets:
     info:
       path: Generated/Info.plist
       properties:
-        CFBundleDisplayName: Class Tracker
+        # What people see is "Tendance"; bundle ID, App Group, target and product names stay ClassTracker.
+        CFBundleDisplayName: Tendance
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -66,9 +69,18 @@ targets:
         # Phase 1: location only (phase 2 adds remote-notification).
         UIBackgroundModes:
           - location
-        NSLocationWhenInUseUsageDescription: Class Tracker logs when you arrive at and leave your classes.
-        NSLocationAlwaysAndWhenInUseUsageDescription: Always lets Class Tracker log your classes without you opening the app.
-        NSCameraUsageDescription: Class Tracker takes in-class check-in photos with the in-app camera.
+        NSLocationWhenInUseUsageDescription: Tendance logs when you arrive at and leave your classes.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Always lets Tendance log your classes without you opening the app.
+        NSCameraUsageDescription: Tendance takes in-class check-in photos with the in-app camera.
+        # Tendance fonts (docs/design/README.md, Type), static TTFs in Features/Theme/Fonts.
+        UIAppFonts:
+          - BricolageGrotesque-SemiBold.ttf
+          - Figtree-Regular.ttf
+          - Figtree-Medium.ttf
+          - Figtree-SemiBold.ttf
+          - Figtree-Bold.ttf
+          - ReenieBeanie.ttf
+          - AlfaSlabOne-Regular.ttf
         # Deliberately NOT setting NSLocationRequireExplicitServiceSession: the classic APIs rely on the implicit session.
     entitlements:
       path: Generated/ClassTracker.entitlements
@@ -81,6 +93,8 @@ targets:
         PRODUCT_NAME: ClassTracker
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_PREVIEWS: YES
+        # App/Assets.xcassets/AppIcon: light and dark 1024 px icons from docs/design/brand.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   ClassTrackerTests:
     type: bundle.unit-test
