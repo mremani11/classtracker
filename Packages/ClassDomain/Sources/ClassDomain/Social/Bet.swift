@@ -53,7 +53,8 @@ public struct AgreementSignature: Codable, Sendable, Hashable, Identifiable {
 /// 1. A Crew may have **no Agreement** (empty text, nothing agreed). It then plays for fun: no
 ///    stake, nobody in the bet.
 /// 2. Any member can **sign** once an Agreement exists (in force, or agreed and waiting for
-///    Monday). Signing twice is a no-op. There is no unsigning yet.
+///    Monday). Signing twice is a no-op (with a drawing it's refused).
+///    There is no unsigning yet.
 /// 3. **Mid-week signing:** a signer is in the bet from the next Monday 00:00
 ///    (`Proposals.effectiveDate`), never mid-week, so nobody joins a week they already know
 ///    they're winning.
@@ -99,7 +100,9 @@ public enum Bet {
     }
 
     /// `memberID` signs at `now`, optionally with a drawn signature. Returns the new signature,
-    /// or nil when they had signed already. Empty strokes are stored as none; strokes over
+    /// or nil when they had signed already; a drawing can't be stored then, so signing again with
+    /// one throws `SocialError.alreadySigned` instead of dropping it. Empty strokes are stored as
+    /// none; strokes over
     /// `SignatureStrokes.maxEncodedBytes` throw `SocialError.signatureTooLarge` (call
     /// `SignatureStrokes.fitting()` first).
     public static func sign(by memberID: String, memberIDs: [String], existing: [AgreementSignature],
@@ -109,7 +112,10 @@ public enum Bet {
         guard hasAgreement(settings) else { throw SocialError.noAgreementToSign }
         let drawn = strokes.flatMap { $0.isEmpty ? nil : $0 }
         if let drawn, drawn.encodedSize > SignatureStrokes.maxEncodedBytes { throw SocialError.signatureTooLarge }
-        if existing.contains(where: { $0.memberID == memberID }) { return nil }
+        if existing.contains(where: { $0.memberID == memberID }) {
+            if drawn != nil { throw SocialError.alreadySigned }
+            return nil
+        }
         return AgreementSignature(memberID: memberID, signedAt: now,
                                   effectiveFrom: Proposals.effectiveDate(agreedAt: now, calendar: calendar),
                                   strokes: drawn)

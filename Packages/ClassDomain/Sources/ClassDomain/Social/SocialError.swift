@@ -56,6 +56,8 @@ public enum SocialError: Error, Sendable, Hashable {
     case notInTheBet
     /// There is no Agreement to sign yet.
     case noAgreementToSign
+    /// A drawn signature, but this member signed before: signatures never change.
+    case alreadySigned
     case cancellationNotFound(String)
     /// This member already posted a cancellation for that session.
     case duplicateCancellation(String)
@@ -85,6 +87,8 @@ public enum SocialError: Error, Sendable, Hashable {
     case selfieTooLarge(bytes: Int, limit: Int)
     /// A photo or selfie with no bytes.
     case emptyPhoto
+    /// This Crew's snapshot doesn't have what the command needs (`GroupSnapshot.loaded`).
+    case notLoaded
 
     public var message: String {
         switch self {
@@ -108,6 +112,7 @@ public enum SocialError: Error, Sendable, Hashable {
         case .invalidSeason: return "A season must end after it starts."
         case .notInTheBet: return "Only people in the bet vote on its changes. Sign the bet first."
         case .noAgreementToSign: return "There's no bet to sign yet. Propose one first."
+        case .alreadySigned: return "You already signed. Your first signature stays."
         case .cancellationNotFound: return "That cancellation is gone."
         case .duplicateCancellation: return "You already posted that cancellation."
         case .cancellationPostWindowClosed:
@@ -125,6 +130,7 @@ public enum SocialError: Error, Sendable, Hashable {
         case .photoTooLarge: return "That photo is too large to share."
         case .selfieTooLarge: return "That selfie is too large to share."
         case .emptyPhoto: return "That photo is empty."
+        case .notLoaded: return "This Crew is still loading. Try again in a moment."
         }
     }
 }

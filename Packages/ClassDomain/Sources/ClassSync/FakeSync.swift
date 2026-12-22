@@ -66,7 +66,8 @@ public actor FakeSync: SyncService {
         try PhotoBudget.check(main: data, selfie: selfie)
         var metadata = metadata
         metadata.caption = try Captions.validate(metadata.caption)
-        let id = "photo-\(nextPhotoNumber)"
+        // Unique across fake Crews, as real ids are: the app caches images by photo id.
+        let id = "photo-\(state.group.id)-\(nextPhotoNumber)"
         let post = FeedItem(id: FeedItem.photoID(id), memberID: meID, createdAt: metadata.takenAt,
                             kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption))
         if state.group.memberIDs.contains(meID) { try state.addPost(post) }
@@ -130,8 +131,8 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
-    public func proposeAgreement(_ text: String) async throws -> SettingProposal {
-        try propose(.agreement(text: text))
+    public func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal {
+        try propose(.agreement(text: text), strokes: strokes)
     }
 
     public func proposeSeason(_ season: Season?) async throws -> SettingProposal {
@@ -183,8 +184,8 @@ public actor FakeSync: SyncService {
 
     public func selfieData(_ photoID: String) async throws -> Data? { selfies[photoID] }
 
-    public func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws {
-        try state.setPostBadge(badge, on: itemID, by: meID)
+    public func setPostBadge(_ badge: BadgeKind?, at position: BadgePosition?, on itemID: String) async throws {
+        try state.setPostBadge(badge, at: position, on: itemID, by: meID)
         broadcast()
     }
 
@@ -231,8 +232,8 @@ public actor FakeSync: SyncService {
 
     public var observerCount: Int { observers.count }
 
-    private func propose(_ change: SettingProposal.Change) throws -> SettingProposal {
-        let changed = try state.propose(id: makeID("proposal"), change: change, by: meID,
+    private func propose(_ change: SettingProposal.Change, strokes: SignatureStrokes? = nil) throws -> SettingProposal {
+        let changed = try state.propose(id: makeID("proposal"), change: change, by: meID, strokes: strokes,
                                         at: clock(), calendar: calendar)
         broadcast()
         return changed[0]

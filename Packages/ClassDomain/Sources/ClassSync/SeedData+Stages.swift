@@ -17,22 +17,18 @@ extension SeedData {
                                            calendar: calendar))
     }
 
-    /// One class in the fake timetable. `id` is the occurrence id, the same as the summary's.
-    public struct ScheduledClass: Sendable, Hashable, Identifiable {
-        public var id: String
-        public var classID: String
-        public var classLabel: String
-        public var scheduledStart: Date
-        public var scheduledEnd: Date
-    }
+    /// One class in the fake timetable: the same type as my real ones.
+    public typealias ScheduledClass = PlannedClass
 
     /// A first-Crew member's classes starting in `interval`, past and upcoming, in order (test
     /// classes left out): the week calendar and "what's next" in fake data mode. Alex's lab is there on
-    /// its weeks, also when it's marked "Not on this week" (its summary carries the flag).
+    /// its weeks, also this week's, which the seed marks "Not on this week". In the app call
+    /// `NotOnThisWeekStore.classes(in:)`: it also knows the marks made since.
     public static func scheduledClasses(memberID: String, in interval: DateInterval, now: Date,
                                         calendar: Calendar) -> [ScheduledClass] {
         guard let profile = profiles.first(where: { $0.member.id == memberID }) else { return [] }
         let labWeeks = labRecurrence(now: now, calendar: calendar)
+        let thisWeek = Scoring.weekInterval(containing: now, calendar: calendar)
         var out: [ScheduledClass] = []
         var day = calendar.startOfDay(for: interval.start)
         while day < interval.end {
@@ -44,7 +40,8 @@ extension SeedData {
                       let end = calendar.date(byAdding: .minute, value: def.endMinute, to: day),
                       interval.start <= start, start < interval.end else { continue }
                 out.append(ScheduledClass(id: "\(def.id)-\(memberID):\(dayKey(start, calendar))", classID: def.id,
-                                          classLabel: def.label, scheduledStart: start, scheduledEnd: end))
+                                          classLabel: def.label, scheduledStart: start, scheduledEnd: end,
+                                          notOnThisWeek: def.id == lab.id && thisWeek.start <= start && start < thisWeek.end))
             }
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
             day = next
@@ -52,13 +49,23 @@ extension SeedData {
         return out.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
-    /// How many of `memberID`'s seeded classes haven't ended yet this week (the lab is off this week):
-    /// "3 left this week" in fake data mode.
-    public static func classesLeftThisWeek(memberID: String, now: Date, calendar: Calendar) -> Int {
+    /// How many of `memberID`'s seeded classes haven't ended yet this week: "3 left this week" in fake
+    /// data mode. `notOn`: the classes marked "Not on this week" now (nil: as seeded, the lab).
+    public static func classesLeftThisWeek(memberID: String, now: Date, calendar: Calendar,
+                                           notOn: Set<String>? = nil) -> Int {
         scheduledClasses(memberID: memberID, in: Scoring.weekInterval(containing: now, calendar: calendar),
                          now: now, calendar: calendar)
-            .filter { $0.scheduledEnd > now && $0.classID != lab.id }
+            .filter { $0.scheduledEnd > now && !(notOn?.contains($0.id) ?? $0.notOnThisWeek) }
             .count
+    }
+
+    /// `summaries` (a seed made just now) with `memberID`'s "Not on this week" marks as they are in the
+    /// fake Crew's `snapshot`: made or undone since that Crew was seeded.
+    public static func applyingNotOn(of memberID: String, from snapshot: GroupSnapshot,
+                                     to summaries: [SessionSummary]) -> [SessionSummary] {
+        let marked = snapshot.summaries.filter { $0.memberID == memberID && $0.notOnThisWeek }
+        let keys = Set(marked.map(\.key))
+        return summaries.filter { !($0.memberID == memberID && $0.notOnThisWeek) && !keys.contains($0.key) } + marked
     }
 
     /// Alex's labs since `firstMonday`: attended, except this week's, marked "Not on this week" (also
@@ -69,7 +76,7 @@ extension SeedData {
                                 now: now, calendar: calendar)
             .filter { $0.classID == lab.id }
             .map { c in
-                let off = c.scheduledStart >= week.start
+                let off = c.notOnThisWeek
                 var s = SessionSummary(id: c.id, memberID: labMemberID, classID: c.classID, classLabel: c.classLabel,
                                        scheduledStart: c.scheduledStart, scheduledEnd: c.scheduledEnd,
                                        minutesPresent: 0, status: off ? .unverified : .verified, notOnThisWeek: off)
@@ -123,6 +130,7 @@ extension SeedData {
         guard let i = posts.indices.filter({ worn[posts[$0].memberID] != nil })
             .max(by: { posts[$0].createdAt < posts[$1].createdAt }) else { return }
         posts[i].badge = worn[posts[i].memberID]
+        posts[i].badgePosition = BadgePosition(x: 0.78, y: 0.53)   // as drawn, 10-badge-on-photo
     }
 
     // MARK: Selfies and signatures

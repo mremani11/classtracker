@@ -16,7 +16,8 @@ extension GroupSnapshot {
         Feed.entries(items: feedItems(at: now, calendar: calendar), reactions: reactions, comments: comments)
     }
 
-    /// Agreement and season in force at `now`, plus upcoming and open proposals.
+    /// Agreement and season in force at `now`, plus upcoming and open proposals. Needs `.bet`
+    /// (`loaded`): without it the Crew looks as if it had neither.
     public func settings(at now: Date) -> GroupSettings {
         Proposals.resolve(baselineAgreement: group.agreement, baselineSeason: group.season,
                           proposals: proposals, at: now)
@@ -93,6 +94,11 @@ extension GroupSnapshot {
                             calendar: calendar, at: now)
     }
 
+    /// The classes a member marked "Not on this week" (occurrence ids).
+    public func notOnIDs(of memberID: String) -> Set<String> {
+        Set(summaries.filter { $0.memberID == memberID && $0.notOnThisWeek }.map(\.id))
+    }
+
     public func comment(_ id: String) -> Comment? { comments.first { $0.id == id } }
 
     /// The session a photo post was taken in, if its photographer published it.
@@ -159,6 +165,7 @@ extension GroupSnapshot {
     public mutating func react(_ emoji: String, to itemID: String, by memberID: String,
                                at now: Date, calendar: Calendar) throws -> Reaction? {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         try requireVisibleItem(itemID, at: now, calendar: calendar)
         let change = try Reactions.toggle(emoji, on: itemID, by: memberID, in: reactions, at: now)
         guard case .added(let r) = change else { return nil }
@@ -171,6 +178,7 @@ extension GroupSnapshot {
     public mutating func unreact(_ emoji: String, from itemID: String, by memberID: String,
                                  at now: Date) throws -> Reaction? {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         let e = try Reactions.validate(emoji: emoji)
         let id = Reaction.id(itemID: itemID, memberID: memberID, emoji: e)
         guard let r = reactions.first(where: { $0.id == id }) else { return nil }
@@ -182,6 +190,7 @@ extension GroupSnapshot {
     public mutating func toggleReaction(_ emoji: String, on itemID: String, by memberID: String,
                                         at now: Date, calendar: Calendar) throws -> ReactionChange {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         let change = try Reactions.toggle(emoji, on: itemID, by: memberID, in: reactions, at: now)
         if case .added = change { try requireVisibleItem(itemID, at: now, calendar: calendar) }
         reactions = Reactions.applying(change, to: reactions)
@@ -191,6 +200,7 @@ extension GroupSnapshot {
     public mutating func comment(id: String, text: String, on itemID: String, by memberID: String,
                                  at now: Date, calendar: Calendar) throws -> Comment {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         try requireVisibleItem(itemID, at: now, calendar: calendar)
         let c = try Comments.make(id: id, text: text, itemID: itemID, authorID: memberID,
                                   existing: comments, at: now)
@@ -202,6 +212,7 @@ extension GroupSnapshot {
     public mutating func reply(id: String, text: String, to commentID: String, by memberID: String,
                                at now: Date, calendar: Calendar) throws -> Comment {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         let parent = comments[try commentIndex(commentID)]
         try requireVisibleItem(parent.itemID, at: now, calendar: calendar)
         let r = try Comments.reply(id: id, text: text, to: parent, by: memberID,
@@ -212,6 +223,7 @@ extension GroupSnapshot {
 
     public mutating func editComment(_ id: String, text: String, by memberID: String, at now: Date) throws -> Comment {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         let i = try commentIndex(id)
         comments[i] = try Comments.edit(comments[i], text: text, by: memberID, at: now)
         return comments[i]
@@ -219,6 +231,7 @@ extension GroupSnapshot {
 
     public mutating func deleteComment(_ id: String, by memberID: String, at now: Date) throws -> Comment {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         let i = try commentIndex(id)
         comments[i] = try Comments.delete(comments[i], by: memberID, at: now)
         return comments[i]
@@ -226,6 +239,7 @@ extension GroupSnapshot {
 
     public mutating func reportComment(_ id: String, by memberID: String, at now: Date) throws -> Comment {
         try requireMember(memberID)
+        try requireLoaded(.conversations)
         let i = try commentIndex(id)
         comments[i] = try Comments.report(comments[i], by: memberID, at: now)
         return comments[i]
@@ -234,21 +248,45 @@ extension GroupSnapshot {
     /// Returns the new proposal first, then any it superseded. With nobody in the bet, an
     /// Agreement proposal is agreed at once and the proposer signs it (`Bet` rule 5): check
     /// `signature(memberID)` for a new signature to write.
+    ///
+    /// `strokes`: the proposer's finger signature, for an Agreement they haven't signed yet. It goes
+    /// on that first signature; when others are in the bet already, it signs the proposer in as well
+    /// (so they are a voter too). Signed before: throws `SocialError.alreadySigned`.
+    @discardableResult
     public mutating func propose(id: String, change: SettingProposal.Change, by memberID: String,
-                                 at now: Date, calendar: Calendar) throws -> [SettingProposal] {
+                                 strokes: SignatureStrokes? = nil, at now: Date,
+                                 calendar: Calendar) throws -> [SettingProposal] {
+        // On a copy: a refused proposal must not leave a signature behind.
+        var next = self
+        let changed = try next.signAndPropose(id: id, change: change, by: memberID, strokes: strokes,
+                                              at: now, calendar: calendar)
+        self = next
+        return changed
+    }
+
+    private mutating func signAndPropose(id: String, change: SettingProposal.Change, by memberID: String,
+                                         strokes: SignatureStrokes?, at now: Date,
+                                         calendar: Calendar) throws -> [SettingProposal] {
+        try requireLoaded(.bet)
+        let drawn = change.subject == .agreement ? strokes.flatMap { $0.isEmpty ? nil : $0 } : nil
+        if drawn != nil {
+            if signature(memberID) != nil { throw SocialError.alreadySigned }
+            if !signers.isEmpty { try signAgreement(by: memberID, strokes: drawn, at: now, calendar: calendar) }
+        }
         let voters = Bet.voters(for: change.subject, proposerID: memberID, memberIDs: group.memberIDs,
                                 signatures: signatures)
         let changed = try Proposals.propose(id: id, change: change, by: memberID, memberIDs: group.memberIDs,
                                             voters: voters, existing: proposals, at: now, calendar: calendar)
         replace(changed)
         if change.subject == .agreement, signers.isEmpty, changed[0].outcome == .agreed {
-            _ = try signAgreement(by: memberID, at: now, calendar: calendar)
+            try signAgreement(by: memberID, strokes: drawn, at: now, calendar: calendar)
         }
         return changed
     }
 
     public mutating func acceptProposal(_ id: String, by memberID: String, at now: Date,
                                         calendar: Calendar) throws -> SettingProposal {
+        try requireLoaded(.bet)
         let proposal = try proposalOrThrow(id)
         let p = try Proposals.accept(proposal, by: memberID, memberIDs: group.memberIDs,
                                      voters: voters(for: proposal), at: now, calendar: calendar)
@@ -257,6 +295,7 @@ extension GroupSnapshot {
     }
 
     public mutating func declineProposal(_ id: String, by memberID: String, at now: Date) throws -> SettingProposal {
+        try requireLoaded(.bet)
         let proposal = try proposalOrThrow(id)
         let p = try Proposals.decline(proposal, by: memberID, memberIDs: group.memberIDs,
                                       voters: voters(for: proposal), at: now)
@@ -264,10 +303,12 @@ extension GroupSnapshot {
         return p
     }
 
-    /// Signs the Agreement. Returns the new signature, or nil when already signed.
+    /// Signs the Agreement. Returns the new signature, or nil when already signed (with a drawing it
+    /// throws `SocialError.alreadySigned`).
     @discardableResult
     public mutating func signAgreement(by memberID: String, strokes: SignatureStrokes? = nil, at now: Date,
                                        calendar: Calendar) throws -> AgreementSignature? {
+        try requireLoaded(.bet)
         guard let s = try Bet.sign(by: memberID, memberIDs: group.memberIDs, existing: signatures,
                                    settings: settings(at: now), strokes: strokes, at: now,
                                    calendar: calendar) else { return nil }
@@ -318,13 +359,16 @@ extension GroupSnapshot {
         return members[i]
     }
 
-    /// Shows `badge` on a member's own stored photo post (nil removes it). Returns the post.
+    /// Shows `badge` on a member's own stored photo post at `position` (nil: the default corner); a
+    /// nil badge removes both. Returns the post.
     @discardableResult
-    public mutating func setPostBadge(_ badge: BadgeKind?, on itemID: String, by memberID: String) throws -> FeedItem {
+    public mutating func setPostBadge(_ badge: BadgeKind?, at position: BadgePosition? = nil, on itemID: String,
+                                      by memberID: String) throws -> FeedItem {
         try requireMember(memberID)
         guard let i = posts.firstIndex(where: { $0.id == itemID }) else { throw SocialError.itemNotInFeed(itemID) }
         guard posts[i].memberID == memberID, case .photo = posts[i].kind else { throw SocialError.notYourPost }
         posts[i].badge = badge
+        posts[i].badgePosition = badge == nil ? nil : position
         return posts[i]
     }
 
@@ -363,6 +407,11 @@ extension GroupSnapshot {
 
     func requireMember(_ id: String) throws {
         guard group.memberIDs.contains(id) else { throw SocialError.notAMember(id) }
+    }
+
+    /// Commands never run on a snapshot that lacks what they check (`loaded`).
+    func requireLoaded(_ parts: SnapshotParts) throws {
+        guard loaded.isSuperset(of: parts) else { throw SocialError.notLoaded }
     }
 
     func requireVisibleItem(_ itemID: String, at now: Date, calendar: Calendar) throws {

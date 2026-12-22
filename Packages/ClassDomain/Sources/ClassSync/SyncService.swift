@@ -1,6 +1,19 @@
 import Foundation
 import ClassDomain
 
+/// Which parts of a `GroupSnapshot` are there. A Crew that isn't on screen is only followed lightly
+/// (docs/firebase.md, "Reads"), and an empty list must not be mistaken for "none".
+public struct SnapshotParts: OptionSet, Codable, Sendable, Hashable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    /// Reactions and comments.
+    public static let conversations = SnapshotParts(rawValue: 1 << 0)
+    /// Proposals and signatures: the bet, the season and who is in.
+    public static let bet = SnapshotParts(rawValue: 1 << 1)
+    public static let all: SnapshotParts = [.conversations, .bet]
+}
+
 /// Everything a screen needs about the circle at one moment: sessions, the feed's raw
 /// material, proposals and cancellations. One `observeGroup()` stream delivers it whole.
 ///
@@ -25,11 +38,15 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
     /// Who signed the Agreement ("in the bet", see `Bet`), one per member. Signatures of people
     /// who left are kept but ignored.
     public var signatures: [AgreementSignature]
+    /// What this snapshot has. Without `.conversations` the reactions and comments are empty because
+    /// they aren't loaded; without `.bet` the same goes for proposals and signatures (`settings(at:)`
+    /// then shows no bet and no season). Commands that need a missing part throw `SocialError.notLoaded`.
+    public var loaded: SnapshotParts
 
     public init(group: FriendGroup, members: [Member], summaries: [SessionSummary],
                 posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                 cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
-                signatures: [AgreementSignature] = []) {
+                signatures: [AgreementSignature] = [], loaded: SnapshotParts = .all) {
         self.group = group
         self.members = members
         self.summaries = summaries
@@ -39,6 +56,7 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
         self.cancellations = cancellations
         self.proposals = proposals
         self.signatures = signatures
+        self.loaded = loaded
     }
 }
 
@@ -149,14 +167,20 @@ public protocol SyncService: Sendable {
 
     /// Proposes new Agreement text. Supersedes an open agreement proposal. With nobody in the bet
     /// yet it is agreed at once and I sign it (see `Bet`).
-    func proposeAgreement(_ text: String) async throws -> SettingProposal
+    ///
+    /// `strokes`: my finger signature (stage 8: write, sign, send), stored on the signature this
+    /// makes; it also signs me in when others are already in the bet. Pass it only if I haven't
+    /// signed yet: afterwards it throws `SocialError.alreadySigned` and nothing is proposed.
+    /// `proposeAgreement(_:)` is the same call without strokes.
+    func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal
     /// Proposes a group season (nil = no season). Supersedes an open season proposal.
     func proposeSeason(_ season: Season?) async throws -> SettingProposal
     /// Accepts a proposal; the last voter's acceptance agrees it (effective next Monday 00:00).
     func acceptProposal(_ proposalID: String) async throws
     /// Declines (or, for the proposer, withdraws) an open proposal.
     func declineProposal(_ proposalID: String) async throws
-    /// Signs the Agreement: I'm in the bet from next Monday. Already signed: no-op.
+    /// Signs the Agreement: I'm in the bet from next Monday. Already signed: no-op without strokes,
+    /// `SocialError.alreadySigned` with them (a signature never changes).
     /// `strokes`: the finger signature (stage 8), stored on my signature; nil or empty = date
     /// only. Pass `strokes.fitting()`: over `SignatureStrokes.maxEncodedBytes` throws
     /// `SocialError.signatureTooLarge`. `signAgreement()` is the same call without strokes.
@@ -190,10 +214,12 @@ public protocol SyncService: Sendable {
     /// has none or this service can't fetch it.
     func selfieData(_ photoID: String) async throws -> Data?
 
-    /// Shows `badge` on my own photo post `itemID` (`FeedItem.badge`), or removes it (nil).
-    /// Someone else's post throws `SocialError.notYourPost`; an unknown one `.itemNotInFeed`.
-    /// The phone checks I earned the badge; the sync layer can't.
-    func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws
+    /// Shows `badge` on my own photo post `itemID` (`FeedItem.badge`) at `position` (nil: the
+    /// default corner), or removes it (nil). Someone else's post throws `SocialError.notYourPost`; an
+    /// unknown one `.itemNotInFeed`. The phone checks I earned the badge; the sync layer can't.
+    /// `FirebaseSync` also takes a photo of mine older than the Crew's snapshot covers.
+    /// `setPostBadge(_:on:)` is the same call without a position.
+    func setPostBadge(_ badge: BadgeKind?, at position: BadgePosition?, on itemID: String) async throws
 
     /// Replaces the badges I wear on my picture in this Crew (`Member.wornBadges`). More than
     /// `WornBadges.maxWorn` throws `SocialError.tooManyWornBadges`; duplicates are dropped. Check
@@ -214,7 +240,7 @@ extension SyncService {
     public func selfieData(_ photoID: String) async throws -> Data? { nil }
 }
 
-/// The calls as they were before stages 5 and 8: no selfie, no strokes.
+/// The calls without their optional part: no selfie, no strokes, no position.
 extension SyncService {
     public func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
         try await publishPhoto(data, selfie: nil, metadata: metadata)
@@ -222,5 +248,13 @@ extension SyncService {
 
     public func signAgreement() async throws {
         try await signAgreement(strokes: nil)
+    }
+
+    public func proposeAgreement(_ text: String) async throws -> SettingProposal {
+        try await proposeAgreement(text, strokes: nil)
+    }
+
+    public func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws {
+        try await setPostBadge(badge, at: nil, on: itemID)
     }
 }

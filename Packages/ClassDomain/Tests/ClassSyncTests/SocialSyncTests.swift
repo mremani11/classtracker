@@ -373,7 +373,7 @@ final class FakeSyncSocialTests: XCTestCase {
             _ = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
                                                                              caption: "a b c d e f g h i j k"))
         }
-        let stored = await sync.photo(id: "photo-1")
+        let stored = await sync.photo(id: "photo-circle-1")
         XCTAssertNil(stored, "nothing stored for a refused caption")
         let id = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
                                                                                caption: "  front   row 😎 "))

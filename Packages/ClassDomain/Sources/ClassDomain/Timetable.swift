@@ -191,6 +191,11 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
     /// A class can be marked, or the mark undone, until it ends.
     public static func canChange(_ scheduledEnd: Date, at now: Date) -> Bool { now < scheduledEnd }
 
+    /// True when undoing a mark at `undoneAt` leaves part of the class unwatched: the tracker ignores
+    /// a marked class, so once it has started only the minutes after the undo are measured. Such a
+    /// class ends Unsure, never Missed (`LocationVerdict`).
+    public static func undoLeavesGap(scheduledStart: Date, undoneAt: Date) -> Bool { undoneAt > scheduledStart }
+
     /// Marks a class. Already marked: nothing changes.
     public mutating func mark(_ occurrence: TimetableOccurrence, at now: Date) throws {
         guard Self.canChange(occurrence.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
@@ -206,5 +211,40 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
         guard let e = entry(occurrenceID) else { return }
         guard Self.canChange(e.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
         entries.removeAll { $0.id == occurrenceID }
+    }
+}
+
+/// One of my classes on one date, past or upcoming, from my real timetable or from the fake data: what
+/// the week calendar and "It's not on this week" work with (the app's `NotOnThisWeekStore`).
+public struct PlannedClass: Sendable, Hashable, Identifiable {
+    /// The occurrence id, the same as the summary's (`SessionSummary.id`).
+    public var id: String
+    public var classID: String
+    public var classLabel: String
+    public var scheduledStart: Date
+    public var scheduledEnd: Date
+    public var isTest: Bool
+    /// Marked "Not on this week".
+    public var notOnThisWeek: Bool
+
+    public init(id: String, classID: String, classLabel: String, scheduledStart: Date, scheduledEnd: Date,
+                isTest: Bool = false, notOnThisWeek: Bool = false) {
+        self.id = id
+        self.classID = classID
+        self.classLabel = classLabel
+        self.scheduledStart = scheduledStart
+        self.scheduledEnd = scheduledEnd
+        self.isTest = isTest
+        self.notOnThisWeek = notOnThisWeek
+    }
+
+    /// It can be marked, or the mark undone, until it ends.
+    public func canChangeNotOn(at now: Date) -> Bool { NotOnThisWeek.canChange(scheduledEnd, at: now) }
+
+    /// What my Crews get when I mark it.
+    public func notOnSummary(memberID: String, at now: Date) -> SessionSummary {
+        NotOnThisWeek.Entry(id: id, meetingID: classID, scheduledStart: scheduledStart, scheduledEnd: scheduledEnd,
+                            markedAt: now)
+            .summary(memberID: memberID, classID: classID, classLabel: classLabel, isTest: isTest)
     }
 }
