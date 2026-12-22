@@ -71,6 +71,20 @@ public enum SocialError: Error, Sendable, Hashable {
     case posterCannotVote
     /// The vote is decided or its 48 h ran out.
     case votingClosed
+    /// Only a photo's author sets the badge shown on it.
+    case notYourPost
+    /// At most `limit` badges are worn at once (`WornBadges.maxWorn`).
+    case tooManyWornBadges(limit: Int)
+    /// A worn badge must be one you earned.
+    case badgeNotEarned
+    /// The finger signature is still too large after thinning (`SignatureStrokes.maxEncodedBytes`).
+    case signatureTooLarge
+    /// The shared photo is over `PhotoBudget.maxMainBytes`.
+    case photoTooLarge(bytes: Int, limit: Int)
+    /// The selfie is over `PhotoBudget.maxSelfieBytes`.
+    case selfieTooLarge(bytes: Int, limit: Int)
+    /// A photo or selfie with no bytes.
+    case emptyPhoto
 
     public var message: String {
         switch self {
@@ -104,6 +118,13 @@ public enum SocialError: Error, Sendable, Hashable {
         case .notChallenged: return "Nobody challenged this cancellation."
         case .posterCannotVote: return "You posted this cancellation, so you don't vote."
         case .votingClosed: return "Voting on this cancellation is closed."
+        case .notYourPost: return "Only the person who posted can put a badge on it."
+        case .tooManyWornBadges(let limit): return "Wear up to \(limit) badges."
+        case .badgeNotEarned: return "You haven't earned that badge yet."
+        case .signatureTooLarge: return "That signature is too long. Clear it and sign again."
+        case .photoTooLarge: return "That photo is too large to share."
+        case .selfieTooLarge: return "That selfie is too large to share."
+        case .emptyPhoto: return "That photo is empty."
         }
     }
 }

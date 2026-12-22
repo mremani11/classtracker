@@ -1,0 +1,201 @@
+import Foundation
+
+/// A day on the calendar (no time, no time zone): "14 Jan 2027". Exact class days and the anchor
+/// week of an every-2-weeks class are stored like this, so they don't move when the phone's time
+/// zone changes.
+public struct CalendarDay: Codable, Sendable, Hashable, Comparable {
+    public var year: Int
+    public var month: Int
+    public var day: Int
+
+    public init(year: Int, month: Int, day: Int) {
+        self.year = year
+        self.month = month
+        self.day = day
+    }
+
+    /// The day `date` falls on in `calendar`.
+    public init(_ date: Date, calendar: Calendar) {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        self.init(year: c.year ?? 0, month: c.month ?? 1, day: c.day ?? 1)
+    }
+
+    /// Midnight starting this day in `calendar`.
+    public func date(in calendar: Calendar) -> Date? {
+        calendar.date(from: DateComponents(year: year, month: month, day: day)).map(calendar.startOfDay(for:))
+    }
+
+    /// Calendar weekday, 1 = Sunday … 7 = Saturday.
+    public func weekday(in calendar: Calendar) -> Int? {
+        date(in: calendar).map { calendar.component(.weekday, from: $0) }
+    }
+
+    public static func < (a: CalendarDay, b: CalendarDay) -> Bool {
+        (a.year, a.month, a.day) < (b.year, b.month, b.day)
+    }
+}
+
+/// How often a timetable class meets on its weekdays (stage 7; docs/PRODUCT.md, "Timetable").
+///
+/// - `weekly`: every week of the term (every class saved before this existed).
+/// - `everyTwoWeeks`: the weeks (Mon–Sun) an even number of weeks away from `anchor`'s week.
+/// - `dates`: only on these days; the time of day comes from the timetable.
+///
+/// Weekday and term are checked by the caller (the app's `Schedule`); `includes` only says whether
+/// the class meets in that week, or on that day for `dates`.
+public enum MeetingRecurrence: Sendable, Hashable {
+    case weekly
+    case everyTwoWeeks(anchor: CalendarDay)
+    /// Build it with `exactDates(_:)` so the days are sorted and unique (decoding does too).
+    case dates([CalendarDay])
+
+    /// `.dates`, sorted and without duplicates.
+    public static func exactDates(_ days: [CalendarDay]) -> MeetingRecurrence {
+        .dates(Array(Set(days)).sorted())
+    }
+
+    /// A stored value, or weekly when there is none (meetings saved before recurrence existed).
+    public static func resolved(_ stored: MeetingRecurrence?) -> MeetingRecurrence { stored ?? .weekly }
+
+    /// True when the class meets on `day`'s week (weekly, every 2 weeks) or on `day` itself (dates).
+    public func includes(_ day: Date, calendar: Calendar) -> Bool {
+        switch self {
+        case .weekly:
+            return true
+        case .everyTwoWeeks(let anchor):
+            guard let anchorDate = anchor.date(in: calendar) else { return true }
+            let a = Scoring.weekInterval(containing: anchorDate, calendar: calendar).start
+            let b = Scoring.weekInterval(containing: day, calendar: calendar).start
+            // Whole calendar days between the two Mondays: DST weeks are 167 or 169 hours.
+            let days = calendar.dateComponents([.day], from: a, to: b).day ?? 0
+            let weeks = Int((Double(days) / 7).rounded())
+            return weeks % 2 == 0
+        case .dates(let days):
+            return days.contains(CalendarDay(day, calendar: calendar))
+        }
+    }
+
+    /// For `dates`: the weekdays they fall on (one meeting per weekday). Nil otherwise.
+    public func dateWeekdays(calendar: Calendar) -> Set<Int>? {
+        guard case .dates(let days) = self else { return nil }
+        return Set(days.compactMap { $0.weekday(in: calendar) })
+    }
+}
+
+/// `{"kind": "weekly"}`, `{"kind": "everyTwoWeeks", "anchor": {…}}`, `{"kind": "dates", "dates": […]}`.
+/// A kind written by a newer app decodes as weekly, so an older build keeps the class.
+extension MeetingRecurrence: Codable {
+    enum CodingKeys: String, CodingKey { case kind, anchor, dates }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decodeIfPresent(String.self, forKey: .kind) {
+        case "everyTwoWeeks":
+            self = .everyTwoWeeks(anchor: try c.decode(CalendarDay.self, forKey: .anchor))
+        case "dates":
+            self = .exactDates(try c.decode([CalendarDay].self, forKey: .dates))
+        default:
+            self = .weekly
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .weekly:
+            try c.encode("weekly", forKey: .kind)
+        case .everyTwoWeeks(let anchor):
+            try c.encode("everyTwoWeeks", forKey: .kind)
+            try c.encode(anchor, forKey: .anchor)
+        case .dates(let days):
+            try c.encode("dates", forKey: .kind)
+            try c.encode(days, forKey: .dates)
+        }
+    }
+}
+
+// MARK: - Not on this week
+
+/// Why marking or undoing "Not on this week" was refused. `message` is ready to show.
+public enum NotOnThisWeekError: Error, LocalizedError, Sendable, Hashable {
+    /// The class is over: what happened is settled (a photo, Unsure, Missed…).
+    case classEnded
+
+    public var message: String {
+        switch self {
+        case .classEnded: return "That class is over, so it can't be changed now."
+        }
+    }
+
+    public var errorDescription: String? { message }
+}
+
+/// The classes I marked "Not on this week" (docs/PRODUCT.md, "How a class counts"): one occurrence
+/// that doesn't count for or against me. Kept on my phone; my summary for it carries
+/// `SessionSummary.notOnThisWeek` to every Crew, which excludes it like a cancellation, without
+/// a vote or a challenge.
+///
+/// - Mark: any class that hasn't ended yet (usually an upcoming one).
+/// - Undo: also only until the class ends. After that the mark stays.
+/// - A marked class gets no reminder and no Unsure or Missed result.
+public struct NotOnThisWeek: Codable, Sendable, Hashable {
+    /// One marked class.
+    public struct Entry: Codable, Sendable, Hashable, Identifiable {
+        /// The occurrence id (`meetingID:yyyyMMdd`, the summary's id).
+        public var id: String
+        public var meetingID: String
+        public var scheduledStart: Date
+        public var scheduledEnd: Date
+        public var markedAt: Date
+
+        public init(id: String, meetingID: String, scheduledStart: Date, scheduledEnd: Date, markedAt: Date) {
+            self.id = id
+            self.meetingID = meetingID
+            self.scheduledStart = scheduledStart
+            self.scheduledEnd = scheduledEnd
+            self.markedAt = markedAt
+        }
+
+        /// What my Crews get for a marked class with no result of its own: Unverified, 0 minutes,
+        /// flagged, so it is excluded from every score and never asks "Were you there?".
+        public func summary(memberID: String, classID: String, classLabel: String,
+                            isTest: Bool = false) -> SessionSummary {
+            SessionSummary(id: id, memberID: memberID, classID: classID, classLabel: classLabel,
+                           scheduledStart: scheduledStart, scheduledEnd: scheduledEnd, minutesPresent: 0,
+                           status: .unverified, isTest: isTest, notOnThisWeek: true)
+        }
+    }
+
+    /// Oldest class first.
+    public private(set) var entries: [Entry]
+
+    public init(entries: [Entry] = []) {
+        self.entries = entries.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+    }
+
+    public var occurrenceIDs: Set<String> { Set(entries.map(\.id)) }
+    public var isEmpty: Bool { entries.isEmpty }
+
+    public func contains(_ occurrenceID: String) -> Bool { entries.contains { $0.id == occurrenceID } }
+    public func entry(_ occurrenceID: String) -> Entry? { entries.first { $0.id == occurrenceID } }
+
+    /// A class can be marked, or the mark undone, until it ends.
+    public static func canChange(_ scheduledEnd: Date, at now: Date) -> Bool { now < scheduledEnd }
+
+    /// Marks a class. Already marked: nothing changes.
+    public mutating func mark(_ occurrence: TimetableOccurrence, at now: Date) throws {
+        guard Self.canChange(occurrence.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
+        guard !contains(occurrence.id) else { return }
+        entries.append(Entry(id: occurrence.id, meetingID: occurrence.meetingID,
+                             scheduledStart: occurrence.scheduledStart, scheduledEnd: occurrence.scheduledEnd,
+                             markedAt: now))
+        entries.sort { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+    }
+
+    /// Undoes a mark. Not marked: nothing changes.
+    public mutating func undo(_ occurrenceID: String, at now: Date) throws {
+        guard let e = entry(occurrenceID) else { return }
+        guard Self.canChange(e.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
+        entries.removeAll { $0.id == occurrenceID }
+    }
+}

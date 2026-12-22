@@ -172,23 +172,25 @@ extension SessionSummary {
     }
 
     /// An in-class photo, with or without location: the Crew sees the Verified ✓ seal.
-    /// Cancelled and test sessions never get one.
+    /// Cancelled, "Not on this week" and test sessions never get one.
     public var hasVerifiedSeal: Bool {
-        !isCancelled && !isTest && proof.contains(.photo)
+        !isCancelled && !notOnThisWeek && !isTest && proof.contains(.photo)
     }
 
     /// When an unresolved Unverified session turns into Missed.
     public var unverifiedDeadline: Date { scheduledEnd.addingTimeInterval(Attendance.unverifiedDeadline) }
 
     /// True while an Unverified session is unresolved and less than 24 h past its scheduled end.
+    /// A class marked "Not on this week" is never pending.
     public func isPending(at now: Date) -> Bool {
-        status == .unverified && !isResolved && !isCancelled && now < unverifiedDeadline
+        status == .unverified && !isResolved && !isCancelled && !notOnThisWeek && now < unverifiedDeadline
     }
 
     /// The status to show and score at `now`: an unresolved Unverified session becomes Missed
-    /// exactly 24 h after its scheduled end. Nothing else is ever turned into Missed.
+    /// exactly 24 h after its scheduled end. Nothing else is ever turned into Missed (a class
+    /// marked "Not on this week" never is).
     public func effectiveStatus(at now: Date) -> SessionStatus {
-        if status == .unverified && !isResolved && now >= unverifiedDeadline { return .missed }
+        if status == .unverified && !isResolved && !notOnThisWeek && now >= unverifiedDeadline { return .missed }
         return status
     }
 
@@ -202,7 +204,9 @@ extension SessionSummary {
 
     /// How this session counts at `now` ("How a class counts" in `docs/PRODUCT.md`).
     ///
-    /// - Cancelled, then test, sessions are excluded.
+    /// - Cancelled and "Not on this week" sessions, then test sessions, are excluded (a not-on
+    ///   class reads as `.cancelled`: out of attended and scheduled alike; `notOnThisWeek` tells
+    ///   screens which it was).
     /// - **An in-class photo counts the session as attended**, whatever the tracker says
     ///   (Missed, Unverified, or under half the minutes): location is not needed.
     /// - Unresolved Unverified: pending for 24 h, then counted as not attended (Missed).
@@ -215,7 +219,7 @@ extension SessionSummary {
     /// a photo or a note never adds minutes. So a photo-only class counts as attended with 0 hours
     /// (or whatever little the tracker did see), which only matters for the hours tiebreak.
     public func scoringState(at now: Date) -> ScoringState {
-        if isCancelled { return .cancelled }
+        if isCancelled || notOnThisWeek { return .cancelled }
         if isTest { return .test }
         if hasClassPhoto { return .counted(attended: true) }
         if isPending(at: now) { return .pending }

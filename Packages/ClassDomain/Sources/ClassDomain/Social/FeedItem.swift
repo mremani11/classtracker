@@ -24,12 +24,39 @@ public struct FeedItem: Codable, Sendable, Hashable, Identifiable {
     /// When the item entered the feed. Decides which week it belongs to (weekly clearing).
     public var createdAt: Date
     public var kind: Kind
+    /// A badge the author chose to show on their own photo post (stage 8), set after posting
+    /// (`GroupSnapshot.setPostBadge`). Nil on everything else and on older posts.
+    public var badge: BadgeKind?
 
-    public init(id: String, memberID: String, createdAt: Date, kind: Kind) {
+    public init(id: String, memberID: String, createdAt: Date, kind: Kind, badge: BadgeKind? = nil) {
         self.id = id
         self.memberID = memberID
         self.createdAt = createdAt
         self.kind = kind
+        self.badge = badge
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, memberID, createdAt, kind, badge
+    }
+
+    /// Tolerant: a missing badge, or a badge kind this build doesn't know, decodes as nil.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        memberID = try c.decode(String.self, forKey: .memberID)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        badge = ((try? c.decodeIfPresent(String.self, forKey: .badge)) ?? nil).flatMap(BadgeKind.init(rawValue:))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(memberID, forKey: .memberID)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(badge?.rawValue, forKey: .badge)
     }
 
     public enum Kind: Sendable, Hashable {
