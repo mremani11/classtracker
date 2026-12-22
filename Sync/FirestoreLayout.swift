@@ -21,6 +21,10 @@ enum FirestoreLayout {
     /// Largest JPEG accepted inside a photo doc (the rules allow up to 150 000 bytes;
     /// `PhotoProcessing` aims for ~60 KB). Firestore's hard limit is 1 MiB per document.
     static let maxPhotoBytes = 150_000
+    /// Largest selfie JPEG inside a photo doc (`selfie`, stage 5): the rules allow 40 000 bytes; the
+    /// app aims for ~20 KB.
+    static let maxSelfieBytes = PhotoBudget.maxSelfieBytes
+    static let selfieField = "selfie"
 
     /// `{memberID}_{occurrenceID}`: one doc per member and session, so re-publishing overwrites.
     /// The rules check the `{uid}_` prefix. Firestore ids may not contain `/`.
@@ -65,7 +69,23 @@ enum FirestoreLayout {
         // A retired `optedOutOfMissedPosts` field on older docs is ignored.
         Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
                pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]),
-               profilePicture: profilePicture(fields[profilePictureField]))
+               profilePicture: profilePicture(fields[profilePictureField]),
+               wornBadges: wornBadges(fields[wornBadgesField]))
+    }
+
+    /// The badges I wear on my picture (stage 8): a list of at most 3 `BadgeKind` raw values on my
+    /// member doc in each Crew. Missing = none.
+    static let wornBadgesField = "wornBadges"
+
+    /// Unknown kinds (a newer app's) are skipped, duplicates dropped, at most 3.
+    static func wornBadges(_ value: Any?) -> [BadgeKind] {
+        guard let list = value as? [Any] else { return [] }
+        return WornBadges.kinds(from: list.compactMap { $0 as? String })
+    }
+
+    /// The whole list, replaced (only I write my doc). An empty list means none.
+    static func wornBadgesUpdate(_ kinds: [BadgeKind]) -> [String: Any] {
+        [wornBadgesField: WornBadges.kinds(from: kinds.map(\.rawValue)).map(\.rawValue)]
     }
 
     /// My profile picture on my member doc in each Crew: a small JPEG as Bytes.
@@ -101,6 +121,13 @@ enum FirestoreLayout {
         // several Crews still accept.
         if s.classPhotoTaken { f["hasClassPhoto"] = true }
         if let note = s.resolutionNote { f["resolutionNote"] = note }
+        // "Not on this week" (stage 7): only when set. It also writes `isCancelled: true`, so a
+        // build from before stage 7 scores it as the cancellation it is (excluded both ways) and
+        // never turns it into Missed. `summary(fields:)` reads the pair back as not-on only.
+        if s.notOnThisWeek {
+            f["notOn"] = true
+            f["isCancelled"] = true
+        }
         return f
     }
 
@@ -116,23 +143,27 @@ enum FirestoreLayout {
               let statusRaw = f["status"] as? String,
               let status = SessionStatus(rawValue: statusRaw)
         else { return nil }
+        let notOn = (f["notOn"] as? NSNumber)?.boolValue ?? false
         return SessionSummary(id: id, memberID: memberID, classID: classID, classLabel: label,
                               scheduledStart: start, scheduledEnd: end, minutesPresent: minutes,
                               status: status,
                               isTest: (f["isTest"] as? NSNumber)?.boolValue ?? false,
-                              isCancelled: (f["isCancelled"] as? NSNumber)?.boolValue ?? false,
+                              isCancelled: !notOn && ((f["isCancelled"] as? NSNumber)?.boolValue ?? false),
                               photoID: f["photoId"] as? String,
                               resolutionNote: f["resolutionNote"] as? String,
-                              classPhotoTaken: (f["hasClassPhoto"] as? NSNumber)?.boolValue ?? false)
+                              classPhotoTaken: (f["hasClassPhoto"] as? NSNumber)?.boolValue ?? false,
+                              notOnThisWeek: notOn)
     }
 
     // MARK: - groups/{groupId}/photos/{uid_uuid}
 
-    static func photoFields(memberID: String, jpeg: Data, metadata: PhotoMetadata) -> [String: Any] {
+    /// `selfie`: the optional small front-camera JPEG (stage 5), only when there is one.
+    static func photoFields(memberID: String, jpeg: Data, selfie: Data? = nil, metadata: PhotoMetadata) -> [String: Any] {
         var f: [String: Any] = ["memberId": memberID, "jpeg": jpeg, "takenAt": metadata.takenAt,
                                 "schemaVersion": schemaVersion]
         if let s = metadata.sessionID { f["sessionId"] = s }
         if let c = metadata.classID { f["classId"] = c }
+        if let selfie, !selfie.isEmpty { f[selfieField] = selfie }
         return f
     }
 
@@ -146,7 +177,7 @@ enum FirestoreLayout {
                          summaries: [SessionSummary], posts: [FeedItem] = [], reactions: [Reaction] = [],
                          comments: [Comment] = [], proposals: [SettingProposal] = [],
                          proposalAcceptedAt: [String: Date] = [:], cancellations: [Cancellation] = [],
-                         signatures: [AgreementSignature] = [],
+                         signatures: [AgreementSignature] = [], loaded: SnapshotParts = .all,
                          calendar: Calendar = .current) -> GroupSnapshot {
         let sortedMembers = members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
         let memberIDs = sortedMembers.map(\.id)
@@ -162,7 +193,8 @@ enum FirestoreLayout {
             comments: comments.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             cancellations: cancellations.sorted { ($0.postedAt, $0.id) < ($1.postedAt, $1.id) },
             proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
-            signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) })
+            signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) },
+            loaded: loaded)
         snap.normalise()
         return snap
     }
@@ -174,12 +206,25 @@ struct PublishLedger: Codable, Equatable {
     /// Summary key → the version last written.
     private(set) var written: [String: SessionSummary] = [:]
 
-    func changed(_ summaries: [SessionSummary]) -> [SessionSummary] {
-        summaries.filter { written[$0.key] != $0 }
+    /// `weekStart`: this Monday. Photo ids that older builds sent for classes before it are left as they
+    /// are (`CrewFanout.canStay`), so an update doesn't write a whole term again.
+    func changed(_ summaries: [SessionSummary], weekStart: Date) -> [SessionSummary] {
+        summaries.filter { new in
+            guard let sent = written[new.key] else { return true }
+            return sent != new && !CrewFanout.canStay(sent, insteadOf: new, weekStart: weekStart)
+        }
     }
 
     mutating func record(_ summaries: [SessionSummary]) {
         for s in summaries { written[s.key] = s }
+    }
+
+    /// Occurrence ids of "Not on this week" summaries I sent that aren't among `mine` any more: the
+    /// mark was undone (or moved, after a timetable edit) before the class had a result of its own.
+    /// Only those are ever withdrawn; other summaries stay once sent.
+    func undoneNotOn(mine: [SessionSummary]) -> [String] {
+        let current = Set(mine.map(\.key))
+        return written.values.filter { $0.notOnThisWeek && !current.contains($0.key) }.map(\.id).sorted()
     }
 
     /// A rejected write: forget it so the next publish tries again.
@@ -199,8 +244,10 @@ struct CircleStore {
     static let membershipKey = "circle.membership"
     static let crewsKey = "crews.list"
     static let photoCrewChoiceKey = "crews.lastPhotoChoice"
+    static let wornBadgesKey = "crews.wornBadges"
     static let displayNameKey = "circle.displayName"
     static let ledgerKeyPrefix = "circle.publishLedger."
+    static let pendingKeyPrefix = "sync.pendingWrites.v1."
 
     var defaults: UserDefaults = .standard
 
@@ -227,6 +274,15 @@ struct CircleStore {
         nonmutating set {
             if let newValue { defaults.set(newValue, forKey: Self.photoCrewChoiceKey) }
             else { defaults.removeObject(forKey: Self.photoCrewChoiceKey) }
+        }
+    }
+
+    /// The badges I chose to wear, the same in every Crew (stage 8); nil = never chosen on this phone.
+    var wornBadges: [BadgeKind]? {
+        get { defaults.stringArray(forKey: Self.wornBadgesKey).map { WornBadges.kinds(from: $0) } }
+        nonmutating set {
+            if let newValue { defaults.set(newValue.map(\.rawValue), forKey: Self.wornBadgesKey) }
+            else { defaults.removeObject(forKey: Self.wornBadgesKey) }
         }
     }
 
@@ -263,5 +319,21 @@ struct CircleStore {
 
     func clearLedger(groupID: String, memberID: String) {
         defaults.removeObject(forKey: Self.ledgerKeyPrefix + groupID + "." + memberID)
+    }
+
+    /// The writes a Crew's server hasn't answered yet (`PendingWrites`). No key: none.
+    func pending(groupID: String, memberID: String) -> PendingWrites {
+        guard let data = defaults.data(forKey: Self.pendingKeyPrefix + groupID + "." + memberID),
+              let pending = try? JSONDecoder().decode(PendingWrites.self, from: data) else { return PendingWrites() }
+        return pending
+    }
+
+    func savePending(_ pending: PendingWrites, groupID: String, memberID: String) {
+        let key = Self.pendingKeyPrefix + groupID + "." + memberID
+        if pending.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(pending) {
+            defaults.set(data, forKey: key)
+        }
     }
 }

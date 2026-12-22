@@ -82,31 +82,29 @@ final class SocialPresentationTests: XCTestCase {
     private let members = ["alex", "sam", "jordan", "riley", "casey"]
     private let names = ["alex": "Alex", "sam": "Sam", "jordan": "Jordan", "riley": "Riley", "casey": "Casey"]
 
-    func testUnchallengedCancellationOffersAChallengeToOthersOnly() {
-        let c = cancellation(postedAt: now.addingTimeInterval(-3600))
-        let status = Cancellations.status(of: c, memberIDs: members, at: now)
-        let other = CancellationPresentation(c, status: status, me: "alex", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(other.tone, .open)
-        XCTAssertEqual(other.actions, [.challenge])
-        XCTAssertTrue(other.statusDetail.contains("1 d 23 h left"), other.statusDetail)
-        let poster = CancellationPresentation(c, status: status, me: "casey", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(poster.actions, [])
-        XCTAssertTrue(poster.isMine)
+    private func presentation(_ c: Cancellation, me: String) -> CancellationPresentation {
+        CancellationPresentation(c, status: Cancellations.status(of: c, memberIDs: members, at: now), me: me, names: names, now: now)
     }
 
-    func testVotingShowsTallyMyVoteAndBothButtons() throws {
+    func testUnchallengedCancellationSaysHowLongAVoteIsPossible() {
+        let c = cancellation(postedAt: now.addingTimeInterval(-3600))
+        let p = presentation(c, me: "casey")
+        XCTAssertEqual(p.tone, .open)
+        XCTAssertTrue(p.isMine)
+        XCTAssertTrue(p.statusDetail.contains("1 d 23 h left"), p.statusDetail)
+        XCTAssertFalse(presentation(c, me: "alex").isMine)
+    }
+
+    func testVotingShowsHowManyVotedNeverWhichWay() throws {
         var c = cancellation(postedAt: now.addingTimeInterval(-3600))
         c = try Cancellations.challenge(c, reason: nil, by: "sam", memberIDs: members, at: now.addingTimeInterval(-1800))
         c = try Cancellations.vote(on: c, keepCancellation: true, by: "alex", memberIDs: members, at: now.addingTimeInterval(-60))
-        let status = Cancellations.status(of: c, memberIDs: members, at: now)
-        let p = CancellationPresentation(c, status: status, me: "alex", memberIDs: members, names: names, now: now)
+        let p = presentation(c, me: "casey")
         XCTAssertEqual(p.tone, .voting)
-        XCTAssertEqual(p.actions, [.voteKeep, .voteOverturn])
-        XCTAssertEqual(p.myVote, true)
-        XCTAssertEqual(p.tally?.overturn, 1)
-        XCTAssertEqual(p.tally?.keep, 1)
-        XCTAssertEqual(p.tally?.overturnNeeded, 3)
-        XCTAssertTrue(p.statusTitle.contains("Sam"))
+        XCTAssertTrue(p.statusDetail.hasPrefix("2 of 4 voted"), p.statusDetail)
+        for word in ["Sam", "keep", "overturn"] {
+            XCTAssertFalse((p.statusTitle + p.statusDetail).contains(word), word)
+        }
     }
 
     func testOverturnedAndStandingOutcomes() throws {
@@ -115,39 +113,8 @@ final class SocialPresentationTests: XCTestCase {
         for voter in ["alex", "riley"] {
             c = try Cancellations.vote(on: c, keepCancellation: false, by: voter, memberIDs: members, at: now.addingTimeInterval(-60))
         }
-        let overturned = CancellationPresentation(c, status: Cancellations.status(of: c, memberIDs: members, at: now),
-                                                  me: "jordan", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(overturned.tone, .overturned)
-        XCTAssertEqual(overturned.actions, [])
-
-        let late = cancellation(postedAt: now.addingTimeInterval(-49 * 3600))
-        let stands = CancellationPresentation(late, status: Cancellations.status(of: late, memberIDs: members, at: now),
-                                              me: "alex", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(stands.tone, .stands)
-        XCTAssertEqual(stands.actions, [])
-    }
-
-    func testCancellationCandidatesRespectTheWindowAndSkipPosted() {
-        func request(_ id: String, startsIn hours: Double) -> CancellationRequest {
-            let start = now.addingTimeInterval(hours * 3600)
-            return CancellationRequest(sessionID: id, classID: "x", classLabel: id, scheduledStart: start,
-                                       scheduledEnd: start.addingTimeInterval(3600))
-        }
-        let requests = [request("tomorrow", startsIn: 20), request("past-ok", startsIn: -10),
-                        request("too-old", startsIn: -30), request("too-far", startsIn: 8 * 24),
-                        request("posted", startsIn: -2), request("tomorrow", startsIn: 20)]
-        let posted = Cancellation(id: "c", posterID: "alex", sessionID: "posted", classID: "x", classLabel: "posted",
-                                  scheduledStart: now, scheduledEnd: now, postedAt: now)
-        let eligible = CancellationCandidates.eligible(sessions: requests, existing: [posted], memberID: "alex", now: now)
-        XCTAssertEqual(eligible.map(\.sessionID), ["past-ok", "tomorrow"])
-
-        let summaries = [
-            SessionSummary(id: "a", memberID: "alex", classID: "x", classLabel: "X", scheduledStart: now,
-                           scheduledEnd: now, minutesPresent: 0, status: .missed),
-            SessionSummary(id: "t", memberID: "alex", classID: "x", classLabel: "X", scheduledStart: now,
-                           scheduledEnd: now, minutesPresent: 0, status: .missed, isTest: true),
-        ]
-        XCTAssertEqual(CancellationCandidates.requests(from: summaries).map(\.sessionID), ["a"])
+        XCTAssertEqual(presentation(c, me: "jordan").tone, .overturned)
+        XCTAssertEqual(presentation(cancellation(postedAt: now.addingTimeInterval(-49 * 3600)), me: "alex").tone, .stands)
     }
 
     // MARK: Proposals
@@ -229,38 +196,9 @@ final class SocialPresentationTests: XCTestCase {
                        "Level with Jo · no classes left this week · ends Sun 11:59 pm")
     }
 
-    // MARK: Recaps
-
-    func testRecapTakeoverShowsOncePerWeek() {
-        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
-        XCTAssertTrue(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: nil, hasActivity: true))
-        XCTAssertFalse(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: lastWeek.start,
-                                                    hasActivity: true), "already seen")
-        XCTAssertTrue(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start,
-                                                   seenWeekStart: lastWeek.start.addingTimeInterval(-7 * 86_400),
-                                                   hasActivity: true), "a new week closed")
-        XCTAssertFalse(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: nil, hasActivity: false),
-                       "nothing happened, nothing to celebrate")
-    }
-
-    func testSeededRecapCopy() throws {
-        let seed = SeedData.generate(now: now, calendar: calendar)
-        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
-        let recap = try XCTUnwrap(seed.snapshot.recap(.week, containing: lastWeek.start, season: seed.season,
-                                                      terms: seed.terms, at: now, calendar: calendar))
-        let names = Dictionary(seed.members.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
-        XCTAssertFalse(RecapCopy.crownLine(recap, names: names).isEmpty)
-        XCTAssertTrue(RecapCopy.title(recap).hasPrefix("Week of "))
-        XCTAssertEqual(RecapCopy.quip(recap), RecapCopy.quip(recap), "stable on every phone")
-        XCTAssertEqual(RecapCopy.names(["a", "b", "c"], ["a": "A", "b": "B", "c": "C"]), "A, B and C")
-        XCTAssertEqual(RecapCopy.percent(66.6), "67%")
-        XCTAssertEqual(RecapCopy.percent(nil), "–")
-    }
-
     func testBadgeCopyCoversEveryKind() {
         for kind in BadgeKind.allCases {
             XCTAssertFalse(BadgeCopy.title(kind).isEmpty)
-            XCTAssertFalse(BadgeCopy.symbol(kind).isEmpty)
             XCTAssertFalse(BadgeCopy.blurb(kind).isEmpty)
         }
         XCTAssertTrue(BadgeKind.sleepInSpecialist.isTeasing)

@@ -3,392 +3,508 @@ import UIKit
 import ClassDomain
 import ClassSync
 
-/// A weekly, monthly or season recap, full screen, as swipeable cards:
+/// The weekly recap, full screen (`docs/design/screens/06-*.jpg`): the reel (the best photo of each day,
+/// Monday to Friday), then the winner and who has to pay up, then the weekly page.
 ///
-/// - week: crown (confetti, stake) → top posts → highlights → the board;
-/// - month and season: crown → weekly crowns → highlights → the board.
+/// Tap the right two thirds for the next photo, the left third to go back; nothing moves by itself.
+/// Nobody is told why a photo was picked. Confetti only for the winner; with Reduce Motion they fade in.
 ///
-/// Engagement ranking (top posts) exists only here, never in the feed. Under Reduce Motion the
-/// confetti is replaced by a fade. A share button renders the crown card as an image.
+/// Until the winner card is on screen it follows the Crew's newest data, so it names the same winner as
+/// the Board and the saved page. After that it stands still: a winner doesn't change before your eyes.
+///
+/// Monthly and season recaps aren't drawn yet, so nothing links here with one; it would show the winner.
 struct RecapScreen: View {
-    let recap: Recap
+    /// Keeps following the Crew on screen (not for a story made by hand).
+    private let isLive: Bool
     var onClose: () -> Void
-    /// "See the board": close and show the weekly board on Home.
+    /// "See the board" on the weekly page: close and show the Board.
     var onSeeBoard: () -> Void
 
-    @State private var page = 0
-    @State private var shareImage: Image?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var story: RecapStory
+    @State private var step: Int
+    @State private var showsPage = false
+    /// The winner has been shown: nothing changes any more.
+    @State private var isFrozen = false
+    @State private var photos: [String: UIImage] = [:]
+    @State private var selfies: [String: UIImage] = [:]
+    @State private var winnerImage: Image?
 
     private var social: SocialModel { SocialModel.shared }
 
+    @MainActor
+    init(recap: Recap, onClose: @escaping () -> Void, onSeeBoard: @escaping () -> Void) {
+        let social = SocialModel.shared
+        self.init(story: RecapStory(recap: recap, snapshot: social.snapshot, me: social.me?.id, calendar: social.calendar),
+                  isLive: recap.period == .week, onClose: onClose, onSeeBoard: onSeeBoard)
+    }
+
+    /// `startAt`: a photo's index, `story.clips.count` for the winner.
+    init(story: RecapStory, startAt: Int = 0, showsPage: Bool = false, isLive: Bool = false, onClose: @escaping () -> Void,
+         onSeeBoard: @escaping () -> Void) {
+        self.isLive = isLive
+        self.onClose = onClose
+        self.onSeeBoard = onSeeBoard
+        _story = State(initialValue: story)
+        _step = State(initialValue: startAt)
+        _showsPage = State(initialValue: showsPage && story.page != nil)
+    }
+
+    private var isWinner: Bool { step >= story.clips.count }
+
     var body: some View {
-        let names = social.names
         ZStack {
-            RecapBackground()
-            TabView(selection: $page) {
-                CrownCard(recap: recap, names: names).tag(0)
-                if recap.period == .week {
-                    TopPostsCard(recap: recap, names: names).tag(1)
+            if showsPage, let page = story.page {
+                WeekPageScreen(page: page, photo: page.photo.flatMap { photos[$0.photoID] }, onClose: onClose, onSeeBoard: onSeeBoard)
+                    .transition(.opacity)
+            } else {
+                reel.transition(.opacity)
+            }
+        }
+        .preferredColorScheme(showsPage ? .light : .dark)
+        .onAppear {
+            follow()
+            if isWinner { isFrozen = true }
+        }
+        .onChange(of: social.revision) { _, _ in follow() }
+        .onChange(of: story) { _, _ in renderWinner() }
+        .task(id: photoIDs) { await loadPhotos() }
+    }
+
+    /// Takes over what changed in the Crew since, as long as the winner hasn't been shown.
+    private func follow() {
+        guard isLive, !isFrozen, let snapshot = social.snapshot, snapshot.loaded == .all, snapshot.group.id == story.crewID,
+              let recap = social.recap(.week, containing: story.recap.interval.start), recap.hasActivity else { return }
+        let newest = RecapStory(recap: recap, snapshot: snapshot, me: social.me?.id, calendar: social.calendar)
+        let (next, place) = story.following(newest, step: step)
+        if next != story { story = next }
+        if place != step { step = place }
+    }
+
+    private var reel: some View {
+        ZStack {
+            Printed.dark(.background)
+            if isWinner {
+                WinnerView(story: story, photo: winnerPhoto)
+                    .transition(.opacity)
+            } else {
+                let clip = story.clips[step]
+                ReelClipView(clip: clip, story: story, photo: photoID(clip).flatMap { photos[$0] },
+                             selfie: photoID(clip).flatMap { selfies[$0] })
+                    .id(clip.id)
+                    .transition(.opacity)
+            }
+            if isWinner, ReelCopy.someoneShowedUp(story.recap) {
+                ConfettiLayer().allowsHitTesting(false)
+            }
+        }
+        .ignoresSafeArea()
+        .overlay { tapZones }
+        .overlay(alignment: .top) { header }
+        .overlay(alignment: .bottom) {
+            if isWinner { winnerButtons }
+        }
+        .background(Printed.dark(.background).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .onChange(of: isWinner) { _, winner in
+            guard winner else { return }
+            isFrozen = true
+            Haptics.success()
+        }
+    }
+
+    // MARK: Moving
+
+    private func go(_ by: Int) {
+        let next = min(max(0, step + by), story.clips.count)
+        guard next != step else { return }
+        withAnimation(.easeInOut(duration: reduceMotion || next == story.clips.count ? 0.35 : 0.15)) { step = next }
+    }
+
+    private var tapZones: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Button { go(-1) } label: { Color.clear.contentShape(Rectangle()) }
+                    .frame(width: geo.size.width * 0.33)
+                    .accessibilityLabel("Back")
+                    .accessibilityHidden(step == 0)
+                if isWinner {
+                    // The winner can scroll with very large text.
+                    Color.clear.allowsHitTesting(false)
                 } else {
-                    WeeksWonCard(recap: recap, names: names).tag(1)
+                    Button { go(1) } label: { Color.clear.contentShape(Rectangle()) }
+                        .accessibilityLabel("Next")
                 }
-                HighlightsCard(recap: recap, names: names).tag(2)
-                BoardCard(recap: recap, names: names, me: social.me?.id).tag(3)
             }
-            .tabViewStyle(.page(indexDisplayMode: .always))
-            if page == 0 {
-                ConfettiLayer().allowsHitTesting(false).ignoresSafeArea()
+            .buttonStyle(.plain)
+            .padding(.top, 96)
+            .padding(.bottom, isWinner ? (typeSize.isAccessibilitySize ? 190 : 90) : 0)
+        }
+    }
+
+    // MARK: Top
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            if !story.clips.isEmpty { segments }
+            HStack {
+                Text(story.crewName)
+                    .titleFont(size: 20, relativeTo: .title3)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                PlainIconButton(icon: .close, label: "Close", color: .white, action: onClose)
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 10)
+        }
+        .padding(.top, 2)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// One part per photo and one for the winner. They only show where you are: nothing counts down.
+    private var segments: some View {
+        HStack(alignment: .top, spacing: 5) {
+            ForEach(0...story.clips.count, id: \.self) { i in
+                VStack(spacing: 7) {
+                    Capsule().fill(.white.opacity(i <= step ? 1 : 0.35)).frame(height: 4)
+                    Text(i == story.clips.count ? "Winner" : story.clips[i].day.formatted(.dateTime.weekday(.abbreviated)))
+                        .font(.figtree(.caption, i == step ? .bold : .medium))
+                        .foregroundStyle(.white.opacity(i == step ? 1 : 0.75))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity)
             }
         }
-        .overlay(alignment: .topTrailing) {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.figtree(.headline))
-                    .frame(width: 44, height: 44)
-                    .background(.white.opacity(0.15), in: Circle())
+        .padding(.horizontal, 14)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isWinner ? "Winner" : "\(story.clips[step].day.formatted(.dateTime.weekday(.wide))), \(step + 1) of \(story.clips.count)")
+    }
+
+    // MARK: Bottom
+
+    private var winnerButtons: some View {
+        // Side by side, or under each other with very large text.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            if let winnerImage {
+                ShareLink(item: winnerImage, preview: SharePreview(ReelCopy.winner(story), image: winnerImage)) {
+                    Text("Share recap")
+                }
+                .buttonStyle(WidePillStyle.main)
             }
-            .accessibilityLabel("Close recap")
-            .accessibilityIdentifier("recap.close")
-            .padding(.trailing, 16)
-            .padding(.top, 8)
+            if story.page != nil {
+                Button("This week’s page") {
+                    withAnimation(.easeInOut(duration: 0.35)) { showsPage = true }
+                }
+                .buttonStyle(WidePillStyle(fill: Printed.dark(.bar), text: Printed.dark(.ink)))
+            }
         }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
-                if let shareImage {
-                    ShareLink(item: shareImage,
-                              preview: SharePreview(RecapCopy.title(recap), image: shareImage)) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.white)
-                }
-                Button(action: onSeeBoard) {
-                    Text("See the board")
-                }
-                .buttonStyle(PrimaryButtonStyle())
+        .padding(.horizontal, 20)
+        .padding(.top, 30)
+        .padding(.bottom, 6)
+        .background {
+            // Long text scrolls away under the buttons.
+            LinearGradient(stops: [.init(color: Printed.dark(.background).opacity(0), location: 0),
+                                   .init(color: Printed.dark(.background), location: 0.25)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    // MARK: Photos
+
+    private func photoID(_ clip: WeekReel.Clip) -> String? { Self.photoID(clip.item) }
+
+    private static func photoID(_ item: FeedItem) -> String? {
+        if case .photo(let id, _, _) = item.kind { return id }
+        return nil
+    }
+
+    /// The winner's own photo of the week, if they have one in the reel.
+    private var winnerPhoto: UIImage? {
+        let clip = story.clips.first { story.recap.crowned.contains($0.item.memberID) }
+        return clip.flatMap(photoID).flatMap { photos[$0] }
+    }
+
+    private var photoIDs: [String] {
+        story.clips.compactMap(photoID) + [story.page?.photo?.photoID].compactMap { $0 }
+    }
+
+    private func loadPhotos() async {
+        renderWinner()
+        for id in photoIDs where photos[id] == nil {
+            photos[id] = await social.image(id, in: story.crewID)
+            if let selfie = await social.selfie(id, in: story.crewID) { selfies[id] = selfie }
+        }
+        renderWinner()
+    }
+
+    /// The picture "Share recap" sends: the winner card. Made on the phone, sent only where you share it.
+    private func renderWinner() {
+        let card = ZStack {
+            WinnerView(story: story, photo: winnerPhoto, isStill: true)
+            VStack {
+                Text(story.crewName).titleFont(size: 20, relativeTo: .title3)
+                Spacer()
+                Wordmark(height: 18, color: Theme.accent)
             }
-            .font(.figtree(.headline))
-            .padding(.horizontal, 20)
-            .padding(.bottom, 8)
+            .padding(.vertical, 40)
         }
         .foregroundStyle(.white)
-        .preferredColorScheme(.dark)
-        .task { shareImage = renderShareImage(names: names) }
-    }
-
-    @MainActor
-    private func renderShareImage(names: [String: String]) -> Image? {
-        let card = RecapShareCard(recap: recap, names: names, crewName: social.circleName)
-            .frame(width: 360, height: 640)
-        let renderer = ImageRenderer(content: card)
-        renderer.scale = 3
-        guard let image = renderer.uiImage else { return nil }
-        return Image(uiImage: image)
+        .frame(width: 402, height: 715)
+        .background(Printed.dark(.background))
+        .environment(\.colorScheme, .dark)
+        winnerImage = shareableImage(card)
     }
 }
 
-// MARK: - Cards
-
-/// The recap is always dark: the dark `raised` fading to the dark `background`. Fixed hexes so
-/// the shared image (rendered off screen) gets the same colours.
-private enum RecapColors {
-    static let top = Color(uiColor: UIColor(hex: ThemeToken.raised.hex.dark))
-    static let bottom = Color(uiColor: UIColor(hex: ThemeToken.background.hex.dark))
+/// A view as a picture to share, at 3x and the normal text size.
+@MainActor
+func shareableImage(_ view: some View) -> Image? {
+    let renderer = ImageRenderer(content: view.tendanceTheme().dynamicTypeSize(.large))
+    renderer.scale = 3
+    return renderer.uiImage.map { Image(uiImage: $0) }
 }
 
-private struct RecapBackground: View {
-    var body: some View {
-        LinearGradient(colors: [RecapColors.top, RecapColors.bottom], startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea()
-    }
-}
+// MARK: - One photo
 
-/// A card's frame: a kicker, a big title, then content.
-private struct CardFrame<Content: View>: View {
-    var kicker: String
-    var title: String
-    @ViewBuilder var content: Content
+/// A day of the reel (`docs/design/screens/06-reel.jpg`): the photo, the selfie, who and what.
+struct ReelClipView: View {
+    var clip: WeekReel.Clip
+    var story: RecapStory
+    var photo: UIImage?
+    var selfie: UIImage?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text(kicker)
-                    .font(.figtree(.caption, .bold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.white.opacity(0.7))
-                Text(title)
-                    .font(.bricolage(.largeTitle))
-                    .tracking(AppFont.titleTracking(.largeTitle))
-                    .fixedSize(horizontal: false, vertical: true)
-                content
+        GeometryReader { geo in
+            ZStack {
+                RecapPhoto(image: photo, key: clip.id)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                if let selfie {
+                    Image(uiImage: selfie)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 76, height: 100)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white, lineWidth: 2))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.trailing, 16)
+                        .padding(.top, geo.size.height * 156 / 874)
+                        .accessibilityHidden(true)
+                }
+                PhotoShade()
+                if let badge = clip.item.badge {
+                    BadgeOnPhoto(kind: badge, position: clip.item.shownBadgePosition, photoSize: photo?.size,
+                                 clearOf: selfie == nil ? nil : selfieFrame(in: geo.size), top: geo.size.height * 150 / 874)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        MemberAvatar(memberID: clip.item.memberID, name: story.names[clip.item.memberID] ?? "", size: 34)
+                        Text(ReelCopy.subtitle(clip, in: story))
+                            .font(.figtree(.subheadline))
+                            .foregroundStyle(.white.opacity(0.88))
+                    }
+                    Text(ReelCopy.title(clip, in: story))
+                        .titleFont(size: 36, relativeTo: .largeTitle)
+                        .foregroundStyle(.white)
+                        .minimumScaleFactor(0.5)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 150)
+                .padding(.bottom, 56)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .accessibilityElement(children: .combine)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 64)
-            .padding(.bottom, 60)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
 
-private struct CrownCard: View {
-    let recap: Recap
-    let names: [String: String]
+private extension ReelClipView {
+    /// Where the selfie above is drawn.
+    func selfieFrame(in size: CGSize) -> CGRect {
+        CGRect(x: size.width - 16 - 76, y: size.height * 156 / 874, width: 76, height: 100)
+    }
+}
+
+/// A photo filling its frame. Without one (fake data, or not loaded yet) a calm colour of its own.
+struct RecapPhoto: View {
+    var image: UIImage?
+    /// Picks the stand-in's colour.
+    var key: String
+
+    /// The mockups' muted "class photo" colours.
+    private static let standIns: [UInt32] = [0x3D6B8A, 0x94592F, 0x5E7E48, 0xB0633F, 0x80567A, 0x4B5190]
+
+    var body: some View {
+        if let image {
+            Image(uiImage: image).resizable().scaledToFill().accessibilityHidden(true)
+        } else {
+            Printed.hex(StableHash.pick(Self.standIns, for: key)).accessibilityHidden(true)
+        }
+    }
+}
+
+/// The mockups' dark gradient over a full screen photo: 60 % black at the top, clear in the middle,
+/// 82 % at the bottom, under the white text.
+struct PhotoShade: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0), .init(color: .clear, location: 0.28),
+                               .init(color: .clear, location: 0.48), .init(color: .black.opacity(0.82), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - The winner
+
+/// The winner in a gold ring and who has to pay up (`docs/design/screens/06-reel-winner.jpg`).
+struct WinnerView: View {
+    var story: RecapStory
+    /// The winner's photo of the week, blurred behind them. Nil: the mockup's blue.
+    var photo: UIImage?
+    /// No entrance: for the shared picture.
+    var isStill = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var shown = false
 
     var body: some View {
-        CardFrame(kicker: RecapCopy.title(recap), title: RecapCopy.crownLine(recap, names: names)) {
-            VStack(spacing: 14) {
-                Image(systemName: "crown.fill")
-                    .font(.system(size: 72))
-                    .foregroundStyle(Theme.gold)
-                    .scaleEffect(shown || reduceMotion ? 1 : 0.4)
-                    .rotationEffect(.degrees(shown || reduceMotion ? -8 : -40))
-                HStack(spacing: -10) {
-                    ForEach(recap.winners, id: \.self) { id in
-                        MemberAvatar(memberID: id, name: names[id] ?? "?", size: 84)
-                            .overlay(Circle().strokeBorder(Theme.gold, lineWidth: 3))
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                backdrop(geo.size)
+                if isStill {
+                    content.frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    ScrollView {
+                        content
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, geo.size.height * 238 / 874)
+                            .padding(.bottom, typeSize.isAccessibilitySize ? 260 : 130)
                     }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-                if let top = recap.leaderboard.first, !recap.winners.isEmpty {
-                    Text(RecapCopy.percent(top.score.attendancePercent))
-                        .font(.bricolage(size: 56, relativeTo: .largeTitle))
-                        .tracking(AppFont.titleTracking(56))
-                    Text("\(top.score.attendedCount) of \(top.score.countedCount) classes · \(String(format: "%.1f", top.score.hours)) h")
-                        .font(.figtree(.subheadline))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                Text(RecapCopy.quip(recap))
-                    .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 4)
-                if !recap.isFinal {
-                    Text("Not over yet: this is the story so far.")
-                        .font(.figtree(.footnote))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .opacity(shown ? 1 : 0)
-
-            if let stake = recap.stake {
-                StakeBand(stake: stake, names: names)
             }
         }
         .onAppear {
-            if reduceMotion {
-                withAnimation(.easeIn(duration: 0.6)) { shown = true }
-            } else {
-                withAnimation(.spring(response: 0.6, dampingFraction: 0.55)) { shown = true }
-            }
+            guard !isStill else { return }
+            withAnimation(reduceMotion ? .easeIn(duration: 0.6) : .spring(response: 0.6, dampingFraction: 0.6)) { shown = true }
         }
     }
-}
 
-/// The stake, in a neutral band: "☕ Lowest % buys coffee · Sam is on the hook".
-private struct StakeBand: View {
-    let stake: Recap.Stake
-    let names: [String: String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("The stake", systemImage: "signature")
-                .font(.figtree(.caption, .bold))
-                .textCase(.uppercase)
-                .foregroundStyle(.white.opacity(0.7))
-            Text(stake.text).font(.figtree(.callout, .medium)).lineLimit(4)
-            if let hook = RecapCopy.hookLine(stake, names: names) {
-                Text("☕ \(hook)").font(.figtree(.headline))
-            }
-            Text("In the bet: \(RecapCopy.names(stake.inTheBet, names))")
-                .font(.figtree(.caption))
-                .foregroundStyle(.white.opacity(0.7))
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-private struct TopPostsCard: View {
-    let recap: Recap
-    let names: [String: String]
-
-    private var social: SocialModel { SocialModel.shared }
-
-    var body: some View {
-        CardFrame(kicker: "Top posts", title: "The Crew's favourites") {
-            if recap.topPosts.isEmpty {
-                Text("No photos got love this week. Snap one in class next week.")
-                    .font(.figtree(.headline))
-                    .foregroundStyle(.white.opacity(0.8))
-            }
-            ForEach(Array(recap.topPosts.enumerated()), id: \.element.id) { index, post in
-                HStack(spacing: 14) {
-                    if case .photo(let photoID, let sessionID, _) = post.item.kind {
-                        Color.clear
-                            .frame(width: 96, height: 128)
-                            .overlay {
-                                SharedPhotoView(photoID: photoID,
-                                                label: social.photoCaption(memberID: post.item.memberID,
-                                                                           photoID: photoID, sessionID: sessionID))
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("#\(index + 1)")
-                            .font(.bricolage(.title))
-                            .tracking(AppFont.titleTracking(.title))
-                            .foregroundStyle(.white)
-                        Text(names[post.item.memberID] ?? "Someone").font(.figtree(.headline))
-                        Text(post.item.createdAt.formatted(.dateTime.weekday(.wide).hour().minute()))
-                            .font(.figtree(.caption))
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(emojis(for: post.item.id)).font(.figtree(.title3))
-                    }
-                    Spacer(minLength: 0)
+    private func backdrop(_ size: CGSize) -> some View {
+        let height = size.height * 520 / 874
+        return ZStack(alignment: .top) {
+            Printed.dark(.background)
+            Group {
+                if let photo {
+                    Image(uiImage: photo).resizable().scaledToFill().blur(radius: 24, opaque: true)
+                } else {
+                    Printed.winnerSky
                 }
             }
-            Text("Picked by the Crew's reactions and comments.")
-                .font(.figtree(.caption))
-                .foregroundStyle(.white.opacity(0.6))
+            .frame(width: size.width, height: height)
+            .clipped()
+            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0),
+                                   .init(color: Printed.dark(.background).opacity(0.15), location: 0.22),
+                                   .init(color: Printed.dark(.background), location: 0.595)],
+                           startPoint: .top, endPoint: .bottom)
         }
+        .frame(width: size.width, height: size.height)
+        .accessibilityHidden(true)
     }
 
-    /// The emoji people used on it (no counts).
-    private func emojis(for itemID: String) -> String {
-        Reactions.counts(for: itemID, in: social.snapshot?.reactions ?? []).prefix(5).map(\.emoji).joined(separator: " ")
-    }
-}
-
-private struct WeeksWonCard: View {
-    let recap: Recap
-    let names: [String: String]
-
-    var body: some View {
-        CardFrame(kicker: "Weekly crowns", title: recap.weeksWon.isEmpty ? "No crowns yet" : "Who won the weeks") {
-            ForEach(recap.weeksWon, id: \.memberID) { won in
-                HStack(spacing: 12) {
-                    MemberAvatar(memberID: won.memberID, name: names[won.memberID] ?? "?", size: 44)
-                    Text(names[won.memberID] ?? "Someone").font(.figtree(.headline))
-                    Spacer()
-                    Text(String(repeating: "👑", count: min(won.count, 6)))
-                    Text("\(won.count)").font(.bricolage(.title2)).monospacedDigit()
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(names[won.memberID] ?? "Someone"): \(won.count) weekly crowns")
+    private var content: some View {
+        VStack(spacing: 0) {
+            if ReelCopy.someoneShowedUp(story.recap) {
+                pictures
+                    .scaleEffect(isStill || shown || reduceMotion ? 1 : 0.5)
+                    .padding(.bottom, 22)
+            }
+            Text(ReelCopy.winner(story))
+                .titleFont(size: 42, relativeTo: .largeTitle)
+                .foregroundStyle(Printed.dark(.ink))
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Text(ReelCopy.winnerLine(story))
+                .font(.figtree(.body))
+                .foregroundStyle(Printed.dark(.inkSoft))
+                .padding(.top, 10)
+            if !story.recap.isFinal {
+                Text("It isn’t over yet.")
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Printed.dark(.inkMute))
+                    .padding(.top, 6)
+            }
+            if let pay = ReelCopy.payUp(story) {
+                payUp(pay).padding(.top, 30)
             }
         }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .opacity(isStill || shown ? 1 : 0)
     }
-}
 
-private struct HighlightsCard: View {
-    let recap: Recap
-    let names: [String: String]
+    /// One big picture, or up to three overlapping when they share the week.
+    private var pictures: some View {
+        let ids = Array(story.recap.crowned.prefix(3))
+        let size: CGFloat = ids.count == 1 ? 148 : (ids.count == 2 ? 128 : 108)
+        return HStack(spacing: -size * 0.18) {
+            ForEach(ids, id: \.self) { id in
+                MemberAvatar(memberID: id, name: story.names[id] ?? "", size: size)
+                    .overlay(Circle().strokeBorder(Theme.gold, lineWidth: 4))
+            }
+        }
+        .accessibilityHidden(true)
+    }
 
-    var body: some View {
-        CardFrame(kicker: "Highlights", title: hasAny ? "The moments" : "A quiet one") {
-            if let c = recap.biggestComeback {
-                HighlightRow(symbol: "arrow.uturn.up", tint: BadgeTone.comeback.fill, title: "Biggest comeback",
-                             who: c.memberID, names: names,
-                             detail: "Back after a miss \(c.count == 1 ? "once" : "\(c.count) times") · \(c.classLabels.joined(separator: ", "))")
-            }
-            if let s = recap.longestStreak {
-                HighlightRow(symbol: "flame.fill", tint: Theme.accent, title: "Longest streak", who: s.memberID, names: names,
-                             detail: "\(s.length) in a row in \(s.classLabel)")
-            }
-            if let m = recap.mostImproved {
-                HighlightRow(symbol: "chart.line.uptrend.xyaxis", tint: BadgeTone.gettingBetter.fill, title: "Most improved",
-                             who: m.memberID, names: names,
-                             detail: "\(RecapCopy.percent(m.fromPercent)) → \(RecapCopy.percent(m.toPercent))")
-            }
-            if !recap.newBadges.isEmpty {
-                Text("New badges").font(.figtree(.headline)).padding(.top, 6)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
-                    ForEach(recap.newBadges) { b in
-                        BadgeSticker(badge: b.badge, owner: names[b.memberID])
-                            .foregroundStyle(Theme.ink)
+    private func payUp(_ pay: (headline: String, detail: String?)) -> some View {
+        var losers = Array((story.recap.stake?.onTheHook ?? []).prefix(3))
+        // Everyone tied: nobody to point at.
+        if let stake = story.recap.stake, ReelCopy.everyoneTied(stake) { losers = [] }
+        return HStack(spacing: 12) {
+            if !losers.isEmpty {
+                HStack(spacing: -16) {
+                    ForEach(losers, id: \.self) { id in
+                        MemberAvatar(memberID: id, name: story.names[id] ?? "", size: 44)
+                            .overlay(Circle().strokeBorder(Printed.dark(.bar), lineWidth: losers.count > 1 ? 2 : 0))
                     }
                 }
             }
-            if !hasAny {
-                Text("No comebacks, streaks or badges this time. Next one's yours.")
-                    .font(.figtree(.headline))
-                    .foregroundStyle(.white.opacity(0.8))
-            }
-        }
-    }
-
-    private var hasAny: Bool {
-        recap.biggestComeback != nil || recap.longestStreak != nil || recap.mostImproved != nil || !recap.newBadges.isEmpty
-    }
-}
-
-private struct HighlightRow: View {
-    var symbol: String
-    var tint: Color
-    var title: String
-    var who: String
-    var names: [String: String]
-    var detail: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.figtree(.title2))
-                .foregroundStyle(tint)
-                .frame(width: 44, height: 44)
-                .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.figtree(.caption, .bold)).textCase(.uppercase).foregroundStyle(.white.opacity(0.7))
-                Text(names[who] ?? "Someone").font(.figtree(.headline))
-                Text(detail).font(.figtree(.subheadline)).foregroundStyle(.white.opacity(0.8))
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct BoardCard: View {
-    let recap: Recap
-    let names: [String: String]
-    let me: String?
-
-    var body: some View {
-        CardFrame(kicker: "The board", title: RecapCopy.title(recap)) {
-            ForEach(recap.leaderboard, id: \.memberID) { e in
-                HStack(spacing: 12) {
-                    Text("\(e.rank)").font(.figtree(.headline).monospacedDigit()).frame(width: 24, alignment: .leading)
-                    MemberAvatar(memberID: e.memberID, name: names[e.memberID] ?? "?", size: 32)
-                    Text(names[e.memberID] ?? "Someone")
-                        .font(.figtree(.headline, e.memberID == me ? FigtreeWeight.bold : .semibold))
-                    if recap.winners.contains(e.memberID) {
-                        Image(systemName: "crown.fill").foregroundStyle(Theme.gold).accessibilityLabel("Winner")
-                    }
-                    if recap.stake?.inTheBet.contains(e.memberID) == true {
-                        Image(systemName: "signature").font(.figtree(.caption)).foregroundStyle(.white.opacity(0.7)).accessibilityLabel("In the bet")
-                    }
-                    Spacer()
-                    Text(RecapCopy.percent(e.score.attendancePercent)).font(.figtree(.headline).monospacedDigit())
+                Text(pay.headline)
+                    .font(.figtree(.callout, .semibold))
+                    .foregroundStyle(Printed.dark(.ink))
+                if let detail = pay.detail {
+                    Text(detail)
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Printed.dark(.inkSoft))
+                        .lineLimit(3)
                 }
-                .padding(.vertical, 6)
-                .padding(.horizontal, 10)
-                .background(e.memberID == me ? Color.white.opacity(0.10) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            .multilineTextAlignment(.leading)
         }
+        .padding(.vertical, 10)
+        .padding(.leading, losers.isEmpty ? 20 : 10)
+        .padding(.trailing, 20)
+        .background(Printed.dark(.bar), in: RoundedRectangle(cornerRadius: 32))
+        .accessibilityElement(children: .combine)
     }
 }
 
 // MARK: - Confetti
 
-/// Falling confetti for a few seconds. Under Reduce Motion it draws nothing (the crown fades in instead).
+/// Falling confetti for a few seconds. Under Reduce Motion it draws nothing (things fade in instead).
 struct ConfettiLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
+    @State private var isOver = false
 
     private static let colors: [Color] = [Theme.accent, Theme.gold, BadgeTone.earlyBird.fill,
                                           BadgeTone.gettingBetter.fill, .white]
@@ -396,8 +512,8 @@ struct ConfettiLayer: View {
     private static let duration: TimeInterval = 4.5
 
     var body: some View {
-        if !reduceMotion {
-            TimelineView(.animation(paused: Date().timeIntervalSince(start) > Self.duration + 1)) { context in
+        if !reduceMotion && !isOver {
+            TimelineView(.animation) { context in
                 Canvas { gc, size in
                     let t = context.date.timeIntervalSince(start)
                     guard t < Self.duration + 1 else { return }
@@ -419,7 +535,12 @@ struct ConfettiLayer: View {
                     }
                 }
             }
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .task {
+                try? await Task.sleep(for: .seconds(Self.duration + 1))
+                isOver = true
+            }
         }
     }
 
@@ -427,67 +548,5 @@ struct ConfettiLayer: View {
     private static func random(_ i: Int, _ k: Int) -> Double {
         let v = sin(Double(i * 7919 + k * 104_729)) * 43_758.5453
         return v - v.rounded(.down)
-    }
-}
-
-// MARK: - Share card
-
-/// The shareable recap image (Instagram story or iMessage): rendered once with `ImageRenderer`.
-/// Static on purpose: no async photos, no animation.
-struct RecapShareCard: View {
-    let recap: Recap
-    let names: [String: String]
-    let crewName: String?
-
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [RecapColors.top, RecapColors.bottom], startPoint: .top, endPoint: .bottom)
-            VStack(spacing: 14) {
-                Wordmark(height: 18, color: Theme.accent)
-                if let crewName {
-                    Text(crewName).font(.figtree(.headline)).foregroundStyle(.white.opacity(0.8))
-                }
-                Text(RecapCopy.title(recap))
-                    .font(.figtree(.subheadline, .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                Spacer(minLength: 0)
-                Image(systemName: "crown.fill").font(.system(size: 64)).foregroundStyle(Theme.gold)
-                HStack(spacing: -10) {
-                    ForEach(recap.winners, id: \.self) { id in
-                        MemberAvatar(memberID: id, name: names[id] ?? "?", size: 76)
-                            .overlay(Circle().strokeBorder(Theme.gold, lineWidth: 3))
-                    }
-                }
-                Text(RecapCopy.crownLine(recap, names: names))
-                    .font(.bricolage(.title))
-                    .tracking(AppFont.titleTracking(.title))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
-                if let top = recap.leaderboard.first, !recap.winners.isEmpty {
-                    Text(RecapCopy.percent(top.score.attendancePercent))
-                        .font(.bricolage(size: 48, relativeTo: .largeTitle))
-                        .foregroundStyle(.white)
-                }
-                VStack(spacing: 6) {
-                    if let s = recap.longestStreak {
-                        Text("🔥 \(names[s.memberID] ?? "Someone"): \(s.length) in a row")
-                    }
-                    if let c = recap.biggestComeback {
-                        Text("↩️ Comeback: \(names[c.memberID] ?? "Someone")")
-                    }
-                    if let stake = recap.stake, let hook = RecapCopy.hookLine(stake, names: names) {
-                        Text("☕ \(hook)")
-                    }
-                }
-                .font(.figtree(.callout, .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                Spacer(minLength: 0)
-                Text(RecapCopy.quip(recap))
-                    .font(.figtree(.footnote))
-                    .foregroundStyle(.white.opacity(0.7))
-            }
-            .padding(28)
-        }
-        .environment(\.colorScheme, .dark)
     }
 }

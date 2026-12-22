@@ -46,7 +46,7 @@ struct CircleView: View {
             if let errorText {
                 Section {
                     Label(errorText, systemImage: "exclamationmark.triangle")
-                    .accessibilityIdentifier("crews.error")
+                        .accessibilityIdentifier("crews.error")
                         .foregroundStyle(Theme.accentLine)
                 }
                 .cardRows()

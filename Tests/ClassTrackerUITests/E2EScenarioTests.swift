@@ -1,14 +1,16 @@
 import XCTest
 
-/// The two-phone scenario (scripts/e2e/run-scenario.sh runs one test per phase, in this order, on
+/// The two-phone story (scripts/e2e/run-scenario.sh runs one test per phase, in this order, on
 /// simulator A or B; each simulator keeps its app state between phases):
 ///
-/// 1. A: fresh install → setup (skipped) → name Ana → creates "Lab Rats", then "Roomies".
+/// 1. A: fresh install → setup (skipped) → name Ana → starts "Lab Rats", then "Roomies".
 /// 2. B: fresh install → setup → name Ben → joins Lab Rats with A's invite code (from the script).
-/// 3. A: a class is on (test hook) → takes a photo → caption → posts to Lab Rats only.
-/// 4. B: sees A's photo in Lab Rats, reacts and comments.
-/// 5. A: sees B's reaction and comment in Lab Rats; in Roomies there is no photo, and once the
-///    class's photo window has closed, the class shows as attended (Verified).
+/// 3. A: a class is on (test hook) → Snap → photo with a selfie → caption → posts to Lab Rats only.
+///    Then writes the Crew's first bet and signs it with a finger.
+/// 4. B: sees A's photo on Home and in Stories, reacts and comments; sees A's signature and signs.
+/// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, and once the class's
+///    photo window has closed, the Board there says she went.
+/// 6. B: opens A's page from the Board and sees the class's photo there.
 ///
 /// The tests are not independent: run them through the script, not all at once.
 final class E2EScenarioTests: XCTestCase {
@@ -27,7 +29,7 @@ final class E2EScenarioTests: XCTestCase {
         }
     }
 
-    // MARK: 1. A sets up and creates two Crews
+    // MARK: 1. A sets up and starts two Crews
 
     @MainActor
     func test1_A_setupAndCreateCrews() {
@@ -35,17 +37,19 @@ final class E2EScenarioTests: XCTestCase {
         let a = TendanceApp(self, step: "1-A")
         a.launch()
         a.skipSetup()
-        a.dismissRecapIfShown(wait: 5)
+        a.closeNewBadgeIfShown(wait: 10)
 
         a.openYourCrews()
         a.saveName(E2E.studentA)
         a.createCrew(E2E.crewA)
-        a.screenshot("created-\(E2E.crewA)")
-        a.reveal(a.element("crews.inviteCode"), "Lab Rats' invite code")
-        a.screenshot("invite-code")
-
+        a.see(a.element("crews.inviteCode"), "Lab Rats' invite code")
+        a.screenshot("invite-code-\(E2E.crewA)")
         a.createCrew(E2E.crewB)
         a.screenshot("created-\(E2E.crewB)")
+
+        a.openTab("Home")
+        a.see(a.reading("No photos yet this week"), "Home without photos")
+        a.screenshot("home-two-new-crews")
     }
 
     // MARK: 2. B joins Lab Rats
@@ -57,132 +61,190 @@ final class E2EScenarioTests: XCTestCase {
         let b = TendanceApp(self, step: "2-B")
         b.launch()
         b.skipSetup()
-        b.dismissRecapIfShown(wait: 5)
+        b.closeNewBadgeIfShown(wait: 10)
 
         b.openYourCrews()
         b.saveName(E2E.studentB)
         b.joinCrew(code: code, expecting: E2E.crewA)
-        b.screenshot("joined-\(E2E.crewA)")
         // Both students are members.
-        b.expect(b.app.staticTexts[E2E.studentA], timeout: 30, "Ana in Lab Rats' members")
-        b.screenshot("members")
+        b.see(b.app.staticTexts[E2E.studentA], "Ana in Lab Rats' members")
+        b.screenshot("joined-\(E2E.crewA)-members")
     }
 
-    // MARK: 3. A posts a class photo to Lab Rats only
+    // MARK: 3. A posts a class photo to Lab Rats only, and starts the bet
 
     @MainActor
     func test3_A_postPhotoToLabRatsOnly() {
         prepare()
         let a = TendanceApp(self, step: "3-A")
         a.launch(classInProgress: true)
-        a.dismissRecapIfShown()
-        a.openFeed()
-        a.screenshot("feed-before")
+        a.see(a.button("Snap \(E2E.className)"), above: false, "the Snap button while the class is on")
+        a.screenshot("home-class-is-on")
 
-        a.takePhotoFromFeed()
-        // Two Crews: a tick per Crew, all ticked by default. Untick Roomies.
-        let labRats = a.expect(a.crewTick(E2E.crewA), "the Lab Rats tick")
-        let roomies = a.expect(a.crewTick(E2E.crewB), "the Roomies tick")
-        XCTAssertTrue(labRats.isSelected, "Lab Rats should be ticked by default")
-        XCTAssertTrue(roomies.isSelected, "Roomies should be ticked by default")
-        roomies.tap()
-        XCTAssertFalse(roomies.isSelected, "Roomies should now be unticked")
-        XCTAssertTrue(labRats.isSelected, "Lab Rats should still be ticked")
-
+        a.takePhoto()
+        // Two Crews: "All crews" is on by default. Pick Lab Rats.
+        XCTAssertTrue(a.see(a.crewChoice("All crews"), "All crews").isSelected, "All crews should be on by default")
+        a.tap(a.crewChoice(E2E.crewA), "the Lab Rats button")
+        XCTAssertTrue(a.crewChoice(E2E.crewA).isSelected, "Lab Rats should now be picked")
+        XCTAssertFalse(a.crewChoice(E2E.crewB).isSelected, "Roomies should not be picked")
+        XCTAssertFalse(a.crewChoice("All crews").isSelected, "All crews should be off now")
         a.type(E2E.caption + "\n", into: a.element("camera.caption"), "the caption field")
+        a.see(a.element("camera.post"), "Post photo, back after typing")
+        a.see(a.reading("\(E2E.crewB) will see you went, not the photo"), "the line that says what Roomies sees")
         a.screenshot("post-to-lab-rats-only")
-        a.reveal(a.element("camera.post"), "Post").tap()
-        a.expectGone(a.element("camera.post"), timeout: 30, "the post screen (Post didn't finish)")
+        a.tap(a.element("camera.post"), "Post photo")
+        a.seeGone(a.element("camera.post"), "the post screen (Post didn't finish)")
 
-        a.switchCrew(to: E2E.crewA)
-        a.expect(a.photoCard(caption: E2E.caption), timeout: 30, "my photo in Lab Rats' feed")
-        a.screenshot("lab-rats-feed")
+        a.pickCrew(E2E.crewA)
+        a.see(a.reading(E2E.caption), "my photo on Home in Lab Rats")
+        a.see(.room, atLeast: 0.15)
+        a.screenshot("home-lab-rats-my-photo")
+        a.pickCrew(E2E.crewB)
+        a.see(a.reading("No photos yet this week"), "Home in Roomies without the photo")
+        XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
+        a.screenshot("home-roomies-no-photo")
 
-        a.switchCrew(to: E2E.crewB)
-        a.expect(a.element("feed.quietWeek"), timeout: 15, "Roomies' empty feed")
-        XCTAssertFalse(a.photoCard(caption: E2E.caption).exists, "The photo must not be in Roomies")
-        a.screenshot("roomies-feed")
+        // The first bet: written and signed in one go.
+        a.openTab("Board")
+        a.pickCrew(E2E.crewA)
+        a.openBet("No bet yet")
+        a.tap(a.button("Write a bet"), "Write a bet")
+        XCTAssertEqual(a.see(a.reading("The bet"), "the bet on the paper").value as? String, E2E.bet)
+        a.screenshot("write-the-bet")
+        a.tap(a.button("Put it to the crew"), "Put it to the crew")
+        a.sign(as: E2E.studentA)
+        let done = a.see(a.button("Signed. Done"), "Signed")
+        a.screenshot("bet-signed")
+        done.tap()
+        a.see(a.reading("Your signature"), "my signature on the Crew's paper")
+        a.see(a.reading("You signed"), "Signed, on the Crew's paper")
+        a.screenshot("bet-on-the-paper")
         a.letWritesReachTheServer()
     }
 
-    // MARK: 4. B reacts and comments
+    // MARK: 4. B sees the photo, reacts, comments and signs
 
     @MainActor
-    func test4_B_reactAndComment() {
+    func test4_B_reactCommentAndSign() {
         prepare()
         let b = TendanceApp(self, step: "4-B")
         b.launch()
-        b.dismissRecapIfShown()
-        b.openFeed()
-        b.expect(b.app.navigationBars[E2E.crewA], "Lab Rats' feed")
-        b.expect(b.photoCard(caption: E2E.caption), timeout: 60, "Ana's photo in Lab Rats")
-        b.screenshot("sees-ana-photo")
+        let photo = b.reading(E2E.studentA, E2E.caption, as: .button)
+        b.see(photo, timeout: 60, "Ana's photo on Home")
+        b.see(.room, atLeast: 0.15)
+        b.see(.selfie, atLeast: 0.008)
+        b.screenshot("home-sees-ana-photo")
 
-        b.reveal(b.element("feed.addReaction"), "Add a reaction").tap()
-        b.expect(b.element("feed.react.\(E2E.reaction)"), timeout: 10, "the reaction palette").tap()
-        b.expect(b.element("feed.reactionChip", containing: E2E.reaction), timeout: 20, "my reaction on the photo")
+        b.openTab("Stories")
+        b.see(b.reading(E2E.caption), "Ana's caption in Stories")
+        b.see(.room, atLeast: 0.3)
+        b.see(.selfie, atLeast: 0.01)
+        b.screenshot("stories-ana-photo")
 
-        b.reveal(b.element("feed.comments"), "the comment pill").tap()
-        let field = b.expect(b.element("comments.field"), "the comment field")
-        field.tap()
+        let fire = b.element("feed.react.\(E2E.reaction)")
+        b.tap(fire, "the \(E2E.reaction) button")
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: fire)
+        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 20), .completed, "My reaction didn't stay")
+
+        b.tap(b.element("feed.comments"), "Comment on Ana's photo")
+        let field = b.element("comments.field")
+        b.tap(field, "the comment field")
         field.typeText(E2E.comment)
-        b.expect(b.element("comments.send"), "Send comment").tap()
-        b.expect(b.element("comments.text", containing: E2E.comment), timeout: 20, "my comment in the thread")
+        b.screenshot("comment-typing")
+        b.tap(b.element("comments.send"), "Send")
+        b.see(b.reading("You’ve commented"), "You've commented, instead of the field")
+        b.see(b.reading(E2E.comment), "my comment in the list")
+        b.see(b.element("feed.reactionChip"), "my reaction with the comments")
         b.screenshot("commented")
-        b.element("comments.done").tap()
-        b.expect(b.element("feed.commentPreview", containing: E2E.comment), timeout: 15, "my comment under the photo")
-        b.screenshot("feed-after")
+        b.tap(b.element("comments.done"), "the comments' close button")
+        b.tap(b.element("stories.close"), "Stories' close button")
+
+        b.openTab("Board")
+        b.screenshot("board")
+        b.openBet(E2E.bet)
+        b.see(b.reading(E2E.bet), "the bet's words")
+        b.see(b.reading("Signed by \(E2E.studentA)"), "Ana's signature")
+        b.screenshot("bet-with-ana-signature")
+        b.sign(as: E2E.studentB)
+        b.see(b.reading("You signed"), "Signed, on the paper")
+        b.screenshot("bet-both-signed")
         b.letWritesReachTheServer()
     }
 
-    // MARK: 5. A sees the comment; Roomies sees the class, not the photo
+    // MARK: 5. A sees the comment; Roomies sees she went, not the photo
 
     @MainActor
     func test5_A_seesCommentAndRoomiesAttendance() {
         prepare()
         let a = TendanceApp(self, step: "5-A")
         a.launch()
-        a.dismissRecapIfShown()
-        a.openFeed()
-        a.switchCrew(to: E2E.crewA)
-        a.expect(a.photoCard(caption: E2E.caption), timeout: 30, "my photo in Lab Rats")
-        a.expect(a.element("feed.commentPreview", containing: E2E.comment), timeout: 60, "Ben's comment under my photo")
-        a.expect(a.element("feed.reactionChip", containing: E2E.reaction), timeout: 30, "Ben's reaction")
-        a.scrollIntoView(a.element("feed.commentPreview", containing: E2E.comment))
-        a.screenshot("lab-rats-comment")
+        a.closeNewBadgeIfShown()
+        a.pickCrew(E2E.crewA)
+        a.see(a.reading(E2E.caption, as: .button), "my photo on Home in Lab Rats")
+        a.see(a.reading(E2E.caption, E2E.reaction), timeout: 60, "Ben's reaction on Home")
+        a.screenshot("home-ben-reacted")
+        a.openTab("Stories")
+        a.see(a.reading(E2E.caption, "\(E2E.reaction) \(E2E.studentB)", "1 comment"), "Ben's reaction and comment under my photo")
+        a.screenshot("stories-my-photo")
+        a.tap(a.element("feed.comments"), "See the comments")
+        a.see(a.reading(E2E.comment), timeout: 60, "Ben's comment")
+        a.see(a.reading(E2E.reaction, E2E.studentB), "Ben's reaction")
+        a.screenshot("ben-comment")
+        a.tap(a.element("comments.done"), "the comments' close button")
+        a.tap(a.element("stories.close"), "Stories' close button")
 
-        a.switchCrew(to: E2E.crewB)
-        a.expect(a.element("feed.quietWeek"), timeout: 15, "Roomies' feed with no photo")
-        XCTAssertFalse(a.photoCard(caption: E2E.caption).exists, "The photo must not be in Roomies")
-        a.screenshot("roomies-no-photo")
+        a.openTab("Board")
+        a.openBet(E2E.bet)
+        a.see(a.reading("Signed by \(E2E.studentB)"), "Ben's signature")
+        a.screenshot("bet-both-signed")
+        a.tap(a.button("Back"), "Back to the Board")
 
-        // A class counts once its photo window (until 5 min after the end) has closed. Relaunch
-        // until Home lists it; Roomies is still the Crew on screen.
-        let deadline = Date().addingTimeInterval(9 * 60)
-        var attended = false
-        while Date() < deadline {
-            a.openTab("Home")
-            if revealIfPresent(a, a.sessionRow(E2E.className, status: "Verified")) {
-                attended = true
-                break
-            }
-            Thread.sleep(forTimeInterval: 30)
-            a.relaunch()
-            a.dismissRecapIfShown()
+        // A class counts once its photo window (until 5 min after the end) has closed. Open the app again
+        // until the Board in Roomies says so.
+        a.pickCrew(E2E.crewB)
+        let went = a.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you' AND label CONTAINS '1 of 1'"))
+            .firstMatch
+        let deadline = Date().addingTimeInterval(8 * 60)
+        while !went.waitForExistence(timeout: 20), Date() < deadline {
+            a.launch()
+            a.closeNewBadgeIfShown()
+            a.openTab("Board")
         }
-        XCTAssertTrue(attended, "\(E2E.className) never showed as attended (Verified) on Home in Roomies")
-        a.scrollIntoView(a.sessionRow(E2E.className, status: "Verified"))
-        a.screenshot("roomies-home-attended")
+        a.see(went, "'1 of 1' next to my name on the Board in Roomies")
+        a.screenshot("board-roomies-went")
+        a.openTab("Home")
+        a.pickCrew(E2E.crewB)
+        a.see(a.reading("No photos yet this week"), "Home in Roomies without the photo")
+        XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
+        a.screenshot("home-roomies-no-photo")
+
+        a.openTab("Me")
+        let square = a.see(a.reading(E2E.className, "went, with a photo"), "the class with its photo on Me")
+        a.see(.room, atLeast: 0.3, in: square)
+        a.screenshot("me-class-with-photo")
         a.letWritesReachTheServer()
     }
 
-    /// Recent sessions is at the bottom of Home: scroll down a few times looking for the row.
+    // MARK: 6. B opens A's page
+
     @MainActor
-    private func revealIfPresent(_ a: TendanceApp, _ element: XCUIElement) -> Bool {
-        for _ in 0..<6 {
-            if element.exists { return true }
-            a.app.swipeUp(velocity: .slow)
-        }
-        return element.exists
+    func test6_B_opensAnaPage() {
+        prepare()
+        let b = TendanceApp(self, step: "6-B")
+        b.launch()
+        b.openTab("Board")
+        let ana = b.boardRow(E2E.studentA)
+        b.see(ana, "Ana's row on the Board")
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 of 1'"), object: ana)
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Board doesn't say Ana went (\(ana.label))")
+        b.screenshot("board-ana-went")
+        b.tap(ana, "Ana's row on the Board")
+        let square = b.see(b.reading(E2E.className, "went, with a photo"), "the class on Ana's page")
+        b.see(.room, atLeast: 0.3, in: square)
+        b.screenshot("ana-page")
+        b.tap(square, "the class's photo on Ana's page")
+        b.see(b.reading(E2E.caption), "the photo, opened from Ana's page")
+        b.see(.room, atLeast: 0.3)
+        b.screenshot("ana-photo-from-her-page")
     }
 }

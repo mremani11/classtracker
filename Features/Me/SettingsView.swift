@@ -1,0 +1,201 @@
+import SwiftUI
+import SwiftData
+import UIKit
+import UserNotifications
+
+/// Settings (`docs/design/screens/11-settings.jpg`): a plain list. Location is one line, off by default. The
+/// test and debug screens are at the end while this is a test build.
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var locationOn = LocationSetting.isOn
+    @State private var problems: [HealthCheck.Problem] = []
+    @State private var classCount = 0
+    @State private var remindersOn: Bool?
+    @State private var showTimetable = false
+
+    private var social: SocialModel { SocialModel.shared }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { dismiss() } label: {
+                    SVGIcon.chevronLeft.stroked(size: 22, lineWidth: 2.2)
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .padding(.leading, -10)
+                Text("Settings")
+                    .titleFont(.largeTitle)
+                    .foregroundStyle(Theme.ink)
+                    .padding(.top, 8)
+                    .accessibilityAddTraits(.isHeader)
+                if !problems.isEmpty {
+                    HealthBanner(problems: problems)
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .padding(.top, 22)
+                }
+                section("Classes") {
+                    Button { showTimetable = true } label: {
+                        SettingsRow(title: "Timetable", value: classCount == 0 ? "None yet" : (classCount == 1 ? "1 class" : "\(classCount) classes"))
+                    }
+                    NavigationLink { LocationSettingView() } label: {
+                        SettingsRow(title: "Location", value: locationOn ? "On" : "Off")
+                    }
+                }
+                section("Notifications") {
+                    Button(action: openNotificationSettings) {
+                        SettingsRow(title: "Class reminders", value: remindersOn.map { $0 ? "On" : "Off" } ?? "")
+                    }
+                    .accessibilityHint("Opens the iPhone’s Settings")
+                }
+                section("Crews") {
+                    ForEach(social.crewChoices) { crew in
+                        crewRow(id: crew.groupID, name: crew.groupName)
+                    }
+                    NavigationLink { CircleView() } label: { SettingsRow(title: "Join or start a Crew") }
+                        .accessibilityIdentifier("settings.crews")
+                    NavigationLink { SeasonEditorView() } label: { SettingsRow(title: "Season", value: seasonLabel) }
+                }
+                section("You") {
+                    NavigationLink { NameAndPhotoView() } label: {
+                        SettingsRow(title: "Name and photo", value: NameAndPhotoView.shownName)
+                    }
+                }
+                section("Test build") {
+                    NavigationLink { TestClassView() } label: { SettingsRow(title: "Test classes and today’s records") }
+                    NavigationLink { LogView() } label: { SettingsRow(title: "Tracking log") }
+                    NavigationLink { DebugView() } label: {
+                        SettingsRow(title: "Debug settings", value: DataFlags.useFakeData ? "Fake data" : "")
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .background(Theme.background)
+        .coveredStatusBar()
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBack())
+        .onAppear(perform: refresh)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refresh() }
+        }
+        .sheet(isPresented: $showTimetable, onDismiss: refresh) {
+            // Swipe down to close: a button here would also sit on the class editor and drop its changes.
+            TimetableTab().presentationDragIndicator(.visible)
+        }
+    }
+
+    private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.figtree(.subheadline, .semibold))
+                .foregroundStyle(Theme.accentLine)
+                .padding(.bottom, 2)
+                .accessibilityAddTraits(.isHeader)
+            rows()
+        }
+        .padding(.top, 22)
+    }
+
+    /// A real Crew opens its page (code, members, leaving); a made-up one has nothing behind it.
+    @ViewBuilder
+    private func crewRow(id: String, name: String) -> some View {
+        let people = social.crewSnapshots[id]?.group.memberIDs.count
+        let value = people.map { $0 == 1 ? "1 person" : "\($0) people" } ?? ""
+        if social.isFake {
+            SettingsRow(title: name, value: value, opens: false)
+        } else {
+            NavigationLink { CircleView().onAppear { social.selectCrew(id) } } label: { SettingsRow(title: name, value: value) }
+        }
+    }
+
+    /// The Crew's season, else the one saved on this phone.
+    private var seasonLabel: String {
+        let model = AppDataModel.shared
+        if model.seasonIsGroupSetting { return social.settings(at: .now)?.season?.name ?? "Not set" }
+        return model.savedSeason?.name ?? "Not set"
+    }
+
+    private func openNotificationSettings() {
+        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    private func refresh() {
+        TrackingEngine.shared.runHealthCheck()
+        problems = HealthCheck.current
+        locationOn = LocationSetting.isOn
+        let classes = (try? TimetableStore.container.mainContext.fetch(FetchDescriptor<TimetableClass>())) ?? []
+        classCount = classes.filter { $0.archivedAt == nil }.count
+        Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            remindersOn = settings.authorizationStatus == .authorized
+        }
+    }
+}
+
+/// "Timetable    4 classes ›": 54 pt high.
+struct SettingsRow: View {
+    var title: String
+    var value = ""
+    var opens = true
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        // Side by side, or with very large text one under the other, so no word is cut in two.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
+        HStack(spacing: 6) {
+            layout {
+                Text(title).font(.figtree(.body)).foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.figtree(size: 16, relativeTo: .callout))
+                        .foregroundStyle(Theme.inkMute)
+                        .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                }
+            }
+            if opens {
+                SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute)
+            }
+        }
+        .frame(minHeight: 54)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Problems from `HealthCheck`. Location problems only exist while the Location setting is on;
+/// with it off, only the signing-expiry warning can show here.
+struct HealthBanner: View {
+    var problems: [HealthCheck.Problem]
+
+    private var hasLocationProblem: Bool { problems.contains(where: \.isLocation) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(hasLocationProblem ? "Tracking needs a fix" : "Heads up",
+                  systemImage: hasLocationProblem ? "exclamationmark.triangle.fill" : "clock.fill")
+                .font(.figtree(.headline))
+            ForEach(problems, id: \.self) { problem in
+                Text("• " + problem.rawValue).font(.figtree(.footnote))
+            }
+            if hasLocationProblem {
+                OpenSettingsButton()
+                    .buttonStyle(.bordered)
+                    .tint(Theme.onAccent)
+            }
+        }
+        .foregroundStyle(Theme.onAccent)
+        .padding(.vertical, 4)
+    }
+}

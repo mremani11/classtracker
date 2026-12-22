@@ -64,6 +64,15 @@ carries `hasClassPhoto` instead of a photo id) isn't sent to this Crew yet; the 
 next reload and it goes through once the rules are pasted. Older app builds keep working before and
 after the paste (they never write the new fields, and the new rules accept everything they write).
 
+Stages 5, 7 and 8 added fields the older rules refuse: `selfie` on photos, `notOn` on summaries,
+`strokes` on signatures, `wornBadges` on member docs, `badge` and `badgeAt` on feed posts. Until the new
+rules are pasted, a new build falls back, also when the app was closed before the server refused the
+write: a photo is posted without its selfie, a signature (or the bet it was sent with) without its drawing
+(only the date; a signature is written once, so the drawing can't be added later), a "Not on this week"
+class isn't sent to the Crew yet (retried on each reload), worn badges are sent again on the next launch,
+and a badge on a photo isn't saved. Older builds keep working before and after the paste. **So paste the
+rules before anyone uses the new camera or signs the bet.**
+
 ### 6. Turn the plist into one line of text (PowerShell)
 
 1. Press **Start**, type `PowerShell`, open **Windows PowerShell**.
@@ -136,7 +145,7 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
   cancellations, proposals and signatures (a handful) are read whole. Each other Crew costs about a
   hundred reads (this week only). Part B, "Reads", has the numbers for 1 and 10 Crews.
 - Attendance goes to every Crew I'm in, so its writes scale with my Crews: about 3 a day per Crew.
-- A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos. A friend's photo is downloaded once (one read)
+- A photo is ~60 KB (~80 KB with a selfie), so 1 GiB holds roughly 12 000 to 15 000 photos. A friend's photo is downloaded once (one read)
   when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
 Usage is in the Firebase console under **Firestore Database → Usage**. If a limit is hit, sync pauses until
@@ -166,7 +175,7 @@ It configures Firebase only if `GoogleService-Info.plist` is in the bundle; offl
 
 | Debug "Use fake data" | Firebase in build | In a Crew | Home shows |
 | --- | --- | --- | --- |
-| on | any | any | seeded fake history (`SeedData.crews`: two fake Crews) |
+| on | any | any | seeded fake history (`SeedData.crews`: two fake Crews, or ten with `DataFlags.fakeCrewCount = 10`) |
 | off | no | – | my tracked sessions + fake friends (`FakeSync`) |
 | off | yes | no | my tracked sessions + fake friends (`FakeSync`) |
 | off | yes | yes | my tracked sessions + the real Crew on screen (`FirebaseSync`) |
@@ -181,13 +190,18 @@ key `circle.membership`, which is never rewritten or deleted (an older build sti
 Home, the Feed and the bet show one Crew at a time; the Crew switcher (shown only with 2+ Crews)
 changes it. Attendance summaries go to every Crew; a class photo and its feed post go only to the
 Crews ticked on the post screen (default: all; the last choice is remembered under
-`crews.lastPhotoChoice`). In the other Crews the summary carries `hasClassPhoto: true` and no photo id
-(`CrewFanout`), which scores the same (attended, Verified). Which Crews got a photo is kept on the
+`crews.lastPhotoChoice`). A Crew's summary carries the id of the photo **in that Crew** (`photos/{id}`, the
+one its feed post points at): the class's photo, or if that Crew didn't get that one, the earliest photo
+of the class it did get. In a Crew that got none, the summary carries `hasClassPhoto: true` and no photo id
+(`CrewFanout`), which scores the same (attended, Verified). My own sessions on my phone (Home, my calendar)
+keep the archive's id (`PhotoRecord.id`), which means nothing to anyone else. Which Crews got a photo is kept on the
 phone (`PhotoRecord.sharedCrewPhotoIDs`; photos shared before several Crews count as posted to the
 first circle, `CrewPhotoSharing`).
 
 **Listener sets.** `SyncProvider` caches one `FirebaseSync` per Crew. The Crew on screen gets the full
-listener set; every other Crew a light one (`CrewListenerPlan`, table under "Reads" below). Home
+listener set; every other Crew a light one (`CrewListenerPlan`, table under "Reads" below), plus its
+reactions and comments while its photos are being looked at (`SocialModel.followConversations(in:)`).
+What a snapshot has is in `GroupSnapshot.loaded`: an empty list may mean "not loaded". Home
 (`AppDataModel`) and `SocialModel` both observe the selected Crew's instance, so its listeners
 (`SnapshotHub`) are attached once and feed both. Switching Crews attaches the new Crew's full set
 (`useListenerSet`); the Crew it replaces keeps its full set for the rest of the run (at most the 2
@@ -212,6 +226,8 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/CircleService.swift` | Create / join / leave / rename; members listener |
 | `Sync/SyncProvider.swift` | Which sync to use; one `FirebaseSync` per Crew; Crew state for the UI |
 | `Sync/CrewListenerPlan.swift` | Pure: full vs light listener sets and their time bounds |
+| `ClassSync/PendingWrites.swift` | Pure: writes the server hasn't answered yet, and what to do with a refused one |
+| `Data/ReloadQueue.swift` | Pure: overlapping reloads publish in order, only the newest does |
 | `Sync/FirestoreLayout.swift` | Pure: collection names, doc ids, field mapping, publish ledger, `CircleStore` (Crew list) |
 | `Data/CrewPhotoSharing.swift` | Pure: which Crews got each class photo (from `PhotoStore`) |
 | `Photos/ProfilePicture.swift` | Profile picture: square crop + JPEG ≤ 20 KB, kept in Application Support/Profile |
@@ -222,7 +238,12 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 
 Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
 Firestore's local cache at once and are sent when online; the methods don't wait for the server. `PublishLedger` remembers what was
-written so Home's frequent reloads don't rewrite unchanged sessions. Create and join need the network (they
+written so Home's frequent reloads don't rewrite unchanged sessions. Builds before 22 Dec 2026 sent the
+archive's photo id instead of the Crew's. After the update, a Crew gets this week's classes with a photo
+once more, with the right id (at most one write per such class per Crew: 12 for 12 classes with a photo in one
+Crew, 120 in ten). Classes from before this Monday aren't written again only because their photo is said
+differently (`CrewFanout.canStay`): friends' photos are shown for this week only, and both forms count the
+same. Any other change to them still goes out, with the right id. Create and join need the network (they
 check the code with the server first).
 
 ### Social commands: rules run on the phone
@@ -233,7 +254,9 @@ pure rules in ClassDomain):
 
 1. Sign in, and wait for the first snapshot of the Crew (from the cache this is instant; only a phone
    that never synced the Crew and is offline waits, up to 15 s, then gets "This Crew hasn't loaded
-   yet"). Social commands run on the Crew on screen, whose snapshot comes from the full set.
+   yet"). In a Crew that isn't on screen, votes and everything about photos, reactions and comments work
+   too; the bet and the season don't (`GroupSnapshot.loaded`, "Listener sets" above). A command never
+   runs on a snapshot that lacks what it checks: the reducer throws `SocialError.notLoaded`.
 2. Apply the command to the latest snapshot (`SnapshotHub.apply`, under a lock), as me, at the phone's
    clock and calendar. A broken rule throws `SocialError` and nothing is written.
 3. Write only the objects the reducer returned, as the smallest change: a new doc, a delete, or an
@@ -249,6 +272,28 @@ then disk), else reads `photos/{id}` once (Firestore answers from its offline ca
 it. My own photos are cached when posted. Ids from other people are checked (`isValidDocID`) before they
 reach Firestore.
 
+A photo's selfie sits in the same doc and is cached next to it, so showing both is one read
+(`selfieData(id)`); that a photo has none is remembered too. My own shared photos show the selfie the Crew
+has, not the one in my archive, so I see it when a selfie was refused (`SocialModel.selfie`).
+
+**Writes the server refuses.** Firestore keeps unsent writes across relaunches, but not their answer: a
+write refused after the app was closed just disappears. So photos, drawn signatures and "Not on this
+week" flags are also kept in `PendingWrites` (UserDefaults, `sync.pendingWrites.v1.<crew>.<uid>`) until
+the server has them. The completion handler clears an entry; whatever is left is checked at launch and on
+foreground (`SyncProvider.settlePendingWrites`: wait for Firestore's queue, then one read per entry), not on
+other reloads. When the rules don't let me read the answer, the entry is forgotten after 5 such looks. Leaving
+a Crew forgets its entries for good, also one being checked at that moment (`FirebaseSync.markLeft`). A
+photo, signature or bet that isn't there is sent again under the same ids without its selfie or strokes,
+at most twice; a flag is forgotten by the publish ledger, so the next reload sends it again. If a photo is
+still refused, it stops counting as posted to that Crew, and my summary there points at another photo of the
+class the Crew has, or says `hasClassPhoto`. The JPEG comes from the phone's archive.
+
+**"Not on this week".** The mark is kept on the phone, inside the tracker's schedule
+(`Schedule.notOn`). My summary for that class is published at once, flagged, to every Crew, also when
+the class is still ahead. Undoing it before the class ends deletes that summary from every Crew on the
+next reload (`FirebaseSync.withdrawUndoneNotOn`: the publish ledger knows which ones were sent), unless
+the class has a result by then, which overwrites it. The timetable itself never leaves the phone.
+
 **Profile pins.** `setPinnedPhotos` runs the reducer's `setPinnedPhotos` and replaces `pinnedPhotos` on my
 own member doc (newest first, one per photo, at most 200). The weekly pin cap (3) is the app's `PinPolicy`.
 Pins are per Crew: only photos posted to that Crew.
@@ -257,6 +302,9 @@ Pins are per Crew: only photos posted to that Crew.
 ≤ 20 KB (`ProfilePicture`). Kept on the phone and written as `profilePicture` (Bytes) on my member doc
 in every Crew I'm in (and in a Crew I join later). Removing it deletes the field. Shown wherever an
 avatar is; a member without one keeps the plain placeholder.
+
+**Worn badges** work the same way: chosen on the phone (`crews.wornBadges`), written to my member doc in
+every Crew and in a Crew I join later.
 
 **Concurrent acceptances.** If the last two voters accept a proposal at the same moment, each phone
 sees the other missing and neither closes it. Phones read such a proposal (open, but accepted by
@@ -302,6 +350,7 @@ groups/{groupId}/members/{uid}           membership = this doc exists
   joinCode: string                       the code used to join; the rules check it
   joinedAt: timestamp
   profilePicture?: bytes                 square JPEG, app ≤ 20 KB, rules ≤ 30 000 bytes
+  wornBadges?: [string]                  ≤ 3 BadgeKind raw values, in the order worn; absent = none
 
 groups/{groupId}/summaries/{uid}_{occurrenceId}
   memberId: uid
@@ -310,9 +359,14 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
   minutesPresent: int
   status: "verified" | "estimated" | "lateCheckIn" | "unverified" | "missed"
   isTest, isCancelled: bool
-  photoId?: string                       a photos/{id} in this group (the photo was posted here)
+  photoId?: string                       a photos/{id} in this group (the photo was posted here). Written by
+                                         a build before 22 Dec 2026: the photographer's own archive id,
+                                         which has no doc. It still means "photo taken"; show it as such
   hasClassPhoto?: true                   a class photo was taken but posted to other Crews only;
                                          only written when there is no photoId. Absent = false
+  notOn?: true                           "Not on this week": counts neither way. Written together with
+                                         isCancelled: true, so older builds leave it out of the score
+                                         too; read back as not-on, not as cancelled. Absent = false
   resolutionNote?: string
   updatedAt: server timestamp
   schemaVersion: 1
@@ -320,6 +374,7 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
 groups/{groupId}/photos/{uid}_{uuid}
   memberId: uid
   jpeg: bytes                            ~60 KB, max 150 000 (Firestore docs max 1 MiB)
+  selfie?: bytes                         small front-camera JPEG, ~20 KB, max 40 000
   takenAt: timestamp
   sessionId?, classId?: string
   createdAt: server timestamp
@@ -338,6 +393,11 @@ feed/{uid}_{uuid}                        photo posts only; doc id = the photo's 
   photoId: string                        = the doc id
   sessionId?: string
   caption?: string                       one line, ≤ 10 words, no links (checked in the app)
+  badge?: string                         a BadgeKind raw value; never at creation, set, changed or
+                                         removed afterwards by the author
+  badgeAt?: { x, y }                     where the badge's centre sits, 0–1 of the photo from its top left;
+                                         only with a badge, written in the same update. Absent = the
+                                         default corner. Nothing else about a post ever changes
   createdAt: timestamp                   when the photo was taken (decides its feed week)
   schemaVersion: 1
 
@@ -375,6 +435,9 @@ proposals/{uid}_{uuid}                   agreement and season changes
 signatures/{uid}                         the Agreement's signers ("in the bet"); written once, by that member
   signedAt: timestamp
   effectiveFrom: timestamp               the Monday 00:00 after signedAt (writer's calendar)
+  strokes?: bytes                        the finger signature (SignatureStrokes.encoded(): points
+                                         scaled to the unit square, 4 bytes each), app ≤ 8 000 bytes,
+                                         rules ≤ 8 192. Absent = signed without drawing
   schemaVersion: 1
 
 cancellations/{uid}_{uuid}
@@ -404,11 +467,11 @@ set for the Crew on screen, the light set for each other Crew. Switching Crews s
 | --- | --- | --- | --- |
 | group doc, members | all | all | small |
 | summaries | all | `scheduledStart` ≥ this Monday 00:00 − 2 days | scoring covers the whole term; other Crews only show this week |
-| cancellations | all | none | a cancellation excludes its session from scoring forever, not just for 48 h |
+| cancellations | all | `scheduledStart` ≥ this Monday 00:00 − 6 days | a cancellation excludes its session from scoring forever, not just for 48 h; other Crews need this week's, and late last week's that can still be voted on |
 | proposals | all | none | the settings in force are the baseline plus every agreed proposal |
 | signatures | all | none | who is in the bet (one small doc per signer) |
 | feed | `createdAt` ≥ last Monday 00:00 − 2 days | `createdAt` ≥ this Monday 00:00 − 2 days | the feed shows only this week; the weekly recap ranks last week's posts |
-| reactions, comments | as the feed | none | only the Crew on screen shows them |
+| reactions, comments | as the feed | none; `createdAt` ≥ this Monday 00:00 − 2 days while its photos are looked at | nobody else sees them |
 
 The two-day slack covers friends a time zone or two away. A listener started last week keeps its
 older start, which only means a few extra docs. If a social listener fails (rules not re-pasted), it
@@ -426,24 +489,28 @@ amount of reactions and comments.
 | --- | --- | --- |
 | group doc + members | 1 + 5 | 1 + 5 |
 | summaries | ~480 (5 × 12 × 8) | ~70 (this week, plus slack) |
-| cancellations + proposals + signatures | ~15 | – |
+| cancellations + proposals + signatures | ~15 | ~2 (cancellations only) |
 | feed | ~60 (two weeks) | ~30 |
-| reactions + comments | ~140 | – |
-| **one Crew** | **~700** | **~105** |
+| reactions + comments | ~140 | – (~70 while its photos are looked at) |
+| **one Crew** | **~700** | **~107** (~177 with its photos open) |
 
-| My Crews | Reads per cold open | Same with full sets everywhere |
-| --- | --- | --- |
-| 1 | ~700 | ~700 |
-| 10 (the most) | ~700 + 9 × 105 ≈ 1 650 | ~7 000 |
+| My Crews | Reads per cold open | And looking at photos in every Crew | Same with full sets everywhere |
+| --- | --- | --- | --- |
+| 1 | ~700 | ~700 | ~700 |
+| 10 (the most) | ~700 + 9 × 107 ≈ 1 660 | + 9 × 70 ≈ 2 300 | ~7 000 |
+
+Going back to a Crew's photos within 30 minutes reads only what changed. So somebody in ten Crews who opens
+the app cold three times a day and looks at every Crew's photos each time uses about 7 000 reads, 14 % of
+the free daily allowance. A write still waiting from an earlier run costs one read to check.
 
 Switching Crews: the first switch to a Crew in a run costs its full set, about 700 reads (its light
 set's docs are billed again: the full set's queries are different ones). Switching back to one of
 the last 2 shown costs only changes, because their full sets stay attached.
 
 **The limit, plainly.** Spark allows 50 000 reads a day for the whole project, shared by everyone.
-That is about 70 cold opens a day with 1 Crew each, or about 30 with 10 Crews each (plus ~700 per
-first switch). 10 friends opening cold 3 times a day use ~21 000 with 1 Crew each, and ~50 000,
-the whole allowance, with 10 Crews each. Past it, sync pauses until midnight Pacific time; the app
+That is about 70 cold opens a day with 1 Crew each, or about 30 with 10 Crews each (about 20 when they
+also look at photos in all ten; plus ~700 per first switch). 10 friends opening cold 3 times a day use ~21 000 with 1 Crew each, and ~50 000,
+the whole allowance, with 10 Crews each (~70 000 with all their photos). Past it, sync pauses until midnight Pacific time; the app
 keeps working offline and catches up the next day. The friends test (a handful of people, one or two
 Crews each) is far below it; a large web of Crews would need the paid plan or a leaner design. Writes:
 attendance goes to every Crew, so ~3 summary writes a day per person per Crew, 10 Crews ≈ 30 a day
@@ -458,13 +525,16 @@ Enforced:
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name, profile pins and profile picture), summaries and photos
-  (doc id starts with your uid, `memberId` is you). Summary fields are type- and range-checked
-  (`hasClassPhoto` must be a bool); photos are capped at 150 000 bytes, profile pictures at 30 000
-  bytes (and must be Bytes); removing the picture is allowed.
+- You write only your own member doc (name, profile pins, profile picture and worn badges), summaries
+  and photos (doc id starts with your uid, `memberId` is you). Summary fields are type- and
+  range-checked (`hasClassPhoto` and `notOn` must be bools); photos are capped at 150 000 bytes, their
+  selfies at 40 000, profile pictures at 30 000 bytes (all must be Bytes); removing the picture is
+  allowed. Worn badges are at most 3 short words.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
   feed posts and reactions. A feed post must point at your own photo, written in the same batch.
+  Afterwards only its `badge` and the badge's place (`badgeAt`, two numbers from 0 to 1, only with a
+  badge) can change, and only by you.
 - **Reactions are keyed by member:** you can only add, change or remove docs `{your uid}_…`.
 - **Comments:** one per person per item, and one reply per comment: the doc ids are fixed
   (`{uid}_{itemId}`, `{uid}_re_{parentId}`), so a second write is an update and is refused. A reply
@@ -476,8 +546,8 @@ Enforced:
 - **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
   proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
   or superseded. Agreement text and season are shape-checked.
-- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` after `signedAt`;
-  nobody edits one.
+- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` after `signedAt`
+  and at most 8 192 bytes of strokes; nobody edits one.
 - **Cancellations:** the poster never challenges or votes. A challenge is set once, by someone else,
   carrying only their own vote to overturn; after that each member writes only `votes.<their uid>`.
 - Invite codes and groups can't be deleted; codes can't be changed or reused.
@@ -517,6 +587,11 @@ modified app could break them):
   entry or enforce 3 new pins a week (the app does both).
 - **Profile pictures** are only size- and type-checked: rules can't see that the bytes are a JPEG,
   or that it's square.
+- **Badges.** Rules can't check that you earned the badges you wear or put on a photo, only that they
+  look like badge names (the app ignores names it doesn't know).
+- **"Not on this week".** Rules can't check when a class was marked or undone (the app: until it
+  ends), so like the rest of a summary it is as honest as the phone. The Crew sees the flag.
+- **Selfies and strokes** are only size- and type-checked, like profile pictures.
 - **The class-photo fact.** `hasClassPhoto` is as honest as the phone that sent it, like the rest of
   a summary. Rules can't check it was sent only where there is no `photoId`.
 - **The Crew limit (10)** is the app's: rules can't count one person's member docs across groups.
@@ -524,3 +599,76 @@ modified app could break them):
   the quota makes it impractical, not impossible.
 - **Rule lookups** are capped at 10 per request (20 per batch); each write here uses at most 3
   (a reply: membership plus its parent comment).
+
+### Shared API added for stages 4-8
+
+Landed before those stages were split up, so they don't change the shared models, the sync code or the
+rules. Call these; if something is missing, say so rather than editing `ClassSync`, `Sync/`,
+`firebase/` or the timetable models. Social calls on `SocialModel` return nil when done, otherwise the
+message to show. They work the same with real and with fake data.
+
+**Stage 4 (Home, Stories, Board, Me)**
+
+| Call | For |
+| --- | --- |
+| `SocialModel.crewChoices`, `.crewSnapshots[crewID]` | "All": every Crew's latest state, the one on screen included. A real Crew is missing until loaded. Those not on screen have this week only: `feed(at:calendar:)`, `Scoring.weeklyLeaderboard` on `.summaries`, `.cancellations` with `cancellationStatus(_:at:)` for the vote card. Not the bet, the season or recaps |
+| `GroupSnapshot.loaded` | `.conversations` missing: reactions and comments aren't loaded (don't show "no comments"). `.bet` missing: the same for the bet and the season |
+| `SocialModel.followConversations(in:)` | Loads a Crew's reactions and comments while its photos are open: `.task(id: crewID) { await social.followConversations(in: crewID) }`. It runs until cancelled, then releases them |
+| `toggleReaction(_:on:in:)`, `comment(_:on:in:)`, `reply(_:to:in:)`, `editComment(_:text:in:)`, `deleteComment(_:in:)`, `reportComment(_:in:)`, `vote(_:keep:in:)`, `challenge(_:reason:in:)`, `image(_:in:)`, `selfie(_:in:)`, `photoCaption(memberID:photoID:sessionID:in:)` | On `SocialModel`. `in:` is a Crew's id; leave it out for the Crew on screen. Take the `FeedEntry` from that Crew's snapshot |
+| `SocialModel.name(_:)`, `.member(_:)`, `.profilePicture(_:)`, `.wornBadges(_:)` | Find people in any of my Crews |
+| `DataFlags.fakeCrewCount = 10`, then `AppDataModel.shared.reload()` | Ten fake Crews, for the long list (`SeedData.crews`) |
+| `CrewScreens.current(_:in:)` | A photo as one Crew has it now; nil when that Crew doesn't (any more). Never show or answer another Crew's copy under its name |
+| `SocialModel.postCancellationEverywhere(_:)` | "Cancelled", to every Crew that doesn't have it. It can take 15 s to fail, long after the Crew on screen has it: present `PostCancellationView` from a view that stays |
+| `NotOnThisWeekStore.classes(in:)` | My classes in a week as `PlannedClass`, upcoming and marked ones too (same ids as the summaries). Read `AppDataModel.shared.lastLoaded` in the same view so it redraws after a change |
+| `NotOnThisWeekStore.set(_:for:)` | "It's not on this week" (`true`) and Undo (`false`), by class id. Offer it while `PlannedClass.canChangeNotOn(at:)` |
+| `SessionSummary.photoID` | In a Crew's snapshot: the same id as in that Crew's feed (`FeedItem` `.photo(photoID:…)`), also for my own classes. In `AppDataModel.mySessions`: my archive's id (`PhotoStore.record(id:)`). A friend on an older build still sends an id that matches nothing: show "went" |
+| `SessionSummary.notOnThisWeek` | The "Off" square, and "changed" on a friend's page. Its `scoringState` is `.cancelled`; check the flag first |
+| `Motivation.entryAbove`, `.classesBehindAbove`, `.classesBehind` | "1 behind Jo" / "2 ahead" |
+| `BadgeTone.of(_:)`, `BadgeCopy` | Drawing a badge |
+| `FeedItem.badge`, `.shownBadgePosition` | The badge on a photo and where its centre goes (0–1 of the photo). Draw it with `SharedPhotoView(badge:)`, or `BadgeOnPhoto` for a picture at hand |
+| `WornBadgesAvatar(memberID:name:size:)` | A round picture of 64 pt and up with the badges its owner wears; smaller ones stay a plain `MemberAvatar`. `WornBadgesRow` for a picture that fills its frame |
+
+**Stage 5 (camera)**
+
+| Call | For |
+| --- | --- |
+| `PhotoBudget.maxSelfieBytes`, `.targetSelfieBytes`, `.check(main:selfie:)` | Compress the selfie to about 20 KB, never over 40 000 bytes |
+| `PhotoStore.add(_:occurrence:takenAt:selfie:)` | Keeps both. A selfie over the cap is dropped, so check first |
+| `SocialModel.publishPhoto(_:caption:to:)` | Unchanged; it sends the record's selfie along |
+| `PhotoStore.selfieData(for:)`, `SocialModel.selfie(_:)` | Showing it: the archive / a shared photo. The views are `SelfieInset` and, loading by itself, `PhotoSelfie` |
+| `PhotoRouter.shared.show(occurrenceID:)` | The one way to the camera. It closes whatever is open first; a recap or new badge it closes hasn't been seen and comes back |
+
+**Stage 7 (timetable)**
+
+| Call | For |
+| --- | --- |
+| `TimetableEntry.recurrence` | `.weekly`, `.everyTwoWeeks(anchor:)` (any day in one of its weeks) or `.exactDates(_:)`; days are `CalendarDay(date, calendar:)`. Exact dates replace `weekdays`, but the term still bounds them, so widen the term to cover every date |
+| `TimetableConversion.applyEdit`, `TimetableClass(entry:)` / `.update(from:)`, `TimetableSync.push` | Saving, as before. **An editor must start from `existing.entry.recurrence`**: a new `TimetableEntry` defaults to weekly |
+| `TimetableEntry.placeID = ClassMeeting.noPlaceID` (the default), `.hasPlace` | A class without a place (every import). It is never tracked: with location on or off it follows the photo path (Unsure, then Missed after 24 h). Show "No place", not "Unknown place" |
+| `MeetingRecurrence.includes(_:calendar:)` | Drawing the month calendar |
+| `NotOnThisWeekStore.mark(_:)`, `.undo(_:)`, `.isMarked(_:)`, `.canChange(_:)` | "It's not on this week" and Undo on my real timetable (also while fake data is on). Throws `NotOnThisWeekError` (`message` is ready to show) once the class is over |
+
+**Stage 8 (bet, recap, badges)**
+
+| Call | For |
+| --- | --- |
+| `SignatureStrokes(strokes:)` | From the finger: points divided by the box's width and height |
+| `Bet.paper(for:settings:at:)` | The bet to show me: the one my signature is for, or would be for. If a change is agreed for Monday, whoever hasn't signed sees that one. `Bet.textToSign(_:)` is the text a signature put down now is for |
+| `SocialModel.proposeAgreement(_:strokes:seen:)` | Write, sign, send: proposes the text and stores my drawing on the signature it makes. Pass strokes only when `signature(myID)` is nil, else it is refused ("You already signed") and nothing is proposed. **Signing the first bet? Always pass `seen:`**, the text on my screen, also without strokes: if someone else is in the bet by now it is refused (`SocialError.notTheFirstBet`) and nothing is stored. Leave it out for a change |
+| `SocialModel.signAgreement(strokes:seen:)` | Signs; thins the drawing if it's too long. Signing again with a drawing is refused, a signature never changes. **Always pass `seen:`**, the text on my screen: if my signature would be for another bet by now it is refused (`SocialError.betChanged`) and nothing is stored |
+| `AgreementSignature.strokes` | Drawing it; nil = signed without one |
+| `Badges.earned(by:sessions:terms:calendar:at:crew:)` | The shelf (`HomeStats.badges` has mine). Pass `crew:` for Full house and Getting better |
+| `WornBadges.maxWorn`, `.validate(_:earned:)`, `SocialModel.setWornBadges(_:)` | Wearing up to 3, in every Crew |
+| `SocialModel.setPostBadge(_:at:on:in:)` | A badge on my own photo, in every Crew that has it, also last week's photo; `at:` a `BadgePosition(x:y:)` (0–1 of the photo, the badge's centre; nil = the default corner). A nil badge removes both |
+| `RecapCenter.onHome(now:)`, `.open(_:)`, `.close()` | Last week's recap: it waits on top of Home, for the Crew on screen only, until it's watched or its week isn't the last one any more. Waiting and open are two states (`RecapTurn`) |
+| `BadgeCenter.look()`, `ScreenTurn.current` | A new badge's moment comes by itself, so only when nothing else is on screen. Anything new that covers the screen by itself must ask the same |
+
+Below the app layer, `SyncService` has the same calls for one Crew: `publishPhoto(_:selfie:metadata:)`,
+`selfieData(_:)`, `proposeAgreement(_:strokes:seen:)`, `signAgreement(strokes:seen:)`, `setWornBadges(_:)`,
+`setPostBadge(_:at:on:)` and `unpublish(_:)`; `FakeSync` implements them all. `seen` is checked in the
+reducer against what this phone has at that moment, and nothing about it is written to Firestore. The
+calls without `seen` still exist and check nothing.
+
+What `seen` can't catch: two phones that are both offline, or haven't heard of each other's last change
+yet. Each signs what it shows, both writes are accepted, and on Monday the bet that was agreed last
+applies to both signatures.

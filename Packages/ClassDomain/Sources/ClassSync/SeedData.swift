@@ -2,8 +2,9 @@ import Foundation
 import ClassDomain
 
 /// Deterministic fake history for building screens: a few friends, a realistic timetable,
-/// about six weeks of mixed statuses, and a social layer for the current week. Same `now`, calendar, weeks and seed → same output.
-/// Never reads the clock.
+/// about six weeks of mixed statuses, and a social layer for the current week, plus what later
+/// stages added (`SeedData+Stages.swift`). Several Crews: `crews` (`SeedData+Crews.swift`). Same `now`,
+/// calendar, weeks and seed → same output. Never reads the clock.
 public enum SeedData {
     public struct Output: Sendable, Hashable {
         public var group: FriendGroup
@@ -21,11 +22,13 @@ public enum SeedData {
         public var proposals: [SettingProposal]
         /// Who signed the Agreement (see `SeedData+Recap.swift`).
         public var signatures: [AgreementSignature]
+        /// Selfie JPEGs by photo id, for photo posts that have one (`FakeSync.selfieData`).
+        public var selfies: [String: Data]
 
         public init(group: FriendGroup, members: [Member], summaries: [SessionSummary], terms: [TermRange],
                     season: Season, posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                     cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
-                    signatures: [AgreementSignature] = []) {
+                    signatures: [AgreementSignature] = [], selfies: [String: Data] = [:]) {
             self.group = group
             self.members = members
             self.summaries = summaries
@@ -37,6 +40,7 @@ public enum SeedData {
             self.cancellations = cancellations
             self.proposals = proposals
             self.signatures = signatures
+            self.selfies = selfies
         }
 
         /// The seed as the group stream delivers it (cancellations applied, sorted).
@@ -194,8 +198,10 @@ public enum SeedData {
         }
 
         shapeHistory(&summaries, firstMonday: firstMonday, now: now, calendar: calendar)
+        shapeMyWeek(&summaries, now: now, calendar: calendar)
         let social = social(summaries: &summaries, now: now, calendar: calendar, firstPhotoNumber: photoNumber)
         let lastWeek = lastWeekSocial(summaries: &summaries, now: now, calendar: calendar)
+        summaries += labSummaries(firstMonday: firstMonday, now: now, calendar: calendar)
 
         let blockBStart = calendar.date(byAdding: .day, value: 21, to: firstMonday)!
         let terms = [
@@ -203,11 +209,14 @@ public enum SeedData {
             TermRange(id: "block-b", name: "Block B", start: blockBStart,
                       end: calendar.date(byAdding: .day, value: 12 * 7, to: blockBStart)!),
         ]
-        let members = profiles.map { p in
+        var members = profiles.map { p in
             var m = p.member
             m.pinnedPhotos = seededPins(for: m.id, summaries: summaries, now: now, calendar: calendar)
             return m
         }
+        wearBadges(&members, summaries: summaries, terms: terms, now: now, calendar: calendar)
+        var posts = lastWeek.posts + social.posts
+        badgeOnAPhoto(&posts, members: members)
         let group = FriendGroup(
             id: "circle-1", name: "Front Row Club", memberIDs: members.map(\.id),
             agreement: "Lowest weekly % buys the group coffee on Monday. Last place of the season hosts the end-of-season dinner.")
@@ -216,10 +225,11 @@ public enum SeedData {
                             end: calendar.date(byAdding: .day, value: 12 * 7, to: blockBStart)!)
         return Output(group: group, members: members,
                       summaries: summaries.sorted { ($0.scheduledStart, $0.memberID) < ($1.scheduledStart, $1.memberID) },
-                      terms: terms, season: season, posts: lastWeek.posts + social.posts,
+                      terms: terms, season: season, posts: posts,
                       reactions: lastWeek.reactions + social.reactions,
                       comments: lastWeek.comments + social.comments, cancellations: social.cancellations,
-                      proposals: social.proposals, signatures: signatures(now: now, calendar: calendar))
+                      proposals: social.proposals, signatures: signatures(now: now, calendar: calendar),
+                      selfies: selfies(for: posts))
     }
 
     /// Profile pins: up to two photos a week (the week's first ones), pinned two hours after

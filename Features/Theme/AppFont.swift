@@ -136,6 +136,13 @@ enum ThemeAppearance {
         let bar = UINavigationBar.appearance()
         bar.standardAppearance = appearance
         bar.compactAppearance = appearance
-        bar.scrollEdgeAppearance = appearance
+        // At the top of a list the bar itself must stay clear: since iOS 26 the large title belongs to the
+        // scrolling content, so an opaque bar is painted over it and the title looks blank. The page behind
+        // has the same background.
+        let edge = UINavigationBarAppearance()
+        edge.configureWithTransparentBackground()
+        edge.largeTitleTextAttributes = appearance.largeTitleTextAttributes
+        edge.titleTextAttributes = appearance.titleTextAttributes
+        bar.scrollEdgeAppearance = edge
     }
 }

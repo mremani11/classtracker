@@ -12,6 +12,7 @@ struct SessionDetailView: View {
     @State private var didPrefill = false
     @State private var savedMessage = ""
     @State private var postingCancellation = false
+    @State private var offError: String?
 
     private var model: AppDataModel { AppDataModel.shared }
     /// Observed, so turning Settings → Location on or off redraws the screen.
@@ -22,13 +23,14 @@ struct SessionDetailView: View {
             if let s = model.session(id: sessionID) {
                 content(s, now: .now)
             } else {
-                ContentUnavailableView("Session not found", systemImage: "calendar.badge.exclamationmark",
+                ContentUnavailableView("Class not found", systemImage: "calendar.badge.exclamationmark",
                                        description: Text("It may have been removed when the data source changed."))
             }
         }
         .background(Theme.background)
-        .navigationTitle("Session")
+        .navigationTitle("Class")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
     }
 
     @ViewBuilder
@@ -68,7 +70,7 @@ struct SessionDetailView: View {
                     LabeledContent("Presence", value: "\(Int(s.presencePercent.rounded())) %")
                 }
                 LabeledContent("Counts as", value: countsAs(s, now: now))
-                LabeledContent("Proof", value: proofText(s))
+                if !s.notOnThisWeek { LabeledContent("Proof", value: proofText(s)) }
             } header: {
                 Text(locationOn ? "Time" : "How it counts")
             } footer: {
@@ -78,18 +80,35 @@ struct SessionDetailView: View {
             }
             .cardRows()
 
-            if s.status == .unverified && !s.isCancelled && now < s.unverifiedDeadline {
-                resolveSection(s)
+            if s.notOnThisWeek {
+                offSection(s, now: now)
+            } else {
+                if s.status == .unverified && !s.isCancelled && now < s.unverifiedDeadline {
+                    resolveSection(s)
+                }
+                cancellationSection(s, now: now)
             }
-
-            cancellationSection(s, now: now)
-
-
         }
         .scrollContentBackground(.hidden)
         .onAppear { prefill(s) }
         .sheet(isPresented: $postingCancellation) {
-            PostCancellationView(preselected: CancellationRequest(session: s))
+            PostCancellationView(request: CancellationRequest(session: s))
+        }
+    }
+
+    /// A class marked "Not on this week": nothing is asked, and it can be put back until it's over.
+    @ViewBuilder
+    private func offSection(_ s: SessionSummary, now: Date) -> some View {
+        if NotOnThisWeek.canChange(s.scheduledEnd, at: now) {
+            Section {
+                Button("Undo: it's on after all") {
+                    Task { offError = await NotOnThisWeekStore.set(false, for: s.id) }
+                }
+                InlineError(message: offError)
+            } footer: {
+                Text("You can change this until the class ends.")
+            }
+            .cardRows()
         }
     }
 
@@ -97,22 +116,24 @@ struct SessionDetailView: View {
     @ViewBuilder
     private func cancellationSection(_ s: SessionSummary, now: Date) -> some View {
         let social = SocialModel.shared
-        if social.inGroup && !s.isTest {
+        if !social.crewChoices.isEmpty && !s.isTest {
             Section {
                 if let c = social.myCancellation(sessionID: s.id) {
                     CancellationCardContent(cancellation: c, now: now)
-                } else if now <= s.scheduledEnd.addingTimeInterval(Cancellations.postAfterWindow) {
+                }
+                // Also when only some of my Crews got it.
+                if PostCancellationView.canPost(CancellationRequest(session: s), now: now) {
                     Button { postingCancellation = true } label: {
                         Label("Class was cancelled", systemImage: "calendar.badge.minus")
                     }
-                } else {
+                } else if social.myCancellation(sessionID: s.id) == nil {
                     Text("Too late to post a cancellation: it's possible until 24 h after the class ends.")
                         .foregroundStyle(Theme.inkMute)
                 }
             } header: {
                 Text("Cancelled?")
             } footer: {
-                Text("A cancelled class doesn't count for or against you. Your Crew can challenge it for 48 h and vote it down.")
+                Text("A cancelled class doesn't count for or against you. It goes to all your Crews; they can challenge it for 48 h and vote it down.")
             }
             .cardRows()
         }
@@ -160,7 +181,7 @@ struct SessionDetailView: View {
 
     private func countsAs(_ s: SessionSummary, now: Date) -> String {
         switch s.scoringState(at: now) {
-        case .cancelled: return "Not counted (cancelled)"
+        case .cancelled: return s.notOnThisWeek ? "Not counted (off this week)" : "Not counted (cancelled)"
         case .test: return "Not counted (test class)"
         case .pending: return "Not counted yet (pending)"
         case .counted(let attended): return attended ? "Attended" : "Not attended"

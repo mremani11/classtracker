@@ -2,72 +2,112 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Home: health banner (location problems only with the Location setting on), "Were you there?"
-/// for Unsure classes, my own stats first, then a very visible comparison with my circle this week,
-/// this month, the season, and my recent sessions. Hours are only shown with location on (they
-/// only come from location; without it they're kept for tiebreaks only).
+/// Home (`docs/design/screens/01-home*.jpg`): the newest unseen photo on top with the Crew names on it,
+/// friends' pictures, and one card per Crew with my rank and the gap. A cancelled class asks for a
+/// vote on a small card.
 struct HomeTab: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var problems: [HealthCheck.Problem] = []
-    @State private var editingSeason = false
+    @State private var showCrewList = false
+    @State private var joining = false
+    /// Vote cards I answered since Home came up: they say so until I leave.
+    @State private var answered: Set<String> = []
+    /// Where the Crew names on the photo end (they grow with the text size).
+    @State private var namesBottom: CGFloat = 0
 
-    private var model: AppDataModel { AppDataModel.shared }
+    private var router: TabRouter { TabRouter.shared }
+    private var social: SocialModel { SocialModel.shared }
+    private var recaps: RecapCenter { RecapCenter.shared }
 
     var body: some View {
         NavigationStack {
-            List {
-                if !problems.isEmpty {
-                    Section { HealthBanner(problems: problems) }
-                        .listRowBackground(Theme.accent)
-                }
-                if let stats = model.stats {
-                    WereYouThereSection(sessions: model.unsureSessions(at: .now))
-                    MyStatsSection(stats: stats)
-                    CircleSection(stats: stats, groupName: model.group?.name)
-                    RecapSection()
-                    AgreementSection()
-                    MonthSection(stats: stats)
-                    SeasonSection(stats: stats, isGroupSetting: model.seasonIsGroupSetting) { editingSeason = true }
-                    RecentSection(stats: stats)
-                } else {
-                    Section { ProgressView("Loading…") }
-                        .cardRows()
-                }
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                content(now: context.date)
             }
-            .themedList()
-            .navigationTitle("Home")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { CrewSwitcher() }
-                if model.isFake {
-                    ToolbarItem(placement: .topBarTrailing) { FakeDataTag() }
-                }
-            }
-            .refreshable { refresh() }
-            .sheet(isPresented: $editingSeason) {
-                NavigationStack {
-                    SeasonEditorView()
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") { editingSeason = false }
-                            }
+            .background(Theme.background)
+            .toolbar(.hidden, for: .navigationBar)
+            .clearsTabBar()
+            .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
+            .navigationDestination(isPresented: $joining) { CircleView() }
+        }
+        .fullScreenCover(item: Binding(get: { recaps.turn.open.map { ShownRecap(recap: $0.card.recap) } },
+                                       set: { if $0 == nil { recaps.interrupted() } })) { shown in
+            RecapScreen(recap: shown.recap,
+                        onClose: { recaps.close() },
+                        onSeeBoard: {
+                            recaps.close()
+                            router.openBoard()
+                        })
+                .onAppear { recaps.cameUp() }
+        }
+        .onChange(of: router.tab) { _, _ in answered = [] }
+        .onChange(of: router.homeCrewID) { _, _ in answered = [] }
+    }
+
+    // MARK: Content
+
+    private func content(now: Date) -> some View {
+        let crews = CrewScreens.crews(now: now)
+        // With one Crew there is nothing to pick: its card is the wide one.
+        let picked = crews.first { $0.id == router.homeCrewID } ?? (crews.count == 1 ? crews.first : nil)
+        let shown = picked.map { [$0] } ?? crews
+        let photos = CrewScreens.photos(shown, among: crews)
+        let top = HomeTop.decide(crews: shown, photos: photos, recap: waitingRecap(now: now), seen: SeenPhotosStore.shared.seen,
+                                 me: CrewScreens.myID, now: now, calendar: social.calendar, preview: FakePreview.home)
+        return ScrollView {
+            VStack(spacing: 0) {
+                HomeHeader(top: top, crews: crews, picked: picked, now: now,
+                           openRecap: { recaps.open($0) }, join: { joining = true })
+                    .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
+                    .overlay(alignment: .top) {
+                        if crews.count > 1 {
+                            CrewStrip(items: stripItems(crews), selected: router.homeCrewID, pick: { router.pickOnHome($0) },
+                                      openList: { showCrewList = true })
+                                .padding(.top, 48)
+                                .onHeight { namesBottom = $0 }
                         }
+                    }
+                VStack(spacing: 16) {
+                    if !HealthCheck.current.isEmpty {
+                        HealthBanner(problems: HealthCheck.current)
+                            .padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    }
+                    ForEach(shown) { crew in
+                        VoteCards(crew: crew, now: now, answered: $answered)
+                    }
+                    FriendsRow(crews: shown, photos: photos, isPicked: picked != nil)
+                    CrewCards(crews: shown, isPicked: picked != nil)
+                    SystemPostLine(crews: shown, now: now)
+                    if social.isFake { FakeDataTag() }
                 }
+                .padding(.horizontal, 12)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
             }
         }
-        .onAppear { refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refresh() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: TrackingEngine.authorizationChanged)) { _ in
-            problems = HealthCheck.current
+        .ignoresSafeArea(edges: .top)
+        .refreshable { AppDataModel.shared.reload() }
+        .sheet(isPresented: $showCrewList) {
+            CrewListSheet(crews: crews, showsAll: true, selected: router.homeCrewID, pick: { router.pickOnHome($0) })
         }
     }
 
-    private func refresh() {
-        TrackingEngine.shared.runHealthCheck()
-        problems = HealthCheck.current
-        model.reload()
+    private func stripItems(_ crews: [CrewLook]) -> [CrewStrip.Item] {
+        [CrewStrip.Item(crewID: nil, name: "All")]
+            + crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name, hasNew: $0.unseen > 0 && FakePreview.home != .caughtUp) }
     }
+
+    private func waitingRecap(now: Date) -> RecapTurn.Card? {
+        if let card = recaps.onHome(now: now) { return card }
+        guard FakePreview.home == .recap, let id = social.selectedCrewID else { return nil }
+        let week = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
+        return social.recap(.week, containing: week.start, at: now).map { RecapTurn.Card(crewID: id, recap: $0) }
+    }
+}
+
+struct ShownRecap: Identifiable {
+    var recap: Recap
+    var id: String { "\(recap.period.rawValue)|\(recap.interval.start.timeIntervalSince1970)" }
 }
 
 struct FakeDataTag: View {
@@ -82,525 +122,261 @@ struct FakeDataTag: View {
     }
 }
 
-// MARK: - My stats
+// MARK: - Friends
 
-private struct MyStatsSection: View {
-    var stats: HomeStats
-    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
-
-    var body: some View {
-        Section {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading) {
-                    Text(percentText(stats.week.attendancePercent))
-                        .titleFont(size: 52, relativeTo: .largeTitle)
-                    Text("attendance this week").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    if locationOn {
-                        Text(String(format: "%.1f h", stats.week.hours)).font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2))
-                    }
-                    Text("\(stats.week.attendedCount) of \(stats.week.countedCount) classes")
-                        .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                    if stats.week.pendingCount > 0 {
-                        Text("\(stats.week.pendingCount) pending").font(.figtree(.footnote)).foregroundStyle(Theme.accentLine)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-
-            HStack {
-                StatTile(value: "\(stats.bestCurrentStreak?.streak.current ?? 0)",
-                         label: stats.bestCurrentStreak.map { "streak · \($0.label)" } ?? "class streak",
-                         symbol: "flame.fill", tint: Theme.accentLine)
-                StatTile(value: "\(stats.bestEverStreak)", label: "best streak", symbol: "trophy.fill", tint: Theme.inkMute)
-                StatTile(value: "\(stats.dayStreak.current)", label: "day streak", symbol: "calendar", tint: Theme.inkMute)
-                StatTile(value: "—", label: "gym visits", symbol: "dumbbell.fill", tint: Theme.inkMute)
-            }
-
-            if stats.classStreaks.count > 1 {
-                DisclosureGroup("Streaks by class") {
-                    ForEach(stats.classStreaks) { row in
-                        LabeledContent(row.label, value: "\(row.streak.current) now · best \(row.streak.best)")
-                    }
-                }
-            }
-
-            BadgesRow(badges: stats.badges)
-        } header: {
-            Text("You · \(weekRange(stats.weekInterval))")
-        }
-        .cardRows()
-    }
+/// A friend's page, opened from Home or the Board.
+struct FriendRoute: Hashable {
+    var memberID: String
+    var crewID: String
 }
 
-private struct StatTile: View {
-    var value: String
-    var label: String
-    var symbol: String
-    var tint: Color
+/// Friends' pictures: an apricot ring for something new. Tapping one plays their photos, or opens
+/// their page when they have none this week.
+private struct FriendsRow: View {
+    var crews: [CrewLook]
+    var photos: [StoryPhoto]
+    var isPicked: Bool
 
-    var body: some View {
-        VStack(spacing: 2) {
-            Image(systemName: symbol).foregroundStyle(tint)
-            Text(value).font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3)).monospacedDigit()
-            Text(label).font(.figtree(.caption2)).foregroundStyle(Theme.inkMute).lineLimit(2).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
+    private struct Friend: Identifiable {
+        var id: String
+        var crewID: String
+        var name: String
+        var hasPhotos: Bool
+        var isNew: Bool
     }
-}
 
-private struct BadgesRow: View {
-    var badges: [ClassDomain.Badge]
+    /// Six fit across, as drawn.
+    private static let fitting = 6
 
     var body: some View {
-        if badges.isEmpty {
-            Label("No badges yet: 10 classes in a row, a perfect week or a comeback earns one.",
-                  systemImage: "rosette")
-                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-        } else {
+        let list = friends()
+        if list.count > Self.fitting {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(badges) { badge in
-                        BadgeSticker(badge: badge)
-                    }
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(list) { cell($0).frame(width: 54) }
+                }
+                .padding(.horizontal, 20)
+            }
+            .padding(.horizontal, -12)
+        } else if !list.isEmpty {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(list) { friend in
+                    cell(friend).frame(width: isPicked ? 54 : nil).frame(maxWidth: isPicked ? 54 : .infinity)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
         }
     }
-}
 
-/// A badge as a small sticker. Teasing ones (Sleep-in Specialist) are grey and tilted the other way.
-struct BadgeSticker: View {
-    var badge: ClassDomain.Badge
-    var owner: String?
+    private func friends() -> [Friend] {
+        let me = CrewScreens.myID
+        let caughtUp = FakePreview.home == .caughtUp
+        let withPhotos = Stories.people(photos, seen: SeenPhotosStore.shared.seen, me: me).filter { $0.memberID != me }
+        var out = withPhotos.map { p in
+            Friend(id: p.memberID, crewID: p.photos[0].crewID, name: SocialModel.shared.name(p.memberID), hasPhotos: true,
+                   isNew: p.hasUnseen && !caughtUp)
+        }
+        var known = Set(out.map(\.id))
+        for crew in crews {
+            for entry in crew.board where entry.memberID != me {
+                guard known.insert(entry.memberID).inserted else { continue }
+                out.append(Friend(id: entry.memberID, crewID: crew.id, name: crew.memberName(entry.memberID),
+                                  hasPhotos: false, isNew: false))
+            }
+        }
+        return out
+    }
 
-    var body: some View {
-        let tone = BadgeTone.of(badge.kind)
+    @ViewBuilder
+    private func cell(_ friend: Friend) -> some View {
+        if friend.hasPhotos {
+            Button {
+                TabRouter.shared.openStories(crewID: TabRouter.shared.homeCrewID, start: .person(friend.id))
+            } label: {
+                label(friend)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(friend.name + (friend.isNew ? ", new photos" : ", photos seen"))
+        } else {
+            NavigationLink(value: FriendRoute(memberID: friend.id, crewID: friend.crewID)) { label(friend) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(friend.name), no photos this week")
+        }
+    }
+
+    private func label(_ friend: Friend) -> some View {
         VStack(spacing: 4) {
-            Image(systemName: BadgeCopy.symbol(badge.kind))
-                .font(.figtree(.title3, .semibold))
-                .foregroundStyle(tone?.icon ?? Theme.onMissed)
-                .frame(width: 44, height: 44)
-                .background(tone?.fill ?? Theme.missed, in: Circle())
-            Text(BadgeCopy.title(badge.kind)).font(.figtree(.caption, .bold)).foregroundStyle(Theme.ink)
-            if let owner { Text(owner).font(.figtree(.caption2, .semibold)).foregroundStyle(Theme.ink) }
-            Text(BadgeCopy.subtitle(badge)).font(.figtree(.caption2)).foregroundStyle(Theme.inkMute)
-        }
-        .padding(8)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .rotationEffect(.degrees(badge.kind.isTeasing ? 2 : -2))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(BadgeCopy.blurb(badge.kind))
-    }
-}
-
-extension BadgeTone {
-    /// The design's badge colours. Teasing badges (Sleep-in Specialist) get none: they're grey.
-    static func of(_ kind: BadgeKind) -> BadgeTone? {
-        switch kind {
-        case .perfectWeek, .tenStreak, .fullTerm: return .perfectWeek
-        case .eightAMWarrior: return .earlyBird
-        case .comeback: return .comeback
-        case .gettingBetter: return .gettingBetter
-        case .sleepInSpecialist: return nil
-        }
-    }
-}
-
-// MARK: - Circle
-
-private struct CircleSection: View {
-    var stats: HomeStats
-    var groupName: String?
-
-    var body: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                if let rank = stats.myWeeklyRank {
-                    Text("#\(rank) of \(stats.memberCount)")
-                        .titleFont(size: 40, relativeTo: .largeTitle)
-                        .foregroundStyle(Theme.ink)
-                }
-                Text(stats.gapLine).font(.figtree(.headline))
-                CrewAvatars(rows: stats.weekly)
-            }
-            .padding(.vertical, 4)
-
-            ForEach(stats.weekly) { row in
-                if SocialModel.shared.member(row.memberID) != nil {
-                    NavigationLink { ProfileView(memberID: row.memberID) } label: {
-                        LeaderboardRow(row: row, gapLine: row.isMe ? stats.gapLine : nil)
-                    }
-                } else {
-                    LeaderboardRow(row: row, gapLine: row.isMe ? stats.gapLine : nil)
-                }
-            }
-        } header: {
-            Text("Your Crew this week" + (groupName.map { " · \($0)" } ?? ""))
-        } footer: {
-            if stats.weekly.contains(where: \.inTheBet) {
-                Text("\(Image(systemName: "signature")) = in the bet (signed it).")
-            }
-        }
-        .cardRows()
-    }
-}
-
-/// The Crew's faces in rank order, small and overlapping.
-private struct CrewAvatars: View {
-    var rows: [HomeStats.Row]
-
-    var body: some View {
-        HStack(spacing: -8) {
-            ForEach(rows) { row in
-                MemberAvatar(memberID: row.memberID, name: row.name, size: 28)
-                    .overlay(Circle().strokeBorder(row.isMe ? Theme.accentLine : Theme.card, lineWidth: 2))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct LeaderboardRow: View {
-    var row: HomeStats.Row
-    /// Under my own row on the weekly board: "1 class behind Jo · 3 left this week · ends Sun 11:59 pm".
-    var gapLine: String? = nil
-    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            rowLine
-            if let gapLine {
-                Text(gapLine)
-                    .font(.figtree(.caption))
-                    .foregroundStyle(Theme.inkMute)
-                    .padding(.leading, 28)
-            }
-        }
-        .listRowBackground(row.isMe ? Theme.raised : Theme.card)
-    }
-
-    private var rowLine: some View {
-        HStack {
-            Text("\(row.rank)").font(.figtree(.headline).monospacedDigit()).frame(width: 28, alignment: .leading)
-            Text(row.isMe ? "\(row.name) (you)" : row.name).font(.figtree(.body, row.isMe ? FigtreeWeight.bold : .regular))
-            if row.inTheBet {
-                Image(systemName: "signature")
-                    .font(.figtree(.caption))
-                    .foregroundStyle(Theme.inkMute)
-                    .accessibilityLabel("In the bet")
-            }
-            Spacer()
-            if row.pending > 0 {
-                Image(systemName: "hourglass").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
-            }
-            if locationOn {
-                Text(String(format: "%.1f h", row.hours)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).monospacedDigit()
-            }
-            Text(percentText(row.percent)).font(.figtree(.headline).monospacedDigit()).frame(width: 60, alignment: .trailing)
-        }
-    }
-}
-
-// MARK: - Agreement
-
-/// The Crew's stakes (optional), linked prominently from Home.
-private struct AgreementSection: View {
-    var body: some View {
-        let social = SocialModel.shared
-        if social.inGroup, let settings = social.settings(at: .now) {
-            let me = social.me?.id
-            let waiting = settings.open.filter { p in
-                guard let me else { return false }
-                return social.voters(for: p).contains(me) && !p.acceptedBy.contains(me)
-            }
-            let signers = social.signers
-            Section {
-                NavigationLink {
-                    AgreementView()
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if settings.agreement.text.isEmpty {
-                            Text(social.hasAgreement(at: .now) ? "A bet starts next Monday." : "No bet: this Crew plays for fun.")
-                                .font(.figtree(.callout, .medium))
-                        } else {
-                            Text(settings.agreement.text).font(.figtree(.callout, .medium)).lineLimit(3)
-                        }
-                        if !signers.isEmpty {
-                            Label("\(signers.count) in the bet" + (me.map { signers.contains($0) } == true ? ", you included" : ""),
-                                  systemImage: "signature")
-                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkSoft)
-                        }
-                        if !waiting.isEmpty {
-                            Label(waiting.count == 1 ? "A proposal is waiting for you" : "\(waiting.count) proposals are waiting for you",
-                                  systemImage: "exclamationmark.bubble.fill")
-                                .font(.figtree(.footnote, .semibold))
-                                .foregroundStyle(Theme.accentLine)
-                        } else if !settings.open.isEmpty {
-                            Label("A change is pending", systemImage: "hourglass")
-                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-            } header: {
-                Label("The bet", systemImage: "signature")
-            }
-            .cardRows()
-        }
-    }
-}
-
-// MARK: - Recaps
-
-/// Last week's recap (it also takes over the screen once, on the first open after Sunday night),
-/// last month's, and the season's.
-private struct RecapSection: View {
-    @State private var showing: ShownRecap?
-
-    var body: some View {
-        let social = SocialModel.shared
-        if social.inGroup {
-            let now = Date()
-            let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
-            let lastMonth = Recaps.lastFinishedMonth(before: now, calendar: social.calendar)
-            let week = social.recap(.week, containing: lastWeek.start, at: now)
-            Section {
-                if let week, week.hasActivity {
-                    Button { showing = ShownRecap(recap: week) } label: {
-                        RecapRowLabel(title: "Last week's recap", detail: RecapCopy.crownLine(week, names: social.names),
-                                      symbol: "crown.fill", tint: Theme.gold)
-                    }
-                }
-                Button {
-                    showing = social.recap(.month, containing: lastMonth.start, at: now).map(ShownRecap.init)
-                } label: {
-                    RecapRowLabel(title: "Last month's recap", detail: lastMonth.start.formatted(.dateTime.month(.wide)),
-                                  symbol: "calendar", tint: Theme.inkMute)
-                }
-                if AppDataModel.shared.stats?.season != nil {
-                    Button {
-                        showing = social.recap(.season, containing: now, at: now).map(ShownRecap.init)
-                    } label: {
-                        RecapRowLabel(title: "Season recap", detail: "So far, card by card",
-                                      symbol: "trophy.fill", tint: Theme.inkMute)
-                    }
-                }
-            } header: {
-                Label("Recaps", systemImage: "sparkles")
-            }
-            .cardRows()
-            .fullScreenCover(item: $showing) { shown in
-                RecapScreen(recap: shown.recap, onClose: { showing = nil }, onSeeBoard: { showing = nil })
-            }
-        }
-    }
-}
-
-struct ShownRecap: Identifiable {
-    var recap: Recap
-    var id: String { "\(recap.period.rawValue)|\(recap.interval.start.timeIntervalSince1970)" }
-}
-
-private struct RecapRowLabel: View {
-    var title: String
-    var detail: String
-    var symbol: String
-    var tint: Color
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.figtree(.title3))
-                .foregroundStyle(tint)
-                .frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.figtree(.headline)).foregroundStyle(Theme.ink)
-                Text(detail).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.inkFaint)
+            MemberAvatar(memberID: friend.id, name: friend.name, size: 42)
+                .padding(4)
+                .overlay(Circle().strokeBorder(friend.isNew ? Theme.accentLine : Theme.line, lineWidth: 2))
+            Text(friend.name)
+                .font(.figtree(.caption))
+                .foregroundStyle(friend.isNew ? Theme.ink : Theme.inkMute)
+                .lineLimit(1)
         }
         .contentShape(Rectangle())
     }
 }
 
-// MARK: - Month
+// MARK: - Crew cards
 
-private struct MonthSection: View {
-    var stats: HomeStats
+/// One card per Crew: its photos, my rank and the gap. One Crew picked: a wide card.
+private struct CrewCards: View {
+    var crews: [CrewLook]
+    var isPicked: Bool
 
     var body: some View {
-        Section {
-            if let rank = stats.myMonthlyRank {
-                LabeledContent("Your rank this month", value: "#\(rank) of \(stats.memberCount)")
+        let columns = isPicked ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(crews) { crew in
+                CrewCard(crew: crew, isWide: isPicked)
             }
-            LabeledContent("Leading", value: holders(stats.monthTitleHolders))
-            ForEach(stats.monthly) { row in
-                LeaderboardRow(row: row)
-            }
-        } header: {
-            Text("This month · \(stats.monthInterval.start.formatted(.dateTime.month(.wide).year()))")
         }
-        .cardRows()
     }
 }
 
-// MARK: - Season
+private struct CrewCard: View {
+    var crew: CrewLook
+    var isWide: Bool
 
-private struct SeasonSection: View {
-    var stats: HomeStats
-    /// The season is the circle's (changes are proposals), not this phone's.
-    var isGroupSetting: Bool
-    var edit: () -> Void
+    private var gap: String {
+        guard crew.snapshot != nil else { return "Loading…" }
+        guard isWide, crew.standing?.neighbor != nil else { return CrewCopy.short(crew.standing, name: crew.neighborName) }
+        let photos = crew.photos.count
+        return CrewCopy.you(crew.standing?.gap, name: crew.neighborName)
+            + (photos > 0 ? " · \(photos) \(photos == 1 ? "photo" : "photos") so far" : "")
+    }
 
-    private var setTitle: String { isGroupSetting ? "Propose a season" : "Set a season" }
+    private var spoken: String {
+        [crew.name, crew.standing.map { "you’re number \($0.rank)" }, gap].compactMap { $0 }.joined(separator: ", ")
+    }
 
     var body: some View {
-        if let season = stats.season {
-            Section {
-                if stats.seasonIsSample {
-                    HStack(spacing: 6) {
-                        FakeDataTag()
-                        Text(isGroupSetting
-                             ? "Sample season from the fake data. The Crew hasn't agreed one yet."
-                             : "Sample season from the fake data. Set your own to replace it.")
-                            .font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+        Button {
+            if crew.photos.isEmpty {
+                TabRouter.shared.openBoard(crewID: crew.id)
+            } else {
+                TabRouter.shared.openStories(crewID: crew.id)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(isWide && !crew.photos.isEmpty ? "\(crew.name) reel" : crew.name)
+                        .titleFont(size: 18, relativeTo: .headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Spacer(minLength: 0)
+                    if let rank = crew.standing?.rank {
+                        Text("#\(rank)").titleFont(size: 22, relativeTo: .title3)
                     }
                 }
-                Text(seasonRange(season)).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
-                if let rank = stats.mySeasonRank {
-                    LabeledContent("Your season rank", value: "#\(rank) of \(stats.memberCount)")
-                }
-                LabeledContent("Title holder so far", value: holders(stats.seasonTitleHolders))
-                ForEach(stats.seasonal) { row in
-                    LeaderboardRow(row: row)
-                }
-                Button(stats.seasonIsSample ? setTitle : (isGroupSetting ? "Propose a change" : "Edit season"), action: edit)
-            } header: {
-                Text("Season · \(season.name)")
+                Text(gap).font(.figtree(.caption)).foregroundStyle(PhotoText.soft).lineLimit(2)
             }
-            .cardRows()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .photoScrim(.bottom, fade: 44)
+            .padding(.top, 36)
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .bottomLeading)
+            .background {
+                ZStack {
+                    Theme.background
+                    mosaic
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(spoken)
+        .accessibilityHint(crew.photos.isEmpty ? "Opens the board" : "Plays this week’s photos")
+    }
+
+    /// Four tiles: this week's photos, then members' pictures.
+    @ViewBuilder
+    private var mosaic: some View {
+        if isWide {
+            HStack(spacing: 2) { ForEach(0..<4, id: \.self) { tile($0) } }
         } else {
-            Section {
-                Text(isGroupSetting
-                     ? "A season is a date range (say a semester) with its own leaderboard and title. It's a Crew setting: everyone accepts it, like the bet."
-                     : "A season is your own date range (say a semester) with its own leaderboard and title, next to the weekly and monthly winners.")
-                    .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                Button(setTitle, action: edit)
-            } header: {
-                Text("Season")
-            }
-            .cardRows()
-        }
-    }
-
-    private func seasonRange(_ season: Season) -> String {
-        let last = season.end.addingTimeInterval(-1)
-        let style: Date.FormatStyle = .dateTime.day().month(.abbreviated).year()
-        return "\(season.start.formatted(style)) – \(last.formatted(style))"
-    }
-}
-
-private func holders(_ names: [String]) -> String {
-    names.isEmpty ? "Nobody yet" : names.joined(separator: ", ")
-}
-
-// MARK: - Recent sessions
-
-private struct RecentSection: View {
-    var stats: HomeStats
-
-    var body: some View {
-        Section("Recent sessions") {
-            if stats.recent.isEmpty {
-                Text("No finished classes yet. They show up here after each class ends.")
-                    .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-            }
-            ForEach(stats.recent) { s in
-                NavigationLink {
-                    SessionDetailView(sessionID: s.id)
-                } label: {
-                    SessionRow(session: s)
-                }
+            VStack(spacing: 2) {
+                HStack(spacing: 2) { tile(0); tile(1) }
+                HStack(spacing: 2) { tile(2); tile(3) }
             }
         }
-        .cardRows()
+    }
+
+    @ViewBuilder
+    private func tile(_ i: Int) -> some View {
+        let people = crew.memberIDs.filter { $0 != CrewScreens.myID }
+        if i < crew.photos.count {
+            SharedPhotoView(photoID: crew.photos[i].photoID, label: CrewScreens.label(crew.photos[i]), crewID: crew.id,
+                            crop: .tile)
+        } else if !people.isEmpty {
+            MemberPortrait(memberID: people[(i - crew.photos.count) % people.count])
+        } else {
+            Color(uiColor: UIColor(hex: 0x2A2019))   // white text goes on it, in light mode too
+        }
     }
 }
 
-struct SessionRow: View {
-    var session: SessionSummary
-    /// Observed, so turning Settings → Location on or off redraws the row.
-    @AppStorage(LocationSetting.key, store: AppGroup.defaults) private var locationOn = false
+// MARK: - System posts
 
-    /// Date and time, plus minutes present only with location on (they only come from location).
-    private var detail: String {
-        let when = session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-        guard locationOn else { return when }
-        return "\(when) · \(session.minutesPresent)/\(session.scheduledMinutes) min"
+/// The week's latest change that isn't a photo (a new bet, a cancelled class), as one small line.
+private struct SystemPostLine: View {
+    var crews: [CrewLook]
+    var now: Date
+
+    private struct Post {
+        var date: Date
+        var crewID: String
+        var text: String
+        var symbol: String
     }
 
     var body: some View {
-        let now = Date()
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Text(session.classLabel).font(.figtree(.headline))
-                    .accessibilityIdentifier("session.class")
-                if session.isTest { Text("test").font(.figtree(.caption2)).foregroundStyle(Theme.inkMute) }
-                if session.isCancelled { Text("cancelled").font(.figtree(.caption2)).foregroundStyle(Theme.inkMute) }
-                Spacer()
-                StatusChip(session: session, at: now)
-                    .accessibilityIdentifier("session.status")
+        if let post = crews.flatMap(posts).max(by: { $0.date < $1.date }) {
+            Button { TabRouter.shared.openBoard(crewID: post.crewID) } label: {
+                Label(post.text, systemImage: post.symbol)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.inkMute)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .contentShape(Rectangle())
             }
-            Text(detail)
-                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the board")
         }
     }
-}
 
-// MARK: - Were you there?
-
-/// My Unsure classes (no photo, no answer, under 24 h old), each asking "Were you there?". Tapping
-/// one opens the session, where a note settles it. Nothing here once they're answered or Missed.
-private struct WereYouThereSection: View {
-    var sessions: [SessionSummary]
-
-    var body: some View {
-        if !sessions.isEmpty {
-            Section {
-                ForEach(sessions) { s in
-                    NavigationLink {
-                        SessionDetailView(sessionID: s.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Were you there?").font(.figtree(.headline))
-                            Text("\(s.classLabel) · \(s.scheduledStart.formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
-                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                            Text("Answer before \(s.unverifiedDeadline.formatted(.dateTime.weekday(.abbreviated).hour().minute())), or it counts as missed.")
-                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-            } header: {
-                Label("Unsure", systemImage: "questionmark.circle")
+    private func posts(_ crew: CrewLook) -> [Post] {
+        guard let snapshot = crew.snapshot else { return [] }
+        let me = CrewScreens.myID
+        let place = crews.count > 1 ? " in \(crew.name)" : ""
+        func from(_ proposalID: String) -> String {
+            guard let date = snapshot.proposal(proposalID)?.effectiveFrom, date > now else { return "" }
+            return ", from \(CrewCopy.weekday(date))"
+        }
+        return snapshot.feedItems(at: now, calendar: .current).compactMap { item -> Post? in
+            switch item.kind {
+            case .agreementChanged(let id):
+                return Post(date: item.createdAt, crewID: crew.id, text: "New bet\(place)\(from(id))", symbol: "signature")
+            case .seasonChanged(let id):
+                return Post(date: item.createdAt, crewID: crew.id, text: "New season\(place)\(from(id))", symbol: "calendar")
+            case .cancellation(let id):
+                // Its own card asks for my vote; the line is for the rest.
+                // Someone who left has no name here any more.
+                guard let c = snapshot.cancellation(id), crew.memberIDs.contains(c.posterID) else { return nil }
+                if let me, let ask = CancellationAsk(c, for: me, memberIDs: crew.memberIDs, at: now), !ask.iVoted { return nil }
+                let who = c.posterID == me ? "You said" : "\(crew.memberName(c.posterID)) said"
+                return Post(date: item.createdAt, crewID: crew.id, text: "\(who) \(c.classLabel) was cancelled",
+                            symbol: "calendar.badge.minus")
+            case .photo, .unknown:
+                return nil
             }
-            .cardRows()
         }
     }
-}
-
-// MARK: - Formatting
-
-private func percentText(_ value: Double?) -> String {
-    guard let value else { return "–" }
-    return "\(Int(value.rounded()))%"
-}
-
-private func weekRange(_ interval: DateInterval) -> String {
-    let last = interval.end.addingTimeInterval(-1)
-    return "\(interval.start.formatted(.dateTime.day().month(.abbreviated))) – \(last.formatted(.dateTime.day().month(.abbreviated)))"
 }

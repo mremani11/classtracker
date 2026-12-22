@@ -1,4 +1,5 @@
 import UIKit
+import ClassDomain
 
 /// The two JPEGs kept for every photo.
 struct ProcessedPhoto {
@@ -8,50 +9,50 @@ struct ProcessedPhoto {
     var share: Data
 }
 
-/// Stamping and compression. No UI state, safe off the main thread.
+/// Cropping and compression. No UI state, safe off the main thread. Nothing is drawn on the picture:
+/// the class and the time are kept in `PhotoRecord`, and screens show them (docs/design/README.md).
 enum PhotoProcessing {
     static let archiveTargetBytes = 200_000
     static let archiveMaxDimension: CGFloat = 1600
     static let shareTargetBytes = 60_000
     static let shareMaxDimension: CGFloat = 720
+    /// The selfie is only ever a small inset (108 pt high at most), so this is sharp at 3x.
+    static let selfieMaxDimension: CGFloat = 400
+    /// Width ÷ height of the inset (`SelfieInset`).
+    static let selfieAspect: CGFloat = 3.0 / 4.0
 
-    /// Resize, stamp class + date/time, then compress to both sizes.
-    static func process(_ image: UIImage, className: String, takenAt: Date) -> ProcessedPhoto? {
+    /// Resizes and compresses to both sizes.
+    static func process(_ image: UIImage) -> ProcessedPhoto? {
         let base = resized(image, maxDimension: archiveMaxDimension)
-        let stamped = stamp(base, lines: stampLines(className: className, takenAt: takenAt))
-        guard let archive = compress(stamped, targetBytes: archiveTargetBytes, maxDimension: archiveMaxDimension),
-              let share = compress(stamped, targetBytes: shareTargetBytes, maxDimension: shareMaxDimension) else { return nil }
+        guard let archive = compress(base, targetBytes: archiveTargetBytes, maxDimension: archiveMaxDimension),
+              let share = compress(base, targetBytes: shareTargetBytes, maxDimension: shareMaxDimension) else { return nil }
         return ProcessedPhoto(archive: archive, share: share)
     }
 
-    static func stampLines(className: String, takenAt: Date) -> [String] {
-        [className, takenAt.formatted(date: .abbreviated, time: .shortened)]
+    /// The small picture in the corner: cropped to the inset's shape, about 20 KB
+    /// (`PhotoBudget.targetSelfieBytes`, well under the cap the Crew's server allows).
+    static func selfie(_ image: UIImage) -> Data? {
+        let small = resized(image, maxDimension: selfieMaxDimension * 2)
+        return compress(cropped(small, aspect: selfieAspect), targetBytes: PhotoBudget.targetSelfieBytes,
+                        maxDimension: selfieMaxDimension)
     }
 
-    /// Draws the lines on a dark bar along the bottom edge. Output has the same pixel size, scale 1.
-    static func stamp(_ image: UIImage, lines: [String]) -> UIImage {
+    /// The largest centred crop with this width ÷ height, drawn upright, at scale 1.
+    static func cropped(_ image: UIImage, aspect: CGFloat) -> UIImage {
         let size = pixelSize(image)
+        guard size.width >= 1, size.height >= 1 else { return image }
+        var target = size
+        if size.width / size.height > aspect {
+            target.width = max(1, (size.height * aspect).rounded(.down))
+        } else {
+            target.height = max(1, (size.width / aspect).rounded(.down))
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            image.draw(in: CGRect(origin: .zero, size: size))
-            let fontSize = max(14, min(size.width, size.height) * 0.04)
-            let padding = fontSize * 0.6
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: fontSize, weight: .semibold),
-                .foregroundColor: UIColor.white,
-            ]
-            let text = lines.joined(separator: "\n") as NSString
-            let textWidth = max(1, size.width - 2 * padding)
-            let bounds = text.boundingRect(with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
-                                           options: [.usesLineFragmentOrigin], attributes: attrs, context: nil)
-            let barHeight = ceil(bounds.height) + 2 * padding
-            let bar = CGRect(x: 0, y: size.height - barHeight, width: size.width, height: barHeight)
-            UIColor.black.withAlphaComponent(0.45).setFill()
-            ctx.fill(bar)
-            text.draw(with: CGRect(x: padding, y: bar.minY + padding, width: textWidth, height: ceil(bounds.height)),
-                      options: [.usesLineFragmentOrigin], attributes: attrs, context: nil)
+        let origin = CGPoint(x: -((size.width - target.width) / 2).rounded(), y: -((size.height - target.height) / 2).rounded())
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: origin, size: size))
         }
     }
 

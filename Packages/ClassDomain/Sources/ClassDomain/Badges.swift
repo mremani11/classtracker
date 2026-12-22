@@ -18,6 +18,17 @@ public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
     case eightAMWarrior
     /// Teasing, crew-wide: missed at least `sleepInMinimumMisses` early classes in one finished week.
     case sleepInSpecialist
+    /// A finished Mon–Sun week with every early class (starting before 9:00) attended, at least
+    /// `earlyBirdMinimumSessions` of them. (8 a.m. Warrior is the same over a whole month.)
+    case earlyBird
+    /// A finished calendar month with every counted class attended, at least
+    /// `fullMonthMinimumSessions` of them (all courses together).
+    case fullMonth
+    /// `photoStreakLength` counted classes in a row, each attended with an in-class photo.
+    case photoStreak
+    /// Crew-scoped: a finished day on which at least `fullHouseMinimumMembers` Crew members had a
+    /// class and every one of them attended all of theirs. Each of them earns it for that day.
+    case fullHouse
 
     /// Light teasing badges ("Sleep-in Specialist"): shown in the Crew like the others, styled as
     /// a joke, never announced as a miss.
@@ -27,20 +38,22 @@ public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
     public var isPerClass: Bool {
         switch self {
         case .tenStreak, .perfectWeek, .fullTerm: return true
-        case .comeback, .gettingBetter, .eightAMWarrior, .sleepInSpecialist: return false
+        case .comeback, .gettingBetter, .eightAMWarrior, .sleepInSpecialist,
+             .earlyBird, .fullMonth, .photoStreak, .fullHouse: return false
         }
     }
 }
 
-/// An earned badge. Per-class badges carry the class; week- and month-wide ones (comeback,
-/// getting better, 8 a.m. warrior, sleep-in specialist) have an empty `classID` and `classLabel`.
+/// An earned badge. Per-class badges carry the class; the others (comeback, getting better,
+/// 8 a.m. warrior, sleep-in specialist, early bird, full month, photo streak, full house) have an
+/// empty `classID` and `classLabel`.
 public struct Badge: Codable, Sendable, Hashable, Identifiable {
     public var kind: BadgeKind
     public var classID: String
     public var classLabel: String
-    /// When it was earned: end of the 10th session, end of the week, or end of the term.
+    /// When it was earned: end of the 10th session, end of the week, day, month or term.
     public var earnedAt: Date
-    /// Start of what earned it: first session of the run, the week start, or the term start.
+    /// Start of what earned it: first session of the run, the week, day, month or term start.
     public var periodStart: Date
     /// The term, for `fullTerm`.
     public var termID: String?
@@ -79,11 +92,19 @@ public enum Badges {
     public static let warriorMinimumSessions = 6
     /// Sleep-in Specialist: at least this many early classes missed in one week.
     public static let sleepInMinimumMisses = 3
+    /// Early bird: at least this many early classes in the week, all attended.
+    public static let earlyBirdMinimumSessions = 2
+    /// Full month: at least this many counted classes in the month, all attended.
+    public static let fullMonthMinimumSessions = 8
+    /// Photo streak: this many counted classes in a row attended with an in-class photo.
+    public static let photoStreakLength = 10
+    /// Full house: at least this many Crew members had a class that day.
+    public static let fullHouseMinimumMembers = 3
 
     /// Every badge `memberID` has earned by `now`, oldest first.
     ///
-    /// - Parameter crew: every member's id, for Getting Better (the biggest improver in the Crew).
-    ///   Pass `sessions` for the whole Crew then. Empty: no Getting Better badges.
+    /// - Parameter crew: every member's id, for Getting Better (the biggest improver in the Crew)
+    ///   and Full house. Pass `sessions` for the whole Crew then. Empty: neither is computed.
     public static func earned(
         by memberID: String,
         sessions: [SessionSummary],
@@ -105,8 +126,11 @@ public enum Badges {
         }
         badges += comebacks(mine, calendar: calendar, at: now)
         badges += earlyClassBadges(mine, calendar: calendar, at: now)
+        badges += fullMonths(mine, calendar: calendar, at: now)
+        badges += photoStreaks(mine, at: now)
         if crew.contains(memberID) {
             badges += gettingBetter(memberID, crew: crew, sessions: sessions, calendar: calendar, at: now)
+            badges += fullHouses(memberID, crew: crew, sessions: sessions, calendar: calendar, at: now)
         }
         return badges.sorted { ($0.earnedAt, $0.kind.rawValue, $0.classID) < ($1.earnedAt, $1.kind.rawValue, $1.classID) }
     }
@@ -203,32 +227,105 @@ public enum Badges {
         }
     }
 
+    /// How many sessions are counted, and whether every counted one was attended and none is
+    /// pending (`allAttended` is false when something is pending).
+    static func tally(_ sessions: [SessionSummary], at now: Date) -> (counted: Int, allAttended: Bool) {
+        var counted = 0, attended = 0, pending = false
+        for s in sessions {
+            switch s.scoringState(at: now) {
+            case .pending: pending = true
+            case .counted(let a): counted += 1; if a { attended += 1 }
+            case .cancelled, .test: continue
+            }
+        }
+        return (counted, !pending && attended == counted)
+    }
+
     static func earlyClassBadges(_ mine: [SessionSummary], calendar: Calendar, at now: Date) -> [Badge] {
         let early = mine.filter { isEarlyClass($0, calendar: calendar) }
         var badges: [Badge] = []
         // 8 a.m. Warrior: a finished month with every early class attended.
         let byMonth = Dictionary(grouping: early) { Scoring.monthInterval(containing: $0.scheduledStart, calendar: calendar) }
         for (month, sessions) in byMonth where month.end <= now {
-            var counted = 0, attended = 0, pending = false
-            for s in sessions {
-                switch s.scoringState(at: now) {
-                case .pending: pending = true
-                case .counted(let a): counted += 1; if a { attended += 1 }
-                case .cancelled, .test: continue
-                }
-            }
-            if !pending, counted >= warriorMinimumSessions, attended == counted {
+            let t = tally(sessions, at: now)
+            if t.counted >= warriorMinimumSessions, t.allAttended {
                 badges.append(Badge(kind: .eightAMWarrior, classID: "", classLabel: "",
                                     earnedAt: month.end, periodStart: month.start))
             }
         }
-        // Sleep-in Specialist: a finished week with enough early classes missed.
         let byWeek = Dictionary(grouping: early) { Scoring.weekInterval(containing: $0.scheduledStart, calendar: calendar) }
         for (week, sessions) in byWeek where week.end <= now {
+            // Sleep-in Specialist: a finished week with enough early classes missed.
             let missed = sessions.filter { $0.scoringState(at: now) == .counted(attended: false) }.count
             if missed >= sleepInMinimumMisses {
                 badges.append(Badge(kind: .sleepInSpecialist, classID: "", classLabel: "",
                                     earnedAt: week.end, periodStart: week.start))
+            }
+            // Early bird: a finished week with every early class attended.
+            let t = tally(sessions, at: now)
+            if t.counted >= earlyBirdMinimumSessions, t.allAttended {
+                badges.append(Badge(kind: .earlyBird, classID: "", classLabel: "",
+                                    earnedAt: week.end, periodStart: week.start))
+            }
+        }
+        return badges
+    }
+
+    /// Full month: a finished calendar month with every counted class attended (all courses).
+    static func fullMonths(_ mine: [SessionSummary], calendar: Calendar, at now: Date) -> [Badge] {
+        let byMonth = Dictionary(grouping: mine) { Scoring.monthInterval(containing: $0.scheduledStart, calendar: calendar) }
+        return byMonth.compactMap { month, sessions in
+            let t = tally(sessions, at: now)
+            guard month.end <= now, t.counted >= fullMonthMinimumSessions, t.allAttended else { return nil }
+            return Badge(kind: .fullMonth, classID: "", classLabel: "", earnedAt: month.end, periodStart: month.start)
+        }
+    }
+
+    /// Photo streak: one badge per run of `photoStreakLength` counted classes (all courses, in
+    /// order), each attended with an in-class photo (`hasClassPhoto`, so a "went" fact from a Crew
+    /// that didn't get the photo counts too). A counted class without one ends the run; cancelled,
+    /// test and pending classes are skipped.
+    static func photoStreaks(_ mine: [SessionSummary], at now: Date) -> [Badge] {
+        var badges: [Badge] = []
+        var runStart: SessionSummary?
+        var length = 0
+        for s in mine {
+            guard case .counted(let attended) = s.scoringState(at: now) else { continue }
+            if attended && s.hasClassPhoto {
+                if length == 0 { runStart = s }
+                length += 1
+                if length == photoStreakLength, let first = runStart {
+                    badges.append(Badge(kind: .photoStreak, classID: "", classLabel: "",
+                                        earnedAt: s.scheduledEnd, periodStart: first.scheduledStart))
+                }
+            } else {
+                length = 0
+                runStart = nil
+            }
+        }
+        return badges
+    }
+
+    /// Full house: each finished day (local calendar day of the class start) on which `memberID`
+    /// and at least `fullHouseMinimumMembers` members of `crew` in all had a counted class, and
+    /// nobody in `crew` missed one or has one pending. Members with no counted class that day (day
+    /// off, cancelled, "Not on this week", or not in the Crew yet) neither earn it nor block it, so
+    /// someone joining later never takes away a badge.
+    static func fullHouses(_ memberID: String, crew: [String], sessions: [SessionSummary],
+                           calendar: Calendar, at now: Date) -> [Badge] {
+        let members = Set(crew)
+        let byDay = Dictionary(grouping: sessions.filter { members.contains($0.memberID) }) {
+            calendar.startOfDay(for: $0.scheduledStart)
+        }
+        var badges: [Badge] = []
+        for (day, daySessions) in byDay {
+            guard let end = calendar.date(byAdding: .day, value: 1, to: day), end <= now,
+                  daySessions.contains(where: { $0.memberID == memberID }) else { continue }
+            let tallies = Dictionary(grouping: daySessions, by: \.memberID).mapValues { tally($0, at: now) }
+            let present = tallies.values.filter { $0.counted > 0 }.count
+            if tallies.values.allSatisfy(\.allAttended), present >= fullHouseMinimumMembers,
+               (tallies[memberID]?.counted ?? 0) > 0 {
+                badges.append(Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: end, periodStart: day))
             }
         }
         return badges
@@ -287,4 +384,37 @@ public struct Improvement: Codable, Sendable, Hashable {
 
     /// Percentage points gained.
     public var points: Double { toPercent - fromPercent }
+}
+
+/// The badges a member wears on their picture in every Crew (stage 8): up to `maxWorn` kinds,
+/// stored on their member entry (`Member.wornBadges`).
+public enum WornBadges {
+    public static let maxWorn = 3
+
+    /// The kinds to wear, duplicates dropped (first kept). Throws `SocialError.tooManyWornBadges`
+    /// for more than `maxWorn`, and, when `earned` is given (the phone checks its own shelf),
+    /// `SocialError.badgeNotEarned` for a kind not on it. The sync layer passes no shelf: other
+    /// members' sessions can't prove what someone earned, so only the count is enforced there.
+    public static func validate(_ kinds: [BadgeKind], earned: [Badge]? = nil) throws -> [BadgeKind] {
+        var unique: [BadgeKind] = []
+        for kind in kinds where !unique.contains(kind) { unique.append(kind) }
+        guard unique.count <= maxWorn else { throw SocialError.tooManyWornBadges(limit: maxWorn) }
+        if let earned {
+            let shelf = Set(earned.map(\.kind))
+            guard unique.allSatisfy(shelf.contains) else { throw SocialError.badgeNotEarned }
+        }
+        return unique
+    }
+
+    /// Stored strings to kinds: unknown ones (from a newer app) skipped, duplicates dropped, at
+    /// most `maxWorn`. Never throws, so a member entry always loads.
+    public static func kinds(from strings: [String]) -> [BadgeKind] {
+        var out: [BadgeKind] = []
+        for string in strings {
+            guard let kind = BadgeKind(rawValue: string), !out.contains(kind) else { continue }
+            out.append(kind)
+            if out.count == maxWorn { break }
+        }
+        return out
+    }
 }

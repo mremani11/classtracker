@@ -22,6 +22,8 @@ struct DebugView: View {
             }
             .cardRows()
 
+            if useFakeData { FakeDataOptionsSection() }
+
             Section {
                 Toggle("CLMonitor A/B on test place", isOn: $abEnabled)
                     .onChange(of: abEnabled) { _, on in CLMonitorAB.shared.isEnabled = on }
@@ -55,6 +57,7 @@ struct DebugView: View {
                     reload()
                 }
                 Button("Show setup again") { setupDone = false }
+                Button("Show a new badge") { BadgeCenter.shared.showNewestAgain() }
             }
             .cardRows()
         }

@@ -96,6 +96,10 @@ struct VisitRecord: Codable, Hashable {
     var checkInTappedAt: Date?
     var usedSimulatedLocation = false
     var status: Status = .watching
+    /// The class had started when its "Not on this week" mark was undone, or when it was added to the
+    /// timetable: the minutes before weren't measured, so it never ends Missed (`LocationVerdict`).
+    /// Optional so saved records still decode.
+    var partUnwatched: Bool?
 
     var minutesPresent: Int {
         let lower = scheduledStart.addingTimeInterval(-10 * 60), upper = scheduledEnd.addingTimeInterval(5 * 60)

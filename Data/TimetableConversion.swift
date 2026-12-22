@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import ClassDomain
 
 /// One class in the user's timetable, as a plain value (the SwiftData `TimetableClass` mirrors it).
 ///
@@ -11,10 +12,11 @@ import CoreLocation
 struct TimetableEntry: Equatable {
     var id: String
     var name: String
-    var placeID: String
+    /// A `WatchedPlace` id, or `ClassMeeting.noPlaceID` (the default) for a class without a place.
+    var placeID: String = ClassMeeting.noPlaceID
     /// Calendar weekdays, 1 = Sunday ... 7 = Saturday.
     var weekdays: [Int]
-    /// Minutes after local midnight.
+    /// The time on the clock, in minutes (`ClassMeeting`).
     var startMinute: Int
     var endMinute: Int
     var termStart: Date
@@ -28,8 +30,12 @@ struct TimetableEntry: Equatable {
     var retired: [ClassMeeting] = []
     /// Set when the class was deleted: no current meetings any more, history stays.
     var archivedAt: Date?
+    /// Which weeks it meets (stage 7): weekly (default, and every class saved before), every two
+    /// weeks from an anchor week, or exact dates (then the dates' weekdays replace `weekdays`).
+    var recurrence: MeetingRecurrence = .weekly
 
     var isArchived: Bool { archivedAt != nil }
+    var hasPlace: Bool { placeID != ClassMeeting.noPlaceID }
 }
 
 /// Pure conversion between the timetable (SwiftData) and the tracker's `Schedule`.
@@ -55,16 +61,20 @@ enum TimetableConversion {
 
     // MARK: Entry -> meetings
 
-    /// The meetings of the current revision (none when archived).
+    /// The meetings of the current revision (none when archived), carrying the entry's recurrence
+    /// (nil for weekly, so weekly classes are stored exactly as before). For exact dates there is
+    /// one meeting per weekday the dates fall on; the term still bounds them.
     static func currentMeetings(_ entry: TimetableEntry, calendar: Calendar) -> [ClassMeeting] {
         guard !entry.isArchived else { return [] }
         let start = calendar.startOfDay(for: max(entry.termStart, entry.effectiveFrom ?? entry.termStart))
         let end = calendar.startOfDay(for: entry.termEnd)
-        return Set(entry.weekdays).sorted().map { weekday in
+        let weekdays = entry.recurrence.dateWeekdays(calendar: calendar) ?? Set(entry.weekdays)
+        let recurrence: MeetingRecurrence? = entry.recurrence == .weekly ? nil : entry.recurrence
+        return weekdays.sorted().map { weekday in
             ClassMeeting(id: meetingID(classID: entry.id, revision: entry.revision, weekday: weekday),
                          className: entry.name, placeID: entry.placeID, weekday: weekday,
                          startMinute: entry.startMinute, endMinute: entry.endMinute,
-                         termStart: start, termEnd: end, isTest: false)
+                         termStart: start, termEnd: end, isTest: false, recurrence: recurrence)
         }
     }
 
@@ -94,6 +104,15 @@ enum TimetableConversion {
         return calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
     }
 
+    /// True when a session of the current meetings has started, today or on the two days before (as far
+    /// back as the tracker gives results, `TrackingEngine.reconcile`).
+    private static func hasStarted(_ entry: TimetableEntry, now: Date, calendar: Calendar) -> Bool {
+        guard let first = calendar.date(byAdding: .day, value: -2, to: now) else { return false }
+        return Schedule(places: [], meetings: currentMeetings(entry, calendar: calendar))
+            .occurrences(from: first, days: 3, calendar: calendar)
+            .contains { $0.start <= now }
+    }
+
     /// The current meetings, cut so their term ends the day before `today` (they keep their ids).
     static func retire(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> [ClassMeeting] {
         let yesterdayEnd = calendar.startOfDay(for: today).addingTimeInterval(-1)
@@ -114,7 +133,9 @@ enum TimetableConversion {
     /// - Only the name changed: same meetings, renamed (a typo fix is not a new class).
     /// - Anything else changed and the class had days before the cutover: old meetings retire
     ///   (term ends the day before the cutover), a new revision starts on the cutover day.
-    /// - Anything else changed but the class had no days before the cutover: replaced in place.
+    /// - Anything else changed but the class had no days before the cutover: replaced in place. If that
+    ///   gives it a session that has already started (added for 14:00, moved to 12:00 at 13:00), it gets
+    ///   new meeting ids all the same: like a class added now, it isn't asked about what was before.
     static func applyEdit(old: TimetableEntry, edited: TimetableEntry, now: Date, calendar: Calendar) -> TimetableEntry {
         var result = edited
         result.id = old.id
@@ -128,8 +149,13 @@ enum TimetableConversion {
             || old.placeID != edited.placeID
             || !calendar.isDate(old.termStart, inSameDayAs: edited.termStart)
             || !calendar.isDate(old.termEnd, inSameDayAs: edited.termEnd)
+            || old.recurrence != edited.recurrence
         let cutover = cutoverDay(old, now: now, calendar: calendar)
-        guard schedulingChanged, hasPast(old, today: cutover, calendar: calendar) else { return result }
+        guard schedulingChanged else { return result }
+        guard hasPast(old, today: cutover, calendar: calendar) else {
+            if hasStarted(result, now: now, calendar: calendar) { result.revision = old.revision + 1 }
+            return result
+        }
 
         result.retired = old.retired + retire(old, today: cutover, calendar: calendar)
         result.revision = old.revision + 1
@@ -161,8 +187,10 @@ enum TimetableConversion {
     /// - Every timetable meeting (retired and current), never a test.
     /// - Timetable places: rings always, buildings only when some meeting uses them.
     /// - Test classes (`isTest`) and their places are carried over from `existing` unchanged.
+    /// - "Not on this week" marks are carried over from `existing` and follow their class through an
+    ///   edit (`carriedMarks`).
     static func schedule(entries: [TimetableEntry], places: [WatchedPlace], preserving existing: Schedule,
-                         calendar: Calendar) -> Schedule {
+                         calendar: Calendar, now: Date = .now) -> Schedule {
         let tests = existing.meetings.filter(\.isTest)
         var meetings = entries
             .sorted { $0.id < $1.id }
@@ -176,7 +204,28 @@ enum TimetableConversion {
             outPlaces.append(place)
         }
         meetings += tests
-        return Schedule(places: outPlaces, meetings: meetings)
+        var schedule = Schedule(places: outPlaces, meetings: meetings)
+        schedule.notOn = carriedMarks(existing.notOn, into: schedule, now: now, calendar: calendar)
+        return schedule
+    }
+
+    /// The marks after a timetable edit. An edit can give a class new meeting ids (a new revision),
+    /// which would silently put a marked session back on, so a mark on a class that hasn't ended moves
+    /// to the class's session on the same day in the new `schedule`, with its new time. If the class no
+    /// longer meets that day (moved or deleted), there is nothing left to mark and it goes. Marks on
+    /// classes that are over are history and never change.
+    static func carriedMarks(_ marks: NotOnThisWeek?, into schedule: Schedule, now: Date,
+                             calendar: Calendar) -> NotOnThisWeek? {
+        guard let marks else { return nil }
+        let carried = marks.entries.compactMap { e -> NotOnThisWeek.Entry? in
+            guard e.scheduledEnd > now else { return e }
+            let sameClass = schedule.occurrences(on: e.scheduledStart, calendar: calendar, includingNotOn: true)
+                .filter { classID(fromMeetingID: $0.meeting.id) == classID(fromMeetingID: e.meetingID) }
+            guard let occ = sameClass.first(where: { $0.id == e.id }) ?? sameClass.first else { return nil }
+            return NotOnThisWeek.Entry(id: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start,
+                                       scheduledEnd: occ.end, markedAt: e.markedAt)
+        }
+        return carried.isEmpty ? nil : NotOnThisWeek(entries: carried)
     }
 
     // MARK: Places
@@ -205,7 +254,7 @@ enum TimetableConversion {
     }
 }
 
-/// A class's term (kept free of ClassDomain so this file has no package dependency).
+/// A class's term, from its meetings. `SessionAdapter.terms` turns it into `ClassDomain.TermRange`.
 struct TermRangeValue: Equatable {
     var classID: String
     var name: String

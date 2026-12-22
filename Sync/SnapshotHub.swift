@@ -18,19 +18,30 @@ final class SnapshotAssembler: @unchecked Sendable {
     private var proposals: [SettingProposal]?
     private var proposalAcceptedAt: [String: Date] = [:]
     private var cancellations: [Cancellation]?
-    /// Optional part: starts empty, so a phone whose rules predate signatures still gets snapshots.
-    private var signatures: [AgreementSignature] = []
+    /// Not waited for: snapshots come through without it, but say so (`GroupSnapshot.loaded`), so no
+    /// command takes "not here yet" for "nobody signed".
+    private var signatures: [AgreementSignature]?
+    private let set: ListenerSet
+    /// Reactions and comments are listened to: always in a full set, on demand in a light one.
+    private var followsConversations: Bool
 
-    /// - Parameter set: a light set (`CrewListenerPlan`) has no cancellations, proposals,
-    ///   reactions or comments listeners: those parts start empty so its snapshots come through.
+    /// - Parameter set: a light set (`CrewListenerPlan`) has no proposals and signatures, and no
+    ///   reactions and comments until `followConversations(true)`: its snapshots come through without
+    ///   them and `GroupSnapshot.loaded` says what is missing.
     init(groupID: String, calendar: Calendar = .current, set: ListenerSet = .full) {
         self.groupID = groupID
         self.calendar = calendar
-        if set == .light {
-            reactions = []
-            comments = []
-            proposals = []
-            cancellations = []
+        self.set = set
+        followsConversations = set == .full
+    }
+
+    /// Light set: reactions and comments listeners are being added (or were removed). Either way what
+    /// was there is dropped; the snapshot has them again once both have answered.
+    func followConversations(_ on: Bool) -> GroupSnapshot? {
+        modify {
+            $0.followsConversations = on
+            $0.reactions = nil
+            $0.comments = nil
         }
     }
 
@@ -38,8 +49,12 @@ final class SnapshotAssembler: @unchecked Sendable {
     func update(members: [Member]) -> GroupSnapshot? { modify { $0.members = members } }
     func update(summaries: [SessionSummary]) -> GroupSnapshot? { modify { $0.summaries = summaries } }
     func update(posts: [FeedItem]) -> GroupSnapshot? { modify { $0.posts = posts } }
-    func update(reactions: [Reaction]) -> GroupSnapshot? { modify { $0.reactions = reactions } }
-    func update(comments: [Comment]) -> GroupSnapshot? { modify { $0.comments = comments } }
+    func update(reactions: [Reaction]) -> GroupSnapshot? {
+        modify { if $0.followsConversations { $0.reactions = reactions } }
+    }
+    func update(comments: [Comment]) -> GroupSnapshot? {
+        modify { if $0.followsConversations { $0.comments = comments } }
+    }
     func update(cancellations: [Cancellation]) -> GroupSnapshot? { modify { $0.cancellations = cancellations } }
     func update(signatures: [AgreementSignature]) -> GroupSnapshot? { modify { $0.signatures = signatures } }
     /// `acceptedAt`: proposal id → its latest acceptance (see `FirestoreLayout.settleRacedAcceptances`).
@@ -55,13 +70,20 @@ final class SnapshotAssembler: @unchecked Sendable {
     }
 
     private func current() -> GroupSnapshot? {
-        guard let groupFields, let members, let summaries, let posts, let reactions, let comments,
-              let proposals, let cancellations else { return nil }
+        guard let groupFields, let members, let summaries, let posts, let cancellations else { return nil }
+        var loaded: SnapshotParts = []
+        if reactions != nil, comments != nil { loaded.insert(.conversations) }
+        if proposals != nil, signatures != nil { loaded.insert(.bet) }
+        if set == .full {
+            guard proposals != nil, loaded.contains(.conversations) else { return nil }
+        }
+        // Half a conversation is none: a photo with comments but no reactions yet would look wrong.
+        let talk = loaded.contains(.conversations)
         return FirestoreLayout.snapshot(groupID: groupID, groupFields: groupFields, members: members,
-                                        summaries: summaries, posts: posts, reactions: reactions,
-                                        comments: comments, proposals: proposals,
+                                        summaries: summaries, posts: posts, reactions: talk ? reactions ?? [] : [],
+                                        comments: talk ? comments ?? [] : [], proposals: proposals ?? [],
                                         proposalAcceptedAt: proposalAcceptedAt, cancellations: cancellations,
-                                        signatures: signatures, calendar: calendar)
+                                        signatures: signatures ?? [], loaded: loaded, calendar: calendar)
     }
 }
 
@@ -107,6 +129,9 @@ final class SnapshotHub: @unchecked Sendable {
         }
     }
 
+    /// True while listener set `attachment` is the attached one.
+    func isCurrent(_ attachment: Int) -> Bool { lock.withLock { self.attachment == attachment && started } }
+
     func onStop(_ stop: @escaping () -> Void) { lock.withLock { stopper = stop } }
 
     /// Hands over how to remove listener set `attachment`. If that set was detached (or the hub
@@ -122,8 +147,7 @@ final class SnapshotHub: @unchecked Sendable {
     }
 
     /// Removes the listeners but keeps the observers, so a new listener set can be attached
-    /// (`claimStart` works again). The latest snapshot is dropped: it came from the old set, and
-    /// commands must not run on a light one. Observers keep what they last got until the new set
+    /// (`claimStart` works again). The latest snapshot is dropped: it came from the old set. Observers keep what they last got until the new set
     /// delivers (from the cache, at once, for a Crew this phone has synced before).
     func detachListeners() {
         let stop: (() -> Void)? = lock.withLock {
@@ -135,8 +159,7 @@ final class SnapshotHub: @unchecked Sendable {
 
     /// A snapshot from listener set `attachment`; dropped if that set was detached since.
     func receive(_ snapshot: GroupSnapshot, attachment: Int) {
-        let isCurrent = lock.withLock { self.attachment == attachment && started }
-        guard isCurrent else { return }
+        guard isCurrent(attachment) else { return }
         receive(snapshot)
     }
 
@@ -176,11 +199,11 @@ final class SnapshotHub: @unchecked Sendable {
         return stream
     }
 
-    /// The latest snapshot, waiting up to `timeout` for the first one.
-    func firstSnapshot(timeout: TimeInterval) async -> GroupSnapshot? {
+    /// The latest snapshot, waiting up to `timeout` for the first one that has `parts`.
+    func firstSnapshot(timeout: TimeInterval, with parts: SnapshotParts = []) async -> GroupSnapshot? {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
-            if let s = current { return s }
+            if let s = current, s.loaded.isSuperset(of: parts) { return s }
             if Date() >= deadline || Task.isCancelled { return nil }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -197,5 +220,29 @@ final class SnapshotHub: @unchecked Sendable {
         }
         conts.forEach { $0.yield(snapshot) }
         return result
+    }
+}
+
+/// What to stop together. Something added after `stop()` is stopped at once, so a listener attached
+/// while its set was being removed is never left behind.
+final class StopBag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stops: [() -> Void] = []
+    private var stopped = false
+
+    func add(_ stop: @escaping () -> Void) {
+        let late: Bool = lock.withLock {
+            if !stopped { stops.append(stop) }
+            return stopped
+        }
+        if late { stop() }
+    }
+
+    func stop() {
+        let all: [() -> Void] = lock.withLock {
+            defer { stops = []; stopped = true }
+            return stops
+        }
+        all.forEach { $0() }
     }
 }

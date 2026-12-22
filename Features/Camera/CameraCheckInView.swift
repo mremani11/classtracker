@@ -9,23 +9,22 @@
 //       runs after a photo is saved, with its `PhotoRecord`.
 //
 //   CameraCheckInView(occurrenceID: occ.id, onSaved: { photo in ... })
-//       The camera screen itself, if you present it yourself (sheet/fullScreenCover). It re-checks
-//       the gate every few seconds and again at the shutter, shows what location says (only with the
-//       Location setting on), asks for camera permission at first use, stamps class + date/time,
-//       compresses (~200 KB archive + ~60 KB share variant) and saves to `PhotoStore.shared`. After the
-//       shot: a one-line caption (≤ 10 words, no links) and "Post to <Crew>" (on by default, shown when
-//       in a Crew; with several Crews, a tick per Crew plus "All crews", default all, the last choice
-//       remembered), which publishes the ~60 KB share variant through `SyncService.publishPhoto` (via
-//       `SocialModel`) to the picked Crews on Post.
+//       The camera screen itself, if you present it yourself (fullScreenCover). It re-checks the gate
+//       every few seconds and again at the shutter, and asks for camera permission at first use. One tap
+//       takes the photo and a selfie (`CameraController`: both at once, or one after the other). Both
+//       are compressed and saved to `PhotoStore.shared` at once (`ClassPhotoSave`; one after the other:
+//       the photo at the first tap, the selfie added later), so the class counts from then on. Then
+//       `PhotoPostView`: caption, which Crews, "Post photo" (through `SocialModel`).
+//       "Back" there takes another photo; the first stays in the private archive.
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
 //   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
+//   SelfieInset (Features/Theme), PhotoSelfie (Features/Social)     showing a photo's selfie
 //
 // Occurrence ids are `ClassOccurrence.id` (the same key as `VisitRecord.occurrenceID`).
 
 import SwiftUI
 import UIKit
-import ClassSync
 
 struct CameraCheckInView: View {
     let occurrenceID: String?
@@ -38,9 +37,14 @@ struct CameraCheckInView: View {
 
     private enum Phase {
         case live
-        case processing
-        case saved(PhotoRecord, UIImage?)
-        case failed(String)
+        case saving(CapturedPhoto)
+        case post(ClassPhotoSave.Saved)
+        case failed(Problem)
+    }
+
+    private enum Problem: Equatable {
+        case noPicture
+        case save(ClassPhotoSave.Failure)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -48,335 +52,263 @@ struct CameraCheckInView: View {
     @State private var gate: CheckInGate.Result = .refused(.noClassNow)
     @State private var phase: Phase = .live
     @State private var requestedFix = Date.distantPast
-    /// Share the photo to the Crew's feed on Done (default on). One Crew only.
-    @State private var postToCircle = true
-    /// Several Crews: which ones get the photo (nil until changed: the remembered choice).
-    @State private var crewChoice: PhotoCrewChoice?
-    /// Crews this photo already went to (a post to several where some failed): never sent twice.
-    @State private var postedCrews: Set<String> = []
-    @State private var caption = CaptionDraft()
-    @State private var posting = false
-    @State private var postError: String?
+    /// The class and the moment of the big photo (the selfie may come a little later).
+    @State private var shot: (occurrence: ClassOccurrence, takenAt: Date)?
+    /// The photo being saved. It keeps the pictures when that fails.
+    @State private var save: ClassPhotoSave?
 
     private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            content
-        }
-        .overlay(alignment: .topLeading) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.figtree(.title3))
-                    .foregroundStyle(.white)
-                    .padding(12)
-                    .background(.black.opacity(0.4), in: Circle())
+        content
+            // Nothing is drawn behind the clock in the design, and the photo runs to the top edge.
+            .statusBarHidden(true)
+            .onAppear {
+                refreshGate()
+                TrackingLog.write("camera.open", ["occurrence": occurrenceID ?? "current",
+                                                  "gate": gate.refusal?.rawValue ?? "open",
+                                                  "location": gate.location?.rawValue ?? "-"])
             }
-            .padding()
-            .accessibilityLabel("Close")
-        }
-        .onAppear {
-            refreshGate()
-            TrackingLog.write("camera.open", ["occurrence": occurrenceID ?? "current",
-                                              "gate": gate.refusal?.rawValue ?? "open",
-                                              "location": gate.location?.rawValue ?? "-"])
-        }
-        .onDisappear { camera.stop() }
-        .onReceive(tick) { _ in
-            if case .live = phase { refreshGate() }
-        }
-        .preferredColorScheme(.dark)
+            .onDisappear { camera.stop() }
+            .onReceive(tick) { _ in
+                guard case .live = phase else { return }
+                // Not during a shot: the class may end in between. The camera itself must stay on.
+                if camera.isBusy { camera.keepRunning() } else { refreshGate() }
+            }
+            .onChange(of: camera.failure) { _, failure in
+                // The other camera didn't open for the selfie: keep the photo without one.
+                if failure != nil, let photo = camera.skipSelfie() { finish(photo) }
+            }
     }
 
     @ViewBuilder
     private var content: some View {
         switch phase {
-        case .processing:
-            VStack(spacing: 12) {
-                ProgressView().tint(.white)
-                Text("Saving…").foregroundStyle(.white)
+        case .saving(let photo):
+            cameraScreen(className: shot?.occurrence.meeting.className ?? "", note: .saving) {
+                Image(uiImage: photo.main).resizable().scaledToFill()
+            } selfie: {
+                if let selfie = photo.selfie { SelfieInset(selfie) }
+            } hint: {
+                EmptyView()
+            } controls: {
+                ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 82)
             }
-        case .saved(let record, let image):
-            savedView(record, image)
-        case .failed(let message):
-            messageView(icon: "exclamationmark.triangle", title: "Couldn't save the photo", detail: message)
+            .accessibilityElement(children: .combine)
+        case .post(let saved):
+            PhotoPostView(record: saved.record, photo: saved.photo, selfie: saved.selfie, retake: retake,
+                          close: { dismiss() })
+                .id(saved.record.id)
+        case .failed(let problem):
+            failedScreen(problem)
         case .live:
             if let refusal = gate.refusal {
-                messageView(icon: "lock.fill", title: refusal.message, detail: refusal.detail)
+                CameraMessage(title: refusal.message, detail: refusal.detail, close: { dismiss() }) {
+                    Button("Close") { dismiss() }.buttonStyle(PrimaryButtonStyle())
+                }
             } else if camera.permission == .denied {
-                deniedView
+                CameraMessage(title: "Camera access is off",
+                              detail: "Class photos only come from the camera in the app. Turn on Camera for Tendance in Settings.",
+                              close: { dismiss() }) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        Link("Open Settings", destination: url).buttonStyle(PrimaryButtonStyle())
+                    }
+                }
             } else if let failure = camera.failure {
-                messageView(icon: "camera", title: "Camera unavailable", detail: failure)
+                CameraMessage(title: "Camera unavailable", detail: failure, close: { dismiss() }) {
+                    Button("Close") { dismiss() }.buttonStyle(PrimaryButtonStyle())
+                }
             } else {
-                liveView
+                liveScreen
             }
         }
     }
 
-    private var liveView: some View {
-        VStack(spacing: 0) {
-            Text(gate.occurrence?.meeting.className ?? "")
-                .font(.figtree(.headline))
-                .foregroundStyle(.white)
-                .padding(.top, 20)
-                .frame(maxWidth: .infinity)
-            CameraPreview(session: camera.session)
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .padding(.horizontal, 8)
-                .padding(.top, 12)
-            // Location's opinion only matters to people who turned it on (Settings → Location).
-            if LocationSetting.isOn, let location = gate.location, !location.isConfirmed {
-                Label(location.message, systemImage: location == .staleLocation ? "location.circle" : "location.slash")
-                    .font(.figtree(.footnote))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 10)
+    @ViewBuilder
+    private func failedScreen(_ problem: Problem) -> some View {
+        switch problem {
+        case .noPicture:
+            CameraMessage(title: "Couldn't take the photo", detail: "The camera didn't return a photo.",
+                          close: { dismiss() }) {
+                Button("Try again", action: retake).buttonStyle(PrimaryButtonStyle())
             }
-            Spacer()
-            HStack {
-                Spacer().frame(width: 56)
-                Spacer()
-                Button(action: shoot) {
-                    Circle()
-                        .strokeBorder(.white, lineWidth: 4)
-                        .background(Circle().fill(.white.opacity(camera.isRunning ? 0.9 : 0.3)).padding(8))
-                        .frame(width: 76, height: 76)
-                }
-                .disabled(!camera.isRunning)
-                .accessibilityLabel("Take photo")
-                .accessibilityIdentifier("camera.shutter")
-                Spacer()
-                Button { camera.flip() } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath.camera")
-                        .font(.figtree(.title2))
-                        .foregroundStyle(.white)
-                        .frame(width: 56, height: 56)
-                }
-                .accessibilityLabel("Switch camera")
+        case .save(.tooBig):
+            CameraMessage(title: "Couldn't save the photo", detail: "It couldn't be made small enough to keep. Take a new one.",
+                          close: { dismiss() }) {
+                Button("Take a new photo", action: retake).buttonStyle(PrimaryButtonStyle())
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
-        }
-    }
-
-    private var deniedView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "camera.fill").font(.system(size: 44)).foregroundStyle(.white)
-            Text("Camera access is off").font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3)).foregroundStyle(.white)
-            Text("Check-in photos come only from the in-app camera. Turn on Camera for Tendance in Settings.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white.opacity(0.8))
-            if let url = URL(string: UIApplication.openSettingsURLString) {
-                Link("Open Settings", destination: url)
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+        case .save(.photo):
+            CameraMessage(title: "Couldn't save the photo",
+                          detail: "There may be no space left on this iPhone. Make some room and try again: your photo is kept as long as this screen is open.",
+                          close: { dismiss() }) {
+                Button("Try again", action: trySavingAgain).buttonStyle(PrimaryButtonStyle())
             }
-        }
-        .padding(32)
-    }
-
-    private func messageView(icon: String, title: String, detail: String) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: icon).font(.system(size: 44)).foregroundStyle(.white)
-            Text(title).font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3)).foregroundStyle(.white).multilineTextAlignment(.center)
-            Text(detail).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.8))
-            Button("Close") { dismiss() }
-                .buttonStyle(.bordered)
-                .tint(.white)
-        }
-        .padding(32)
-    }
-
-    private func savedView(_ record: PhotoRecord, _ image: UIImage?) -> some View {
-        VStack(spacing: 16) {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .padding(.horizontal, 8)
-                    .padding(.top, 60)
-            }
-            Label("Saved to your archive", systemImage: "checkmark.circle.fill")
-                .font(.figtree(.headline))
-                .foregroundStyle(.white)
-                .accessibilityIdentifier("camera.saved")
-            let social = SocialModel.shared
-            if social.inGroup {
-                VStack(alignment: .leading, spacing: 8) {
-                    if hasSeveralCrews {
-                        crewTicks
-                    } else {
-                        Toggle("Post to \(social.circleName ?? "your Crew")", isOn: $postToCircle)
-                            .tint(Theme.accent)
+        case .save(.selfie):
+            CameraMessage(title: "Couldn't save the selfie",
+                          detail: "Your photo is saved and counts. There may be no space left on this iPhone for the selfie.",
+                          close: { dismiss() }) {
+                VStack(spacing: 8) {
+                    Button("Try again", action: trySavingAgain).buttonStyle(PrimaryButtonStyle())
+                    Button {
+                        save?.complete(selfie: nil)
+                        trySavingAgain()
+                    } label: {
+                        Text("Go on without the selfie")
+                            .font(.figtree(.body, .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    if willPost {
-                        captionField
-                    }
-                    Text(postFootnote)
-                        .font(.figtree(.footnote))
-                        .foregroundStyle(.white.opacity(0.7))
+                    .buttonStyle(.plain)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 24)
             }
-            if let postError {
-                Text(postError).font(.figtree(.footnote)).foregroundStyle(Theme.accent).padding(.horizontal, 24)
-                    .accessibilityIdentifier("camera.postError")
-            }
-            Button {
-                finish(record)
-            } label: {
-                if posting { ProgressView() } else { Text(willPost ? "Post" : "Done") }
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .accessibilityIdentifier("camera.post")
-            .padding(.horizontal, 24)
-            .disabled(posting || (willPost && !caption.isValid))
-            Spacer()
         }
     }
 
-    // MARK: Which Crews get the photo
+    // MARK: Taking it (docs/design/screens/05-camera.jpg)
 
-    private var hasSeveralCrews: Bool { SocialModel.shared.crewChoices.count > 1 }
-
-    private var choice: PhotoCrewChoice { crewChoice ?? SocialModel.shared.photoCrewChoice() }
-
-    /// The picked Crews that haven't got the photo yet.
-    private var targets: [String] {
-        let social = SocialModel.shared
-        let picked = hasSeveralCrews ? choice.chosen : (postToCircle ? social.crewChoices.map(\.groupID) : [])
-        return picked.filter { !postedCrews.contains($0) }
-    }
-
-    /// Post (rather than just close) on the button.
-    private var willPost: Bool {
-        SocialModel.shared.inGroup && !targets.isEmpty
-    }
-
-    private var postFootnote: String {
-        if !willPost {
-            return postedCrews.isEmpty ? "Only you will see it, in your archive."
-                                       : "Posted where it's ticked as posted · kept in your archive"
-        }
-        if hasSeveralCrews && !choice.isAll {
-            return "Visible to the Crews you ticked until Sunday · your other Crews only see that you went · kept in your archive"
-        }
-        return hasSeveralCrews ? "Visible to your Crews until Sunday · kept in your archive"
-                               : "Visible to your Crew until Sunday · kept in your archive"
-    }
-
-    /// "All crews", then a plain tick per Crew.
-    private var crewTicks: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            tickRow("All crews", isOn: choice.isAll) {
-                var c = choice
-                c.setAll(!c.isAll)
-                crewChoice = c
-            }
-            ForEach(SocialModel.shared.crewChoices) { crew in
-                if postedCrews.contains(crew.groupID) {
-                    Label("\(crew.groupName): posted", systemImage: "checkmark.circle.fill")
-                        .font(.figtree(.body))
-                        .foregroundStyle(.white.opacity(0.7))
+    private var liveScreen: some View {
+        cameraScreen(className: (shot?.occurrence ?? gate.occurrence)?.meeting.className ?? "",
+                     note: camera.firstShot == nil ? .counts : .selfieNext) {
+            ZStack {
+                if let first = camera.firstShot {
+                    Image(uiImage: first).resizable().scaledToFill()
                 } else {
-                    tickRow(crew.groupName, isOn: choice.isPicked(crew.groupID)) {
-                        var c = choice
-                        c.toggle(crew.groupID)
-                        crewChoice = c
-                    }
+                    CameraPreview(layer: camera.mainPreview)
                 }
+                if let paused = camera.state.paused {
+                    Color.black.opacity(0.6)
+                    Text(paused).font(.figtree(.body)).multilineTextAlignment(.center).padding(.horizontal, 48)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(camera.state.paused ?? (camera.firstShot == nil ? "Camera view" : "Your photo"))
+        } selfie: {
+            if let preview = camera.selfiePreview {
+                SelfieInset { CameraPreview(layer: preview) }
+                    .accessibilityElement()
+                    .accessibilityLabel(camera.mainSide == .back ? "Selfie view" : "Small view of the room")
+            }
+        } hint: {
+            locationHint
+        } controls: {
+            HStack(spacing: 0) {
+                if camera.firstShot == nil { flashButton } else { skipButton }
+                Spacer(minLength: 0)
+                shutter
+                Spacer(minLength: 0)
+                flipButton
             }
         }
     }
 
-    private func tickRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    /// Location's opinion only matters to people who turned it on (Settings → Location), and only for a
+    /// class with a place (`gate.location` is nil for the others).
+    @ViewBuilder
+    private var locationHint: some View {
+        if LocationSetting.isOn, let location = gate.location, !location.isConfirmed, camera.firstShot == nil {
+            Label(location.message, systemImage: location == .staleLocation ? "location.circle" : "location.slash")
+                .font(.figtree(.footnote))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 20)
+        }
+    }
+
+    private var shutter: some View {
+        Button(action: shoot) {
+            ZStack {
+                Circle().strokeBorder(.white, lineWidth: 4)
+                Circle().fill(.white).padding(9)
+            }
+            .frame(width: 82, height: 82)
+            .opacity(camera.canTake ? 1 : 0.4)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!camera.canTake)
+        .accessibilityLabel(camera.firstShot == nil ? "Take photo" : "Take selfie")
+        .accessibilityIdentifier("camera.shutter")
+    }
+
+    private var flashButton: some View {
+        roundButton(camera.flashOn ? "bolt.fill" : "bolt", isOn: camera.flashOn) { camera.flashOn.toggle() }
+            .opacity(camera.state.hasFlash ? 1 : 0.4)
+            .disabled(!camera.state.hasFlash || camera.isTaking)
+            .accessibilityLabel(camera.flashOn ? "Flash on" : "Flash off")
+    }
+
+    private var flipButton: some View {
+        roundButton("arrow.triangle.2.circlepath", isOn: false) { camera.flip() }
+            .opacity(camera.canFlip ? 1 : 0.4)
+            .disabled(!camera.canFlip)
+            .accessibilityLabel("Flip camera")
+    }
+
+    private func roundButton(_ icon: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tap()
             action()
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .foregroundStyle(isOn ? Theme.accent : .white.opacity(0.7))
-                Text(title).font(.figtree(.body))
-                Spacer()
-            }
-            .contentShape(Rectangle())
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(isOn ? Theme.background : Theme.ink)
+                .frame(width: 52, height: 52)
+                .background(isOn ? Theme.ink : Theme.bar, in: Circle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityIdentifier("camera.crew.\(title)")
     }
 
-    /// One line, ≤ 10 words (emoji free), no links: the same counter and rules as comments.
-    private var captionField: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                TextField("Add a caption (optional)", text: $caption.text)
-                    .accessibilityIdentifier("camera.caption")
-                    .textInputAutocapitalization(.sentences)
-                    .submitLabel(.done)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .onChange(of: caption.text) { _, new in
-                        // One line: a pasted newline becomes a space.
-                        if new.contains(where: \.isNewline) {
-                            caption.text = new.replacingOccurrences(of: "\n", with: " ")
-                        }
-                        postError = nil
-                    }
-                Text(caption.counterText)
-                    .font(.figtree(.caption, .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(captionCounterColor)
-                    .accessibilityLabel("\(caption.wordCount) of \(caption.limit) words")
-            }
-            if let message = caption.inlineMessage {
-                Label(message, systemImage: "exclamationmark.circle.fill")
-                    .font(.figtree(.footnote))
-                    .foregroundStyle(Theme.accent)
-            }
+    /// Only with one camera at a time: the photo is in, the selfie isn't.
+    private var skipButton: some View {
+        Button {
+            if let photo = camera.skipSelfie() { finish(photo) }
+        } label: {
+            Text("Skip")
+                .font(.figtree(.subheadline, .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: 52, height: 52)
+                .background(Theme.bar, in: Circle())
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .disabled(camera.isTaking)
+        .accessibilityLabel("Skip the selfie")
     }
 
-    private var captionCounterColor: Color {
-        switch caption.counterLevel {
-        case .normal: return .white.opacity(0.7)
-        case .warning, .limit: return Theme.accent
+    /// The photo area with the buttons under it. Dark in light mode too: only the step after the shot
+    /// follows the phone's setting (docs/design/README.md, Colour).
+    private func cameraScreen<Photo: View, Selfie: View, Hint: View, Controls: View>(
+        className: String, note: CameraNote,
+        @ViewBuilder photo: () -> Photo, @ViewBuilder selfie: () -> Selfie,
+        @ViewBuilder hint: () -> Hint, @ViewBuilder controls: () -> Controls
+    ) -> some View {
+        let photoView = photo(), selfieView = selfie(), hintView = hint(), controlsView = controls()
+        return GeometryReader { geo in
+            VStack(spacing: 0) {
+                CameraFrame(className: className, note: note, topInset: max(48, geo.safeAreaInsets.top),
+                            leading: .close { dismiss() }) {
+                    photoView
+                } selfie: {
+                    selfieView
+                } bottom: {
+                    hintView
+                }
+                .frame(maxHeight: .infinity)
+                controlsView
+                    .padding(.horizontal, 44)
+                    .padding(.vertical, 44)
+            }
+            .ignoresSafeArea()
         }
+        .background(Theme.background.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
     }
 
     // MARK: Actions
-
-    /// Done: post the share variant to the picked Crews when asked, then close. A failed post keeps
-    /// the screen open with the reason; the photo is in the archive either way.
-    private func finish(_ record: PhotoRecord) {
-        guard willPost else {
-            dismiss()
-            return
-        }
-        let social = SocialModel.shared
-        let targets = self.targets
-        if hasSeveralCrews && postedCrews.isEmpty { social.rememberPhotoCrewChoice(choice) }
-        posting = true
-        postError = nil
-        Task {
-            let result = await social.publishPhoto(record, caption: caption.caption, to: targets)
-            posting = false
-            postedCrews.formUnion(result.posted)
-            if let message = result.failure {
-                // The Crews that failed stay picked, so Post tries them again; the X closes.
-                postError = message
-                if !hasSeveralCrews { postToCircle = false }
-            } else {
-                dismiss()
-            }
-        }
-    }
 
     private func refreshGate() {
         let wasOpen = gate.isOpen
@@ -395,37 +327,85 @@ struct CameraCheckInView: View {
     }
 
     private func shoot() {
-        // Re-check at the shutter: the class may have ended or you may have walked out.
-        refreshGate()
-        guard let occ = gate.occurrence else { return }
-        phase = .processing
-        let takenAt = Date()
-        camera.capture { image in
-            guard let image else {
-                phase = .failed("The camera didn't return a photo. Try again.")
-                return
+        if camera.firstShot == nil {
+            // Re-check at the shutter: the class may have ended.
+            refreshGate()
+            guard let occ = gate.occurrence else { return }
+            shot = (occ, Date())
+        }
+        Haptics.tap()
+        camera.take { result in
+            switch result {
+            case .taken(let photo):
+                finish(photo)
+            case .nowTheSelfie:
+                // Saved now, so the class counts even if I stop here.
+                if let photo = camera.firstShot { run(makeSave(photo, waitsForSelfie: true)) }
+                UIAccessibility.post(notification: .announcement, argument: "Photo taken. Now your selfie.")
+            case .failed:
+                camera.stop()
+                phase = .failed(.noPicture)
             }
-            camera.stop()
-            let className = occ.meeting.className
-            Task { @MainActor in
-                let processed = await Task.detached(priority: .userInitiated) {
-                    PhotoProcessing.process(image, className: className, takenAt: takenAt)
-                }.value
-                guard let processed else {
-                    phase = .failed("The photo couldn't be compressed.")
-                    return
-                }
-                do {
-                    let record = try PhotoStore.shared.add(processed, occurrence: occ, takenAt: takenAt)
-                    phase = .saved(record, UIImage(data: processed.archive))
-                    TrackingLog.write("camera.saved", ["occurrence": occ.id,
-                                                       "location": gate.location?.rawValue ?? "-"])
-                    onSaved?(record)
-                    // The photo counts this class as attended once it's over (SessionAdapter).
-                    AppDataModel.shared.reload()
-                } catch {
-                    phase = .failed("Storage error: \(error.localizedDescription)")
-                }
+        }
+    }
+
+    /// Back to an empty camera. What was saved stays saved.
+    private func retake() {
+        camera.stop()   // it may still be on for the selfie, with the other camera
+        camera.reset()
+        shot = nil
+        save = nil
+        phase = .live
+        refreshGate()
+        // It couldn't open the other camera last time: another try.
+        if gate.isOpen, camera.failure != nil { camera.requestAccessAndStart() }
+    }
+
+    /// Every picture there will be is in: saves what isn't saved yet, then on to the caption.
+    private func finish(_ photo: CapturedPhoto) {
+        camera.stop()
+        phase = .saving(photo)
+        let save = self.save ?? makeSave(photo.main, waitsForSelfie: false)
+        save?.complete(selfie: photo.selfie)
+        run(save)
+    }
+
+    private func trySavingAgain() {
+        guard let save else { return }
+        phase = .saving(CapturedPhoto(main: save.main, selfie: nil))
+        run(save)
+    }
+
+    private func makeSave(_ photo: UIImage, waitsForSelfie: Bool) -> ClassPhotoSave? {
+        guard let shot else { return nil }
+        let location = gate.location?.rawValue ?? "-", onSaved = self.onSaved
+        let save = ClassPhotoSave(main: photo, waitsForSelfie: waitsForSelfie, occurrence: shot.occurrence,
+                                  takenAt: shot.takenAt) { record in
+            TrackingLog.write("camera.saved", ["occurrence": record.occurrenceID, "location": location,
+                                               "selfieBytes": record.selfieBytes ?? 0, "selfieToCome": waitsForSelfie])
+            onSaved?(record)
+            // The photo counts this class as attended once it's over (SessionAdapter).
+            AppDataModel.shared.reload()
+        }
+        self.save = save
+        return save
+    }
+
+    /// Saves in the background; closing the camera doesn't stop it.
+    private func run(_ save: ClassPhotoSave?) {
+        guard let save else { return }
+        let isFirstShotOnly = save.waitsForSelfie
+        Task { @MainActor in
+            do {
+                let saved = try await save.save()
+                // A later save (with the selfie), or another photo, has taken over the screen.
+                guard self.save === save, save.waitsForSelfie == isFirstShotOnly else { return }
+                phase = isFirstShotOnly ? .live : .post(saved)
+            } catch {
+                // With the selfie being taken right now, the save that follows tries this one again.
+                guard self.save === save, save.waitsForSelfie == isFirstShotOnly,
+                      !(isFirstShotOnly && camera.isTaking) else { return }
+                phase = .failed(.save(error as? ClassPhotoSave.Failure ?? .photo))
             }
         }
     }

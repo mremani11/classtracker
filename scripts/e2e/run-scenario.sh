@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Runs the two-phone end-to-end scenario (Tests/ClassTrackerUITests/E2EScenarioTests.swift), one
+# Runs the two-phone end-to-end story (Tests/ClassTrackerUITests/E2EScenarioTests.swift), one
 # phase at a time, on simulator A or B. Each simulator keeps the app's data between phases.
 # Values that cross phones (Lab Rats' invite code) are read from the Firestore emulator's REST API
 # (`Authorization: Bearer owner` bypasses the rules) and handed to the next phase as a
-# TEST_RUNNER_* environment variable. At the end it checks what each Crew's summary of the class
-# says in Firestore (Lab Rats: the photo id; Roomies: hasClassPhoto, no photo id).
+# TEST_RUNNER_* environment variable. It also checks what reached Firestore: the post, the comment and the
+# reaction, both drawn signatures, and what each Crew's summary of the class says (Lab Rats: the photo id;
+# Roomies: hasClassPhoto, no photo id).
 #
 # Needs: the app built with `xcodebuild build-for-testing` into $DERIVED_DATA, the Auth and
 # Firestore emulators running (firebase/firebase.json), and these variables:
-#   SIM_A, SIM_B     simulator UDIDs (shut down; turned on one at a time)
-#   DERIVED_DATA     the derived data path used by build-for-testing
-#   OUT              output folder (screenshots/, results/, logs)
+#   SIM              one simulator (on or off), never used before; the second phone is a copy of it
+#   DERIVED_DATA, OUT   see lib.sh
 set -uo pipefail
-
-: "${SIM_A:?}" "${SIM_B:?}" "${DERIVED_DATA:?}" "${OUT:?}"
+: "${SIM:?}"
+source "$(dirname "$0")/lib.sh"
 
 PROJECT_ID=demo-tendance
 FS="http://127.0.0.1:8080/v1/projects/$PROJECT_ID/databases/(default)/documents"
@@ -24,39 +24,8 @@ CLASS_NAME="E2E Lab"
 CAPTION="Lab day with the whole crew"
 COMMENT="Great shot, see you next class"
 REACTION="🔥"
-mkdir -p "$OUT/screenshots" "$OUT/results" "$OUT/logs"
-# Absolute: the test runner on the simulator writes the PNGs here.
-SHOTS="$(cd "$OUT/screenshots" && pwd)"
 
 fs_get() { curl -sfg -H "Authorization: Bearer owner" "$FS/$1"; }
-
-# Turns a phone on and waits until it has settled: a fresh boot keeps the runner's few cores busy
-# for a while, and a test started then times out.
-boot() {
-  local sim=$1 idle start=$SECONDS
-  xcrun simctl boot "$sim" 2>/dev/null || true
-  xcrun simctl bootstatus "$sim" -b | tail -1
-  echo "Booted after $((SECONDS - start)) s"
-  for _ in $(seq 1 20); do
-    idle=$(top -l 2 -n 0 -s 3 | awk '/CPU usage/ {v=$7} END {sub(/%/, "", v); print int(v)}')
-    [ "${idle:-0}" -ge 50 ] && break
-    sleep 5
-  done
-  echo "Settled after $((SECONDS - start)) s (CPU ${idle:-?}% idle)"
-}
-
-# Keeps the app's own log (TrackingLog: sync errors, created Crews...) and turns the phone off. Its
-# data stays on disk for its next phase.
-turn_off() {
-  local name=$1 sim=$2
-  sleep 3
-  find "$HOME/Library/Developer/CoreSimulator/Devices/$sim/data/Containers/Shared" \
-    -name tracking-log.jsonl -exec cp {} "$OUT/logs/$name-tracking-log.jsonl" \; 2>/dev/null || true
-  xcrun simctl shutdown "$sim" || true
-}
-
-XCTESTRUN=$(ls "$DERIVED_DATA"/Build/Products/*.xctestrun | head -1)
-[ -n "$XCTESTRUN" ] || { echo "::error::No .xctestrun file: was the app built for testing?"; exit 1; }
 
 # phase <name> <simulator> <test method> [VAR=value ...]
 # Only this phase's phone is on: the runner can't carry two.
@@ -65,22 +34,8 @@ phase() {
   shift 3
   echo "::group::Phase $name ($test)"
   boot "$sim"
-  for attempt in 1 2; do
-    rm -rf "$OUT/results/$name.xcresult"
-    env "$@" TEST_RUNNER_E2E_SCREENSHOT_DIR="$SHOTS" \
-      xcodebuild test-without-building \
-        -xctestrun "$XCTESTRUN" \
-        -destination "platform=iOS Simulator,id=$sim" \
-        -only-testing:"ClassTrackerUITests/E2EScenarioTests/$test" \
-        -resultBundlePath "$OUT/results/$name.xcresult" \
-        -collect-test-diagnostics never \
-        2>&1 | tee "$OUT/logs/$name.log" | xcbeautify --renderer github-actions
-    status=${PIPESTATUS[0]}
-    # 70: xcodebuild couldn't find the simulator, so no test ran. Anything else is a real result.
-    [ "$status" -eq 70 ] && [ "$attempt" -eq 1 ] || break
-    echo "xcodebuild didn't see the simulator; trying once more"
-    sleep 20
-  done
+  ui_test "$name" "$sim" "E2EScenarioTests/$test" "$XCTESTRUN" "$@"
+  status=$?
   turn_off "$name" "$sim"
   echo "::endgroup::"
   if [ "$status" -ne 0 ]; then
@@ -104,11 +59,31 @@ expect_doc() {
   exit 1
 }
 
+# expect_signature <n>: that many finger drawings on Lab Rats' bet.
+expect_signature() {
+  # Firestore's REST API gives the drawing as base64 in bytesValue.
+  for _ in $(seq 1 10); do
+    [ "$(fs_get "groups/$LAB/signatures?pageSize=100" | jq '[.documents[]? | select(.fields.strokes.bytesValue // "" | length > 40)] | length')" = "$1" ] \
+      && { echo "In Firestore: $1 drawn signature(s)"; return 0; }
+    sleep 2
+  done
+  echo "::error::Expected $1 drawn signature(s) in Firestore"
+  fs_get "groups/$LAB/signatures?pageSize=100"
+  exit 1
+}
+
 group_id() {
   fs_get "groups?pageSize=100" \
     | jq -r --arg n "$1" '.documents[]? | select(.fields.name.stringValue == $n) | .name | split("/") | last' \
     | head -1
 }
+
+# A phone's very first start takes minutes. It's done once: the second phone is a copy of the first.
+SIM_A=$SIM
+boot "$SIM_A"
+xcrun simctl shutdown "$SIM_A"
+SIM_B=$(xcrun simctl clone "$SIM_A" "E2E Phone B") || { echo "::error::Couldn't copy the simulator"; exit 1; }
+echo "Two phones ready at $((SECONDS / 60)) min"
 
 phase 1-A "$SIM_A" test1_A_setupAndCreateCrews
 
@@ -132,9 +107,11 @@ LAB=$(group_id "$CREW_A")
 ROOM=$(group_id "$CREW_B")
 phase 3-A "$SIM_A" test3_A_postPhotoToLabRatsOnly
 expect_doc "groups/$LAB/feed" "$CAPTION" "Ana's photo post in Lab Rats"
-phase 4-B "$SIM_B" test4_B_reactAndComment
+expect_signature 1
+phase 4-B "$SIM_B" test4_B_reactCommentAndSign
 expect_doc "groups/$LAB/comments" "$COMMENT" "Ben's comment in Lab Rats"
 expect_doc "groups/$LAB/reactions" "$REACTION" "Ben's reaction in Lab Rats"
+expect_signature 2
 phase 5-A "$SIM_A" test5_A_seesCommentAndRoomiesAttendance
 
 # What each Crew's copy of Ana's class summary says (CrewFanout, docs/firebase.md).
@@ -168,4 +145,6 @@ if [ "$(jq -r '.photoId.stringValue // empty' <<<"$ROOM_SUMMARY")" != "" ] \
   exit 1
 fi
 echo "Firestore check passed: Lab Rats has the photo, Roomies only knows Ana took one."
-echo "Scenario passed."
+
+phase 6-B "$SIM_B" test6_B_opensAnaPage
+echo "The whole story passed in $((SECONDS / 60)) min."

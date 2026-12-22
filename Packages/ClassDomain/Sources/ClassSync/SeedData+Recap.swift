@@ -26,11 +26,13 @@ extension SeedData {
         var out = ["sam", "riley", "casey"].enumerated().map { i, id in
             let at = longAgo.addingTimeInterval(Double(i) * 3600)
             return AgreementSignature(memberID: id, signedAt: at,
-                                      effectiveFrom: Proposals.effectiveDate(agreedAt: at, calendar: calendar))
+                                      effectiveFrom: Proposals.effectiveDate(agreedAt: at, calendar: calendar),
+                                      strokes: scribble(id))
         }
         let jordanAt = max(week.start, min(now, now.addingTimeInterval(-20 * 3600)))
         out.append(AgreementSignature(memberID: "jordan", signedAt: jordanAt,
-                                      effectiveFrom: Proposals.effectiveDate(agreedAt: jordanAt, calendar: calendar)))
+                                      effectiveFrom: Proposals.effectiveDate(agreedAt: jordanAt, calendar: calendar),
+                                      strokes: scribble("jordan")))
         return out
     }
 
@@ -106,22 +108,5 @@ extension SeedData {
             }
         }
         return out
-    }
-
-    /// How many of `memberID`'s seeded classes haven't ended yet this week (test classes
-    /// excluded): "3 left this week" in fake data mode.
-    public static func classesLeftThisWeek(memberID: String, now: Date, calendar: Calendar) -> Int {
-        guard let profile = profiles.first(where: { $0.member.id == memberID }) else { return 0 }
-        let week = Scoring.weekInterval(containing: now, calendar: calendar)
-        var count = 0
-        var day = calendar.startOfDay(for: now)
-        while day < week.end {
-            let weekday = calendar.component(.weekday, from: day)
-            for def in classes where !def.isTest && profile.classIDs.contains(def.id) && def.weekdays.contains(weekday) {
-                if let end = calendar.date(byAdding: .minute, value: def.endMinute, to: day), end > now { count += 1 }
-            }
-            day = calendar.date(byAdding: .day, value: 1, to: day)!
-        }
-        return count
     }
 }

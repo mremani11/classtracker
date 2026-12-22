@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import UserNotifications
+import ClassDomain
 import ClassSync
 
 /// One in-app camera photo. Every photo stays in the private archive forever.
@@ -23,6 +24,9 @@ struct PhotoRecord: Codable, Hashable, Identifiable {
     /// yet). Nil only on photos taken before several Crews: those belong to the one circle of the
     /// time (`CircleStore.legacyGroupID`), see `CrewPhotoSharing`.
     var sharedCrewPhotoIDs: [String: String]?
+    /// The optional selfie taken with the photo (stage 5): its JPEG's size, kept next to the photo
+    /// as `<id>-selfie.jpg`. Nil = no selfie (and on every photo taken before stage 5).
+    var selfieBytes: Int?
 
     /// What `SyncService.publishPhoto` takes, for the friends week.
     var syncMetadata: PhotoMetadata { PhotoMetadata(sessionID: occurrenceID, classID: classID, takenAt: takenAt) }
@@ -52,10 +56,13 @@ final class PhotoStore: ObservableObject {
     @Published private(set) var library: PhotoLibrary
     let directory: URL
     private var indexURL: URL { directory.appendingPathComponent("photos.json") }
-    private let thumbnails = NSCache<NSString, UIImage>()
+    private let write: (Data, URL) throws -> Void
 
-    init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true)) {
+    /// `write`: replaceable for tests.
+    init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true),
+         write: @escaping (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
         self.directory = directory
+        self.write = write
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let index = directory.appendingPathComponent("photos.json")
         if let data = try? Data(contentsOf: index),
@@ -93,12 +100,15 @@ final class PhotoStore: ObservableObject {
         try? Data(contentsOf: fileURL(for: record, variant: variant))
     }
 
-    /// Small variant for grids (cached).
-    func thumbnail(for record: PhotoRecord) -> UIImage? {
-        if let cached = thumbnails.object(forKey: record.id as NSString) { return cached }
-        guard let data = data(for: record, variant: .share), let image = UIImage(data: data) else { return nil }
-        thumbnails.setObject(image, forKey: record.id as NSString)
-        return image
+    /// Where a photo's selfie is kept (stage 5). The file exists only when `selfieBytes` is set.
+    func selfieURL(for record: PhotoRecord) -> URL {
+        directory.appendingPathComponent("\(record.id)-selfie.jpg")
+    }
+
+    /// The selfie's JPEG (what `SyncService.publishPhoto(_:selfie:metadata:)` sends), or nil.
+    func selfieData(for record: PhotoRecord) -> Data? {
+        guard record.selfieBytes != nil else { return nil }
+        return try? Data(contentsOf: selfieURL(for: record))
     }
 
     func image(for record: PhotoRecord) -> UIImage? {
@@ -108,16 +118,25 @@ final class PhotoStore: ObservableObject {
     // MARK: Writing
 
     /// Saves both JPEGs and the metadata. Called by the camera after the gate let it capture.
+    /// `selfie`: the optional small front-camera JPEG (stage 5), at most `PhotoBudget.maxSelfieBytes`
+    /// (an empty or larger one is not kept); it is stored and shared next to the photo.
     @discardableResult
-    func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now) throws -> PhotoRecord {
+    func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now,
+             selfie: Data? = nil) throws -> PhotoRecord {
+        let keptSelfie = selfie.flatMap { $0.isEmpty || $0.count > PhotoBudget.maxSelfieBytes ? nil : $0 }
         let record = PhotoRecord(id: UUID().uuidString, occurrenceID: occurrence.id, classID: occurrence.meeting.id,
                                  className: occurrence.meeting.className, takenAt: takenAt,
                                  archiveBytes: photo.archive.count, shareBytes: photo.share.count,
-                                 sharedCrewPhotoIDs: [:])
+                                 sharedCrewPhotoIDs: [:], selfieBytes: keptSelfie?.count)
         do {
-            try photo.archive.write(to: fileURL(for: record, variant: .archive), options: .atomic)
-            try photo.share.write(to: fileURL(for: record, variant: .share), options: .atomic)
+            try write(photo.archive, fileURL(for: record, variant: .archive))
+            try write(photo.share, fileURL(for: record, variant: .share))
+            if let keptSelfie { try write(keptSelfie, selfieURL(for: record)) }
         } catch {
+            // Nothing refers to the files that did get written (the id is new), and space may be short.
+            for url in [fileURL(for: record, variant: .archive), fileURL(for: record, variant: .share), selfieURL(for: record)] {
+                try? FileManager.default.removeItem(at: url)
+            }
             TrackingLog.write("photo.save_failed", ["err": "\(error)"])
             throw StoreError.writeFailed
         }
@@ -129,6 +148,26 @@ final class PhotoStore: ObservableObject {
         return record
     }
 
+    /// Adds the selfie to a photo that was saved without one (stage 5: one camera after the other, the
+    /// photo is saved before the selfie is taken) and writes the list again. A selfie it already has is
+    /// kept; nil, an empty or a too large one (`PhotoBudget.maxSelfieBytes`) only writes the list.
+    @discardableResult
+    func addSelfie(_ selfie: Data?, to id: String) throws -> PhotoRecord {
+        guard let index = library.photos.firstIndex(where: { $0.id == id }) else { throw StoreError.writeFailed }
+        do {
+            if library.photos[index].selfieBytes == nil, let selfie, !selfie.isEmpty,
+               selfie.count <= PhotoBudget.maxSelfieBytes {
+                try selfie.write(to: selfieURL(for: library.photos[index]), options: .atomic)
+                library.photos[index].selfieBytes = selfie.count
+            }
+            try save()
+        } catch {
+            TrackingLog.write("photo.save_failed", ["err": "\(error)", "what": "selfie"])
+            throw StoreError.writeFailed
+        }
+        return library.photos[index]
+    }
+
     /// Remembers a photo's id in a Crew once it was posted there.
     func markShared(_ id: String, photoID: String, groupID: String) {
         guard let index = library.photos.firstIndex(where: { $0.id == id }) else { return }
@@ -136,6 +175,18 @@ final class PhotoStore: ObservableObject {
         var crews = library.photos[index].sharedCrewPhotoIDs ?? [:]
         crews[groupID] = photoID
         library.photos[index].sharedCrewPhotoIDs = crews
+        try? save()
+    }
+
+    /// The Crew's server refused the photo for good: it no longer counts as posted there, so my summary
+    /// in that Crew stops pointing at it.
+    func markNotShared(photoID: String, groupID: String) {
+        guard let index = library.photos.firstIndex(where: { $0.sharedCrewPhotoIDs?[groupID] == photoID }) else { return }
+        library.photos[index].sharedCrewPhotoIDs?[groupID] = nil
+        if library.photos[index].sharedPhotoID == photoID {
+            let left = library.photos[index].sharedCrewPhotoIDs ?? [:]
+            library.photos[index].sharedPhotoID = left.keys.sorted().first.flatMap { left[$0] }
+        }
         try? save()
     }
 

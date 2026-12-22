@@ -1,0 +1,140 @@
+import Foundation
+import ClassDomain
+
+// Writes the server hasn't answered yet. The backend's own queue survives a relaunch, but its answer
+// doesn't: a write refused after the app was closed is dropped without anyone hearing. So what
+// matters is kept here until the server has it, and checked at launch and on foreground
+// (`FirebaseSync.settlePending`). Pure: which write to try next is decided by `next(after:)`.
+
+/// One write waiting for the server. It holds what to send **if the full write was refused**: the
+/// optional part (selfie, strokes) is left out, because rules from before stages 5 and 8 refuse it.
+public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
+    public enum Payload: Codable, Sendable, Hashable {
+        /// A photo and, normally, its feed post. The JPEG itself stays in the phone's archive.
+        case photo(metadata: PhotoMetadata, hasPost: Bool)
+        /// My signature, date only.
+        case signature(AgreementSignature)
+        /// The bet I proposed and signed in one go, the proposals it superseded, my signature (date only).
+        case proposal(SettingProposal, superseded: [SettingProposal], signature: AgreementSignature)
+        /// The "Not on this week" flag on my summary with this occurrence id.
+        case notOn(summaryID: String)
+    }
+
+    /// Unique per write. For a photo, its doc id.
+    public let id: String
+    public let payload: Payload
+    /// How often it was sent: 1 = the full write only.
+    public private(set) var tries: Int
+
+    /// The full write, then twice without its optional part (the second in case the app was closed
+    /// before the first even reached the queue).
+    public static let maxTries = 3
+
+    /// How often the server didn't let me look since it was last sent (I'm no longer in that Crew, say).
+    /// Optional, so entries saved before it was counted still load.
+    public private(set) var denials: Int?
+
+    /// So many refused looks, one per launch or foreground, and the write is forgotten: each costs a read.
+    public static let maxDenials = 5
+
+    private init(id: String, payload: Payload) {
+        self.id = id
+        self.payload = payload
+        tries = 1
+    }
+
+    public init(photoID: String, metadata: PhotoMetadata, hasPost: Bool) {
+        self.init(id: photoID, payload: .photo(metadata: metadata, hasPost: hasPost))
+    }
+
+    public init(signature: AgreementSignature) {
+        self.init(id: "signature", payload: .signature(Self.dateOnly(signature)))
+    }
+
+    public init(proposal: SettingProposal, superseded: [SettingProposal], signature: AgreementSignature) {
+        self.init(id: "proposal:\(proposal.id)",
+                  payload: .proposal(proposal, superseded: superseded, signature: Self.dateOnly(signature)))
+    }
+
+    public init(notOnSummaryID summaryID: String) {
+        self.init(id: Self.notOnID(summaryID), payload: .notOn(summaryID: summaryID))
+    }
+
+    /// The `id` of the write that flags this summary.
+    public static func notOnID(_ summaryID: String) -> String { "notOn:\(summaryID)" }
+
+    private static func dateOnly(_ s: AgreementSignature) -> AgreementSignature {
+        var s = s
+        s.strokes = nil
+        return s
+    }
+
+    /// The same write, sent once more.
+    public var retried: PendingWrite {
+        var w = self
+        w.tries += 1
+        w.denials = nil
+        return w
+    }
+
+    /// What the server says about a write once the queue is empty.
+    public enum Answer: Sendable, Hashable {
+        case stored
+        /// Not there: it was refused.
+        case missing
+        /// Can't tell yet (offline, or still queued).
+        case unknown
+        /// I'm not allowed to look.
+        case denied
+    }
+
+    public enum Step: Sendable, Hashable {
+        /// The server has it: forget it.
+        case done
+        /// Send this one, without the optional part, under the same ids (so never a second post).
+        case resend(PendingWrite)
+        /// Forget it was ever sent, so the next publish sends the summary again. Never given up:
+        /// it goes through once the new rules are pasted.
+        case publishAgain
+        /// The server won't take it. A photo must then no longer count as shared.
+        case giveUp
+        /// Ask again next time.
+        case wait
+        /// The same, but keep this one: it counts how often I wasn't allowed to look.
+        case askAgain(PendingWrite)
+        /// Never allowed to look: forget it. Whether the server has it stays unknown, so nothing else
+        /// changes (a photo still counts as shared).
+        case drop
+    }
+
+    public func next(after answer: Answer) -> Step {
+        switch answer {
+        case .stored: return .done
+        case .unknown: return .wait
+        case .denied:
+            var asked = self
+            asked.denials = (denials ?? 0) + 1
+            return (asked.denials ?? 0) < Self.maxDenials ? .askAgain(asked) : .drop
+        case .missing:
+            if case .notOn = payload { return .publishAgain }
+            return tries < Self.maxTries ? .resend(retried) : .giveUp
+        }
+    }
+}
+
+/// The writes one Crew's server hasn't answered yet, oldest first.
+public struct PendingWrites: Codable, Sendable, Hashable {
+    public private(set) var entries: [PendingWrite] = []
+
+    public init() {}
+
+    public var isEmpty: Bool { entries.isEmpty }
+    public func entry(_ id: String) -> PendingWrite? { entries.first { $0.id == id } }
+
+    /// Adds a write, or replaces the one with its id.
+    public mutating func put(_ write: PendingWrite) {
+        if let i = entries.firstIndex(where: { $0.id == write.id }) { entries[i] = write } else { entries.append(write) }
+    }
+
+    public mutating func remove(_ id: String) { entries.removeAll { $0.id == id } }
+}

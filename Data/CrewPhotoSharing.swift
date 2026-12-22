@@ -7,29 +7,35 @@ import ClassSync
 ///
 /// - A photo taken since several Crews went to the Crews in `sharedCrewPhotoIDs` (possibly none).
 /// - A photo from before (no `sharedCrewPhotoIDs`) belongs to the one circle of the time
-///   (`legacyGroupID`), as old builds wrote it there, so that Crew's summaries don't change.
-/// - A photo id the archive doesn't know (e.g. an old resolution) is treated the same way.
+///   (`legacyGroupID`), if it was posted at all.
+///
+/// My own summaries (Home, my calendar) carry the archive's id (`PhotoRecord.id`). What a Crew gets
+/// carries the photo's id there (`photos/{id}`, as in its feed).
 enum CrewPhotoSharing {
-    /// The Crews that have this photo.
-    static func crews(of record: PhotoRecord, legacyGroupID: String?) -> Set<String> {
-        if let shared = record.sharedCrewPhotoIDs { return Set(shared.keys) }
-        return legacyGroupID.map { [$0] } ?? []
-    }
-
-    /// Local photo id → the Crews that have it, for every photo my summaries point at
-    /// (`CrewFanout.summaries(_:forCrew:photoCrews:)`).
-    static func photoCrews(for summaries: [SessionSummary], records: [PhotoRecord],
-                           legacyGroupID: String?) -> [String: Set<String>] {
-        let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        var out: [String: Set<String>] = [:]
-        for id in Set(summaries.compactMap(\.photoID)) {
-            if let record = byID[id] {
-                out[id] = crews(of: record, legacyGroupID: legacyGroupID)
-            } else {
-                out[id] = legacyGroupID.map { [$0] } ?? []
+    /// The photos this Crew has, for what it gets of my sessions (`CrewFanout.summaries(_:photos:)`).
+    static func photos(in groupID: String, records: [PhotoRecord], legacyGroupID: String?) -> [CrewPhoto] {
+        records.compactMap { r in
+            sharedID(of: r, in: groupID, legacyGroupID: legacyGroupID).map {
+                CrewPhoto(archiveID: r.id, sessionID: r.occurrenceID, takenAt: r.takenAt, sharedID: $0)
             }
         }
-        return out
+    }
+
+    /// Every Crew that has the photo post `itemID` (`FeedItem.id`, from any of them) → the photo's id
+    /// there. Empty when it isn't one of my archive's.
+    static func copies(ofItem itemID: String, records: [PhotoRecord], legacyGroupID: String?) -> [String: String] {
+        for r in records {
+            let ids: [String: String]
+            if let shared = r.sharedCrewPhotoIDs {
+                ids = shared
+            } else if let legacyGroupID, let id = r.sharedPhotoID {
+                ids = [legacyGroupID: id]
+            } else {
+                continue
+            }
+            if ids.values.contains(where: { FeedItem.photoID($0) == itemID }) { return ids }
+        }
+        return [:]
     }
 
     /// The photo's id in one Crew, or nil if that Crew never got it.

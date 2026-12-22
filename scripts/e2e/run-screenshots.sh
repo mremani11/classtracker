@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# A picture of every main screen with fake data, in light and in dark mode
+# (Tests/ClassTrackerUITests/ScreenTourTests.swift).
+#
+# Needs: SIM (one simulator, on or off, never used before) and DERIVED_DATA, OUT (see lib.sh).
+set -uo pipefail
+: "${SIM:?}"
+source "$(dirname "$0")/lib.sh"
+
+boot "$SIM"
+xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+failed=0
+for look in light dark; do
+  echo "::group::The screens in $look mode"
+  xcrun simctl uninstall "$SIM" "$APP_ID" 2>/dev/null || true
+  if ui_test "screens-$look" "$SIM" "ScreenTourTests/testTour_$look" "$XCTESTRUN"; then
+    echo "Done at $((SECONDS / 60)) min"
+  else
+    failed=1
+    echo "::error::Some screens in $look mode couldn't be opened. See the $look-…-FAILED pictures."
+  fi
+  echo "::endgroup::"
+done
+turn_off screens "$SIM"
+exit "$failed"

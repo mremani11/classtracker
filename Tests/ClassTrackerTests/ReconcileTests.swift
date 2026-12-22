@@ -1,0 +1,134 @@
+import XCTest
+import ClassDomain
+@testable import ClassTracker
+
+/// `TrackingEngine.reconcile` with location on: Missed only for a class it could have seen.
+@MainActor
+final class ReconcileTests: XCTestCase {
+    private var saved: [String: Any] = [:]
+
+    override func setUp() async throws { saved = AppGroup.defaults.dictionaryRepresentation() }
+
+    override func tearDown() async throws {
+        let defaults = AppGroup.defaults
+        for key in ["schedule.v1", "visits.v1", "heartbeat.v1", "pushReadings.v1", LocationSetting.key, ResultBackfill.meetingsKey, ResultBackfill.lastRunKey] {
+            defaults.set(saved[key], forKey: key)
+        }
+    }
+
+    func testAClassItCouldNotSeeEndsUnsure() throws {
+        let calendar = Calendar.current, now = Date()
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)))
+        func meeting(_ id: String, place: String) -> ClassMeeting {
+            ClassMeeting(id: id, className: id, placeID: place, weekday: calendar.component(.weekday, from: yesterday),
+                         startMinute: 600, endMinute: 650, termStart: .distantPast, termEnd: .distantFuture)
+        }
+        let schedule = Schedule(places: [WatchedPlace(id: "sci", name: "Science", kind: .building, latitude: 42, longitude: -71, radius: 150)],
+                                meetings: [meeting("placed", place: "sci"), meeting("imported", place: ClassMeeting.noPlaceID),
+                                           meeting("undone", place: "sci")])
+        let occurrences = Dictionary(uniqueKeysWithValues: schedule.occurrences(on: yesterday).map { ($0.meeting.id, $0) })
+        let undone = try XCTUnwrap(occurrences["undone"]), placed = try XCTUnwrap(occurrences["placed"])
+
+        // Written straight to the store, so no region or reminder is registered by the test.
+        let defaults = AppGroup.defaults
+        defaults.set(try JSONEncoder().encode(schedule), forKey: "schedule.v1")
+        defaults.set(nil, forKey: "visits.v1")
+        defaults.set(nil, forKey: ResultBackfill.meetingsKey)
+        LocationSetting.set(true)
+        VisitStore.heartbeat(placed.halfwayPoint)   // the app was watching
+        let entry = NotOnThisWeek.Entry(id: undone.id, meetingID: "undone", scheduledStart: undone.start, scheduledEnd: undone.end,
+                                        markedAt: undone.start.addingTimeInterval(-3600))
+        VisitStore.put(try XCTUnwrap(NotOnThisWeekStore.partUnwatchedRecord(entry, existing: nil, undoneAt: undone.halfwayPoint)))
+
+        TrackingEngine.shared.reconcile(now: now)
+        XCTAssertEqual(VisitStore.get(placed.id)?.status, .missed, "as before")
+        XCTAssertEqual(VisitStore.get(try XCTUnwrap(occurrences["imported"]).id)?.status, .unverified, "no place: a photo decides")
+        XCTAssertEqual(VisitStore.get(undone.id)?.status, .unverified, "put back on halfway through")
+
+        // Unsure, then Missed after 24 h, or attended with a photo.
+        let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule, memberID: "me",
+                                            resolutions: [:], countTestClasses: false, now: now)
+        let imported = try XCTUnwrap(mine.first { $0.classID == "imported" })
+        XCTAssertTrue(imported.isPending(at: imported.scheduledEnd.addingTimeInterval(23 * 3600)))
+        XCTAssertEqual(imported.effectiveStatus(at: imported.scheduledEnd.addingTimeInterval(25 * 3600)), .missed)
+    }
+
+    // MARK: Added to the timetable after it started
+
+    private struct Late { var schedule: Schedule; var occ: ClassOccurrence; var entry: NotOnThisWeek.Entry }
+
+    /// Yesterday's class, added to the timetable halfway through (`addedLate`) or long before, with the
+    /// store set up as the app would have it.
+    private func lateClass(locationOn: Bool, addedLate: Bool = true) throws -> Late {
+        let calendar = Calendar.current
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: Date())))
+        let meeting = ClassMeeting(id: "late", className: "Late", placeID: "sci", weekday: calendar.component(.weekday, from: yesterday),
+                                   startMinute: 600, endMinute: 650, termStart: .distantPast, termEnd: .distantFuture)
+        let schedule = Schedule(places: [WatchedPlace(id: "sci", name: "Science", kind: .building, latitude: 42, longitude: -71, radius: 150)],
+                                meetings: [meeting])
+        let occ = try XCTUnwrap(schedule.occurrences(on: yesterday).first)
+        let added = addedLate ? occ.halfwayPoint : occ.start.addingTimeInterval(-7 * 86_400)
+        let defaults = AppGroup.defaults
+        defaults.set(try JSONEncoder().encode(schedule), forKey: "schedule.v1")
+        for key in ["visits.v1", "heartbeat.v1", "pushReadings.v1"] { defaults.removeObject(forKey: key) }
+        defaults.set(["late": added.timeIntervalSince1970], forKey: ResultBackfill.meetingsKey)
+        defaults.set(occ.start.addingTimeInterval(-86_400).timeIntervalSince1970, forKey: ResultBackfill.lastRunKey)
+        LocationSetting.set(locationOn)
+        return Late(schedule: schedule, occ: occ,
+                    entry: .init(id: occ.id, meetingID: "late", scheduledStart: occ.start, scheduledEnd: occ.end, markedAt: added))
+    }
+
+    private func reading(_ occ: ClassOccurrence, at date: Date, inside: Bool) {
+        AppGroup.defaults.set([["occurrenceID": occ.id, "t": date.timeIntervalSince1970, "lat": inside ? 42.0 : 43.0,
+                                "lon": -71.0, "acc": 10.0] as [String: Any]], forKey: "pushReadings.v1")
+    }
+
+    func testALateUndoOfAClassAddedAfterItStartedKeepsItsPhoto() throws {
+        for locationOn in [false, true] {
+            let late = try lateClass(locationOn: locationOn)
+            let undone = late.occ.halfwayPoint.addingTimeInterval(300)
+            XCTAssertNil(NotOnThisWeekStore.recordAfterUndo(late.entry, undoneAt: undone), "location \(locationOn)")
+
+            // The tracker looks at it again after the undo, and I'm somewhere else.
+            if locationOn { reading(late.occ, at: undone.addingTimeInterval(60), inside: false) }
+            ResultBackfill.run()
+            XCTAssertNil(VisitStore.get(late.occ.id), "no result, so never Missed (location \(locationOn))")
+
+            let photo = PhotoRecord(id: "p", occurrenceID: late.occ.id, classID: "late", className: "Late", takenAt: undone,
+                                    archiveBytes: 1, shareBytes: 1)
+            let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: late.schedule, memberID: "me",
+                                                resolutions: [:], countTestClasses: false, classPhotos: [photo])
+            XCTAssertEqual(mine.map(\.photoID), ["p"], "the photo counts it (location \(locationOn))")
+        }
+    }
+
+    func testALateUndoOfAnOrdinaryClassStillEndsUnsure() throws {
+        for locationOn in [false, true] {
+            let late = try lateClass(locationOn: locationOn, addedLate: false)
+            let record = NotOnThisWeekStore.recordAfterUndo(late.entry, undoneAt: late.occ.halfwayPoint)
+            XCTAssertEqual(record?.partUnwatched, locationOn ? true : nil)
+            if let record { VisitStore.put(record) }
+            VisitStore.heartbeat(late.occ.halfwayPoint.addingTimeInterval(60))
+            ResultBackfill.run()
+            XCTAssertEqual(VisitStore.get(late.occ.id)?.status, .unverified, "location \(locationOn)")
+        }
+    }
+
+    func testARecordTheTrackerAlreadyHadIsAlwaysFlagged() throws {
+        for locationOn in [false, true] {
+            let late = try lateClass(locationOn: locationOn)
+            VisitStore.put(VisitRecord(occurrenceID: late.occ.id, meetingID: "late", scheduledStart: late.occ.start,
+                                       scheduledEnd: late.occ.end))
+            XCTAssertEqual(NotOnThisWeekStore.recordAfterUndo(late.entry, undoneAt: late.occ.halfwayPoint)?.partUnwatched, true)
+        }
+    }
+
+    func testBeingThereForTheEndOfAClassAddedLateIsNeverMissed() throws {
+        let late = try lateClass(locationOn: true)
+        reading(late.occ, at: late.occ.end.addingTimeInterval(-300), inside: true)
+        TrackingEngine.shared.reconcile()
+        let record = try XCTUnwrap(VisitStore.get(late.occ.id))
+        XCTAssertNotNil(record.arrival)
+        XCTAssertEqual(record.status, .unverified)
+    }
+}

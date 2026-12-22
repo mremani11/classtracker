@@ -29,15 +29,21 @@ final class SyncProvider {
     /// My Crews (at most `CrewList.maxCrews`) and the one on screen.
     private(set) var crews: CrewList
     private(set) var displayName: String
+    /// The badges I chose to wear (stage 8), the same in every Crew; nil = never chosen on this phone.
+    private(set) var wornBadges: [BadgeKind]?
     /// Fake data mode: the fake Crew on screen (nil = the first).
     private(set) var fakeCrewID: String?
     /// The latest snapshot of each of my Crews that is not on screen, from its light listener set
-    /// (`CrewListenerPlan`): this week's summaries and photo posts, the group and its members. Live
-    /// Crews only. Stage 4's Home lists them.
+    /// (`CrewListenerPlan`): this week's summaries, photo posts and cancellations, the group and its
+    /// members (`GroupSnapshot.loaded` says what is missing). Live Crews only: screens read
+    /// `SocialModel.crewSnapshots`, which also covers the Crew on screen and the fake ones.
     private(set) var otherCrewSnapshots: [String: GroupSnapshot] = [:]
 
     private let store: CircleStore
     private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
+    private let currentUID: () -> String?
+    /// The waiting writes were checked in this run (`settlePendingWritesAtLaunch`).
+    @ObservationIgnored private var settledInThisRun = false
     @ObservationIgnored private var syncs: [String: FirebaseSync] = [:]
     @ObservationIgnored private var lightTasks: [String: Task<Void, Never>] = [:]
     /// Crews shown earlier in this run, most recent last: they keep their full listener set
@@ -46,19 +52,24 @@ final class SyncProvider {
     /// Picture pushes tried in this run, as "group|picture hash": a refused write (rules not pasted
     /// yet) is retried on the next launch, never in a loop.
     @ObservationIgnored private var pictureAttempts: Set<String> = []
+    /// The same for worn badges, as "group|badges".
+    @ObservationIgnored private var badgeAttempts: Set<String> = []
 
     /// Crews besides the one on screen that keep a full listener set (`recentlyShown`).
     static let keptFullSets = 2
 
     init(isFirebaseConfigured: Bool = FirebaseBootstrap.isConfigured, store: CircleStore = CircleStore(),
+         currentUID: @escaping () -> String? = { FirebaseIdentity.currentUID },
          makeSync: @escaping (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync = {
              FirebaseSync(groupID: $0, fallbackDisplayName: $1, store: $2)
          }) {
         self.isFirebaseConfigured = isFirebaseConfigured
         self.store = store
+        self.currentUID = currentUID
         self.makeSync = makeSync
         crews = store.crews
         displayName = store.displayName
+        wornBadges = store.wornBadges
     }
 
     /// The Crew on screen.
@@ -169,9 +180,29 @@ final class SyncProvider {
                     guard let self, !Task.isCancelled else { return }
                     self.otherCrewSnapshots[id] = snap
                     self.resendPictureIfNeeded(groupID: id, snapshot: snap)
+                    self.resendWornBadgesIfNeeded(groupID: id, snapshot: snap)
                 }
             }
         }
+    }
+
+    /// Photos, signatures and "Not on this week" flags the servers of my Crews hadn't answered yet when
+    /// the app was closed: checked, and sent again if they were refused (`FirebaseSync.settlePending`).
+    /// Call on foreground (and see `settlePendingWritesAtLaunch`); free when nothing waits, else one
+    /// read per write.
+    func settlePendingWrites() {
+        guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = currentUID() else { return }
+        settledInThisRun = true
+        for id in crews.groupIDs where !store.pending(groupID: id, memberID: uid).isEmpty {
+            guard let sync = sync(for: id) else { continue }
+            Task { if await sync.settlePending() { AppDataModel.shared.reload() } }
+        }
+    }
+
+    /// The launch check: `settlePendingWrites`, but only the first time in a run. Called with every
+    /// reload, because the first one that has real data and a signed-in user is the launch.
+    func settlePendingWritesAtLaunch() {
+        if !settledInThisRun { settlePendingWrites() }
     }
 
     /// Full set for the Crew on screen (and the recently shown ones), light for the others
@@ -217,7 +248,11 @@ final class SyncProvider {
     func leave(_ groupID: String? = nil) async throws {
         guard let id = groupID ?? crews.selectedID, crews.crew(id) != nil else { return }
         try await CircleService.leave(groupID: id)
-        if let uid = FirebaseIdentity.currentUID { store.clearLedger(groupID: id, memberID: uid) }
+        syncs[id]?.markLeft()   // first, so nothing it is settling right now is saved again
+        if let uid = currentUID() {
+            store.clearLedger(groupID: id, memberID: uid)
+            store.savePending(PendingWrites(), groupID: id, memberID: uid)
+        }
         var list = crews
         list.remove(id)
         crews = list
@@ -249,7 +284,7 @@ final class SyncProvider {
     func resendPictureIfNeeded(groupID: String, snapshot: GroupSnapshot) {
         guard isFirebaseConfigured, !DataFlags.useFakeData,
               let mine = ProfilePictureStore.shared.data,
-              let uid = FirebaseIdentity.currentUID,
+              let uid = currentUID(),
               let member = snapshot.member(uid),
               member.profilePicture != mine,
               let sync = sync(for: groupID) else { return }
@@ -271,8 +306,46 @@ final class SyncProvider {
         }
     }
 
-    /// A new (or re-joined) Crew: saved, shown, and given my picture. The reload re-points Home and
-    /// the feed at once.
+    /// Remembers the badges I wear and sends them to every Crew I'm in (and to Crews I join later).
+    /// Call `WornBadges.validate` first.
+    func pushWornBadges(_ kinds: [BadgeKind]) {
+        wornBadges = kinds
+        store.wornBadges = kinds
+        for sync in allSyncs { pushBadges(kinds, to: sync) }
+    }
+
+    /// Like `resendPictureIfNeeded`, for worn badges: sent again, once per run, if a Crew shows others
+    /// than I chose (the first write was refused because the rules weren't pasted yet). A phone where
+    /// none were ever chosen leaves the Crew's alone.
+    func resendWornBadgesIfNeeded(groupID: String, snapshot: GroupSnapshot) {
+        guard isFirebaseConfigured, !DataFlags.useFakeData,
+              let mine = wornBadges,
+              let uid = currentUID(),
+              let member = snapshot.member(uid),
+              member.wornBadges != mine,
+              !badgeAttempts.contains(Self.badgeAttempt(mine, groupID)),
+              let sync = sync(for: groupID) else { return }
+        TrackingLog.write("sync.badges_resend", ["group": groupID])
+        pushBadges(mine, to: sync)
+    }
+
+    private static func badgeAttempt(_ kinds: [BadgeKind], _ groupID: String) -> String {
+        "\(groupID)|" + kinds.map(\.rawValue).joined(separator: ",")
+    }
+
+    private func pushBadges(_ kinds: [BadgeKind], to sync: FirebaseSync) {
+        badgeAttempts.insert(Self.badgeAttempt(kinds, sync.groupID))
+        Task {
+            do {
+                try await sync.setWornBadges(kinds)
+            } catch {
+                TrackingLog.write("sync.badges_failed", ["group": sync.groupID, "err": "\(error)"])
+            }
+        }
+    }
+
+    /// A new (or re-joined) Crew: saved, shown, and given my picture and worn badges. The reload
+    /// re-points Home and the feed at once.
     private func joined(_ m: CircleMembership) throws {
         var list = crews
         try list.add(m)
@@ -282,6 +355,9 @@ final class SyncProvider {
         applyListenerPlan()
         if let picture = ProfilePictureStore.shared.data, let sync = sync(for: m.groupID) {
             push(picture, to: sync)
+        }
+        if let badges = wornBadges, !badges.isEmpty, let sync = sync(for: m.groupID) {
+            pushBadges(badges, to: sync)
         }
         AppDataModel.shared.reload()
     }

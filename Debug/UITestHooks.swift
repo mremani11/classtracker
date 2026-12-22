@@ -11,8 +11,9 @@ import FirebaseFirestore
 /// In test mode:
 /// - Firebase Auth and Firestore talk to the Local Emulator Suite on this Mac (127.0.0.1), never a
 ///   real project (`FirebaseBootstrap` calls `pointFirebaseAtEmulators`).
-/// - The camera screen gets a generated picture instead of a capture session (simulators have no
-///   camera) and never asks for camera permission (`CameraController`).
+/// - The camera is a stand-in (`CameraSources.make`): a teal "room" and a pink "selfie" instead of a
+///   capture session (simulators have no camera), and no permission question. The tests look for those
+///   two colours on the screen, to know the pictures really are there.
 /// - `-uitest-class-in-progress` adds a test class that is on right now (`applyLaunchState`).
 /// Notification and location prompts are never triggered by the scenario (setup is skipped and
 /// Location stays off), so no system alert interrupts the tests.
@@ -41,14 +42,15 @@ enum UITestHooks {
     @MainActor
     static func applyLaunchState(now: Date = .now) {
         guard isActive else { return }
+        CameraSources.make = { UITestCamera() }
         if ProcessInfo.processInfo.arguments.contains(classInProgressArgument) {
             addClassInProgress(now: now)
         }
     }
 
-    /// A test class from 5 minutes ago to 3 minutes from now (minute precision, like the timetable),
+    /// A test class from 5 minutes ago to 2 minutes from now (minute precision, like the timetable),
     /// so its photo window (5 min before start to 5 min after end) is open now and closes about
-    /// 8 minutes later. Added once per launch that asks for it; an earlier one with the same name
+    /// 7 minutes later: the class counts from then on. Added once per launch that asks for it; an earlier one with the same name
     /// is replaced so relaunches stay deterministic.
     @MainActor
     private static func addClassInProgress(now: Date) {
@@ -56,7 +58,7 @@ enum UITestHooks {
         let day = calendar.startOfDay(for: now)
         let minuteNow = Int(now.timeIntervalSince(day) / 60)
         let startMinute = max(0, minuteNow - 5)
-        let endMinute = min(24 * 60 - 1, minuteNow + 3)
+        let endMinute = min(24 * 60 - 1, minuteNow + 2)
 
         var schedule = TrackingEngine.shared.schedule
         let old = Set(schedule.meetings.filter { $0.className == className }.map(\.placeID))
@@ -74,27 +76,50 @@ enum UITestHooks {
         TrackingEngine.shared.schedule = schedule
         TrackingLog.write("uitest.class_added", ["start": startMinute, "end": endMinute])
     }
+}
 
-    /// The "photo" the simulator's camera returns: a portrait gradient with a label.
-    static func generatedPhoto() -> UIImage {
+/// The simulator's camera in test mode: both cameras at once, always the same two pictures.
+private final class UITestCamera: CameraSource {
+    var permission: CameraPermission { .granted }
+    var onChange: ((CameraSourceState) -> Void)?
+
+    private static let pictures: [CameraSide: UIImage] = [
+        .back: picture("Class photo", color: UIColor(red: 0.05, green: 0.55, blue: 0.60, alpha: 1)),
+        .front: picture("Selfie", color: UIColor(red: 0.85, green: 0.10, blue: 0.65, alpha: 1)),
+    ]
+
+    private lazy var previews: [CameraSide: CALayer] = Self.pictures.mapValues { picture in
+        let layer = CALayer()
+        layer.contents = picture.cgImage
+        layer.contentsGravity = .resizeAspectFill
+        layer.masksToBounds = true
+        return layer
+    }
+
+    func requestPermission(_ done: @escaping (Bool) -> Void) { done(true) }
+
+    func start(_ side: CameraSide) {
+        onChange?(CameraSourceState(isRunning: true, takesBoth: true, sides: [.back, .front], previews: previews, hasFlash: true))
+    }
+
+    func stop() { onChange?(CameraSourceState(takesBoth: true, sides: [.back, .front])) }
+
+    func take(flash: Bool, _ done: @escaping ([CameraSide: UIImage]) -> Void) {
+        DispatchQueue.main.async { done(Self.pictures) }
+    }
+
+    /// One plain colour, upright (3:4), with a word on it.
+    private static func picture(_ word: String, color: UIColor) -> UIImage {
         let size = CGSize(width: 900, height: 1200)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            let colors = [UIColor(red: 0.24, green: 0.42, blue: 0.54, alpha: 1).cgColor,
-                          UIColor(red: 0.86, green: 0.60, blue: 0.45, alpha: 1).cgColor] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-                ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height),
-                                                 options: [])
-            }
-            let text = "E2E test photo" as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 72, weight: .bold),
-                .foregroundColor: UIColor.white,
-            ]
-            let textSize = text.size(withAttributes: attrs)
-            text.draw(at: CGPoint(x: (size.width - textSize.width) / 2, y: (size.height - textSize.height) / 2),
-                      withAttributes: attrs)
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let text = word as NSString
+            let look: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 110, weight: .bold), .foregroundColor: UIColor.white]
+            let room = text.size(withAttributes: look)
+            text.draw(at: CGPoint(x: (size.width - room.width) / 2, y: (size.height - room.height) / 2), withAttributes: look)
         }
     }
 }

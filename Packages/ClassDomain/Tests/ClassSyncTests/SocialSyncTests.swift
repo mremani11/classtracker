@@ -313,7 +313,7 @@ final class FakeSyncSocialTests: XCTestCase {
         // Alex's most recent session this week.
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
         let mine = try XCTUnwrap(snap.summaries.last { $0.memberID == "alex" && !$0.isTest && !$0.isCancelled
-            && $0.scheduledStart >= week.start })
+            && !$0.notOnThisWeek && $0.scheduledStart >= week.start })
         let before = Scoring.score(for: "alex", sessions: snap.summaries, in: week, at: now)
 
         let c = try await sync.postCancellation(CancellationRequest(session: mine, note: "Room flooded 🌊"))
@@ -373,7 +373,7 @@ final class FakeSyncSocialTests: XCTestCase {
             _ = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
                                                                              caption: "a b c d e f g h i j k"))
         }
-        let stored = await sync.photo(id: "photo-1")
+        let stored = await sync.photo(id: "photo-circle-1")
         XCTAssertNil(stored, "nothing stored for a refused caption")
         let id = try await sync.publishPhoto(Data([1]), metadata: PhotoMetadata(sessionID: "s", takenAt: taken,
                                                                                caption: "  front   row 😎 "))
