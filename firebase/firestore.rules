@@ -6,16 +6,17 @@ rules_version = '2';
 // Layout (docs/firebase.md has the full field list):
 //   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
 //   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
-//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos?, profilePicture? }
-//   groups/{groupId}/summaries/{uid_occurrenceId}  hasClassPhoto? (a photo not posted to this Crew)
-//   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes
-//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos?, profilePicture?, wornBadges? }
+//   groups/{groupId}/summaries/{uid_occurrenceId}  hasClassPhoto? (a photo not posted to this Crew),
+//                                       notOn? ("Not on this week": counts neither way)
+//   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes, selfie? (~20 KB)
+//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?, badge?
 //   groups/{groupId}/reactions/{uid_sha256}    one per member, item and emoji
 //   groups/{groupId}/comments/{uid_itemId}     my one comment on an item; reports: { uid: time }
 //   groups/{groupId}/comments/{uid_re_parentId} the photographer's one reply to a comment
 //   groups/{groupId}/proposals/{uid_uuid}      acceptances: { uid: time }
 //   groups/{groupId}/cancellations/{uid_uuid}  challenge, votes: { uid: { keep, at } }
-//   groups/{groupId}/signatures/{uid}          { signedAt, effectiveFrom }: "in the bet", written once
+//   groups/{groupId}/signatures/{uid}          { signedAt, effectiveFrom, strokes? }: "in the bet", written once
 //
 // Pattern: a doc you author has your uid as its id prefix and in its author field. What others
 // add to it (a report, an acceptance, a vote) is a map entry keyed by their own uid, and an update
@@ -93,22 +94,24 @@ service cloud.firestore {
           && validCode(incoming().joinCode)
           && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
 
-        // Rename yourself, change your profile pins or your profile picture; nothing else. (Older
+        // Rename yourself, change your profile pins, picture or worn badges; nothing else. (Older
         // docs may still carry a retired `optedOutOfMissedPosts` field: the app ignores it and
         // nobody can change it.)
         // Pins are a list of { photoId, classLabel, takenAt, pinnedAt }, newest first, at most 200
         // (rules can't loop over a list; the app checks each entry and the weekly pin cap).
         // The picture is a small square JPEG as Bytes (the app sends at most 20 KB); removing it
         // deletes the field.
+        // Worn badges are a list of at most 3 badge kinds (short strings), in the order they're worn.
         allow update: if uid == me()
           && isMember(groupId)
-          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos', 'profilePicture'])
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos', 'profilePicture', 'wornBadges'])
           && validName(incoming().displayName)
           && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200))
           && (!('profilePicture' in incoming())
               || (incoming().profilePicture is bytes
                   && incoming().profilePicture.size() > 0
-                  && incoming().profilePicture.size() <= 30000));
+                  && incoming().profilePicture.size() <= 30000))
+          && (!('wornBadges' in incoming()) || validWornBadges(incoming().wornBadges));
 
         // Leave. Nobody can remove someone else (yet).
         allow delete: if signedIn() && uid == me();
@@ -127,16 +130,21 @@ service cloud.firestore {
       }
 
       // ---- Photos (~60 KB JPEG inside the doc; Cloud Storage needs the paid plan) -------
+      // `selfie`: an optional small front-camera JPEG taken with it (the app aims for ~20 KB).
       match /photos/{photoId} {
         allow read: if isMember(groupId);
 
         allow create: if isMember(groupId)
           && photoId.matches(me() + '_.+')
-          && incoming().keys().hasOnly(['memberId', 'jpeg', 'takenAt', 'sessionId', 'classId', 'createdAt', 'schemaVersion'])
+          && incoming().keys().hasOnly(['memberId', 'jpeg', 'selfie', 'takenAt', 'sessionId', 'classId', 'createdAt', 'schemaVersion'])
           && incoming().memberId == me()
           && incoming().jpeg is bytes
           && incoming().jpeg.size() > 0
           && incoming().jpeg.size() <= 150000
+          && (!('selfie' in incoming())
+              || (incoming().selfie is bytes
+                  && incoming().selfie.size() > 0
+                  && incoming().selfie.size() <= 40000))
           && incoming().takenAt is timestamp;
 
         allow update: if false;
@@ -159,7 +167,12 @@ service cloud.firestore {
           && optionalString(incoming(), 'caption', 640)
           && existsAfter(/databases/$(database)/documents/groups/$(groupId)/photos/$(postId));
 
-        allow update: if false;
+        // After posting, the author may put one of their badges on it, change it or take it off
+        // (which deletes the field). Nothing else about a post ever changes.
+        allow update: if isMember(groupId)
+          && resource.data.authorId == me()
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['badge'])
+          && (!('badge' in incoming()) || validBadgeKind(incoming().badge));
         allow delete: if isMember(groupId) && resource.data.authorId == me();
       }
 
@@ -267,16 +280,21 @@ service cloud.firestore {
       // ---- Agreement signatures ("in the bet") -------------------------------------------
       // One doc per signer, id = their uid, written once by them. There is no unsigning, so no
       // update; deleting your own is allowed (e.g. when leaving). The app checks that there is an
-      // Agreement to sign and that effectiveFrom is the next Monday.
+      // Agreement to sign and that effectiveFrom is the next Monday. `strokes`: the optional finger
+      // signature in the app's compact encoding (the app sends at most 8 000 bytes).
       match /signatures/{uid} {
         allow read: if isMember(groupId);
 
         allow create: if isMember(groupId)
           && uid == me()
-          && incoming().keys().hasOnly(['signedAt', 'effectiveFrom', 'schemaVersion'])
+          && incoming().keys().hasOnly(['signedAt', 'effectiveFrom', 'strokes', 'schemaVersion'])
           && incoming().signedAt is timestamp
           && incoming().effectiveFrom is timestamp
-          && incoming().effectiveFrom > incoming().signedAt;
+          && incoming().effectiveFrom > incoming().signedAt
+          && (!('strokes' in incoming())
+              || (incoming().strokes is bytes
+                  && incoming().strokes.size() > 0
+                  && incoming().strokes.size() <= 8192));
 
         allow update: if false;
         allow delete: if signedIn() && uid == me();
@@ -349,6 +367,20 @@ service cloud.firestore {
       return !(key in d) || (d[key] is string && d[key].size() <= limit);
     }
 
+    // A badge kind (BadgeKind in the app, e.g. 'perfectWeek'). Any short plain word, so a new kind
+    // needs no new rules; the app ignores kinds it doesn't know.
+    function validBadgeKind(k) {
+      return k is string && k.matches('^[A-Za-z0-9]{1,40}$');
+    }
+
+    // At most 3 badge kinds (rules can't loop over a list, so each place is checked by hand).
+    function validWornBadges(b) {
+      return b is list && b.size() <= 3
+        && (b.size() < 1 || validBadgeKind(b[0]))
+        && (b.size() < 2 || validBadgeKind(b[1]))
+        && (b.size() < 3 || validBadgeKind(b[2]));
+    }
+
     function validVote(v) {
       return v is map && v.keys().hasOnly(['keep', 'at']) && v.keep is bool && v.at is timestamp;
     }
@@ -370,7 +402,8 @@ service cloud.firestore {
     function validSummary(d) {
       return d.keys().hasOnly(['memberId', 'occurrenceId', 'classId', 'classLabel', 'scheduledStart',
                                'scheduledEnd', 'minutesPresent', 'status', 'isTest', 'isCancelled',
-                               'photoId', 'hasClassPhoto', 'resolutionNote', 'schemaVersion', 'updatedAt'])
+                               'photoId', 'hasClassPhoto', 'notOn', 'resolutionNote', 'schemaVersion',
+                               'updatedAt'])
         && d.occurrenceId is string && d.occurrenceId.size() <= 200
         && d.classId is string && d.classId.size() <= 200
         && d.classLabel is string && d.classLabel.size() <= 100
@@ -383,7 +416,8 @@ service cloud.firestore {
         && d.isCancelled is bool
         && (!('resolutionNote' in d) || (d.resolutionNote is string && d.resolutionNote.size() <= 500))
         && (!('photoId' in d) || (d.photoId is string && d.photoId.size() <= 200))
-        && (!('hasClassPhoto' in d) || d.hasClassPhoto is bool);
+        && (!('hasClassPhoto' in d) || d.hasClassPhoto is bool)
+        && (!('notOn' in d) || d.notOn is bool);
     }
   }
 }

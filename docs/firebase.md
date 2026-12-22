@@ -64,6 +64,14 @@ carries `hasClassPhoto` instead of a photo id) isn't sent to this Crew yet; the 
 next reload and it goes through once the rules are pasted. Older app builds keep working before and
 after the paste (they never write the new fields, and the new rules accept everything they write).
 
+Stages 5, 7 and 8 added fields the older rules refuse: `selfie` on photos, `notOn` on summaries,
+`strokes` on signatures, `wornBadges` on member docs and `badge` on feed posts. Until the new rules are
+pasted, a new build falls back: a photo is posted without its selfie, a signature without its drawing
+(only the date; a signature is written once, so the drawing can't be added later), a "Not on this week"
+class isn't sent to the Crew yet (retried on each reload), worn badges are sent again on the next launch,
+and a badge on a photo isn't saved. Older builds keep working before and after the paste. **So paste the
+rules before anyone uses the new camera or signs the bet.**
+
 ### 6. Turn the plist into one line of text (PowerShell)
 
 1. Press **Start**, type `PowerShell`, open **Windows PowerShell**.
@@ -136,7 +144,7 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
   cancellations, proposals and signatures (a handful) are read whole. Each other Crew costs about a
   hundred reads (this week only). Part B, "Reads", has the numbers for 1 and 10 Crews.
 - Attendance goes to every Crew I'm in, so its writes scale with my Crews: about 3 a day per Crew.
-- A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos. A friend's photo is downloaded once (one read)
+- A photo is ~60 KB (~80 KB with a selfie), so 1 GiB holds roughly 12 000 to 15 000 photos. A friend's photo is downloaded once (one read)
   when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
 Usage is in the Firebase console under **Firestore Database → Usage**. If a limit is hit, sync pauses until
@@ -166,7 +174,7 @@ It configures Firebase only if `GoogleService-Info.plist` is in the bundle; offl
 
 | Debug "Use fake data" | Firebase in build | In a Crew | Home shows |
 | --- | --- | --- | --- |
-| on | any | any | seeded fake history (`SeedData.crews`: two fake Crews) |
+| on | any | any | seeded fake history (`SeedData.crews`: two fake Crews, or ten with `DataFlags.fakeCrewCount = 10`) |
 | off | no | – | my tracked sessions + fake friends (`FakeSync`) |
 | off | yes | no | my tracked sessions + fake friends (`FakeSync`) |
 | off | yes | yes | my tracked sessions + the real Crew on screen (`FirebaseSync`) |
@@ -249,6 +257,15 @@ then disk), else reads `photos/{id}` once (Firestore answers from its offline ca
 it. My own photos are cached when posted. Ids from other people are checked (`isValidDocID`) before they
 reach Firestore.
 
+A photo's selfie sits in the same doc and is cached next to it, so showing both is one read
+(`selfieData(id)`); that a photo has none is remembered too.
+
+**"Not on this week".** The mark is kept on the phone, inside the tracker's schedule
+(`Schedule.notOn`). My summary for that class is published at once, flagged, to every Crew, also when
+the class is still ahead. Undoing it before the class ends deletes that summary from every Crew on the
+next reload (`FirebaseSync.withdrawUndoneNotOn`: the publish ledger knows which ones were sent), unless
+the class has a result by then, which overwrites it. The timetable itself never leaves the phone.
+
 **Profile pins.** `setPinnedPhotos` runs the reducer's `setPinnedPhotos` and replaces `pinnedPhotos` on my
 own member doc (newest first, one per photo, at most 200). The weekly pin cap (3) is the app's `PinPolicy`.
 Pins are per Crew: only photos posted to that Crew.
@@ -257,6 +274,9 @@ Pins are per Crew: only photos posted to that Crew.
 ≤ 20 KB (`ProfilePicture`). Kept on the phone and written as `profilePicture` (Bytes) on my member doc
 in every Crew I'm in (and in a Crew I join later). Removing it deletes the field. Shown wherever an
 avatar is; a member without one keeps the plain placeholder.
+
+**Worn badges** work the same way: chosen on the phone (`crews.wornBadges`), written to my member doc in
+every Crew and in a Crew I join later.
 
 **Concurrent acceptances.** If the last two voters accept a proposal at the same moment, each phone
 sees the other missing and neither closes it. Phones read such a proposal (open, but accepted by
@@ -302,6 +322,7 @@ groups/{groupId}/members/{uid}           membership = this doc exists
   joinCode: string                       the code used to join; the rules check it
   joinedAt: timestamp
   profilePicture?: bytes                 square JPEG, app ≤ 20 KB, rules ≤ 30 000 bytes
+  wornBadges?: [string]                  ≤ 3 BadgeKind raw values, in the order worn; absent = none
 
 groups/{groupId}/summaries/{uid}_{occurrenceId}
   memberId: uid
@@ -313,6 +334,9 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
   photoId?: string                       a photos/{id} in this group (the photo was posted here)
   hasClassPhoto?: true                   a class photo was taken but posted to other Crews only;
                                          only written when there is no photoId. Absent = false
+  notOn?: true                           "Not on this week": counts neither way. Written together with
+                                         isCancelled: true, so older builds leave it out of the score
+                                         too; read back as not-on, not as cancelled. Absent = false
   resolutionNote?: string
   updatedAt: server timestamp
   schemaVersion: 1
@@ -320,6 +344,7 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
 groups/{groupId}/photos/{uid}_{uuid}
   memberId: uid
   jpeg: bytes                            ~60 KB, max 150 000 (Firestore docs max 1 MiB)
+  selfie?: bytes                         small front-camera JPEG, ~20 KB, max 40 000
   takenAt: timestamp
   sessionId?, classId?: string
   createdAt: server timestamp
@@ -338,6 +363,8 @@ feed/{uid}_{uuid}                        photo posts only; doc id = the photo's 
   photoId: string                        = the doc id
   sessionId?: string
   caption?: string                       one line, ≤ 10 words, no links (checked in the app)
+  badge?: string                         a BadgeKind raw value; never at creation, set, changed or
+                                         removed afterwards by the author (the only field that changes)
   createdAt: timestamp                   when the photo was taken (decides its feed week)
   schemaVersion: 1
 
@@ -375,6 +402,9 @@ proposals/{uid}_{uuid}                   agreement and season changes
 signatures/{uid}                         the Agreement's signers ("in the bet"); written once, by that member
   signedAt: timestamp
   effectiveFrom: timestamp               the Monday 00:00 after signedAt (writer's calendar)
+  strokes?: bytes                        the finger signature (SignatureStrokes.encoded(): points
+                                         scaled to the unit square, 4 bytes each), app ≤ 8 000 bytes,
+                                         rules ≤ 8 192. Absent = signed without drawing
   schemaVersion: 1
 
 cancellations/{uid}_{uuid}
@@ -458,13 +488,15 @@ Enforced:
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name, profile pins and profile picture), summaries and photos
-  (doc id starts with your uid, `memberId` is you). Summary fields are type- and range-checked
-  (`hasClassPhoto` must be a bool); photos are capped at 150 000 bytes, profile pictures at 30 000
-  bytes (and must be Bytes); removing the picture is allowed.
+- You write only your own member doc (name, profile pins, profile picture and worn badges), summaries
+  and photos (doc id starts with your uid, `memberId` is you). Summary fields are type- and
+  range-checked (`hasClassPhoto` and `notOn` must be bools); photos are capped at 150 000 bytes, their
+  selfies at 40 000, profile pictures at 30 000 bytes (all must be Bytes); removing the picture is
+  allowed. Worn badges are at most 3 short words.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
   feed posts and reactions. A feed post must point at your own photo, written in the same batch.
+  Afterwards only its `badge` can change, and only by you.
 - **Reactions are keyed by member:** you can only add, change or remove docs `{your uid}_…`.
 - **Comments:** one per person per item, and one reply per comment: the doc ids are fixed
   (`{uid}_{itemId}`, `{uid}_re_{parentId}`), so a second write is an update and is refused. A reply
@@ -476,8 +508,8 @@ Enforced:
 - **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
   proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
   or superseded. Agreement text and season are shape-checked.
-- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` after `signedAt`;
-  nobody edits one.
+- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` after `signedAt`
+  and at most 8 192 bytes of strokes; nobody edits one.
 - **Cancellations:** the poster never challenges or votes. A challenge is set once, by someone else,
   carrying only their own vote to overturn; after that each member writes only `votes.<their uid>`.
 - Invite codes and groups can't be deleted; codes can't be changed or reused.
@@ -517,6 +549,11 @@ modified app could break them):
   entry or enforce 3 new pins a week (the app does both).
 - **Profile pictures** are only size- and type-checked: rules can't see that the bytes are a JPEG,
   or that it's square.
+- **Badges.** Rules can't check that you earned the badges you wear or put on a photo, only that they
+  look like badge names (the app ignores names it doesn't know).
+- **"Not on this week".** Rules can't check when a class was marked or undone (the app: until it
+  ends), so like the rest of a summary it is as honest as the phone. The Crew sees the flag.
+- **Selfies and strokes** are only size- and type-checked, like profile pictures.
 - **The class-photo fact.** `hasClassPhoto` is as honest as the phone that sent it, like the rest of
   a summary. Rules can't check it was sent only where there is no `photoId`.
 - **The Crew limit (10)** is the app's: rules can't count one person's member docs across groups.
@@ -524,3 +561,56 @@ modified app could break them):
   the quota makes it impractical, not impossible.
 - **Rule lookups** are capped at 10 per request (20 per batch); each write here uses at most 3
   (a reply: membership plus its parent comment).
+
+### Shared API added for stages 4-8
+
+Landed before those stages were split up, so they don't change the shared models, the sync code or the
+rules. Call these; if something is missing, say so rather than editing `ClassSync`, `Sync/`,
+`firebase/` or the timetable models. Social calls on `SocialModel` return nil when done, otherwise the
+message to show.
+
+**Stage 4 (Home, Stories, Board, Me)**
+
+| Call | For |
+| --- | --- |
+| `SeedData.crews(now:calendar:count:)` | The fake Crews. In the app: `DataFlags.fakeCrewCount = 10`, then `AppDataModel.shared.reload()`, for the long list |
+| `SeedData.scheduledClasses(memberID:in:now:calendar:)` | Fake data: my classes in a week, upcoming ones too (same ids as the summaries) |
+| `Schedule.occurrences(from:days:calendar:includingNotOn: true)` | Real data: the same from my timetable |
+| `SessionSummary.notOnThisWeek` | The "Off" square, and "changed" on a friend's page. Its `scoringState` is `.cancelled`; check the flag first |
+| `Motivation.entryAbove`, `.classesBehindAbove`, `.classesBehind` | "1 behind Jo" / "2 ahead" |
+| `SocialModel.selfie(_ photoID:)` | The rounded inset; nil = none |
+| `SocialModel.wornBadges(_ memberID:)`, `BadgeTone.of(_:)`, `BadgeCopy` | Badges on a picture |
+| `FeedItem.badge` | The badge on a photo |
+
+**Stage 5 (camera)**
+
+| Call | For |
+| --- | --- |
+| `PhotoBudget.maxSelfieBytes`, `.targetSelfieBytes`, `.check(main:selfie:)` | Compress the selfie to about 20 KB, never over 40 000 bytes |
+| `PhotoStore.add(_:occurrence:takenAt:selfie:)` | Keeps both. A selfie over the cap is dropped, so check first |
+| `SocialModel.publishPhoto(_:caption:to:)` | Unchanged; it sends the record's selfie along |
+| `PhotoStore.selfieData(for:)`, `SocialModel.selfie(_:)` | Showing it: the archive / a shared photo |
+
+**Stage 7 (timetable)**
+
+| Call | For |
+| --- | --- |
+| `TimetableEntry.recurrence` | `.weekly`, `.everyTwoWeeks(anchor:)` (any day in one of its weeks) or `.exactDates(_:)`; days are `CalendarDay(date, calendar:)`. Exact dates replace `weekdays`, but the term still bounds them, so widen the term to cover every date |
+| `TimetableConversion.applyEdit`, `TimetableClass(entry:)` / `.update(from:)`, `TimetableSync.push` | Saving, as before. **An editor must start from `existing.entry.recurrence`**: a new `TimetableEntry` defaults to weekly |
+| `MeetingRecurrence.includes(_:calendar:)` | Drawing the month calendar |
+| `NotOnThisWeekStore.mark(_:)`, `.undo(_:)`, `.isMarked(_:)`, `.canChange(_:)` | "It's not on this week" and Undo. Throws `NotOnThisWeekError` (`message` is ready to show) once the class is over |
+
+**Stage 8 (bet, recap, badges)**
+
+| Call | For |
+| --- | --- |
+| `SignatureStrokes(strokes:)` | From the finger: points divided by the box's width and height |
+| `SocialModel.signAgreement(strokes:)` | Signs; thins the drawing if it's too long |
+| `AgreementSignature.strokes` | Drawing it; nil = signed without one |
+| `Badges.earned(by:sessions:terms:calendar:at:crew:)` | The shelf (`HomeStats.badges` has mine). Pass `crew:` for Full house and Getting better |
+| `WornBadges.maxWorn`, `.validate(_:earned:)`, `SocialModel.setWornBadges(_:)` | Wearing up to 3, in every Crew |
+| `SocialModel.setPostBadge(_:on:)` | A badge on my own photo, in every Crew that has it; nil removes it |
+
+Below the app layer, `SyncService` has the same calls for one Crew: `publishPhoto(_:selfie:metadata:)`,
+`selfieData(_:)`, `signAgreement(strokes:)`, `setWornBadges(_:)`, `setPostBadge(_:on:)` and
+`unpublish(_:)`; `FakeSync` implements them all.
