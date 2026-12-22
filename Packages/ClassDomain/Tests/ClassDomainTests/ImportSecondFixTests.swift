@@ -335,14 +335,33 @@ final class ImportSecondFixTests: XCTestCase {
         }
     }
 
+    /// The "code" is a room, a name or a group: private, and every week. Found by the lead.
+    func testAppointmentsAreNotTicked() {
+        for title in ["MED 310 appointment", "MED 310 appointment w/ Dr. Lee", "AA 101 meeting", "STEP 12 group", "COVID 19 test", "SSB 210 counseling",
+                      "SSB 210 - Therapy", "HSC 104 follow-up visit", "BIO 201 advising"] {
+            let c = weekly(title)
+            XCTAssertFalse(c.looksLikeClass, title)
+            XCTAssertEqual(c.name, title, "its own title, not a room")
+        }
+        for title in ["PSY 320 Group Dynamics", "MATH 401 Group Theory", "PSYC 410 Therapy Methods", "NURS 301 Clinic Rotation", "BIO 201 Session 1 Cells", "STAT 230 Testing Hypotheses"] {
+            XCTAssertTrue(weekly(title).looksLikeClass, title)
+        }
+        // Beside the class itself, it doesn't take the class with it.
+        let both = find([event("BIO 201", 4), event("BIO 201", 11), event("BIO 201 meeting", 6, 18), event("BIO 201 meeting", 13, 18)])
+        XCTAssertEqual(both.map(\.looksLikeClass), [true, false])
+    }
+
     func testTheEventsOwnTitlesAreKept() {
         let c = weekly("BIO 201 - Introduction to Biology")
         XCTAssertEqual([c.name, c.titles[0]], ["BIO 201", "BIO 201 - Introduction to Biology"])
         // Several under one tick: all of them can be shown.
         let topics = find([event("BIO 201: Cells", 4), event("BIO 201: Genes", 11), event("BIO 201: Cells", 6)])
         XCTAssertEqual(topics.map(\.titles), [["BIO 201: Cells", "BIO 201: Genes"]])
-        // One that doesn't start with the code, in the same slot: not ticked for the others' sake.
-        XCTAssertEqual(find([event("BIO 201", 4), event("Therapy (BIO 201)", 11)]).map(\.looksLikeClass), [false])
+        // One that doesn't start with the code, in the same slot: apart, or not ticked for the others' sake.
+        let apart = find([event("BIO 201", 4), event("Therapy (BIO 201)", 11)])
+        XCTAssertEqual(apart.map(\.titles), [["BIO 201"], ["Therapy (BIO 201)"]])
+        XCTAssertEqual(apart.map(\.looksLikeClass), [true, false])
+        XCTAssertEqual(find([event("BIO 201", 4), event("Lunch (BIO 201)", 11)]).map(\.looksLikeClass), [false])
     }
 
     func testStudyingIsNotAClass() {

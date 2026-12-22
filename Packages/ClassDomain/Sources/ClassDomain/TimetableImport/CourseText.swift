@@ -163,6 +163,13 @@ enum CourseText {
     /// The same for the title of an event: also "BIO 201 tutor w/ Jo".
     static func isStudying(event title: String) -> Bool { study.matches(title) || withAFriend.matches(title) }
 
+    private static let appointment = Pattern(
+        #"^\W*(?:weekly |monthly |my |follow-?up |support )?(?:appointments?|appt|meetings?|groups?|visits?|check-?ups?|clinic|tests?|testing|sessions?|therapy|counsell?ing|consultations?|consult|interviews?|advising|coaching)\b(?=\s*(?:$|[^\sA-Za-z0-9]|with\b|w\b))"#)
+
+    /// `rest`: what the title of an event says after its code. "MED 310 appointment", "AA 101 meeting", "STEP 12
+    /// group": an appointment, whose "code" can be a room or a name. Not "PSY 320 Group Dynamics".
+    static func isAppointment(rest: String) -> Bool { appointment.matches(rest) }
+
     private static let doubtful = Pattern(
         #"\b(?:tests?|resit|retake|meeting|appointment|interview|consultation|advising|tutoring|party|club|social|rehearsal|practice|training|shift|work)\b"#)
 

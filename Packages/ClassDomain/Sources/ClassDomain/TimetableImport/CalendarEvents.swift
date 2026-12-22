@@ -109,7 +109,7 @@ struct EventTitle {
     /// What it says besides the course: "Introduction to Biology", "Office hours".
     var rest: String
     var isCancelled: Bool
-    /// An exam, office hours, a deadline.
+    /// An exam, office hours, a deadline, an appointment.
     var isActivity: Bool
     /// Words that make a single event something else than a class ("Test", "Study with Jo").
     var mayBeActivity: Bool
@@ -129,6 +129,7 @@ struct EventTitle {
             name = code.name + (CourseText.component(in: full).map { " " + $0 } ?? "")
             let words = CourseText.withoutComponent(CourseText.withoutSection(full.blanking([code.range])))
             rest = words.filter(\.isLetter).isEmpty ? "" : words
+            isActivity = isActivity || CourseText.isAppointment(rest: rest)
         } else {
             name = full
             rest = ""
