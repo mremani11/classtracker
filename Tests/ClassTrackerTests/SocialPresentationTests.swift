@@ -196,38 +196,9 @@ final class SocialPresentationTests: XCTestCase {
                        "Level with Jo · no classes left this week · ends Sun 11:59 pm")
     }
 
-    // MARK: Recaps
-
-    func testRecapTakeoverShowsOncePerWeek() {
-        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
-        XCTAssertTrue(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: nil, hasActivity: true))
-        XCTAssertFalse(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: lastWeek.start,
-                                                    hasActivity: true), "already seen")
-        XCTAssertTrue(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start,
-                                                   seenWeekStart: lastWeek.start.addingTimeInterval(-7 * 86_400),
-                                                   hasActivity: true), "a new week closed")
-        XCTAssertFalse(RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: nil, hasActivity: false),
-                       "nothing happened, nothing to celebrate")
-    }
-
-    func testSeededRecapCopy() throws {
-        let seed = SeedData.generate(now: now, calendar: calendar)
-        let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: calendar)
-        let recap = try XCTUnwrap(seed.snapshot.recap(.week, containing: lastWeek.start, season: seed.season,
-                                                      terms: seed.terms, at: now, calendar: calendar))
-        let names = Dictionary(seed.members.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
-        XCTAssertFalse(RecapCopy.crownLine(recap, names: names).isEmpty)
-        XCTAssertTrue(RecapCopy.title(recap).hasPrefix("Week of "))
-        XCTAssertEqual(RecapCopy.quip(recap), RecapCopy.quip(recap), "stable on every phone")
-        XCTAssertEqual(RecapCopy.names(["a", "b", "c"], ["a": "A", "b": "B", "c": "C"]), "A, B and C")
-        XCTAssertEqual(RecapCopy.percent(66.6), "67%")
-        XCTAssertEqual(RecapCopy.percent(nil), "–")
-    }
-
     func testBadgeCopyCoversEveryKind() {
         for kind in BadgeKind.allCases {
             XCTAssertFalse(BadgeCopy.title(kind).isEmpty)
-            XCTAssertFalse(BadgeCopy.symbol(kind).isEmpty)
             XCTAssertFalse(BadgeCopy.blurb(kind).isEmpty)
         }
         XCTAssertTrue(BadgeKind.sleepInSpecialist.isTeasing)

@@ -113,11 +113,8 @@ final class Stage8CopyTests: XCTestCase {
         XCTAssertEqual(ReelCopy.winner(story), "You and Jo win the week")
         story.recap.winners = ["jo", "sam", "ria", "leo"]
         XCTAssertEqual(ReelCopy.winner(story), "Jo, Sam and 2 more win the week")
-        XCTAssertEqual(RecapCopy.crownLine(story.recap, names: ["jo": "Jo", "sam": "Sam", "ria": "Ria", "leo": "Leo"]),
-                       "Jo, Sam, Ria and Leo share the week")
         story.recap.leaderboard = [LeaderboardEntry(rank: 1, score: ScoreLine(memberID: "jo", attendedCount: 0, countedCount: 3))]
         XCTAssertEqual(ReelCopy.winner(story), "Nobody wins the week")
-        XCTAssertEqual(RecapCopy.crownLine(story.recap, names: [:]), "Nobody takes the week", "and Home says the same")
         XCTAssertEqual(ReelCopy.word(3), "three")
         XCTAssertEqual(ReelCopy.word(14), "14")
         XCTAssertEqual(ReelCopy.place(2), "second")

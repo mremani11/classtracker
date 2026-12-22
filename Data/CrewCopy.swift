@@ -168,17 +168,20 @@ enum CrewCopy {
 
     // MARK: The recap on Home
 
-    /// "Jo wins. Oscar’s on the hook"
+    /// "Jo wins. Oscar’s on the hook". The same winners, and the same "nobody" and "everyone tied", as the
+    /// recap it opens (`ReelCopy`).
     static func recapTitle(_ recap: Recap, names: [String: String], me: String?) -> String {
         func name(_ id: String) -> String { id == me ? "You" : (names[id] ?? "Someone") }
         let winners: String
-        switch recap.winners.count {
-        case 0: return "Nobody takes this one"
-        case 1: winners = recap.winners[0] == me ? "You win." : "\(name(recap.winners[0])) wins."
-        case 2: winners = "\(name(recap.winners[0])) and \(name(recap.winners[1])) win."
-        default: winners = "\(recap.winners.count) of you win."
+        let crowned = recap.crowned
+        switch crowned.count {
+        case 0: return "Nobody wins the week"
+        case 1: winners = crowned[0] == me ? "You win." : "\(name(crowned[0])) wins."
+        case 2: winners = "\(name(crowned[0])) and \(name(crowned[1])) win."
+        default: winners = "\(crowned.count) of you win."
         }
-        guard let hook = recap.stake?.onTheHook, !hook.isEmpty else { return winners }
+        guard let stake = recap.stake, !stake.onTheHook.isEmpty, !ReelCopy.everyoneTied(stake) else { return winners }
+        let hook = stake.onTheHook
         if hook.count > 1 { return "\(winners) \(hook.count) on the hook" }
         return hook[0] == me ? "\(winners) You’re on the hook" : "\(winners) \(name(hook[0]))’s on the hook"
     }

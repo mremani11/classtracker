@@ -38,28 +38,3 @@ struct BadgeTile: View {
         Image(systemName: name).font(.system(size: size * 0.42, weight: .semibold)).accessibilityHidden(true)
     }
 }
-
-/// A badge as a small sticker. Teasing ones (Sleep-in Specialist) are grey and tilted the other way.
-struct BadgeSticker: View {
-    var badge: ClassDomain.Badge
-    var owner: String?
-
-    var body: some View {
-        let tone = BadgeTone.of(badge.kind)
-        VStack(spacing: 4) {
-            Image(systemName: BadgeCopy.symbol(badge.kind))
-                .font(.figtree(.title3, .semibold))
-                .foregroundStyle(tone?.icon ?? Theme.onMissed)
-                .frame(width: 44, height: 44)
-                .background(tone?.fill ?? Theme.missed, in: Circle())
-            Text(BadgeCopy.title(badge.kind)).font(.figtree(.caption, .bold)).foregroundStyle(Theme.ink)
-            if let owner { Text(owner).font(.figtree(.caption2, .semibold)).foregroundStyle(Theme.ink) }
-            Text(BadgeCopy.subtitle(badge)).font(.figtree(.caption2)).foregroundStyle(Theme.inkMute)
-        }
-        .padding(8)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .rotationEffect(.degrees(badge.kind.isTeasing ? 2 : -2))
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(BadgeCopy.blurb(badge.kind))
-    }
-}

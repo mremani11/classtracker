@@ -617,13 +617,16 @@ message to show. They work the same with real and with fake data.
 | `toggleReaction(_:on:in:)`, `comment(_:on:in:)`, `reply(_:to:in:)`, `editComment(_:text:in:)`, `deleteComment(_:in:)`, `reportComment(_:in:)`, `vote(_:keep:in:)`, `challenge(_:reason:in:)`, `image(_:in:)`, `selfie(_:in:)`, `photoCaption(memberID:photoID:sessionID:in:)` | On `SocialModel`. `in:` is a Crew's id; leave it out for the Crew on screen. Take the `FeedEntry` from that Crew's snapshot |
 | `SocialModel.name(_:)`, `.member(_:)`, `.profilePicture(_:)`, `.wornBadges(_:)` | Find people in any of my Crews |
 | `DataFlags.fakeCrewCount = 10`, then `AppDataModel.shared.reload()` | Ten fake Crews, for the long list (`SeedData.crews`) |
+| `CrewScreens.current(_:in:)` | A photo as one Crew has it now; nil when that Crew doesn't (any more). Never show or answer another Crew's copy under its name |
+| `SocialModel.postCancellationEverywhere(_:)` | "Cancelled", to every Crew that doesn't have it. It can take 15 s to fail, long after the Crew on screen has it: present `PostCancellationView` from a view that stays |
 | `NotOnThisWeekStore.classes(in:)` | My classes in a week as `PlannedClass`, upcoming and marked ones too (same ids as the summaries). Read `AppDataModel.shared.lastLoaded` in the same view so it redraws after a change |
 | `NotOnThisWeekStore.set(_:for:)` | "It's not on this week" (`true`) and Undo (`false`), by class id. Offer it while `PlannedClass.canChangeNotOn(at:)` |
 | `SessionSummary.photoID` | In a Crew's snapshot: the same id as in that Crew's feed (`FeedItem` `.photo(photoID:…)`), also for my own classes. In `AppDataModel.mySessions`: my archive's id (`PhotoStore.record(id:)`). A friend on an older build still sends an id that matches nothing: show "went" |
 | `SessionSummary.notOnThisWeek` | The "Off" square, and "changed" on a friend's page. Its `scoringState` is `.cancelled`; check the flag first |
 | `Motivation.entryAbove`, `.classesBehindAbove`, `.classesBehind` | "1 behind Jo" / "2 ahead" |
 | `BadgeTone.of(_:)`, `BadgeCopy` | Drawing a badge |
-| `FeedItem.badge`, `.shownBadgePosition` | The badge on a photo and where its centre goes (0–1 of the photo) |
+| `FeedItem.badge`, `.shownBadgePosition` | The badge on a photo and where its centre goes (0–1 of the photo). Draw it with `SharedPhotoView(badge:)`, or `BadgeOnPhoto` for a picture at hand |
+| `WornBadgesAvatar(memberID:name:size:)` | A round picture of 64 pt and up with the badges its owner wears; smaller ones stay a plain `MemberAvatar`. `WornBadgesRow` for a picture that fills its frame |
 
 **Stage 5 (camera)**
 
@@ -632,7 +635,8 @@ message to show. They work the same with real and with fake data.
 | `PhotoBudget.maxSelfieBytes`, `.targetSelfieBytes`, `.check(main:selfie:)` | Compress the selfie to about 20 KB, never over 40 000 bytes |
 | `PhotoStore.add(_:occurrence:takenAt:selfie:)` | Keeps both. A selfie over the cap is dropped, so check first |
 | `SocialModel.publishPhoto(_:caption:to:)` | Unchanged; it sends the record's selfie along |
-| `PhotoStore.selfieData(for:)`, `SocialModel.selfie(_:)` | Showing it: the archive / a shared photo |
+| `PhotoStore.selfieData(for:)`, `SocialModel.selfie(_:)` | Showing it: the archive / a shared photo. The views are `SelfieInset` and, loading by itself, `PhotoSelfie` |
+| `PhotoRouter.shared.show(occurrenceID:)` | The one way to the camera. It closes whatever is open first; a recap or new badge it closes hasn't been seen and comes back |
 
 **Stage 7 (timetable)**
 
@@ -656,6 +660,8 @@ message to show. They work the same with real and with fake data.
 | `Badges.earned(by:sessions:terms:calendar:at:crew:)` | The shelf (`HomeStats.badges` has mine). Pass `crew:` for Full house and Getting better |
 | `WornBadges.maxWorn`, `.validate(_:earned:)`, `SocialModel.setWornBadges(_:)` | Wearing up to 3, in every Crew |
 | `SocialModel.setPostBadge(_:at:on:in:)` | A badge on my own photo, in every Crew that has it, also last week's photo; `at:` a `BadgePosition(x:y:)` (0–1 of the photo, the badge's centre; nil = the default corner). A nil badge removes both |
+| `RecapCenter.onHome(now:)`, `.open(_:)`, `.close()` | Last week's recap: it waits on top of Home, for the Crew on screen only, until it's watched or its week isn't the last one any more. Waiting and open are two states (`RecapTurn`) |
+| `BadgeCenter.look()`, `ScreenTurn.current` | A new badge's moment comes by itself, so only when nothing else is on screen. Anything new that covers the screen by itself must ask the same |
 
 Below the app layer, `SyncService` has the same calls for one Crew: `publishPhoto(_:selfie:metadata:)`,
 `selfieData(_:)`, `proposeAgreement(_:strokes:seen:)`, `signAgreement(strokes:seen:)`, `setWornBadges(_:)`,

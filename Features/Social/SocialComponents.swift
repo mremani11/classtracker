@@ -73,20 +73,3 @@ struct InlineError: View {
         }
     }
 }
-
-/// "3h ago", "Yesterday": short relative time for rows.
-func relativeTime(_ date: Date, now: Date = .now) -> String {
-    if now.timeIntervalSince(date) < 60 { return "just now" }
-    return date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
-}
-
-/// Shown on social screens when there is no circle to talk to.
-struct NoCircleView: View {
-    var body: some View {
-        ContentUnavailableView {
-            Label("No Crew yet", systemImage: "person.3.sequence.fill")
-        } description: {
-            Text("Photos, the board and the bet live in your Crew. Join or start one in Me → Settings.")
-        }
-    }
-}

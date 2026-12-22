@@ -336,8 +336,6 @@ final class SocialModel {
 
     func inTheBet(at now: Date) -> [String] { snapshot?.inTheBet(at: now) ?? [] }
 
-    func hasAgreement(at now: Date) -> Bool { snapshot?.hasAgreement(at: now) ?? false }
-
     /// Whose acceptance a proposal needs (everyone in the bet, or every member).
     func voters(for proposal: SettingProposal) -> [String] { snapshot?.voters(for: proposal) ?? [] }
 

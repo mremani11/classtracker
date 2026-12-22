@@ -431,22 +431,6 @@ enum BadgeCopy {
         }
     }
 
-    static func symbol(_ kind: BadgeKind) -> String {
-        switch kind {
-        case .tenStreak: return "flame.circle.fill"
-        case .perfectWeek: return "star.circle.fill"
-        case .fullTerm: return "graduationcap.circle.fill"
-        case .comeback: return "arrow.uturn.up.circle.fill"
-        case .gettingBetter: return "chart.line.uptrend.xyaxis.circle.fill"
-        case .eightAMWarrior: return "sunrise.circle.fill"
-        case .sleepInSpecialist: return "bed.double.circle.fill"
-        case .earlyBird: return "sunrise.fill"
-        case .fullMonth: return "calendar.circle.fill"
-        case .photoStreak: return "camera.circle.fill"
-        case .fullHouse: return "person.2.circle.fill"
-        }
-    }
-
     /// What the badge is for, in one line.
     static func blurb(_ kind: BadgeKind) -> String {
         switch kind {
@@ -462,92 +446,5 @@ enum BadgeCopy {
         case .photoStreak: return "A photo in 10 classes in a row"
         case .fullHouse: return "Everyone in the Crew made it that day"
         }
-    }
-
-    /// "Calculus II" for per-class badges, the day, week or month otherwise.
-    static func subtitle(_ badge: ClassDomain.Badge) -> String {
-        if badge.kind.isPerClass { return badge.classLabel }
-        let day = badge.periodStart.formatted(.dateTime.day().month(.abbreviated))
-        switch badge.kind {
-        case .eightAMWarrior, .fullMonth: return badge.periodStart.formatted(.dateTime.month(.wide))
-        case .fullHouse: return day
-        case .photoStreak: return "Since \(day)"
-        default: return "Week of \(day)"
-        }
-    }
-}
-
-// MARK: - Recaps
-
-/// When the weekly recap takes over the screen: on the first open after the week closed, once,
-/// and only when somebody had a class counted.
-enum RecapGate {
-    static func shouldShowTakeover(lastWeekStart: Date, seenWeekStart: Date?, hasActivity: Bool) -> Bool {
-        guard hasActivity else { return false }
-        guard let seen = seenWeekStart else { return true }
-        return seen < lastWeekStart
-    }
-}
-
-enum RecapCopy {
-    static func names(_ ids: [String], _ names: [String: String]) -> String {
-        let list = ids.map { names[$0] ?? "Someone" }
-        switch list.count {
-        case 0: return "Nobody"
-        case 1: return list[0]
-        case 2: return "\(list[0]) and \(list[1])"
-        default: return list.dropLast().joined(separator: ", ") + " and " + list.last!
-        }
-    }
-
-    static func title(_ recap: Recap) -> String {
-        switch recap.period {
-        case .week:
-            let last = recap.interval.end.addingTimeInterval(-1)
-            return "Week of \(recap.interval.start.formatted(.dateTime.day().month(.abbreviated))) – \(last.formatted(.dateTime.day().month(.abbreviated)))"
-        case .month:
-            return recap.interval.start.formatted(.dateTime.month(.wide).year())
-        case .season:
-            return recap.seasonName ?? "Season"
-        }
-    }
-
-    /// "Jo wins the week" / "Jo and Sam share the crown" / "Nobody wins this one".
-    static func crownLine(_ recap: Recap, names: [String: String]) -> String {
-        let what: String
-        switch recap.period {
-        case .week: what = "the week"
-        case .month: what = "the month"
-        case .season: what = recap.isFinal ? "the season" : "the season so far"
-        }
-        switch recap.crowned.count {
-        case 0: return "Nobody takes \(what)"
-        case 1: return "\(self.names(recap.crowned, names)) takes \(what)"
-        default: return "\(self.names(recap.crowned, names)) share \(what)"
-        }
-    }
-
-    /// The cheeky line under the crown. Picked by the period, so every phone shows the same one.
-    static func quip(_ recap: Recap) -> String {
-        let lines = [
-            "Showing up is a personality now.",
-            "Attendance: the only flex that counts.",
-            "The front row remembers.",
-            "Alarm clocks fear this one.",
-            "Somebody tell the prof.",
-        ]
-        return StableHash.pick(lines, for: "\(recap.period.rawValue)|\(Int(recap.interval.start.timeIntervalSince1970))")
-    }
-
-    /// "☕ Sam's on the hook" for the stake band.
-    static func hookLine(_ stake: Recap.Stake, names: [String: String]) -> String? {
-        guard !stake.onTheHook.isEmpty else { return nil }
-        let who = self.names(stake.onTheHook, names)
-        return stake.onTheHook.count == 1 ? "\(who) is on the hook" : "\(who) are on the hook"
-    }
-
-    static func percent(_ value: Double?) -> String {
-        guard let value else { return "–" }
-        return "\(Int(value.rounded()))%"
     }
 }
