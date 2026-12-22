@@ -115,7 +115,7 @@ struct HomeTopCard<Art: View>: View {
                 Color(uiColor: UIColor(hex: 0x120D0A))
                 art
                 // Behind the clock and the Crew names.
-                PhotoScrim(edge: .top, fade: 72, atEdge: 0.62).frame(height: max(56, namesBottom) + 72)
+                PhotoScrim(edge: .top, fade: 44, atEdge: 0.62).frame(height: max(56, namesBottom) + 44)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
