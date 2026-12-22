@@ -123,7 +123,7 @@ final class E2EScenarioTests: XCTestCase {
 
         b.reveal(b.element("feed.comments"), "the comment pill").tap()
         let field = b.expect(b.element("comments.field"), "the comment field")
-        if !field.hasKeyboardFocus { field.tap() }
+        field.tap()
         field.typeText(E2E.comment)
         b.expect(b.element("comments.send"), "Send comment").tap()
         b.expect(b.element("comments.text", containing: E2E.comment), timeout: 20, "my comment in the thread")
