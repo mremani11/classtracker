@@ -32,16 +32,24 @@ turn_off() {
   xcrun simctl shutdown "$sim" || true
 }
 
-# While a test runs: the first time it takes a FAILED picture, writes down what every thread of the app is
-# doing (logs/<name>-app-threads.txt). A frozen app shows where it is stuck.
-watch_for_failure() {
-  local name=$1 sim=$2 start pid
+# While a test runs: writes down what every thread of the app is doing (logs/<name>-app-threads-<n>.txt)
+# when the app says it's stuck (UITestHooks.watchMainThread), or the test takes a FAILED picture. At most 6.
+watch_app() {
+  local name=$1 sim=$2 start log pid stuck=0 now n=0 failed=false why
   start=$(mktemp)
   while sleep 1; do
-    [ -n "$(find "$SHOTS" -name '*FAILED*' -newer "$start" -print -quit)" ] || continue
+    why=""
+    log=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$sim/data/Containers/Shared" -name tracking-log.jsonl 2>/dev/null | head -1)
+    now=$(grep -c main_thread_stuck "$log" 2>/dev/null || true)
+    if [ "${now:-0}" -gt "$stuck" ]; then stuck=$now; why=stuck; fi
+    if [ "$failed" = false ] && [ -n "$(find "$SHOTS" -name '*FAILED*' -newer "$start" -print -quit)" ]; then failed=true; why=failed; fi
+    [ -n "$why" ] || continue
     pid=$(pgrep -f "$sim/.*/ClassTracker.app/ClassTracker" | head -1)
-    [ -n "$pid" ] && sample "$pid" 5 -file "$OUT/logs/$name-app-threads.txt" >/dev/null 2>&1
-    return
+    [ -n "$pid" ] || continue
+    n=$((n + 1))
+    sample "$pid" 2 -file "$OUT/logs/$name-app-threads-$n-$why.txt" >/dev/null 2>&1
+    uptime >> "$OUT/logs/$name-app-threads-$n-$why.txt"
+    [ "$n" -lt 6 ] || return
   done
 }
 
@@ -50,7 +58,7 @@ watch_for_failure() {
 ui_test() {
   local name=$1 sim=$2 test=$3 run=$4 status watcher
   shift 4
-  watch_for_failure "$name" "$sim" &
+  watch_app "$name" "$sim" &
   watcher=$!
   for attempt in 1 2; do
     rm -rf "$OUT/results/$name.xcresult"
@@ -71,7 +79,7 @@ ui_test() {
   kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
   if [ "$status" -ne 0 ]; then
     xcrun simctl spawn "$sim" log show --last 5m --style compact --predicate 'process == "ClassTracker"' \
-      > "$OUT/logs/$name-system-log.txt" 2>/dev/null || true
+      2>/dev/null | grep -v com.apple.dt.xctest | tail -20000 > "$OUT/logs/$name-system-log.txt" || true
   fi
   return "$status"
 }

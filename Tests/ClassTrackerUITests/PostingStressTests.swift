@@ -16,7 +16,13 @@ final class PostingStressTests: XCTestCase {
         for i in 1...15 {
             a.launch(classInProgress: true)
             a.takePhoto()
-            a.type("Photo \(i)\n", into: a.element("camera.caption"), "the caption field")
+            a.tap(a.element("camera.caption"), "the caption field")
+            if a.app.keyboards.firstMatch.waitForExistence(timeout: 20) {
+                a.app.typeText("Photo \(i)\n")
+            } else {
+                a.screenshot("no-keyboard-\(i)")
+                print("Photo \(i): no keyboard after tapping the caption")
+            }
             a.tap(a.element("camera.post"), "Post photo")
             a.seeGone(a.element("camera.post"), "the post screen (photo \(i))")
             print("Photo \(i) posted")

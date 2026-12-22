@@ -167,6 +167,7 @@ final class TendanceApp {
         let corner = app.coordinate(withNormalizedOffset: .zero)
         let from = corner.withOffset(CGVector(dx: 14, dy: down ? low : high)), to = corner.withOffset(CGVector(dx: 14, dy: down ? high : low))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 0.6)   // a tap while the list still settles only stops it
     }
 
     func scrollToEnd() { for _ in 0..<5 { app.swipeUp(velocity: .fast) } }

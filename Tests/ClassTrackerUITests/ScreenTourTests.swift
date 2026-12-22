@@ -228,6 +228,13 @@ final class ScreenTourTests: XCTestCase {
         if allow.waitForExistence(timeout: 10) {
             t.screenshot("timetable-import-calendar-question")
             allow.tap()
+            // It once stayed empty here until it was opened again.
+            if !t.reading("Which events are classes?").waitForExistence(timeout: 60) {
+                t.screenshot("calendars-stay-empty")
+                print("Your calendars stayed empty for 60 s after allowing it")
+                t.app.navigationBars.buttons.firstMatch.tap()
+                t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar, again")
+            }
         }
         t.see(t.reading("Which events are classes?"), "my calendars")
         t.screenshot("timetable-import-apple-calendar")

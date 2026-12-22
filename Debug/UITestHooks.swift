@@ -43,9 +43,29 @@ enum UITestHooks {
     static func applyLaunchState(now: Date = .now) {
         guard isActive else { return }
         CameraSources.make = { UITestCamera() }
+        watchMainThread()
         if ProcessInfo.processInfo.arguments.contains(classInProgressArgument) {
             addClassInProgress(now: now)
         }
+    }
+
+    /// Writes "uitest.main_thread_stuck" to the log when the app doesn't answer for 3 seconds, and how long
+    /// it took in the end. The script writes down what the app is doing at that moment (scripts/e2e/lib.sh).
+    private static func watchMainThread() {
+        let thread = Thread {
+            while true {
+                let asked = Date(), answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                if answered.wait(timeout: .now() + 3) == .timedOut {
+                    TrackingLog.write("uitest.main_thread_stuck", [:])
+                    answered.wait()
+                    TrackingLog.write("uitest.main_thread_back", ["seconds": Date().timeIntervalSince(asked).rounded()])
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        thread.name = "uitest.watchdog"
+        thread.start()
     }
 
     /// A test class from 5 minutes ago to 2 minutes from now (minute precision, like the timetable),
