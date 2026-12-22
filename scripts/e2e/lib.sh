@@ -27,19 +27,27 @@ boot() {
 turn_off() {
   local name=$1 sim=$2
   sleep 2
-  find "$HOME/Library/Developer/CoreSimulator/Devices/$sim/data/Containers/Shared" \
-    -name tracking-log.jsonl -exec cp {} "$OUT/logs/$name-tracking-log.jsonl" \; 2>/dev/null || true
+  cp "$(app_log "$sim")" "$OUT/logs/$name-tracking-log.jsonl" 2>/dev/null || true
   xcrun simctl shutdown "$sim" || true
+}
+
+# The app's own log (TrackingLog) on this phone; nothing before the app was ever opened.
+app_log() {
+  find "$HOME/Library/Developer/CoreSimulator/Devices/$1/data/Containers/Shared" -name tracking-log.jsonl 2>/dev/null | head -1
 }
 
 # While a test runs: writes down what every thread of the app is doing (logs/<name>-app-threads-<n>.txt)
 # when the app says it's stuck (UITestHooks.watchMainThread), or the test takes a FAILED picture. At most 6.
 watch_app() {
-  local name=$1 sim=$2 start log pid stuck=0 now n=0 failed=false why
+  local name=$1 sim=$2 start log pid stuck now n=0 failed=false why
   start=$(mktemp)
+  # What earlier phases wrote doesn't count.
+  log=$(app_log "$sim")
+  stuck=$(grep -c main_thread_stuck "$log" 2>/dev/null || true)
+  stuck=${stuck:-0}
   while sleep 1; do
     why=""
-    log=$(find "$HOME/Library/Developer/CoreSimulator/Devices/$sim/data/Containers/Shared" -name tracking-log.jsonl 2>/dev/null | head -1)
+    log=$(app_log "$sim")
     now=$(grep -c main_thread_stuck "$log" 2>/dev/null || true)
     if [ "${now:-0}" -gt "$stuck" ]; then stuck=$now; why=stuck; fi
     if [ "$failed" = false ] && [ -n "$(find "$SHOTS" -name '*FAILED*' -newer "$start" -print -quit)" ]; then failed=true; why=failed; fi
@@ -78,6 +86,9 @@ ui_test() {
   done
   kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
   if [ "$status" -ne 0 ]; then
+    if [ "$(grep main_thread "$(app_log "$sim")" 2>/dev/null | tail -1 | grep -c main_thread_stuck)" = 1 ]; then
+      echo "::error::The app froze and never answered again. Where it is stuck: $name-app-threads-…txt in the logs artifact."
+    fi
     xcrun simctl spawn "$sim" log show --last 5m --style compact --predicate 'process == "ClassTracker"' \
       2>/dev/null | grep -v com.apple.dt.xctest | tail -20000 > "$OUT/logs/$name-system-log.txt" || true
   fi

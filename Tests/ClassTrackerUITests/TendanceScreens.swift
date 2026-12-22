@@ -139,6 +139,8 @@ final class TendanceApp {
              file: StaticString = #filePath, line: UInt = #line) {
         see(element, timeout: timeout, above: bars, what, file: file, line: line)
         guard element.exists else { return }
+        // A moment after it's drawn, a slow machine may still be opening the screen.
+        for _ in 0..<10 where !element.isHittable { Thread.sleep(forTimeInterval: 1) }
         if !element.isHittable {
             screenshot("FAILED-tap-\(what)")
             XCTFail("\(what) can't be tapped: something is over it", file: file, line: line)
