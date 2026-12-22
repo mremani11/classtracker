@@ -122,19 +122,104 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    // MARK: The floating tab bar
+
+    /// The last row of every tab scrolls clear of the bar.
+    func testEveryTabScrollsClearOfTheTabBar() throws {
+        for tab in [TabRouter.Tab.home, .board, .me] {
+            router.select(tab)
+            try assertClearsTheBar("bottom-\(tab)") { MainTabView() }
+        }
+    }
+
+    /// So does a screen pushed inside a tab, with and without the Snap button.
+    func testPushedScreensScrollClearOfTheTabBar() throws {
+        for snap in [false, true] {
+            let room = MainTabView.clearance(inset: 34, snapShown: snap)
+            try assertClearsTheBar("bottom-pushed-\(snap)", above: FloatingTabBar.contentClearance + (snap ? 66 : 0)) {
+                NavigationStack(path: .constant([1])) {
+                    Text("Root").clearsTabBar().navigationDestination(for: Int.self) { _ in DebugView() }
+                }
+                .environment(\.tabBarClearance, room)
+            }
+        }
+    }
+
+    private func assertClearsTheBar<Screen: View>(_ name: String, above: CGFloat = FloatingTabBar.contentClearance,
+                                                  @ViewBuilder _ screen: () -> Screen) throws {
+        var bottomInset: CGFloat?
+        let image = draw(screen(), style: .dark) { window in
+            // The page itself: the tallest scroll view on screen.
+            guard let page = Self.scrollViews(in: window).filter({ $0.window != nil && $0.frame.height > 500 })
+                .max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
+            bottomInset = page.adjustedContentInset.bottom
+            let end = page.contentSize.height + page.adjustedContentInset.bottom - page.bounds.height
+            page.setContentOffset(CGPoint(x: 0, y: max(-page.adjustedContentInset.top, end)), animated: false)
+        }
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(bottomInset, "\(name): no scrolling page"), above, name)
+        try keep(image, as: name)
+    }
+
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        guard !view.isHidden else { return [] }
+        let own = (view as? UIScrollView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
+    // MARK: Large titles
+
+    /// The large title of a list is really drawn (`ThemeAppearance`).
+    func testLargeTitlesAreDrawn() throws {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            func titled(_ title: String) -> UIImage {
+                draw(NavigationStack { List { Text("Row").cardRows() }.themedList().navigationTitle(title) }, style: style)
+            }
+            let with = titled("Your Crews"), without = titled(" ")
+            try keep(with, as: "title-\(style == .dark ? "dark" : "light")")
+            XCTAssertGreaterThan(Self.differentPixels(with, without, rows: 60..<190), 300, "no title in \(style.rawValue)")
+        }
+    }
+
+    /// Pixels that differ in a band of the screen (points).
+    private static func differentPixels(_ a: UIImage, _ b: UIImage, rows: Range<Int>) -> Int {
+        let p = pixels(a), q = pixels(b)
+        return (rows.lowerBound * width..<rows.upperBound * width).filter { i in
+            (0..<3).contains { abs(Int(p[4 * i + $0]) - Int(q[4 * i + $0])) > 60 }
+        }.count
+    }
+
+    private static let width = Int(size.width), height = Int(size.height)
+
+    /// RGBA, one pixel per point, top row first.
+    private static func pixels(_ image: UIImage) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: width * height * 4)
+        out.withUnsafeMutableBytes { buffer in
+            guard let cg = image.cgImage,
+                  let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return out
+    }
+
     // MARK: Drawing
 
     private func shoot<Screen: View>(_ name: String, dark: Bool = true, light: Bool = true, @ViewBuilder _ screen: () -> Screen) throws {
         for style in [UIUserInterfaceStyle.dark, .light] where style == .dark ? dark : light {
             let image = draw(screen(), style: style)
             XCTAssertGreaterThan(Self.distinctColors(image), 4, "\(name) is blank")
-            guard let folder = Self.shotsFolder else { continue }
-            let file = folder.appendingPathComponent("\(name)-\(style == .dark ? "dark" : "light").jpg")
-            try image.jpegData(compressionQuality: 0.85)?.write(to: file)
+            try keep(image, as: "\(name)-\(style == .dark ? "dark" : "light")")
         }
     }
 
-    private func draw<Screen: View>(_ screen: Screen, style: UIUserInterfaceStyle) -> UIImage {
+    private func keep(_ image: UIImage, as name: String) throws {
+        guard let folder = Self.shotsFolder else { return }
+        try image.jpegData(compressionQuality: 0.85)?.write(to: folder.appendingPathComponent("\(name).jpg"))
+    }
+
+    /// `act`: something to do once it's on screen, before the picture.
+    private func draw<Screen: View>(_ screen: Screen, style: UIUserInterfaceStyle, act: ((UIWindow) -> Void)? = nil) -> UIImage {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         window.frame = CGRect(origin: .zero, size: Self.size)
@@ -144,6 +229,10 @@ final class ScreenRenderTests: XCTestCase {
         window.layoutIfNeeded()
         // Pictures and lists fill in on the main queue.
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        if let act {
+            act(window)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         let image = UIGraphicsImageRenderer(size: Self.size, format: format).image { _ in

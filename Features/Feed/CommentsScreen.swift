@@ -80,6 +80,7 @@ struct CommentsScreen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
+                    .accessibilityIdentifier("comments.done")
                 }
                 .foregroundStyle(.white)
                 .padding(.leading, 20)
@@ -142,6 +143,7 @@ struct CommentsScreen: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(choosingEmoji ? "Close reactions" : "Add a reaction")
+                    .accessibilityIdentifier("feed.addReaction")
                 }
             }
             if choosingEmoji {
@@ -154,6 +156,7 @@ struct CommentsScreen: View {
                             Text(emoji).font(.system(size: 24)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("feed.react.\(emoji)")
                     }
                 }
                 .padding(.horizontal, 6)
@@ -193,6 +196,7 @@ struct CommentsScreen: View {
         .buttonStyle(.plain)
         .contextMenu { Text("\(count.emoji) \(names)") }
         .accessibilityLabel("\(count.emoji), \(names)")
+        .accessibilityIdentifier("feed.reactionChip")
         .accessibilityHint(isMine ? "Takes yours back" : "Adds yours")
         .accessibilityAddTraits(isMine ? .isSelected : [])
     }
@@ -233,6 +237,7 @@ struct CommentsScreen: View {
                     + Text(" \(CrewCopy.ago(comment.createdAt, now: .now, style: .short))\(comment.isEdited ? ", edited" : "")")
                         .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute))
                 Text(comment.text)
+                    .accessibilityIdentifier("comments.text")
                     .font(.figtree(.body))
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -354,6 +359,7 @@ struct CommentsScreen: View {
                     if draft.canSend { send() }
                 }
                 .accessibilityLabel(prompt)
+                .accessibilityIdentifier("comments.field")
                 .accessibilityHint("At most \(draft.limit) words")
             if draft.text.isEmpty {
                 Text("\(draft.limit) words max")
@@ -377,6 +383,7 @@ struct CommentsScreen: View {
                 .disabled(!draft.canSend || sending)
                 .opacity(draft.canSend && !sending ? 1 : 0.45)
                 .accessibilityLabel(mode == .comment ? "Send" : "Save")
+                .accessibilityIdentifier("comments.send")
             }
         }
         .padding(.leading, 20)

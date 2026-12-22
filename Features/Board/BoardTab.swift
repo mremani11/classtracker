@@ -21,6 +21,7 @@ struct BoardTab: View {
             }
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
+            .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
             .navigationDestination(for: BetRoute.self) { _ in AgreementView() }
             .navigationDestination(isPresented: $joining) { CircleView() }

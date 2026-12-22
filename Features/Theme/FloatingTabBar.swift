@@ -51,6 +51,7 @@ struct FloatingTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.label)
+                .accessibilityIdentifier("tab.\(item.label.lowercased())")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }

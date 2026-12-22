@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import ClassDomain
+import ClassSync
 
 /// What opens under my week when I tap a class that isn't settled: the choices for one that's coming
 /// (`04-class-not-on.jpg`), Undo for one that's off, and "Were you there?" for an unsure one
@@ -165,6 +166,7 @@ private struct UnsureCard: View {
     @State private var step: Step = .ask
     @State private var note = ""
     @State private var showCamera = false
+    @State private var postingCancellation = false
     @FocusState private var focused: Bool
 
     private var cream: Color { Color(uiColor: UIColor(hex: ThemeToken.background.hex.light)) }
@@ -194,6 +196,11 @@ private struct UnsureCard: View {
         }
         .fullScreenCover(isPresented: $showCamera, onDismiss: { AppDataModel.shared.reload() }) {
             CameraCheckInView(occurrenceID: item.id)
+        }
+        .background {
+            Color.clear.sheet(isPresented: $postingCancellation) {
+                PostCancellationView(preselected: AppDataModel.shared.session(id: item.id).map { CancellationRequest(session: $0) })
+            }
         }
     }
 
@@ -227,6 +234,11 @@ private struct UnsureCard: View {
             if CheckInStatus.current(occurrenceID: item.id).isOpen {
                 Button("Take the photo now") { showCamera = true }
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
+            }
+            if SocialModel.shared.inGroup, AppDataModel.shared.session(id: item.id) != nil {
+                Button("The class was cancelled") { postingCancellation = true }
+                    .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
+                    .padding(.bottom, -8)
             }
         }
         .padding(.top, 16)

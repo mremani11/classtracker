@@ -22,6 +22,7 @@ struct HomeTab: View {
             }
             .background(Theme.background)
             .toolbar(.hidden, for: .navigationBar)
+            .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
             .navigationDestination(isPresented: $joining) { CircleView() }
         }

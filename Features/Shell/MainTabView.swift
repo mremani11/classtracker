@@ -37,15 +37,16 @@ struct MainTabView: View {
             let inset = geo.safeAreaInsets.bottom
             TabView(selection: selection) {
                 HomeTab()
-                    .floatingTabBarContent(inset: inset, snapShown: snapShown)
+                    .toolbar(.hidden, for: .tabBar)
                     .tag(TabRouter.Tab.home.rawValue)
                 BoardTab()
-                    .floatingTabBarContent(inset: inset, snapShown: snapShown)
+                    .toolbar(.hidden, for: .tabBar)
                     .tag(TabRouter.Tab.board.rawValue)
                 MeTab()
-                    .floatingTabBarContent(inset: inset, snapShown: snapShown)
+                    .toolbar(.hidden, for: .tabBar)
                     .tag(TabRouter.Tab.me.rawValue)
             }
+            .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown))
             .overlay(alignment: .bottom) {
                 VStack(spacing: SnapButton.gap) {
                     if let occurrence = gate.occurrence {
@@ -73,6 +74,11 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refresh() }
         }
+    }
+
+    /// Room for the pill and the Snap button above the safe area, plus a little air (`clearsTabBar`).
+    static func clearance(inset: CGFloat, snapShown: Bool) -> CGFloat {
+        max(0, FloatingTabBar.contentClearance - inset) + 12 + (snapShown ? SnapButton.height + SnapButton.gap : 0)
     }
 
     private var snapShown: Bool { gate.occurrence != nil }
@@ -110,17 +116,6 @@ struct SnapButton: View {
         .buttonStyle(PrimaryButtonStyle(fullWidth: false))
         .padding(.horizontal, 20)
         .accessibilityHint("Opens the camera")
-    }
-}
-
-private extension View {
-    /// A tab's content under the floating bar: the system tab bar hidden, and room kept at the
-    /// bottom so the last row can scroll clear of the pill (and of the Snap button).
-    func floatingTabBarContent(inset: CGFloat, snapShown: Bool) -> some View {
-        let bar = max(0, FloatingTabBar.contentClearance - inset) + 12
-        return toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: bar + (snapShown ? SnapButton.height + SnapButton.gap : 0))
-            }
+        .accessibilityIdentifier("home.snap")
     }
 }

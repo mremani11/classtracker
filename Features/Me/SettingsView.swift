@@ -59,6 +59,7 @@ struct SettingsView: View {
                         crewRow(id: crew.groupID, name: crew.groupName)
                     }
                     NavigationLink { CircleView() } label: { SettingsRow(title: "Join or start a Crew") }
+                        .accessibilityIdentifier("settings.crews")
                     NavigationLink { SeasonEditorView() } label: { SettingsRow(title: "Season", value: seasonLabel) }
                 }
                 section("You") {

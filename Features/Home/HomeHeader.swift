@@ -15,6 +15,8 @@ struct HomeHeader: View {
     /// Which unseen photo is up (swiping goes through them).
     @State private var index = 0
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var router: TabRouter { TabRouter.shared }
 
     var body: some View {
@@ -154,11 +156,13 @@ struct HomeHeader: View {
         return HomeTopCard(kicker: "⚡ Just happened", trailing: picked == nil && crews.count > 1 ? crew.name : nil,
                            title: "\(name) just went \(classes) ahead of you", sub: tie + "tap for the board") {
             plain.overlay(alignment: .top) {
-                HStack(alignment: .firstTextBaseline, spacing: 18) {
-                    number(theirs, name: name, tint: .white)
-                    number(mine, name: "You", tint: Theme.accent)
+                if !textSize.isAccessibilitySize {   // the title below needs the room, and says the same
+                    HStack(alignment: .firstTextBaseline, spacing: 18) {
+                        number(theirs, name: name, tint: .white)
+                        number(mine, name: "You", tint: Theme.accent)
+                    }
+                    .padding(.top, 111)
                 }
-                .padding(.top, 111)
             }
         }
         .onTapGesture { openBoard(o, crew: crew) }

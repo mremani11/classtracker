@@ -120,8 +120,10 @@ struct StoriesView: View {
                 Button { go { $0.back() } } label: { Color.clear.contentShape(Rectangle()) }
                     .frame(width: geo.size.width * 0.33)
                     .accessibilityLabel("Back")
+                    .accessibilityIdentifier("stories.back")
                 Button { go { $0.next() } } label: { Color.clear.contentShape(Rectangle()) }
                     .accessibilityLabel("Next")
+                    .accessibilityIdentifier("stories.next")
             }
         }
         .buttonStyle(.plain)
@@ -148,6 +150,7 @@ struct StoriesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .accessibilityIdentifier("stories.close")
         }
     }
 
@@ -168,6 +171,7 @@ struct StoriesView: View {
         .padding(.bottom, 22)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("feed.caption")
     }
 
     /// "9 of 9 this week · #1 · 🔥 Sam, Ria · 3 comments"
@@ -213,6 +217,7 @@ struct StoriesView: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("feed.comments")
                 ForEach(["🔥", "😂"], id: \.self) { emoji in
                     reaction(emoji, photo: photo)
                 }
@@ -256,6 +261,7 @@ struct StoriesView: View {
         .disabled(!loaded)
         .opacity(loaded ? 1 : 0.5)
         .accessibilityLabel(emoji == "🔥" ? "React with fire" : "React with laughing")
+        .accessibilityIdentifier("feed.react.\(emoji)")
         .accessibilityAddTraits(isMine ? .isSelected : [])
     }
 }
@@ -338,8 +344,9 @@ struct StoriesDone: View {
         let recap = lastWeek(now: now)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .top) {
                     Text(sentence).font(.figtree(size: 16, relativeTo: .callout)).foregroundStyle(Theme.inkMute)
+                        .padding(.top, 11)
                     Spacer(minLength: 8)
                     Button(action: close) {
                         SVGIcon.close.stroked(size: 20, lineWidth: 2.2)
@@ -365,7 +372,7 @@ struct StoriesDone: View {
                     .buttonStyle(PillButtonStyle(fill: next == nil && recap == nil ? Theme.raised : .clear, text: Theme.ink))
             }
             .padding(.horizontal, 20)
-            .padding(.top, 48)
+            .padding(.top, 8)
             .padding(.bottom, 34)
         }
         .environment(\.colorScheme, .dark)

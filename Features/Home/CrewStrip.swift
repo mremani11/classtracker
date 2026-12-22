@@ -57,6 +57,7 @@ struct CrewStrip: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("See all Crews")
+            .accessibilityIdentifier("crews.switcher")
         }
         .padding(.horizontal, 8)
         .foregroundStyle(.white)
@@ -91,6 +92,7 @@ struct CrewStrip: View {
             .buttonStyle(.plain)
             .accessibilityLabel(item.hasNew && !on ? "\(item.name), new photos" : item.name)
             .accessibilityAddTraits(on ? .isSelected : [])
+            .accessibilityIdentifier("crews.pick.\(item.name)")
         }
     }
 }

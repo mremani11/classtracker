@@ -40,6 +40,7 @@ struct MeTab: View {
             .background(Theme.background)
             .coveredStatusBar()
             .toolbar(.hidden, for: .navigationBar)
+            .clearsTabBar()
             .navigationDestination(item: $route) { route in
                 switch route {
                 case .profile: NameAndPhotoView()
@@ -98,6 +99,7 @@ struct MeTab: View {
             Button { route = .settings } label: { RoundIcon(icon: .settings) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Settings and timetable")
+                .accessibilityIdentifier("me.settings")
         }
         .padding(.leading, 4)
         .padding(.bottom, 20)
@@ -184,6 +186,7 @@ struct MeTab: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c.mark))")
             .accessibilityHint(hint(c.mark))
+            .accessibilityIdentifier("me.class")
         }
         .padding(.top, 16)
         if classes.isEmpty {
