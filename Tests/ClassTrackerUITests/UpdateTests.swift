@@ -4,7 +4,8 @@ import XCTest
 /// mode and no Firebase: both apps are the Release build, opened like a person would.
 ///
 /// 1. `test1_oldApp`, on the app as it was at the commit in the script: setup, and a class in the timetable.
-///    The script then opens it once more, sends it to the background and installs the new version over it.
+///    The script then turns fake data off (what joining a Crew does; the old app's own switch for it is stuck
+///    behind its tab bar), opens it once more, sends it to the background and installs the new version over it.
 /// 2. `test2_newApp`: it opens on its first screen, setup stays done, the class is still there, and it opens
 ///    again from the background and after it was closed there.
 final class UpdateTests: XCTestCase {
@@ -41,16 +42,6 @@ final class UpdateTests: XCTestCase {
         old.tap(old.button("Save"), "Save")
         old.see(old.reading(Self.className), "the class in the old timetable")
         old.screenshot("timetable")
-
-        // My own classes instead of the made-up ones.
-        old.tap(old.button("Settings"), above: false, "the old Settings tab")
-        old.tap(old.reading("Debug settings"), "Debug settings")
-        let fake = old.see(old.app.switches["Use fake data"].firstMatch, "Use fake data")
-        fake.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        XCTAssertEqual(fake.value as? String, "0", "Use fake data should be off now")
-        old.tap(old.button("Home"), above: false, "the old Home tab")
-        Thread.sleep(forTimeInterval: 3)
-        old.screenshot("home-own-classes")
     }
 
     @MainActor

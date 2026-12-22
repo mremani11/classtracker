@@ -39,13 +39,17 @@ echo "::endgroup::"
 [ "$status" -eq 0 ] || fail "Setting up the old version failed. See the FAILED picture."
 
 echo "::group::Install the new version over it"
+# Real data instead of the made-up Crews, as on the phone of somebody who joined a Crew.
+BEFORE=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
+xcrun simctl terminate "$SIM" "$APP_ID" 2>/dev/null || true
+xcrun simctl spawn "$SIM" defaults write "$BEFORE/Library/Preferences/$APP_ID" debug.useFakeData -bool false
+xcrun simctl spawn "$SIM" defaults read "$BEFORE/Library/Preferences/$APP_ID"
 xcrun simctl launch "$SIM" "$APP_ID"
 sleep 8
 expect_picture "old-90-opened-again" "The old version"
 # Another app comes to the front: the old one goes to the background, as on a phone.
 xcrun simctl launch "$SIM" com.apple.Preferences
 sleep 5
-BEFORE=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
 xcrun simctl install "$SIM" "$NEW_APP" || fail "The new version couldn't be installed over the old one"
 AFTER=$(xcrun simctl get_app_container "$SIM" "$APP_ID" data)
 echo "Data before: $BEFORE"
