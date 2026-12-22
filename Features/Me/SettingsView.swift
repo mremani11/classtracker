@@ -42,7 +42,7 @@ struct SettingsView: View {
                 }
                 section("Classes") {
                     Button { showTimetable = true } label: {
-                        SettingsRow(title: "Timetable", value: classCount == 1 ? "1 class" : "\(classCount) classes")
+                        SettingsRow(title: "Timetable", value: classCount == 0 ? "None yet" : (classCount == 1 ? "1 class" : "\(classCount) classes"))
                     }
                     NavigationLink { LocationSettingView() } label: {
                         SettingsRow(title: "Location", value: locationOn ? "On" : "Off")

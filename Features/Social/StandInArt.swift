@@ -13,7 +13,7 @@ enum StandInArt {
     /// A few names keep the colour they have in the mockups, so fake data looks like the pictures.
     private static let drawnPeople: [String: UInt32] = [
         "jo": 0x3D6B8A, "priya": 0xB0633F, "oscar": 0x4B5190, "ria": 0x5E7E48, "dev": 0x35776B, "sam": 0x94592F,
-        SeedData.meID: 0x80567A,
+        "riley": 0x35776B, "jordan": 0x4B5190, "casey": 0xB0633F, SeedData.meID: 0x80567A,
     ]
     private static let drawnClasses: [String: UInt32] = [
         "BIO": 0x3D6B8A, "CHEM": 0xB0633F, "STAT": 0x5E7E48, "ECON": 0x94592F, "HIST": 0x4B5190, "PHYS": 0x35776B,
@@ -29,12 +29,13 @@ enum StandInArt {
 
     /// Which part of the drawing a place shows (the mockups' SVG view boxes).
     enum Crop: String {
-        case story, home, tile, square
+        case story, home, comments, tile, square
 
         var box: CGRect {
             switch self {
             case .story: return CGRect(x: 0, y: -90, width: 402, height: 780)
             case .home: return CGRect(x: 0, y: 0, width: 402, height: 452)
+            case .comments: return CGRect(x: 0, y: -8, width: 402, height: 330)
             case .tile: return CGRect(x: 20, y: 60, width: 360, height: 400)
             case .square: return CGRect(x: 60, y: 80, width: 250, height: 420)
             }
@@ -96,21 +97,24 @@ enum StandInArt {
 /// colour. Never initials.
 struct PersonSilhouette: View {
     var memberID: String
+    /// Filling a tall photo instead of a circle: smaller, and lower so names fit above the head.
+    var isPortrait = false
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height, s = min(w, h)
+            let w = geo.size.width, h = geo.size.height
+            let s = min(w, h) * (isPortrait ? 0.8 : 1)
+            let middle = h * (isPortrait ? 0.62 : 0.5)
             ZStack {
                 Color(uiColor: UIColor(hex: StandInArt.personTone(memberID)))
                 Circle()
                     .fill(.white.opacity(0.32))
                     .frame(width: s * 0.42, height: s * 0.42)
-                    .position(x: w / 2, y: h / 2 - s * 0.10)
+                    .position(x: w / 2, y: middle - s * 0.10)
                 Ellipse()
                     .fill(.white.opacity(0.32))
                     .frame(width: s * 1.2, height: s * 0.92)
-                    .position(x: w / 2, y: h / 2 + s * 0.54)
-                    .frame(width: w, height: h)
+                    .position(x: w / 2, y: middle + s * 0.54)
             }
             .frame(width: w, height: h)
             .clipped()
@@ -129,7 +133,7 @@ struct MemberPortrait: View {
                 .overlay { Image(uiImage: image).resizable().scaledToFill() }
                 .clipped()
         } else {
-            PersonSilhouette(memberID: memberID)
+            PersonSilhouette(memberID: memberID, isPortrait: true)
         }
     }
 }

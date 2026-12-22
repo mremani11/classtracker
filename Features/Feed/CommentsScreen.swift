@@ -57,7 +57,7 @@ struct CommentsScreen: View {
 
     private var photoTop: some View {
         let name = CrewScreens.name(photo.memberID)
-        return SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: photo.crewID, crop: .home)
+        return SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: photo.crewID, crop: .comments)
             .frame(height: 330)
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .clear, location: 0.45)],

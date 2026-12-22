@@ -158,7 +158,7 @@ struct HomeHeader: View {
                     number(theirs, name: name, tint: .white)
                     number(mine, name: "You", tint: Theme.accent)
                 }
-                .padding(.top, 122)
+                .padding(.top, 111)
             }
         }
         .onTapGesture { openBoard(o, crew: crew) }
@@ -170,7 +170,7 @@ struct HomeHeader: View {
     }
 
     private func number(_ text: String, name: String, tint: Color) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: -6) {
             Text(text).titleFont(size: text.count > 2 ? 60 : 84, relativeTo: .largeTitle).foregroundStyle(tint)
             Text(name).font(.figtree(.subheadline)).foregroundStyle(.white)
         }
@@ -184,7 +184,7 @@ struct HomeHeader: View {
         let me = CrewScreens.myID
         let title = CrewCopy.recapTitle(recap, names: names, me: me)
         let sub = CrewCopy.recapSub(recap, me: me)
-        return HomeTopCard(kicker: "▶ Last week · your recap is ready",
+        return HomeTopCard(kicker: "▶\u{FE0E} Last week · your recap is ready",
                            trailing: crews.count > 1 && picked == nil ? crew?.name : nil, title: title, sub: sub) {
             LastWeekMosaic(crewID: crewID, week: recap.interval)
         }
@@ -213,7 +213,7 @@ private struct PhotoTop: View {
         }
         .overlay { PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 66) }
         .overlay(alignment: .topTrailing) {
-            SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 66, onLoad: { hasSelfie = $0 })
+            SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 70, onLoad: { hasSelfie = $0 })
                 .padding(.top, 108)
                 .padding(.trailing, 16)
         }

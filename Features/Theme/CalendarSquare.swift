@@ -123,7 +123,7 @@ struct CalendarSquare: View {
         case .unsure:
             shape.strokeBorder(Theme.accentLine, lineWidth: 2)
         case .upcoming, .notOnThisWeek:
-            shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
         case .fieldTrip(_, let isToday):
             if isToday { shape.strokeBorder(Theme.gold, lineWidth: 2) }
         default:

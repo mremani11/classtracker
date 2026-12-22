@@ -124,9 +124,12 @@ final class HomeTopTests: XCTestCase {
 
     func testTheRecapComesFirstThenUnseenThenCaughtUp() throws {
         let jo = try photo("jo", hoursAgo: 1), mine = try photo("me", hoursAgo: 2)
-        let recap = Recap(period: .week, interval: DateInterval(start: now, duration: 60), leaderboard: [], winners: [], isFinal: true)
+        let recap = Recap(period: .week, interval: DateInterval(start: now.addingTimeInterval(-8 * 86_400), duration: 7 * 86_400), leaderboard: [], winners: [], isFinal: true)
         guard case .recap(_, let id) = top([crew([jo])], recap: (recap, "a")) else { return XCTFail("recap") }
         XCTAssertEqual(id, "a")
+        var old = recap
+        old.interval = DateInterval(start: now.addingTimeInterval(-10 * 86_400), duration: 7 * 86_400)
+        guard case .unseen = top([crew([jo])], recap: (old, "a")) else { return XCTFail("by Wednesday the new week counts") }
         guard case .unseen(let list) = top([crew([jo, mine])], recap: (recap, "another Crew")) else { return XCTFail("unseen") }
         XCTAssertEqual(list, [jo], "my own photo is never new")
         guard case .caughtUp(let shown, let isToday) = top([crew([jo, mine])], seen: [jo.id]) else { return XCTFail("caught up") }

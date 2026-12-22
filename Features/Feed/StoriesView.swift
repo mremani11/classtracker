@@ -27,7 +27,8 @@ struct StoriesView: View {
 
     private static func makeRun(crewID: String?, start: StoryRun.Start?) -> StoryRun {
         let now = Date()
-        let crews = crewID.flatMap { CrewScreens.crew($0, now: now) }.map { [$0] } ?? CrewScreens.crews(now: now)
+        let all = CrewScreens.crews(now: now)
+        let crews = crewID.map { id in all.filter { $0.id == id } } ?? all
         return StoryRun(people: Stories.people(CrewScreens.photos(crews), seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID),
                         start: start)
     }
@@ -91,7 +92,7 @@ struct StoriesView: View {
                                startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
                 PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 112)
-                SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 76, onLoad: { hasSelfie = $0 })
+                SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 80, onLoad: { hasSelfie = $0 })
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 146)
                     .padding(.trailing, 16)
@@ -101,7 +102,7 @@ struct StoriesView: View {
                     StoryProgress(run: run)
                         .padding(.top, 52)
                     header(photo, course: course)
-                        .padding(.top, 12)
+                        .padding(.top, 8)
                     Spacer(minLength: 0)
                     caption(photo)
                 }
@@ -324,7 +325,7 @@ private struct Shares: Layout {
 }
 
 /// After the last photo, or when nobody has posted: one sentence and what's next.
-private struct StoriesDone: View {
+struct StoriesDone: View {
     var crewID: String?
     var isEmpty: Bool
     var close: () -> Void

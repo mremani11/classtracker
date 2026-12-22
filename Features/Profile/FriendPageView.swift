@@ -81,7 +81,6 @@ struct FriendPageView: View {
                 .padding(.top, 22)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
         .padding(.bottom, 24)
     }
 

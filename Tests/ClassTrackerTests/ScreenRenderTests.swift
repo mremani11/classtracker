@@ -68,7 +68,9 @@ final class ScreenRenderTests: XCTestCase {
         try shoot("stories", dark: true, light: false) { StoriesView(request: .init()) }
         let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
         try shoot("comments") { CommentsScreen(photo: photo) }
-        for p in CrewScreens.crews(now: .now).flatMap(\.photos) { SeenPhotosStore.shared.mark(p.id) }
+        try shoot("stories-done", dark: true, light: false) {
+            StoriesDone(crewID: "circle-1", isEmpty: false, close: {}, watch: { _ in }, playRecap: { _ in }).background(Color.black)
+        }
         try shoot("stories-empty", dark: true, light: false) { StoriesView(request: .init(crewID: "nobody's")) }
     }
 
@@ -84,10 +86,13 @@ final class ScreenRenderTests: XCTestCase {
         router.select(.me)
         try shoot("me-week") { MainTabView() }
         try shoot("settings") { NavigationStack { SettingsView() } }
+        try shoot("me-month") { MeTab(span: .month) }
         let now = Date(), calendar = Calendar.current
+        let mine = MeCalendar.classes(in: Scoring.weekInterval(containing: now, calendar: calendar), now: now).filter { $0.mark == .photo }
+        if !mine.isEmpty { try shoot("photo", dark: true, light: false) { PhotoViewer(request: PhotoViewerRequest(classes: mine)) } }
         let month = Scoring.monthInterval(containing: now, calendar: calendar)
         let classes = MeCalendar.classes(in: month, now: now)
-        try shoot("me-month") {
+        try shoot("month-grid") {
             MonthGrid(rows: ClassCalendar.monthGrid(month, classes: classes, calendar: calendar),
                       today: calendar.startOfDay(for: now), calendar: calendar, open: { _ in })
                 .padding(16)

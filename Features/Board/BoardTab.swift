@@ -127,6 +127,8 @@ private struct BoardRow: View {
     var isMe: Bool
     var sub: String
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     private var percent: Double { entry.score.attendancePercent ?? 0 }
 
     var body: some View {
@@ -138,17 +140,22 @@ private struct BoardRow: View {
             MemberAvatar(memberID: entry.memberID, name: name, size: 44)
             VStack(alignment: .leading, spacing: 0) {
                 Text(name).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Text(sub).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Capsule().fill(Theme.raised)
-                .frame(width: 64, height: 6)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(isMe ? Theme.accentLine : Theme.inkSoft).frame(width: 64 * percent / 100, height: 6)
-                }
+            if !textSize.isAccessibilitySize {   // the % says the same
+                Capsule().fill(Theme.raised)
+                    .frame(width: 64, height: 6)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(isMe ? Theme.accentLine : Theme.inkSoft).frame(width: 64 * percent / 100, height: 6)
+                    }
+            }
             Text(CrewCopy.percent(entry.score))
                 .titleFont(size: 20, relativeTo: .title3)
                 .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .fixedSize()
                 .frame(minWidth: 52, alignment: .trailing)
         }
         .padding(.leading, 8)

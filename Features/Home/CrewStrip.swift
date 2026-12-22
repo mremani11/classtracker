@@ -74,6 +74,7 @@ struct CrewStrip: View {
                     .lineLimit(1)
                     .foregroundStyle(.white.opacity(on ? 1 : 0.78))
                     .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
                     .frame(minWidth: 44, minHeight: 44)
                     .overlay(alignment: .bottom) {
                         if on {

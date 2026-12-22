@@ -15,6 +15,10 @@ enum HomeTop {
     /// Nobody has posted this week.
     case quiet
 
+    /// Last week's recap leaves the top of Home after this long, watched or not (it stays at the end of
+    /// Stories): by Wednesday the new week is what counts.
+    static let recapStays: TimeInterval = 2 * 86_400
+
     /// The id of a made-up overtake (`FakePreview`): it's never "seen".
     static let previewID = "preview"
 
@@ -27,7 +31,8 @@ enum HomeTop {
         guard !crews.isEmpty else { return .noCrew }
         guard crews.contains(where: { $0.snapshot != nil }) else { return .loading }
 
-        if let recap, crews.contains(where: { $0.id == recap.crewID }), preview == .automatic || preview == .recap {
+        if let recap, crews.contains(where: { $0.id == recap.crewID }),
+           preview == .recap || (preview == .automatic && now < recap.recap.interval.end.addingTimeInterval(recapStays)) {
             return .recap(recap.recap, crewID: recap.crewID)
         }
         if let me, preview == .automatic || preview == .passed {

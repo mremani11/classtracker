@@ -61,8 +61,12 @@ struct WeekGrid<Square: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                // A day with one class keeps its square's height next to a day with three.
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+        // Seven words can't grow side by side; the full name is read out and on the class's card.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 }
 
@@ -129,8 +133,10 @@ struct MonthGrid: View {
                         }
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// Mon, Tue … for as many columns as there are.
@@ -216,7 +222,7 @@ struct MonthSquare: View {
         } else if day.mark == .unsure {
             shape.strokeBorder(Theme.accentLine, lineWidth: 2)
         } else if day.mark == .upcoming || day.mark == .off {
-            shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
         }
     }
 

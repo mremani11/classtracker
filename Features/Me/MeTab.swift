@@ -6,7 +6,7 @@ import ClassSync
 /// (only I see it), then my numbers and my badges. The timetable and Settings are behind the button at
 /// the top. Every photo I ever took is in the calendar.
 struct MeTab: View {
-    private enum Span { case week, month }
+    enum Span { case week, month }
 
     /// Where a square or a button leads.
     private enum Route: Hashable {
@@ -18,13 +18,15 @@ struct MeTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var photoStore = PhotoStore.shared
     @State private var route: Route?
-    @State private var span: Span = .week
+    @State private var span: Span
     /// Any day of the month shown.
     @State private var month = Date()
     /// The class a card is open for.
     @State private var selectedID: String?
     @State private var viewing: PhotoViewerRequest?
     @State private var day: MonthDay?
+
+    init(span: Span = .week) { _span = State(initialValue: span) }
 
     private var model: AppDataModel { AppDataModel.shared }
     private var social: SocialModel { SocialModel.shared }
@@ -102,19 +104,34 @@ struct MeTab: View {
     }
 
     private func title(_ text: String) -> some View {
-        HStack(spacing: 0) {
-            Text(text)
-                .titleFont(size: 25, relativeTo: .title2)
-                .foregroundStyle(Theme.ink)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            spanButton("Week", .week)
-            spanButton("Month", .month)
+        // One line as drawn; with large text the choice goes under the title.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                titleText(text).fixedSize()
+                Spacer(minLength: 8)
+                spanButtons
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                titleText(text)
+                spanButtons.padding(.leading, -9)
+            }
         }
         .padding(.leading, 4)
         .frame(minHeight: 52)
+    }
+
+    private func titleText(_ text: String) -> some View {
+        Text(text)
+            .titleFont(size: 25, relativeTo: .title2)
+            .foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var spanButtons: some View {
+        HStack(spacing: 0) {
+            spanButton("Week", .week)
+            spanButton("Month", .month)
+        }
     }
 
     private func spanButton(_ text: String, _ value: Span) -> some View {
@@ -130,6 +147,7 @@ struct MeTab: View {
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 9)
+                .padding(.vertical, 10)
                 .frame(minHeight: 44)
                 .overlay(alignment: .bottom) {
                     if on { Capsule().fill(Theme.accentLine).frame(width: 20, height: 3).padding(.bottom, 5) }

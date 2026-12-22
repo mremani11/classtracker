@@ -32,28 +32,31 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        TabView(selection: selection) {
-            HomeTab()
-                .floatingTabBarContent(snapShown: snapShown)
-                .tag(TabRouter.Tab.home.rawValue)
-            BoardTab()
-                .floatingTabBarContent(snapShown: snapShown)
-                .tag(TabRouter.Tab.board.rawValue)
-            MeTab()
-                .floatingTabBarContent(snapShown: snapShown)
-                .tag(TabRouter.Tab.me.rawValue)
-        }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: SnapButton.gap) {
-                if let occurrence = gate.occurrence {
-                    SnapButton(className: occurrence.meeting.className) { showCamera = true }
-                        .transition(.opacity)
-                }
-                FloatingTabBar(items: Self.tabs, selection: selection)
+        GeometryReader { geo in
+            // The pill sits 24 pt from the bottom edge of the screen, over the home indicator's area.
+            let inset = geo.safeAreaInsets.bottom
+            TabView(selection: selection) {
+                HomeTab()
+                    .floatingTabBarContent(inset: inset, snapShown: snapShown)
+                    .tag(TabRouter.Tab.home.rawValue)
+                BoardTab()
+                    .floatingTabBarContent(inset: inset, snapShown: snapShown)
+                    .tag(TabRouter.Tab.board.rawValue)
+                MeTab()
+                    .floatingTabBarContent(inset: inset, snapShown: snapShown)
+                    .tag(TabRouter.Tab.me.rawValue)
             }
-            .padding(.bottom, FloatingTabBar.bottomGap)
-            .ignoresSafeArea(edges: .bottom)
-            .calmAnimation(snapShown, reduceMotion: reduceMotion)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: SnapButton.gap) {
+                    if let occurrence = gate.occurrence {
+                        SnapButton(className: occurrence.meeting.className) { showCamera = true }
+                            .transition(.opacity)
+                    }
+                    FloatingTabBar(items: Self.tabs, selection: selection)
+                }
+                .padding(.bottom, FloatingTabBar.bottomGap - inset)
+                .calmAnimation(snapShown, reduceMotion: reduceMotion)
+            }
         }
         .background {
             // On its own view: one view presents one full-screen cover.
@@ -113,10 +116,11 @@ struct SnapButton: View {
 private extension View {
     /// A tab's content under the floating bar: the system tab bar hidden, and room kept at the
     /// bottom so the last row can scroll clear of the pill (and of the Snap button).
-    func floatingTabBarContent(snapShown: Bool) -> some View {
-        toolbar(.hidden, for: .tabBar)
+    func floatingTabBarContent(inset: CGFloat, snapShown: Bool) -> some View {
+        let bar = max(0, FloatingTabBar.contentClearance - inset) + 12
+        return toolbar(.hidden, for: .tabBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: FloatingTabBar.contentClearance + (snapShown ? SnapButton.height + SnapButton.gap : 0))
+                Color.clear.frame(height: bar + (snapShown ? SnapButton.height + SnapButton.gap : 0))
             }
     }
 }
