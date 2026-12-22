@@ -26,8 +26,20 @@ struct MeTab: View {
     @State private var selectedID: String?
     @State private var viewing: PhotoViewerRequest?
     @State private var day: MonthDay?
+    /// "The class is cancelled", open here and not in the class's card (`ClassCard.tellCrews`).
+    @State private var cancelling: Cancelling?
 
-    init(span: Span = .week) { _span = State(initialValue: span) }
+    struct Cancelling: Identifiable {
+        var request: CancellationRequest
+        var id: String { request.sessionID }
+    }
+
+    /// - Parameter cancelling: with that sheet open (tests).
+    init(span: Span = .week, selected: String? = nil, cancelling: CancellationRequest? = nil) {
+        _span = State(initialValue: span)
+        _selectedID = State(initialValue: selected)
+        _cancelling = State(initialValue: cancelling.map { Cancelling(request: $0) })
+    }
 
     private var model: AppDataModel { AppDataModel.shared }
     private var social: SocialModel { SocialModel.shared }
@@ -54,6 +66,9 @@ struct MeTab: View {
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .background {
             Color.clear.sheet(item: $day) { DaySheet(day: $0) }
+        }
+        .background {
+            Color.clear.sheet(item: $cancelling) { PostCancellationView(request: $0.request) }
         }
     }
 
@@ -197,7 +212,8 @@ struct MeTab: View {
         }
         if let selected {
             ClassCard(item: selected, pointer: pointer(selected, days: days), now: now, close: { selectedID = nil },
-                      openPhotos: { viewing = PhotoViewerRequest(classes: [selected]) })
+                      openPhotos: { viewing = PhotoViewerRequest(classes: [selected]) },
+                      tellCrews: { cancelling = Cancelling(request: $0) })
                 .id(selected.id)
                 .padding(.top, 14)
                 .transition(.opacity)

@@ -35,6 +35,7 @@ struct FakeDataOptionsSection: View {
             Button("Jo posts right now, in both Crews") { Task { await FakeMoments.photoInBothCrews() } }
             Button("Sam adds a note and changes a class") { Task { await FakeMoments.noteAndChange() } }
             Button("Jordan says a class was cancelled") { Task { await FakeMoments.undoubtedCancellation() } }
+            Button("The second Crew can’t be reached (again: it can)") { FakeMoments.secondCrewUnreachable() }
             Button("Everyone else leaves the second Crew") { Task { await FakeMoments.aloneInSecondCrew() } }
             Button("Start the fake Crews over") { SocialModel.shared.restartFakeCrews() }
         } header: {

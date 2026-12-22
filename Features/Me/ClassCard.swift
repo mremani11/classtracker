@@ -14,15 +14,18 @@ struct ClassCard: View {
     var close: () -> Void
     /// Shows the photos I took in it.
     var openPhotos: () -> Void = {}
+    /// Opens "The class is cancelled". Not from this card: it becomes another one as soon as the first Crew
+    /// has it, and the sheet would go with it.
+    var tellCrews: (CancellationRequest) -> Void = { _ in }
 
     var body: some View {
         switch item.mark {
         case .unsure:
-            UnsureCard(item: item, pointer: pointer, now: now, close: close)
+            UnsureCard(item: item, pointer: pointer, now: now, close: close, tellCrews: tellCrews)
         case .off, .noResult:
-            QuietNote(item: item, now: now, openPhotos: openPhotos)
+            QuietNote(item: item, now: now, openPhotos: openPhotos, tellCrews: tellCrews)
         default:
-            ChoicesCard(item: item, pointer: pointer, now: now)
+            ChoicesCard(item: item, pointer: pointer, now: now, tellCrews: tellCrews)
         }
     }
 }
@@ -40,11 +43,11 @@ private struct ChoicesCard: View {
     var item: CalendarClass
     var pointer: CGFloat?
     var now: Date
+    var tellCrews: (CancellationRequest) -> Void
 
     @State private var busy = false
     @State private var error: String?
     @State private var editing: EditedClass?
-    @State private var postingCancellation = false
 
     /// A class of my real timetable, for the editor.
     private struct EditedClass: Identifiable {
@@ -69,7 +72,7 @@ private struct ChoicesCard: View {
                             .disabled(busy)
                     }
                     if PostCancellationView.canPost(item.cancellation, now: now) {
-                        Button("The class \(item.end > now ? "is" : "was") cancelled") { postingCancellation = true }
+                        Button("The class \(item.end > now ? "is" : "was") cancelled") { tellCrews(item.cancellation) }
                             .buttonStyle(PillButtonStyle(fill: .clear, text: InverseCard.text, height: 44))
                             .padding(.bottom, -8)
                     }
@@ -91,9 +94,6 @@ private struct ChoicesCard: View {
                     }
             }
             .modelContainer(TimetableStore.container)
-        }
-        .background {
-            Color.clear.sheet(isPresented: $postingCancellation) { PostCancellationView(request: item.cancellation) }
         }
     }
 
@@ -131,6 +131,7 @@ private struct QuietNote: View {
     var item: CalendarClass
     var now: Date
     var openPhotos: () -> Void
+    var tellCrews: (CancellationRequest) -> Void
 
     @State private var busy = false
     @State private var error: String?
@@ -146,40 +147,43 @@ private struct QuietNote: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
             if !item.photoIDs.isEmpty {
-                Button(action: openPhotos) {
-                    Text(item.photoIDs.count == 1 ? "See your photo" : "See your \(item.photoIDs.count) photos")
-                        .font(.figtree(size: 16, .bold, relativeTo: .callout))
-                        .foregroundStyle(Theme.accentLine)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                link(item.photoIDs.count == 1 ? "See your photo" : "See your \(item.photoIDs.count) photos", action: openPhotos)
+            }
+            // One of my Crews didn't get it.
+            if item.mark == .off, item.isCancelled, PostCancellationView.canPost(item.cancellation, now: now) {
+                link("Tell \(CancellationPosting.list(PostCancellationView.crewsWithout(item.cancellation))) too") {
+                    tellCrews(item.cancellation)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 6)
             }
             if item.mark == .off, !item.isCancelled, NotOnThisWeek.canChange(item.end, at: now) {
-                Button {
+                link("Undo") {
                     busy = true
                     Haptics.tap()
                     Task {
                         error = await NotOnThisWeekStore.set(false, for: item.id)
                         busy = false
                     }
-                } label: {
-                    Text("Undo")
-                        .font(.figtree(size: 16, .bold, relativeTo: .callout))
-                        .foregroundStyle(Theme.accentLine)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
                 .disabled(busy)
-                .padding(.top, 6)
             }
             InlineError(message: error)
         }
         .padding(.horizontal, 4)
         .padding(.top, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func link(_ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.figtree(size: 16, .bold, relativeTo: .callout))
+                .foregroundStyle(Theme.accentLine)
+                .multilineTextAlignment(.leading)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 6)
     }
 
     private var state: String {
@@ -214,12 +218,12 @@ private struct UnsureCard: View {
     var pointer: CGFloat?
     var now: Date
     var close: () -> Void
+    var tellCrews: (CancellationRequest) -> Void
 
     private enum Step { case ask, note, missed }
 
     @State private var step: Step = .ask
     @State private var note = ""
-    @State private var postingCancellation = false
     @FocusState private var focused: Bool
 
     private var cream: Color { Color(uiColor: UIColor(hex: ThemeToken.background.hex.light)) }
@@ -247,7 +251,6 @@ private struct UnsureCard: View {
             }
             .foregroundStyle(Theme.onAccent)
         }
-        .sheet(isPresented: $postingCancellation) { PostCancellationView(request: item.cancellation) }
     }
 
     private var title: String {
@@ -284,7 +287,7 @@ private struct UnsureCard: View {
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
             }
             if PostCancellationView.canPost(item.cancellation, now: now) {
-                Button("The class was cancelled") { postingCancellation = true }
+                Button("The class was cancelled") { tellCrews(item.cancellation) }
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
                     .padding(.bottom, -8)
             }

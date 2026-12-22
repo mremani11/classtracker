@@ -55,6 +55,12 @@ enum FakeMoments {
         }
     }
 
+    /// The second Crew can't be reached: whatever I send it fails after a few seconds. Again: it's back.
+    static func secondCrewUnreachable() {
+        let social = SocialModel.shared
+        social.unreachableFakeCrews = social.unreachableFakeCrews.isEmpty ? [second: 4] : [:]
+    }
+
     /// Everyone else leaves the second Crew.
     static func aloneInSecondCrew() async {
         let me = SeedData.meID

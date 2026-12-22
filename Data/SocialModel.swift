@@ -51,6 +51,9 @@ final class SocialModel {
     @ObservationIgnored private var fakeTasks: [Task<Void, Never>] = []
     /// Fake data mode: my photos posted in this run, each as Crew → photo id (real ones: `PhotoStore`).
     @ObservationIgnored private var fakeCopies: [[String: String]] = []
+    /// Fake data mode: Crews that take this many seconds to answer and then fail, like a real one that
+    /// can't be reached.
+    @ObservationIgnored var unreachableFakeCrews: [String: Double] = [:]
     @ObservationIgnored private var observeTask: Task<Void, Never>?
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
@@ -385,6 +388,10 @@ final class SocialModel {
     func run(in groupID: String? = nil,
              _ action: @escaping @Sendable (any SyncService) async throws -> Void) async -> String? {
         guard let service = service(for: groupID) else { return SocialErrorText.notInCircle }
+        if isFake, let id = groupID ?? shownFakeCrewID, let seconds = unreachableFakeCrews[id] {
+            try? await Task.sleep(for: .seconds(seconds))
+            return SocialErrorText.message(for: URLError(.timedOut))
+        }
         do {
             try await action(service)
             return nil
@@ -448,8 +455,11 @@ final class SocialModel {
         return await run { try await $0.signAgreement(strokes: fitted, seen: seen) }
     }
 
+    /// Also nil when that Crew had it already: this phone may not have heard yet.
     func postCancellation(_ request: CancellationRequest, in groupID: String? = nil) async -> String? {
-        await run(in: groupID) { _ = try await $0.postCancellation(request) }
+        await run(in: groupID) {
+            do { _ = try await $0.postCancellation(request) } catch SocialError.duplicateCancellation {}
+        }
     }
 
     func challenge(_ cancellationID: String, reason: String?, in groupID: String? = nil) async -> String? {
@@ -594,6 +604,7 @@ final class SocialModel {
 
     /// The fake Crews as they were seeded.
     func restartFakeCrews() {
+        unreachableFakeCrews = [:]
         stopFake()
         AppDataModel.shared.reload()
     }

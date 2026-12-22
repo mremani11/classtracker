@@ -51,7 +51,10 @@ struct CancellationCardContent: View {
 // MARK: - Posting
 
 /// "The class was cancelled": one of my classes, from a week ahead until 24 h after it ends, with an
-/// optional note. It goes to every Crew I'm in, and says so.
+/// optional note. It goes to every Crew I'm in that doesn't have it yet, and says so.
+///
+/// Present it from something that stays when the class changes: the Crew on screen has it at once, which
+/// turns the class into one that's off, while another Crew can still fail many seconds later.
 struct PostCancellationView: View {
     var request: CancellationRequest
 
@@ -59,23 +62,37 @@ struct PostCancellationView: View {
     @State private var note = ""
     @State private var error: String?
     @State private var posting = false
+    /// The names of the Crews this goes to. They stay while it's being sent.
+    @State private var crews: [String]
+
+    @MainActor
+    init(request: CancellationRequest) {
+        self.request = request
+        _crews = State(initialValue: Self.crewsWithout(request))
+    }
 
     private var social: SocialModel { SocialModel.shared }
+
+    /// The names of my Crews that don't have it yet, as far as this phone knows.
+    @MainActor
+    static func crewsWithout(_ request: CancellationRequest) -> [String] {
+        let social = SocialModel.shared
+        guard let me = CrewScreens.myID else { return [] }
+        let missing = CancellationPosting.crewsWithout(sessionID: request.sessionID, by: me, crewIDs: social.crewChoices.map(\.groupID),
+                                                       cancellations: social.crewSnapshots.mapValues(\.cancellations))
+        return social.crewChoices.filter { missing.contains($0.groupID) }.map(\.groupName)
+    }
 
     /// There's a Crew that doesn't have it yet, and it isn't too early or too late.
     @MainActor
     static func canPost(_ request: CancellationRequest, now: Date) -> Bool {
-        guard let me = CrewScreens.myID, !request.classID.isEmpty else { return false }
-        let social = SocialModel.shared
-        let missing = CancellationPosting.crewsWithout(sessionID: request.sessionID, by: me, crewIDs: social.crewChoices.map(\.groupID),
-                                                       cancellations: social.crewSnapshots.mapValues(\.cancellations))
-        return !missing.isEmpty && Cancellations.canPost(scheduledStart: request.scheduledStart, scheduledEnd: request.scheduledEnd, at: now)
+        guard !request.classID.isEmpty, !crewsWithout(request).isEmpty else { return false }
+        return Cancellations.canPost(scheduledStart: request.scheduledStart, scheduledEnd: request.scheduledEnd, at: now)
     }
 
     private var isOver: Bool { request.scheduledEnd <= .now }
 
     var body: some View {
-        let crews = social.crewChoices.map(\.groupName)
         NavigationStack {
             Form {
                 Section {
@@ -108,9 +125,13 @@ struct PostCancellationView: View {
             .navigationTitle(isOver ? "Class was cancelled" : "Class is cancelled")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(error == nil ? "Cancel" : "Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(error == nil ? "Cancel" : "Close") { dismiss() }.disabled(posting)
+                }
             }
         }
+        // It closes by itself, or says which Crew didn't get it.
+        .interactiveDismissDisabled(posting)
     }
 
     private func button(_ crews: Int) -> String {
@@ -124,10 +145,13 @@ struct PostCancellationView: View {
         request.note = trimmed.isEmpty ? nil : trimmed
         let ready = request
         posting = true
+        error = nil
         Task {
             let message = await social.postCancellationEverywhere(ready)
             posting = false
             if let message {
+                let left = Self.crewsWithout(ready)
+                if !left.isEmpty { crews = left }
                 withAnimation(.easeInOut(duration: 0.2)) { error = message }
                 Haptics.warning()
             } else {
