@@ -87,16 +87,27 @@ enum NotOnThisWeekStore {
         var schedule = TrackingEngine.shared.schedule
         let entry = schedule.notOn?.entry(occurrenceID)
         try schedule.undoNotOn(occurrenceID, at: now)
-        if let entry, let record = partUnwatchedRecord(entry, existing: VisitStore.get(occurrenceID), undoneAt: now) {
-            VisitStore.put(record)
-        }
+        if let entry, let record = recordAfterUndo(entry, undoneAt: now) { VisitStore.put(record) }
         save(schedule, occurrenceID: occurrenceID, event: "not_on.undo")
+    }
+
+    /// The record to save with this undo, if any, given the Location setting and the timetable.
+    static func recordAfterUndo(_ entry: NotOnThisWeek.Entry, undoneAt now: Date) -> VisitRecord? {
+        partUnwatchedRecord(entry, existing: VisitStore.get(entry.id), undoneAt: now,
+                            createsRecord: LocationSetting.isOn
+                                && !ResultBackfill.predatesTimetable(meetingID: entry.meetingID, start: entry.scheduledStart))
     }
 
     /// The class had started: the tracker wasn't watching until now, so its record says so and it can't
     /// end Missed on the minutes that are left. Nil when nothing was missed (pure).
-    nonisolated static func partUnwatchedRecord(_ entry: NotOnThisWeek.Entry, existing: VisitRecord?, undoneAt now: Date) -> VisitRecord? {
-        guard NotOnThisWeek.undoLeavesGap(scheduledStart: entry.scheduledStart, undoneAt: now) else { return nil }
+    ///
+    /// - Parameter createsRecord: whether to make a record when there is none. Not with location off
+    ///   (nothing would finish it) nor for a class added to the timetable after it started (it gets no
+    ///   result): the photo path takes only classes without a record, so a needless one loses the photo.
+    nonisolated static func partUnwatchedRecord(_ entry: NotOnThisWeek.Entry, existing: VisitRecord?, undoneAt now: Date,
+                                                createsRecord: Bool = true) -> VisitRecord? {
+        guard NotOnThisWeek.undoLeavesGap(scheduledStart: entry.scheduledStart, undoneAt: now),
+              existing != nil || createsRecord else { return nil }
         var record = existing ?? VisitRecord(occurrenceID: entry.id, meetingID: entry.meetingID,
                                              scheduledStart: entry.scheduledStart, scheduledEnd: entry.scheduledEnd)
         record.partUnwatched = true

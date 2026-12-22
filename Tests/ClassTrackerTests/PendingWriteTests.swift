@@ -56,12 +56,32 @@ final class PendingWriteTests: XCTestCase {
 
     /// `server`: the fields it has for any doc asked about (empty: it refused it; nil: can't tell).
     private func launch(server: [String: Bool]? = nil, lost: Lost? = nil) -> FirebaseSync {
+        launch(lost: lost) { server }
+    }
+
+    /// The same, answering each lookup with `lookup`.
+    private func launch(lost: Lost? = nil, lookup: @escaping @Sendable () async throws -> [String: Bool]?) -> FirebaseSync {
         let now = self.now, me = self.me
         return FirebaseSync(groupID: groupID, fallbackDisplayName: "Alex", db: db, store: store, calendar: calendar,
                             photoCache: cache,
                             archive: SharedPhotoArchive(jpeg: { _ in nil }, notShared: { photo, _ in await lost?.add(photo) }),
                             identity: { me },
-                            server: ServerLookup(waitForQueue: { _ in }, fields: { _ in server }), now: { now })
+                            server: ServerLookup(waitForQueue: { _ in }, fields: { _ in try await lookup() }), now: { now })
+    }
+
+    /// Something to do in the middle of a lookup, and how many there were.
+    private actor Lookups {
+        private(set) var count = 0
+        private var onLookup: (@Sendable () -> Void)?
+        func set(_ f: @escaping @Sendable () -> Void) { onLookup = f }
+        func add() { count += 1; onLookup?() }
+    }
+
+    private static let denied = NSError(domain: FirestoreErrorDomain, code: FirestoreErrorCode.permissionDenied.rawValue)
+
+    private var flagged: SessionSummary {
+        SessionSummary(id: "bio:20261218", memberID: me, classID: "bio", classLabel: "Bio", scheduledStart: now,
+                       scheduledEnd: now.addingTimeInterval(3000), minutesPresent: 0, status: .unverified, notOnThisWeek: true)
     }
 
     private var pending: PendingWrites { store.pending(groupID: groupID, memberID: me) }
@@ -117,6 +137,115 @@ final class PendingWriteTests: XCTestCase {
         XCTAssertTrue(pending.isEmpty)
     }
 
+    // MARK: Not allowed to look
+
+    func testAWriteIMayNotLookUpCostsAFewReadsAndNoMore() async throws {
+        let lost = Lost(), lookups = Lookups(), denied = Self.denied
+        let id = try await launch().publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(takenAt: now))
+        for n in 1...PendingWrite.maxDenials + 3 {
+            _ = await launch(lost: lost) { await lookups.add(); throw denied }.settlePending()
+            XCTAssertEqual(pending.entry(id)?.denials, n < PendingWrite.maxDenials ? n : nil)
+        }
+        let count = await lookups.count, photos = await lost.photos
+        XCTAssertEqual(count, PendingWrite.maxDenials)
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(photos, [], "not known to be missing: it still counts as shared")
+    }
+
+    func testOfflineNeverUsesUpTheLooks() async throws {
+        let id = try await launch().publishPhoto(jpeg, selfie: nil, metadata: PhotoMetadata(takenAt: now))
+        let offline = NSError(domain: FirestoreErrorDomain, code: FirestoreErrorCode.unavailable.rawValue)
+        XCTAssertFalse(ServerLookup.isDenied(offline))
+        XCTAssertTrue(ServerLookup.isDenied(Self.denied))
+        for _ in 0..<PendingWrite.maxDenials + 1 { _ = await launch { throw offline }.settlePending() }
+        let entry = try XCTUnwrap(pending.entry(id))
+        XCTAssertNil(entry.denials)
+    }
+
+    @MainActor
+    func testReloadsCheckOnlyOncePerRunAndForegroundAlways() async throws {
+        let wasFake = DataFlags.useFakeData
+        DataFlags.useFakeData = false
+        defer { DataFlags.useFakeData = wasFake }
+        try await launch().publish([flagged])
+        store.membership = CircleMembership(groupID: groupID, groupName: "Flat 4", inviteCode: "ABCDEF")
+        let lookups = Lookups(), me = self.me
+        let sync = launch { await lookups.add(); return nil }
+        var uid: String?
+        let provider = SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { uid }, makeSync: { _, _, _ in sync })
+        func count(after wait: UInt64 = 300_000_000) async -> Int {
+            try? await Task.sleep(nanoseconds: wait)
+            return await lookups.count
+        }
+
+        provider.settlePendingWritesAtLaunch()
+        var n = await count()
+        XCTAssertEqual(n, 0, "not signed in yet")
+        uid = me
+        for _ in 0..<3 {
+            provider.settlePendingWritesAtLaunch()
+            n = await count()
+            XCTAssertEqual(n, 1, "later reloads don't ask again")
+        }
+        provider.settlePendingWrites()
+        n = await count()
+        XCTAssertEqual(n, 2, "foreground")
+    }
+
+    // MARK: Leaving a Crew
+
+    func testLeavingWhileSettlingBringsNothingBack() async throws {
+        let store = self.store!, groupID = self.groupID, me = self.me
+        // With `markLeft`, and with only the saved entries cleared (an instance the provider let go of).
+        for marks in [true, false] {
+            let lost = Lost(), lookups = Lookups()
+            let id = try await launch().publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(takenAt: now))
+            let sync = launch(lost: lost) { await lookups.add(); return [:] }   // refused: it would be sent again
+            await lookups.set { [weak sync] in
+                if marks { sync?.markLeft() }
+                store.savePending(PendingWrites(), groupID: groupID, memberID: me)
+            }
+            _ = await sync.settlePending()
+            let count = await lookups.count, photos = await lost.photos, photo = await read("photos/\(id)")
+            XCTAssertEqual(count, 1)
+            XCTAssertTrue(pending.isEmpty, "nothing to post after rejoining")
+            XCTAssertNotNil(photo?["selfie"], "not written again")
+            XCTAssertEqual(photos, [])
+        }
+    }
+
+    func testTheOldInstanceLeavesARejoinedCrewAlone() async throws {
+        let old = launch()
+        try await old.publish([flagged])
+        old.markLeft()
+        store.savePending(PendingWrites(), groupID: groupID, memberID: me)
+        store.clearLedger(groupID: groupID, memberID: me)
+
+        try await old.publish([flagged])
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [flagged], "nothing recorded as sent")
+
+        try await launch().publish([flagged])   // rejoined
+        try await old.unpublish([flagged.id])
+        XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.notOnID(flagged.id)])
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [])
+    }
+
+    // MARK: My own selfie
+
+    @MainActor
+    func testISeeTheSelfieMyCrewGot() async throws {
+        let selfie = self.selfie
+        let id = try await launch().publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(takenAt: now))
+        let before = await SocialModel.sharedSelfie(id, service: launch(), archived: { selfie })
+        XCTAssertEqual(before, selfie)
+        _ = await launch(server: [:]).settlePending()   // refused, sent again without it
+        let after = await SocialModel.sharedSelfie(id, service: launch(), archived: { selfie })
+        XCTAssertNil(after, "the Crew has none, though my archive does")
+        let unknown = await SocialModel.sharedSelfie("uidA_unknown", service: launch(), archived: { selfie })
+        XCTAssertEqual(unknown, selfie, "can't be told offline: my copy")
+    }
+
     // MARK: Signatures and the bet
 
     func testARefusedDrawingLeavesADateOnlySignature() async throws {
@@ -153,9 +282,7 @@ final class PendingWriteTests: XCTestCase {
     // MARK: "Not on this week"
 
     func testARefusedFlagIsPublishedAgain() async throws {
-        let flagged = SessionSummary(id: "bio:20261218", memberID: me, classID: "bio", classLabel: "Bio", scheduledStart: now,
-                                     scheduledEnd: now.addingTimeInterval(3000), minutesPresent: 0, status: .unverified,
-                                     notOnThisWeek: true)
+        let flagged = self.flagged
         try await launch().publish([flagged])
         XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.notOnID(flagged.id)])
         XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [], "counts as sent")

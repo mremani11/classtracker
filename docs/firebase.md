@@ -265,13 +265,16 @@ it. My own photos are cached when posted. Ids from other people are checked (`is
 reach Firestore.
 
 A photo's selfie sits in the same doc and is cached next to it, so showing both is one read
-(`selfieData(id)`); that a photo has none is remembered too.
+(`selfieData(id)`); that a photo has none is remembered too. My own shared photos show the selfie the Crew
+has, not the one in my archive, so I see it when a selfie was refused (`SocialModel.selfie`).
 
 **Writes the server refuses.** Firestore keeps unsent writes across relaunches, but not their answer: a
 write refused after the app was closed just disappears. So photos, drawn signatures and "Not on this
 week" flags are also kept in `PendingWrites` (UserDefaults, `sync.pendingWrites.v1.<crew>.<uid>`) until
 the server has them. The completion handler clears an entry; whatever is left is checked at launch and on
-foreground (`SyncProvider.settlePendingWrites`: wait for Firestore's queue, then one read per entry). A
+foreground (`SyncProvider.settlePendingWrites`: wait for Firestore's queue, then one read per entry), not on
+other reloads. When the rules don't let me read the answer, the entry is forgotten after 5 such looks. Leaving
+a Crew forgets its entries for good, also one being checked at that moment (`FirebaseSync.markLeft`). A
 photo, signature or bet that isn't there is sent again under the same ids without its selfie or strokes,
 at most twice; a flag is forgotten by the publish ledger, so the next reload sends it again. If a photo is
 still refused, it stops counting as posted to that Crew, and my summary there says `hasClassPhoto` instead of
