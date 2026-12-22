@@ -146,7 +146,7 @@ enum TimeLeft {
     }
 }
 
-// MARK: - Feed copy
+// MARK: - Stable picks
 
 /// Stable across launches and devices (unlike `hashValue`): FNV-1a over the UTF-8 bytes.
 enum StableHash {
@@ -164,101 +164,41 @@ enum StableHash {
     }
 }
 
-/// The cheeky lines. Picked by item id, so every phone shows the same line for the same post.
-enum FeedCopy {
-    /// The line under a post's comment preview.
-    static func commentPill(count: Int, composer: CommentComposer) -> String {
-        if count > 2 { return "View all \(count) comments" }
-        switch composer {
-        case .write: return count == 0 ? "Add a comment…" : "Add yours…"
-        case .commented, .deleted: return count == 0 ? "Comments" : "View comments"
-        }
-    }
-
-    /// "Mon 14 – Sun 20 Dec" style header for the feed week.
-    static func weekTitle(_ week: DateInterval) -> String {
-        let last = week.end.addingTimeInterval(-1)
-        return "\(week.start.formatted(.dateTime.weekday(.abbreviated).day())) – \(last.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
-    }
-}
-
 // MARK: - Cancellations
 
+/// Where a posted cancellation stands, in words. A vote shows how many voted, never which way.
 struct CancellationPresentation: Equatable {
-    enum Action: Hashable { case challenge, voteKeep, voteOverturn }
     enum Tone: Hashable { case open, voting, stands, overturned }
 
     var tone: Tone
     var statusTitle: String
-    /// Time left, the challenge or the outcome, in one line.
+    /// Time left, how many voted or the outcome, in one line.
     var statusDetail: String
-    var tally: VoteTally?
-    /// My current vote: true = keep, false = overturn, nil = none.
-    var myVote: Bool?
-    var actions: [Action]
     var isMine: Bool
 
-    init(_ c: Cancellation, status: CancellationStatus, me: String?, memberIDs: [String],
-         names: [String: String], now: Date) {
+    init(_ c: Cancellation, status: CancellationStatus, me: String?, names: [String: String], now: Date) {
         let poster = names[c.posterID] ?? c.posterID
-        let mine = c.posterID == me
-        isMine = mine
-        myVote = c.challenge?.votes.last { $0.memberID == me }?.keepCancellation
-        let challenger = c.challenge.map { names[$0.challengerID] ?? $0.challengerID }
+        isMine = c.posterID == me
         switch status {
         case .challengeable(let deadline):
             tone = .open
-            tally = nil
-            statusTitle = "Unchallenged"
-            statusDetail = mine
-                ? "Friends can challenge it for \(TimeLeft.text(until: deadline, now: now).replacingOccurrences(of: " left", with: ""))."
-                : "Smell a rat? \(TimeLeft.text(until: deadline, now: now)) to challenge."
-            actions = mine || me == nil ? [] : [.challenge]
+            statusTitle = "Nobody doubts it"
+            statusDetail = "Anyone in the Crew can still ask for a vote, \(TimeLeft.text(until: deadline, now: now))."
         case .voting(let t):
             tone = .voting
-            tally = t
-            statusTitle = "Challenged by \(challenger ?? "someone") · vote open"
-            statusDetail = "\(t.overturn) overturn · \(t.keep) keep · \(t.overturnNeeded) needed to overturn · \(TimeLeft.text(until: t.deadline, now: now))"
-            actions = mine || me == nil ? [] : [.voteKeep, .voteOverturn]
+            statusTitle = "The Crew is voting"
+            statusDetail = "\(t.keep + t.overturn) of \(t.eligible) voted · \(TimeLeft.text(until: t.deadline, now: now))"
         case .stands:
             tone = .stands
-            tally = Cancellations.tally(of: c, memberIDs: memberIDs)
-            statusTitle = "Cancellation stands"
+            statusTitle = "It stands"
             statusDetail = c.challenge == nil
-                ? "Nobody challenged it. The class doesn't count for \(poster)."
+                ? "Nobody doubted it. The class doesn't count for \(poster)."
                 : "The vote kept it (ties keep it). The class doesn't count for \(poster)."
-            actions = []
         case .overturned:
             tone = .overturned
-            tally = Cancellations.tally(of: c, memberIDs: memberIDs)
-            statusTitle = "Overturned 🧢"
-            statusDetail = "The Crew voted it down. The class counts for \(poster) again."
-            actions = []
+            statusTitle = "Voted down"
+            statusDetail = "The class counts for \(poster) again."
         }
-    }
-}
-
-/// Which of my sessions I can say were cancelled right now.
-enum CancellationCandidates {
-    /// Sessions in the posting window (a week ahead until 24 h after the end), not test classes,
-    /// not already posted by me. One per session id, soonest-to-now first.
-    static func eligible(sessions: [CancellationRequest], existing: [Cancellation], memberID: String,
-                         now: Date) -> [CancellationRequest] {
-        let posted = Set(existing.filter { $0.posterID == memberID }.map(\.sessionID))
-        var seen = Set<String>()
-        return sessions
-            .filter { r in
-                now >= r.scheduledStart.addingTimeInterval(-Cancellations.postAheadWindow)
-                    && now <= r.scheduledEnd.addingTimeInterval(Cancellations.postAfterWindow)
-                    && !posted.contains(r.sessionID)
-                    && seen.insert(r.sessionID).inserted
-            }
-            .sorted { abs($0.scheduledStart.timeIntervalSince(now)) < abs($1.scheduledStart.timeIntervalSince(now)) }
-    }
-
-    /// My summarised sessions as requests (test classes skipped).
-    static func requests(from summaries: [SessionSummary]) -> [CancellationRequest] {
-        summaries.filter { !$0.isTest }.map { CancellationRequest(session: $0) }
     }
 }
 
@@ -491,22 +431,6 @@ enum BadgeCopy {
         }
     }
 
-    static func symbol(_ kind: BadgeKind) -> String {
-        switch kind {
-        case .tenStreak: return "flame.circle.fill"
-        case .perfectWeek: return "star.circle.fill"
-        case .fullTerm: return "graduationcap.circle.fill"
-        case .comeback: return "arrow.uturn.up.circle.fill"
-        case .gettingBetter: return "chart.line.uptrend.xyaxis.circle.fill"
-        case .eightAMWarrior: return "sunrise.circle.fill"
-        case .sleepInSpecialist: return "bed.double.circle.fill"
-        case .earlyBird: return "sunrise.fill"
-        case .fullMonth: return "calendar.circle.fill"
-        case .photoStreak: return "camera.circle.fill"
-        case .fullHouse: return "person.2.circle.fill"
-        }
-    }
-
     /// What the badge is for, in one line.
     static func blurb(_ kind: BadgeKind) -> String {
         switch kind {
@@ -522,92 +446,5 @@ enum BadgeCopy {
         case .photoStreak: return "A photo in 10 classes in a row"
         case .fullHouse: return "Everyone in the Crew made it that day"
         }
-    }
-
-    /// "Calculus II" for per-class badges, the day, week or month otherwise.
-    static func subtitle(_ badge: ClassDomain.Badge) -> String {
-        if badge.kind.isPerClass { return badge.classLabel }
-        let day = badge.periodStart.formatted(.dateTime.day().month(.abbreviated))
-        switch badge.kind {
-        case .eightAMWarrior, .fullMonth: return badge.periodStart.formatted(.dateTime.month(.wide))
-        case .fullHouse: return day
-        case .photoStreak: return "Since \(day)"
-        default: return "Week of \(day)"
-        }
-    }
-}
-
-// MARK: - Recaps
-
-/// When the weekly recap takes over the screen: on the first open after the week closed, once,
-/// and only when somebody had a class counted.
-enum RecapGate {
-    static func shouldShowTakeover(lastWeekStart: Date, seenWeekStart: Date?, hasActivity: Bool) -> Bool {
-        guard hasActivity else { return false }
-        guard let seen = seenWeekStart else { return true }
-        return seen < lastWeekStart
-    }
-}
-
-enum RecapCopy {
-    static func names(_ ids: [String], _ names: [String: String]) -> String {
-        let list = ids.map { names[$0] ?? "Someone" }
-        switch list.count {
-        case 0: return "Nobody"
-        case 1: return list[0]
-        case 2: return "\(list[0]) and \(list[1])"
-        default: return list.dropLast().joined(separator: ", ") + " and " + list.last!
-        }
-    }
-
-    static func title(_ recap: Recap) -> String {
-        switch recap.period {
-        case .week:
-            let last = recap.interval.end.addingTimeInterval(-1)
-            return "Week of \(recap.interval.start.formatted(.dateTime.day().month(.abbreviated))) – \(last.formatted(.dateTime.day().month(.abbreviated)))"
-        case .month:
-            return recap.interval.start.formatted(.dateTime.month(.wide).year())
-        case .season:
-            return recap.seasonName ?? "Season"
-        }
-    }
-
-    /// "Jo wins the week" / "Jo and Sam share the crown" / "Nobody wins this one".
-    static func crownLine(_ recap: Recap, names: [String: String]) -> String {
-        let what: String
-        switch recap.period {
-        case .week: what = "the week"
-        case .month: what = "the month"
-        case .season: what = recap.isFinal ? "the season" : "the season so far"
-        }
-        switch recap.crowned.count {
-        case 0: return "Nobody takes \(what)"
-        case 1: return "\(self.names(recap.crowned, names)) takes \(what)"
-        default: return "\(self.names(recap.crowned, names)) share \(what)"
-        }
-    }
-
-    /// The cheeky line under the crown. Picked by the period, so every phone shows the same one.
-    static func quip(_ recap: Recap) -> String {
-        let lines = [
-            "Showing up is a personality now.",
-            "Attendance: the only flex that counts.",
-            "The front row remembers.",
-            "Alarm clocks fear this one.",
-            "Somebody tell the prof.",
-        ]
-        return StableHash.pick(lines, for: "\(recap.period.rawValue)|\(Int(recap.interval.start.timeIntervalSince1970))")
-    }
-
-    /// "☕ Sam's on the hook" for the stake band.
-    static func hookLine(_ stake: Recap.Stake, names: [String: String]) -> String? {
-        guard !stake.onTheHook.isEmpty else { return nil }
-        let who = self.names(stake.onTheHook, names)
-        return stake.onTheHook.count == 1 ? "\(who) is on the hook" : "\(who) are on the hook"
-    }
-
-    static func percent(_ value: Double?) -> String {
-        guard let value else { return "–" }
-        return "\(Int(value.rounded()))%"
     }
 }

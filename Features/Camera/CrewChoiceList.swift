@@ -124,7 +124,7 @@ private struct CrewFaces: View {
     private func quarter(_ index: Int) -> some View {
         let id = memberIDs.indices.contains(index) ? memberIDs[index] : nil
         let picture = id.flatMap { ProfilePictureCache.shared.image(for: $0, data: SocialModel.shared.profilePicture($0)) }
-        return (id.map(CirclePalette.color(for:)) ?? Theme.raised)
+        return (id.map { Color(uiColor: UIColor(hex: StandInArt.personTone($0))) } ?? Theme.raised)
             .overlay {
                 if let picture { Image(uiImage: picture).resizable().scaledToFill() }
             }

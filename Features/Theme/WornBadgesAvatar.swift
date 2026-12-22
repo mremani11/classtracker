@@ -9,8 +9,8 @@ import ClassDomain
 ///
 ///     WornBadgesAvatar(memberID: id, name: name, size: 96)
 struct WornBadgesAvatar: View {
-    var image: UIImage?
-    var badges: [BadgeKind]
+    var memberID: String
+    var name: String
     var size: CGFloat
     /// The thin edge around each badge: the colour behind the picture.
     var edge: Color = Theme.background
@@ -25,8 +25,9 @@ struct WornBadgesAvatar: View {
     private static let spots = [Spot(x: 139, y: 119, tilt: 9), Spot(x: 9, y: 115, tilt: -10), Spot(x: 135, y: 19, tilt: 12)]
 
     var body: some View {
+        let badges = SocialModel.shared.wornBadges(memberID)
         let scale = size / 150
-        Avatar(image: image, size: size)
+        picture
             .overlay {
                 ZStack {
                     ForEach(Array(badges.prefix(Self.spots.count).enumerated()), id: \.element) { index, kind in
@@ -42,14 +43,33 @@ struct WornBadgesAvatar: View {
             .accessibilityLabel(badges.isEmpty ? "Profile picture"
                                 : "Profile picture with \(badges.map(BadgeWords.title).joined(separator: ", "))")
     }
+
+    /// Mine from this phone: I have one without a Crew too.
+    @ViewBuilder
+    private var picture: some View {
+        if memberID == CrewScreens.myID || memberID == AppDataModel.liveMember.id {
+            MyAvatar(size: size)
+        } else {
+            MemberAvatar(memberID: memberID, name: name, size: size)
+        }
+    }
 }
 
-extension WornBadgesAvatar {
-    /// A Crew member's picture and the badges they wear.
-    @MainActor
-    init(memberID: String, name: String, size: CGFloat, edge: Color = Theme.background) {
-        let social = SocialModel.shared
-        self.init(image: ProfilePictureCache.shared.image(for: memberID, data: social.profilePicture(memberID)),
-                  badges: social.wornBadges(memberID), size: size, edge: edge)
+/// The badges someone wears, for a picture that fills its frame instead of a circle (the Board's halves):
+/// next to each other, tilted like on the round one.
+struct WornBadgesRow: View {
+    var badges: [BadgeKind]
+    var size: CGFloat = 30
+
+    private static let tilts: [Double] = [-8, 6, -5]
+
+    var body: some View {
+        HStack(spacing: -size * 0.1) {
+            ForEach(Array(badges.prefix(Self.tilts.count).enumerated()), id: \.element) { index, kind in
+                BadgeSquare(kind: kind, size: size, border: .white, borderWidth: size * 6 / 128)
+                    .rotationEffect(.degrees(Self.tilts[index]))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

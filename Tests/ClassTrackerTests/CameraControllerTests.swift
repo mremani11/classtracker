@@ -242,16 +242,28 @@ final class CameraControllerTests: XCTestCase {
     }
 
     func testTheRealCameraOnASimulatorSaysSoInsteadOfCrashing() async throws {
+        // It waits for the answers themselves: a busy simulator has taken over 20 seconds for the first. The
+        // limit only ends a camera that never answers at all.
+        let limit: TimeInterval = 300
         let source = CaptureSessionSource()
         var last: CameraSourceState?
-        source.onChange = { last = $0 }
+        let failed = expectation(description: "says that there's no camera")
+        failed.assertForOverFulfill = false
+        source.onChange = {
+            last = $0
+            if $0.failure != nil { failed.fulfill() }
+        }
         source.start(.back)
-        for _ in 0..<50 where last?.failure == nil { try await Task.sleep(for: .milliseconds(100)) }
+        await fulfillment(of: [failed], timeout: limit)
         XCTAssertNotNil(last?.failure)
         XCTAssertEqual(last?.isRunning, false)
         var pictures: [CameraSide: UIImage]?
-        source.take(flash: true) { pictures = $0 }
-        for _ in 0..<50 where pictures == nil { try await Task.sleep(for: .milliseconds(100)) }
+        let answered = expectation(description: "answers without a picture")
+        source.take(flash: true) {
+            pictures = $0
+            answered.fulfill()
+        }
+        await fulfillment(of: [answered], timeout: limit)
         XCTAssertEqual(pictures?.count, 0)
         source.stop()
     }

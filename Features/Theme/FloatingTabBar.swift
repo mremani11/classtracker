@@ -5,6 +5,22 @@ struct TabBarItem: Identifiable, Hashable {
     var id: Int
     var label: String
     var systemImage: String
+    /// The designed icon; nil = the SF Symbol.
+    var icon: SVGIconData? = nil
+}
+
+/// Which designed icon a tab shows (hashable, unlike a `Shape`).
+enum SVGIconData: Hashable {
+    case home, stories, board, me
+
+    var shape: SVGIcon {
+        switch self {
+        case .home: return .home
+        case .stories: return .stories
+        case .board: return .board
+        case .me: return .me
+        }
+    }
 }
 
 /// The floating pill tab bar (design README, Shape): 60 pt high on `bar`, icons only, the
@@ -26,8 +42,7 @@ struct FloatingTabBar: View {
                 Button {
                     selection = item.id
                 } label: {
-                    Image(systemName: item.systemImage)
-                        .font(.system(size: 22, weight: .medium))
+                    TabBarIcon(item: item)
                         .foregroundStyle(selected ? Theme.ink : Theme.inkFaint)
                         .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
                         .background(selected ? Theme.raised : Color.clear, in: Capsule())
@@ -36,6 +51,7 @@ struct FloatingTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.label)
+                .accessibilityIdentifier("tab.\(item.label.lowercased())")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -46,5 +62,17 @@ struct FloatingTabBar: View {
         .padding(.horizontal, 20)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
+    }
+}
+
+private struct TabBarIcon: View {
+    var item: TabBarItem
+
+    var body: some View {
+        if let icon = item.icon {
+            icon.shape.stroked(size: 24, lineWidth: 2, round: false)
+        } else {
+            Image(systemName: item.systemImage).font(.system(size: 22, weight: .medium))
+        }
     }
 }

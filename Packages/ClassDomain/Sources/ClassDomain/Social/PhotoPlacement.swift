@@ -32,16 +32,18 @@ public struct PhotoPlacement: Sendable, Equatable {
         return BadgePosition(x: (point.x - frame.minX) / frame.width, y: (point.y - frame.minY) / frame.height)
     }
 
-    /// `point` moved so that something `size` wide around it stays inside the view, above the lowest
-    /// `bottom` points (the buttons there) and below `other` (the selfie) if it would cover it.
-    public func keepingInside(_ point: CGPoint, size: Double, bottom: Double = 0, clearOf other: CGRect? = nil) -> CGPoint {
+    /// `point` moved so that something `size` wide around it stays inside the view, below the first `top`
+    /// points (the names there), above the lowest `bottom` (the buttons) and below `other` (the selfie) if
+    /// it would cover it.
+    public func keepingInside(_ point: CGPoint, size: Double, top: Double = 0, bottom: Double = 0, clearOf other: CGRect? = nil) -> CGPoint {
         func clamp(_ v: Double, _ length: Double) -> Double {
             length <= size ? length / 2 : min(max(v, size / 2), length - size / 2)
         }
-        let height = max(0, view.height - max(0, bottom))
-        var spot = CGPoint(x: clamp(point.x, view.width), y: clamp(point.y, height))
+        let top = max(0, top), height = max(0, view.height - top - max(0, bottom))
+        func between(_ y: Double) -> Double { top + clamp(y - top, height) }
+        var spot = CGPoint(x: clamp(point.x, view.width), y: between(point.y))
         if let other, CGRect(x: spot.x - size / 2, y: spot.y - size / 2, width: size, height: size).intersects(other) {
-            spot.y = clamp(other.maxY + size / 2, height)
+            spot.y = between(other.maxY + size / 2)
         }
         return spot
     }

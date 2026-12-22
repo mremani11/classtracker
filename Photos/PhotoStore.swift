@@ -56,7 +56,6 @@ final class PhotoStore: ObservableObject {
     @Published private(set) var library: PhotoLibrary
     let directory: URL
     private var indexURL: URL { directory.appendingPathComponent("photos.json") }
-    private let thumbnails = NSCache<NSString, UIImage>()
     private let write: (Data, URL) throws -> Void
 
     /// `write`: replaceable for tests.
@@ -110,14 +109,6 @@ final class PhotoStore: ObservableObject {
     func selfieData(for record: PhotoRecord) -> Data? {
         guard record.selfieBytes != nil else { return nil }
         return try? Data(contentsOf: selfieURL(for: record))
-    }
-
-    /// Small variant for grids (cached).
-    func thumbnail(for record: PhotoRecord) -> UIImage? {
-        if let cached = thumbnails.object(forKey: record.id as NSString) { return cached }
-        guard let data = data(for: record, variant: .share), let image = UIImage(data: data) else { return nil }
-        thumbnails.setObject(image, forKey: record.id as NSString)
-        return image
     }
 
     func image(for record: PhotoRecord) -> UIImage? {

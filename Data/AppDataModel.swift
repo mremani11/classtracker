@@ -60,13 +60,6 @@ final class AppDataModel {
 
     func session(id: String) -> SessionSummary? { mySessions[id] }
 
-    /// My Unsure sessions still asking "Were you there?" (no photo, no note, under 24 h), oldest first.
-    func unsureSessions(at now: Date) -> [SessionSummary] {
-        mySessions.values
-            .filter { $0.isPending(at: now) }
-            .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
-    }
-
     /// Recomputes everything. Cheap enough to call on every appearance.
     func reload(now: Date = .now) {
         SocialModel.shared.refresh(now: now)

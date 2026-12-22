@@ -1,0 +1,94 @@
+import XCTest
+@testable import ClassDomain
+
+final class StoriesTests: XCTestCase {
+    private let monday = at(2026, 1, 12, 8)
+
+    private func post(_ member: String, _ hours: Double, id: String? = nil, caption: String? = "hi") -> FeedItem {
+        let photo = id ?? "\(member)-\(Int(hours))"
+        return FeedItem(id: FeedItem.photoID(photo), memberID: member, createdAt: monday.adding(hours: hours),
+                        kind: .photo(photoID: photo, sessionID: nil, caption: caption))
+    }
+
+    private func photos(_ items: [FeedItem]) -> [StoryPhoto] { Stories.photos([(crewID: "a", items: items)]) }
+    private func key(_ member: String, _ hours: Double) -> String {
+        StoryPhoto.id(memberID: member, takenAt: monday.adding(hours: hours))
+    }
+
+    func testOnlyPhotosNewestFirstAndOncePerPhoto() {
+        let other = FeedItem(id: "cancellation:1", memberID: "sam", createdAt: monday, kind: .cancellation(cancellationID: "1"))
+        let all = Stories.photos([(crewID: "a", items: [post("jo", 2, id: "in-a"), other]),
+                                  (crewID: "b", items: [post("jo", 2, id: "in-b"), post("ria", 3)])])
+        XCTAssertEqual(all.map(\.memberID), ["ria", "jo"])
+        XCTAssertEqual(all.map(\.crewID), ["b", "a"], "the copy in the Crew I joined first")
+        XCTAssertNil(StoryPhoto(crewID: "a", item: post("jo", 1, caption: "  "))?.caption)
+    }
+
+    func testPeopleUnseenFirstThenNewestAndMeLast() {
+        let list = photos([post("jo", 1), post("jo", 5), post("sam", 6), post("ria", 4), post("me", 9)])
+        let seen: Set<String> = [key("sam", 6), key("jo", 5)]
+        let people = Stories.people(list, seen: seen, me: "me")
+        XCTAssertEqual(people.map(\.memberID), ["ria", "jo", "sam", "me"], "Ria's unseen photo is newer than Jo's unseen one")
+        XCTAssertEqual(people[1].photos.map(\.createdAt), [monday.adding(hours: 1), monday.adding(hours: 5)], "oldest first")
+        XCTAssertFalse(people[3].hasUnseen, "my own photos are never new to me")
+        XCTAssertEqual(Stories.unseen(list, seen: seen, me: "me").map(\.memberID), ["ria", "jo"])
+    }
+
+    func testRunGoesPersonByPersonFromTheFirstUnseen() {
+        let list = photos([post("jo", 1), post("jo", 5), post("ria", 2), post("ria", 3)])
+        var run = StoryRun(people: Stories.people(list, seen: [key("ria", 2)], me: nil))
+        XCTAssertEqual(run.current?.photoID, "jo-1")
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "jo-1", "nothing before the first")
+        run.next()
+        XCTAssertEqual(run.current?.photoID, "jo-5")
+        run.next()
+        XCTAssertEqual(run.current?.photoID, "ria-3", "Ria's first is already seen")
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "ria-2")
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "jo-5")
+        run.next()
+        run.next()
+        XCTAssertTrue(run.isDone)
+        XCTAssertNil(run.current)
+        run.next()
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "ria-3")
+    }
+
+    func testRunStartsWhereAsked() {
+        let people = Stories.people(photos([post("jo", 1), post("jo", 5), post("ria", 6)]), seen: [], me: nil)
+        XCTAssertEqual(StoryRun(people: people, start: .person("jo")).current?.photoID, "jo-1")
+        XCTAssertEqual(StoryRun(people: people, start: .photo(key("jo", 5))).current?.photoID, "jo-5")
+        XCTAssertEqual(StoryRun(people: people, start: .person("nobody")).current?.memberID, "ria")
+        XCTAssertTrue(StoryRun(people: []).isDone)
+        var empty = StoryRun(people: [])
+        empty.next()
+        empty.back()
+        XCTAssertNil(empty.current)
+    }
+
+    func testMostReactedOfTheDayElseTheWeek() {
+        let list = photos([post("jo", 1), post("ria", 2), post("sam", 26)])
+        let counts = [key("jo", 1): 5]
+        let mondayEvening = Stories.mostReacted(Array(list.dropFirst()), reactions: counts, at: monday.adding(hours: 9),
+                                                calendar: newYork)
+        XCTAssertEqual(mondayEvening?.photo.memberID, "jo")
+        XCTAssertEqual(mondayEvening?.isToday, true)
+        XCTAssertEqual(Stories.mostReacted(list, reactions: counts, at: monday.adding(hours: 30), calendar: newYork)?.photo.memberID,
+                       "sam", "only one today, whatever Monday's got")
+        let wednesday = Stories.mostReacted(list, reactions: counts, at: monday.adding(hours: 50), calendar: newYork)
+        XCTAssertEqual(wednesday?.photo.memberID, "jo")
+        XCTAssertEqual(wednesday?.isToday, false)
+        XCTAssertNil(Stories.mostReacted([], reactions: [:], at: monday, calendar: newYork))
+    }
+
+    func testWindowKeepsTheCurrentPersonInside() {
+        XCTAssertEqual(Stories.window(count: 4, around: 3, limit: 6), 0..<4)
+        XCTAssertEqual(Stories.window(count: 20, around: 0, limit: 6), 0..<6)
+        XCTAssertEqual(Stories.window(count: 20, around: 9, limit: 6), 8..<14)
+        XCTAssertEqual(Stories.window(count: 20, around: 19, limit: 6), 14..<20)
+        for i in 0..<20 { XCTAssertTrue(Stories.window(count: 20, around: i, limit: 6).contains(i)) }
+    }
+}
