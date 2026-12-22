@@ -74,6 +74,7 @@ struct FeedCard: View {
             .aspectRatio(3.0 / 4.0, contentMode: .fit)
             .overlay { SharedPhotoView(photoID: photoID, label: caption) }
             .clipped()
+            .overlay(alignment: .topTrailing) { SharedSelfie(photoID: photoID).padding(.top, 70).padding(.trailing, 12) }
             .overlay(alignment: .bottomLeading) {
                 if sealed { VerifiedSeal().padding(12) }
             }

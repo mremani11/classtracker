@@ -151,6 +151,11 @@ struct PhotoDetailView: View {
                     Spacer(minLength: 0)
                     if let image {
                         Image(uiImage: image).resizable().scaledToFit()
+                            .overlay(alignment: .topTrailing) {
+                                if let selfie = store.selfieData(for: photo).flatMap(UIImage.init(data:)) {
+                                    SelfieInset(selfie).padding(12).accessibilityLabel("Your selfie")
+                                }
+                            }
                     } else {
                         ProgressView().tint(.white)
                     }

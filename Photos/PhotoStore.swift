@@ -149,6 +149,26 @@ final class PhotoStore: ObservableObject {
         return record
     }
 
+    /// Adds the selfie to a photo that was saved without one (stage 5: one camera after the other, the
+    /// photo is saved before the selfie is taken) and writes the list again. A selfie it already has is
+    /// kept; nil, an empty or a too large one (`PhotoBudget.maxSelfieBytes`) only writes the list.
+    @discardableResult
+    func addSelfie(_ selfie: Data?, to id: String) throws -> PhotoRecord {
+        guard let index = library.photos.firstIndex(where: { $0.id == id }) else { throw StoreError.writeFailed }
+        do {
+            if library.photos[index].selfieBytes == nil, let selfie, !selfie.isEmpty,
+               selfie.count <= PhotoBudget.maxSelfieBytes {
+                try selfie.write(to: selfieURL(for: library.photos[index]), options: .atomic)
+                library.photos[index].selfieBytes = selfie.count
+            }
+            try save()
+        } catch {
+            TrackingLog.write("photo.save_failed", ["err": "\(error)", "what": "selfie"])
+            throw StoreError.writeFailed
+        }
+        return library.photos[index]
+    }
+
     /// Remembers a photo's id in a Crew once it was posted there.
     func markShared(_ id: String, photoID: String, groupID: String) {
         guard let index = library.photos.firstIndex(where: { $0.id == id }) else { return }
