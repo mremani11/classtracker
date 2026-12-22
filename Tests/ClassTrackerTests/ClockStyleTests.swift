@@ -35,8 +35,8 @@ final class ClockStyleTests: XCTestCase {
         TabRouter.shared.select(.board)
         try await until(clockIsWhite, "white on the Board")
         // Scrolled down, the page is cream behind the clock.
-        let page = try XCTUnwrap(Self.scrollViews(in: window).filter { $0.window != nil && $0.frame.height > 400 && !$0.isHidden }
-            .max { $0.contentSize.height < $1.contentSize.height })
+        try await Task.sleep(for: .milliseconds(300))
+        let page = try XCTUnwrap(Self.page(at: CGPoint(x: window.bounds.midX, y: window.bounds.midY), in: window))
         let start = page.contentOffset
         page.setContentOffset(CGPoint(x: 0, y: start.y + 300), animated: false)
         try await until({ !self.clockIsWhite() }, "dark once the photo is scrolled away")
@@ -50,7 +50,10 @@ final class ClockStyleTests: XCTestCase {
         try await until({ root.rootView.phase.value == .active }, "active while the app is in front")
     }
 
-    private static func scrollViews(in view: UIView) -> [UIScrollView] {
-        ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrollViews(in: $0) }
+    /// The page that's really on screen; the other tabs' pages may still be in the window.
+    private static func page(at point: CGPoint, in window: UIWindow) -> UIScrollView? {
+        var view = window.hitTest(point, with: nil)
+        while let v = view, !(v is UIScrollView) { view = v.superview }
+        return view as? UIScrollView
     }
 }
