@@ -20,13 +20,20 @@ struct ClassList {
         /// The day is one letter ("R"), which could also be a section.
         var isDayLetter: Bool
         var isCancelled: Bool
+        /// A day heading was probably missed right above it, so the last one doesn't count any more.
+        var startsUnknownDay = false
         var codes: [CourseText.Code]
         var hardToRead: Bool
 
-        init(_ pieces: [TextPiece]) {
-            self.pieces = pieces
-            box = pieces.bounds
-            text = pieces.map(\.text).joined(separator: "   ")
+        /// - Parameter sections: the place of a "Section" column, whose letters aren't days.
+        init(_ all: [TextPiece], sections: TextBox?) {
+            let pieces = all.filter { p in
+                guard let sections, p.box.minY > sections.maxY, p.box.overlapX(sections) > 0.3 else { return true }
+                return (p.text as NSString).length > 3
+            }
+            self.pieces = pieces.isEmpty ? all : pieces
+            box = all.bounds
+            text = self.pieces.map(\.text).joined(separator: "   ")
             heading = DayText.heading(text)
             spans = ClockText.spans(in: text, joinNeighbours: true)
             isCancelled = CourseText.isCancelled(text)
@@ -42,7 +49,7 @@ struct ClassList {
 
         private static func days(in text: String, _ spans: [ClockText.Span], _ pieces: [TextPiece]) -> DayText.Found {
             let found = DayText.days(in: text, allowCodes: !spans.isEmpty || text.trimmingCharacters(in: .whitespaces).count < 12)
-            if !found.days.isEmpty { return found }
+            if !found.days.isEmpty || found.unsure { return found }
             // "Lab R 2:30": the word right before the time, but not "Sec R 2:30".
             guard let first = spans.first else { return found }
             let text = DayText.withoutLabelLetters(text)
@@ -113,7 +120,8 @@ struct ClassList {
     private let usesDayCodes: Bool
 
     init(_ pieces: [TextPiece], style: ClockStyle) {
-        rows = Self.joiningStackedTimes(pieces).inRows().map(Row.init)
+        let sections = pieces.first { Self.sectionHeading.matches($0.text) }?.box
+        rows = Self.markingUnknownDays(Self.joiningStackedTimes(pieces).inRows().map { Row($0, sections: sections) })
         self.style = style
         let codes = rows.contains { !$0.codes.isEmpty }
         usesCodes = codes
@@ -153,6 +161,38 @@ struct ClassList {
             out.append(TextPiece(stacking: pieces[i], over: pieces[next.index]))
         }
         return out + pieces.indices.filter { !used.contains($0) }.map { pieces[$0] }
+    }
+
+    private static let sectionHeading = Pattern(#"^(?:sec|sect|section|group|grp)\.?$"#)
+
+    /// An agenda goes on under the last heading that was recognised, also when the next one wasn't. That
+    /// shows: the time goes back, or there is room for a heading while the next one skips a day.
+    private static func markingUnknownDays(_ rows: [Row]) -> [Row] {
+        let headings = rows.indices.filter { rows[$0].heading != nil }
+        guard !headings.isEmpty else { return rows }
+        var out = rows
+        func gap(above i: Int) -> Double { rows[i].box.minY - rows[i - 1].box.maxY }
+        let usualGap = max(rows.indices.dropFirst().map(gap(above:)).min() ?? 1, 1)
+        // The room a heading takes, with the space around it.
+        let withHeading = headings.filter { $0 > 0 && $0 + 1 < rows.count }.map { rows[$0 + 1].box.minY - rows[$0 - 1].box.maxY }.min()
+        for (k, from) in headings.enumerated() {
+            let to = k + 1 < headings.count ? headings[k + 1] : rows.count
+            let day = rows[from].heading ?? 2
+            let skipsADay = k + 1 < headings.count ? ((rows[to].heading ?? day) - day + 7) % 7 > 1 : (2...5).contains(day)
+            var last: Int?
+            for i in from + 1..<max(to, from + 1) {
+                let start = rows[i].spans.first?.start.candidates(literal: true).first
+                let goesBack = last.map { last in start.map { $0 + 12 * 60 < last || ($0 < last && $0 >= 8 * 60) } ?? false } ?? false
+                let hasRoom = skipsADay && i > from + 1 && withHeading.map { gap(above: i) >= $0 * 0.85 } == true
+                    && gap(above: i) > 2 * usualGap
+                if goesBack || hasRoom {
+                    out[i].startsUnknownDay = true
+                    break
+                }
+                last = start ?? last
+            }
+        }
+        return out
     }
 
     func read() -> TimetableImportResult {
@@ -195,6 +235,10 @@ struct ClassList {
             group = []
         }
         for row in rows {
+            if row.startsUnknownDay {
+                finish()
+                heading = nil
+            }
             if let day = row.heading {
                 finish()
                 heading = day
@@ -269,6 +313,11 @@ struct ClassList {
                 return false
             } else if let same = name {
                 name = (same.text, component, same.isCode)
+                // "Lab Thursday" in notes: of the class above? In a table of courses it is.
+                if !usesCodes, component != nil {
+                    pendingTitles = []
+                    return false
+                }
             }
             pendingCodes = []
             pendingTitles = []
@@ -279,8 +328,11 @@ struct ClassList {
         /// one that follows. A course that never got a time is listed instead.
         func giveRoom(_ codes: [CourseText.Code], to next: CourseText.Code, before row: Row, _ judge: CodeJudge) {
             guard let first = codes.first else { return }
-            for code in codes where judge.isKnownCourse(code.prefix) || code.prefix == next.prefix { unplaced.append(code) }
-            guard !judge.isKnownCourse(first.prefix), first.prefix != next.prefix else { return }
+            func isCourse(_ code: CourseText.Code) -> Bool {
+                judge.isKnownCourse(code.prefix) || code.prefix == next.prefix || (CourseText.isSubject(code.prefix) && !judge.isRoom(code.prefix))
+            }
+            unplaced += codes.filter(isCourse)
+            guard !isCourse(first) else { return }
             let at = rows.first { r in r.box.minY <= row.box.minY && r.codes.contains { $0.name == first.name } && (classes.last.map { r.box.minY >= $0.box.minY } ?? true) }
             let nextAt = rows.last { r in r.box.minY <= row.box.minY && r.codes.contains { $0.name == next.name } }
             if let i = classes.indices.last, let at, at.box.minY <= (nextAt?.box.minY ?? 0),
@@ -302,7 +354,8 @@ struct ClassList {
             if !sureName { c.notes.append(.checkName) }
             if row.hardToRead { c.notes.append(.hardToRead) }
             if row.isCancelled || pendingCancelled { c.notes.append(.cancelled) }
-            if CourseText.hasDates(row.text) { c.notes.append(.ownDates) }
+            if row.spans.count < 2, CourseText.hasDates(row.text) || CourseText.isOnADate(row.bare) { c.notes.append(.ownDates) }
+            if CourseText.isDoubtful(c.name) { c.notes.append(.maybeNotAClass) }
             c.weeks = CourseText.weekNote(row.bare) ?? pendingWeeks ?? weekSection
             pendingWeeks = nil
             pendingCancelled = false
@@ -335,8 +388,8 @@ struct ClassList {
         }
 
         /// An exam or office hours: left out, with the name of the course it's about.
-        func leaveOut(_ activity: String, _ row: Row) {
-            guard let span = row.spans.first else { return }
+        func leaveOut(_ activity: String, _ row: Row, _ span: ClockText.Span?, _ ownDays: [Int]) {
+            guard let span else { return }
             var c = ReadClass(box: row.box)
             let course = row.leadingCode?.name ?? pendingCodes.last?.code.name ?? (usesCodes ? name?.text : nil)
             c.name = course.map { $0 + " " + activity } ?? row.titles.first ?? activity
@@ -344,10 +397,11 @@ struct ClassList {
             c.notes = [.notAClass]
             c.room = row.room
             BlockReader.apply(span.resolved(style: style), span, to: &c)
-            aside.append(c.imported(days: Set(row.days.days.isEmpty ? section.map { [$0.day] } ?? [] : row.days.days)))
+            aside.append(c.imported(days: Set(ownDays.isEmpty ? section.map { [$0.day] } ?? [] : ownDays)))
         }
 
         for (index, row) in rows.enumerated() {
+            if row.startsUnknownDay { section = nil }
             if let day = row.heading {
                 // Under a name that waits for its time it's that class's day; else it's a heading.
                 let onCard = !pendingCodes.isEmpty || !pendingTitles.isEmpty
@@ -368,7 +422,7 @@ struct ClassList {
             }
             if let activity = row.activity {
                 // "Final exam: Dec 14" without a time says nothing about the class.
-                leaveOut(activity, row)
+                leaveOut(activity, row, row.spans.first, row.days.days)
                 continue
             }
             guard row.isMeeting else {
@@ -406,7 +460,8 @@ struct ClassList {
 
             if row.spans.isEmpty {
                 // Only days: their time comes next, or it belongs to the class above.
-                if !row.codes.isEmpty || !pendingCodes.isEmpty || !pendingTitles.isEmpty || classes.isEmpty || (!usesCodes && !row.titles.isEmpty) {
+                if !row.codes.isEmpty || !pendingCodes.isEmpty || !pendingTitles.isEmpty || classes.isEmpty || (!usesCodes && !row.titles.isEmpty)
+                    || CourseText.component(in: row.bare) != nil {
                     flushWaiting()
                     _ = takeName(from: row)
                     waiting = (row.days, row)
@@ -426,8 +481,10 @@ struct ClassList {
                 continue
             }
 
-            // A new course can't use the days that waited for the one before it.
+            // A new course can't use the days that waited for the one before it, and days of its own say that
+            // this is something else.
             if waiting != nil, let code = row.leadingCode, code.name != name?.text { flushWaiting() }
+            if waiting != nil, !row.days.days.isEmpty || (!usesCodes && row.leadingTitle != nil) { flushWaiting() }
             let sure = waiting != nil && row.leadingCode == nil && pendingCodes.isEmpty && pendingTitles.isEmpty ? true : takeName(from: row)
             // "Monday 9:00 BIO 201", then "11:00 CHEM 110": probably still Monday, but say so.
             if row.days.days.count == 1, let first = row.pieces.first, DayText.heading(first.text) != nil || leadsWithDay(row) {
@@ -443,7 +500,16 @@ struct ClassList {
                 for span in row.spans {
                     let part = row.bare.slice(NSRange(location: from, length: span.range.location - from))
                     var found = DayText.days(in: part, allowCodes: true)
-                    if found.days.isEmpty { found = row.days.days.isEmpty ? waiting?.found ?? row.days : row.days }
+                    if from > 0, CourseText.isOnADate(part) {
+                        // The column with the date of the exam.
+                        leaveOut("exam", row, span, found.days)
+                        from = span.range.upperBound
+                        continue
+                    }
+                    if found.days.isEmpty {
+                        found = row.days.days.isEmpty ? waiting?.found ?? row.days : row.days
+                        if from > 0 { found.unsure = true }
+                    }
                     add(found, span, row, sureName: sure)
                     from = span.range.upperBound
                 }

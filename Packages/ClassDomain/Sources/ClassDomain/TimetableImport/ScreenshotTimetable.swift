@@ -4,7 +4,7 @@ import Foundation
 /// the phone, with Vision) and passes the lines with their positions.
 ///
 /// It tries, in order:
-/// 1. a week grid: days across the top, with times on the classes or down the side;
+/// 1. a week grid: days across the top, with times on the classes or down the side; or one day of it;
 /// 2. a turned grid: days down the side, times across the top;
 /// 3. classes side by side whose day headings weren't recognised;
 /// 4. a list: registration tables, cards, one line per class, or an agenda with day headings.
@@ -17,6 +17,7 @@ public enum ScreenshotTimetable {
         guard !pieces.isEmpty else { return TimetableImportResult() }
         let style = ClockStyle.of(pieces.map(\.text))
         if let grid = WeekGrid(pieces, style: style)?.read(), !grid.classes.isEmpty { return grid }
+        if let day = WeekGrid(dayView: pieces, style: style)?.read(), !day.classes.isEmpty { return day }
         if let turned = TurnedGrid(pieces, style: style)?.read(), !turned.classes.isEmpty { return turned }
         if let columns = ColumnsWithoutDays(pieces, style: style)?.read(), !columns.classes.isEmpty { return columns }
         return ClassList(pieces, style: style).read()
@@ -253,6 +254,13 @@ enum BlockReader {
         let activity = lines.enumerated().compactMap { i, line in activityWords(line, isTitle: i == firstWords) }.first
         if activity != nil { c.notes.append(.notAClass) }
         let codes = lines.enumerated().flatMap { i, line in CourseText.codes(in: line).filter { !$0.isWeak || i <= firstWords } }
+        // "Main 12" above "History": where, or which class?
+        if only == nil, codes.count == 1, let weak = codes.first, weak.isWeak, !CourseText.isSubject(weak.prefix), lines[firstWords].tidied == weak.name,
+           let other = lines[(firstWords + 1)...].first(where: { !CourseText.isNoise($0) && CourseText.room(in: $0) == nil && CourseText.component(in: $0) == nil }) {
+            c.hasCode = true
+            c.choices = [other.tidied, weak.name]
+            return c
+        }
         let place = lines.compactMap { line in CourseText.room(in: line.blanking(CourseText.codes(in: line).map(\.range))) }.first
 
         func finish(_ code: CourseText.Code, room: String?) {
@@ -277,6 +285,7 @@ enum BlockReader {
         case .none:
             title(block, lines, columnWidth, into: &c)
         }
+        if activity == nil, lines.contains(where: CourseText.isDoubtful) { c.notes.append(.maybeNotAClass) }
         return c
     }
 
@@ -483,6 +492,16 @@ struct DayAxis {
     private var unproven: [Int: Int] = [:]
     /// Two neighbouring weekdays were recognised, so `step` is one day.
     private let isMeasured: Bool
+    /// One day on its own: there is nothing beside it to miss.
+    private var isOnly = false
+
+    /// The view of one day, `width` wide.
+    init(only day: Int?, leading: Double, width: Double) {
+        slots = [Slot(day: day, leading: leading, middle: leading + width / 2)]
+        step = max(width, 1)
+        isMeasured = true
+        isOnly = true
+    }
 
     init(_ headings: [Slot]) {
         func apart(_ a: Slot, _ b: Slot) -> Int { ((b.day ?? 0) - (a.day ?? 0) + 7) % 7 }
@@ -521,8 +540,8 @@ struct DayAxis {
     }
 
     /// How many school days can still come before the first heading, and after the last one.
-    var roomBefore: Int { slots.first?.day.map { $0 == 1 ? 0 : min(($0 + 5) % 7, 4) } ?? 0 }
-    var roomAfter: Int { slots.last?.day.map { (2...6).contains($0) ? 6 - $0 : 0 } ?? 0 }
+    var roomBefore: Int { isOnly ? 0 : slots.first?.day.map { $0 == 1 ? 0 : min(($0 + 5) % 7, 4) } ?? 0 }
+    var roomAfter: Int { isOnly ? 0 : slots.last?.day.map { (2...6).contains($0) ? 6 - $0 : 0 } ?? 0 }
 
     /// Does something this far from slot `i` belong to it? Not when it's where a hidden day would be.
     func belongs(_ offset: Double, to i: Int) -> Bool {
@@ -580,6 +599,27 @@ struct WeekGrid {
         // Two grids under each other ("Week A", "Week B") have the same header twice, maybe with a heading
         // missed in one of them.
         headers = found.filter { count($0) >= max(min(3, most), most - 2) }
+        self.pieces = pieces
+        self.style = style
+    }
+
+    /// One day of a calendar app: the hours down the side, one after the other, and the classes beside them.
+    init?(dayView pieces: [TextPiece], style: ClockStyle) {
+        func isLabel(_ p: TextPiece) -> Bool {
+            guard let span = ClockText.spans(in: p.text, joinNeighbours: false).first, span.end == nil else { return false }
+            return span.start.minute == 0 && span.range.length >= (p.text as NSString).length
+        }
+        let labels = pieces.filter(isLabel).sorted { $0.box.midY < $1.box.midY }
+        guard labels.count >= 4, let first = labels.first, labels.allSatisfy({ $0.box.overlapX(first.box) > 0.5 }) else { return nil }
+        let steps = zip(labels, labels.dropFirst()).map { $1.box.midY - $0.box.midY }
+        guard let least = steps.min(), let most = steps.max(), least > first.box.height * 1.5, most < least * 1.15 else { return nil }
+        let right = labels.map(\.box.maxX).max() ?? 0
+        let top = first.box.minY - first.box.height
+        let cells = pieces.filter { !isLabel($0) && $0.box.minX > right && $0.box.midY > top }
+        guard let from = cells.map(\.box.minX).min(), let to = cells.map(\.box.maxX).max() else { return nil }
+        let above = Set(pieces.filter { $0.box.midY < top }.compactMap { DayText.heading($0.text) })
+        let axis = DayAxis(only: above.count == 1 ? above.first : nil, leading: from, width: (to - from) * 1.2)
+        headers = [Header(days: axis, boxes: [(day: 0, box: TextBox(x: from, y: top, width: 1, height: 0))], top: top, bottom: top)]
         self.pieces = pieces
         self.style = style
     }
@@ -647,7 +687,7 @@ struct WeekGrid {
 
     private func read(_ header: Header, _ below: [TextPiece]) -> [Week] {
         let axis = header.days, slots = axis.slots, width = axis.step
-        let alignsLeft = Self.alignsLeft(header.boxes.map(\.box), below, width)
+        let alignsLeft = Self.alignsLeft(slots, below, width)
         let edges = alignsLeft ? slots.map { $0.leading - width * 0.08 }
             : [slots[0].middle - width / 2] + zip(slots, slots.dropFirst()).map { ($0.middle + $1.middle) / 2 }
         let last = edges[edges.count - 1]
@@ -739,6 +779,7 @@ struct WeekGrid {
                 found.append(c)
             }
         }
+        found = Self.absorbingRooms(found)
         return hours == nil ? found : Self.joiningRows(found)
     }
 
@@ -766,6 +807,25 @@ struct WeekGrid {
         return out
     }
 
+    /// "SCI 101" a little under "BIO 201", without a time of its own: its room, not a second class.
+    private static func absorbingRooms(_ found: [ReadClass]) -> [ReadClass] {
+        func isBare(_ c: ReadClass) -> Bool {
+            guard c.hasCode, c.start == nil || c.notes.contains(.timeFromPosition), let code = CourseText.codes(in: c.name).first else { return false }
+            return code.name == c.name && !CourseText.isSubject(code.prefix)
+        }
+        var out: [ReadClass] = []
+        for c in found.sorted(by: { $0.box.minY < $1.box.minY }) {
+            if isBare(c), let i = out.indices.last, out[i].room == nil, out[i].hasCode, !isBare(out[i]), c.start == nil || c.start == out[i].start,
+               c.box.minY - out[i].box.maxY < 3 * c.box.height, out[i].box.overlapX(c.box) > 0 {
+                out[i].room = c.name
+                out[i].notes.append(.tookAsRoom(c.name))
+            } else {
+                out.append(c)
+            }
+        }
+        return out
+    }
+
     /// The same class in the next row again is one long class.
     private static func joiningRows(_ found: [ReadClass]) -> [ReadClass] {
         var out: [ReadClass] = []
@@ -784,12 +844,14 @@ struct WeekGrid {
     }
 
     /// Does the text line up with the left side of the headings, or is it centred under them?
-    private static func alignsLeft(_ boxes: [TextBox], _ below: [TextPiece], _ width: Double) -> Bool {
+    private static func alignsLeft(_ slots: [DayAxis.Slot], _ below: [TextPiece], _ width: Double) -> Bool {
         var left = 0, centre = 0
         for p in below {
-            for b in boxes {
-                if abs(p.box.minX - b.minX) < width * 0.1 { left += 1 }
-                if abs(p.box.midX - b.midX) < width * 0.1 { centre += 1 }
+            for slot in slots {
+                let toLeft = abs(p.box.minX - slot.leading), toMiddle = abs(p.box.midX - slot.middle)
+                // Short texts (dates under the headings) fit both ways.
+                if toLeft < width * 0.1, toLeft < toMiddle - width * 0.03 { left += 1 }
+                if toMiddle < width * 0.1, toMiddle < toLeft - width * 0.03 { centre += 1 }
             }
         }
         return left > centre
@@ -895,37 +957,58 @@ struct TurnedGrid {
 
 // MARK: - Classes side by side without their days
 
-/// A week grid of which hardly any heading was recognised: blocks beside each other, each with a name and a
-/// time. Only a block right under a heading gets its day; the others are asked about.
+/// Blocks beside each other, each with a name and a time: cards in two columns, or a week grid of which
+/// hardly any heading was recognised. Then only a block right under a heading gets its day; the others are
+/// asked about.
 struct ColumnsWithoutDays {
     private let blocks: [[TextPiece]]
     private let headings: [(day: Int, box: TextBox)]
+    /// Cards: each block has days of its own.
+    private let isCards: Bool
     private let style: ClockStyle
 
     init?(_ pieces: [TextPiece], style: ClockStyle) {
         headings = pieces.compactMap { p in DayText.heading(p.text).map { (day: $0, box: p.box) } }
         let all = pieces.filter { DayText.heading($0.text) == nil }.inBlocks()
-        // A name above a time (or under it), and no days of its own: not a card or the column of a table.
+        func times(_ block: [TextPiece]) -> [ClockText.Span] {
+            ClockText.spans(in: block.map(\.text).joined(separator: "\n"), joinNeighbours: true)
+        }
+        // A name above a time (or under it): not the column of a table.
         let cells = all.filter { block in
             guard block.count > 1 else { return false }
-            let text = block.map(\.text).joined(separator: "\n")
-            let spans = ClockText.spans(in: text, joinNeighbours: true)
+            let spans = times(block)
             let names = block.filter { p in
                 !CourseText.codes(in: p.text).isEmpty
                     || (ClockText.spans(in: p.text, joinNeighbours: false).isEmpty && !CourseText.isNoise(p.text))
             }
             return !spans.isEmpty && spans.count <= names.count
-                && DayText.days(in: text.blanking(spans.map(\.range)), allowCodes: true).days.isEmpty
-        }.map(\.bounds)
-        let hasNeighbours = cells.contains { a in cells.contains { b in a.overlapY(b) > 0.5 && a.overlapX(b) == 0 } }
+        }
+        let boxes = cells.map(\.bounds)
+        let hasNeighbours = boxes.contains { a in boxes.contains { b in a.overlapY(b) > 0.5 && a.overlapX(b) == 0 } }
         guard hasNeighbours else { return nil }
-        blocks = all
+        isCards = !Self.days(cells.flatMap { $0 }).isEmpty
+        // The day of a card may stand alone, like a heading.
+        blocks = isCards ? pieces.inBlocks() : all
         self.style = style
+    }
+
+    private static func days(_ pieces: [TextPiece]) -> [Int] {
+        pieces.flatMap { p in
+            DayText.days(in: p.text.blanking(ClockText.spans(in: p.text, joinNeighbours: false).map(\.range)), allowCodes: true).days
+        }
     }
 
     func read() -> TimetableImportResult {
         let judge = CodeJudge(blocks: blocks)
         var classes: [ImportedClass] = [], unplaced: [String] = []
+        if isCards {
+            for block in blocks {
+                let card = ClassList(block, style: style).read()
+                classes += card.classes + card.leftOut
+                unplaced += card.unplaced
+            }
+            return ScreenshotTimetable.result(classes, unplaced: unplaced)
+        }
         for block in blocks {
             let box = block.bounds
             let above = headings.filter { h in

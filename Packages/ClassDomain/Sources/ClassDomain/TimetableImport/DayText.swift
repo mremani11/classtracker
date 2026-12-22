@@ -15,7 +15,8 @@ enum DayText {
     }
 
     private static let name = #"mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:s|nes(?:days?)?)?|thu(?:r(?:s(?:days?)?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?"#
-    private static let names = Pattern("(?<![a-z])(?:\(name))(?![a-z])")
+    /// Not "Dr. Sun".
+    private static let names = Pattern("(?<!\\b(?:dr|prof|professor|mr|mrs|ms|mx)\\.?\\s)(?<![a-z])(?:\(name))(?![a-z])")
     /// "MonWedFri".
     private static let gluedNames = Pattern("(?<![a-z])(?:mon|tue|wed|thu|fri|sat|sun){2,7}(?![a-z])")
     private static let threeLetters = Pattern("mon|tue|wed|thu|fri|sat|sun")
@@ -64,6 +65,20 @@ enum DayText {
             // A single day only counts if it stands alone or with other day letters ("M W F"), not "Room F".
             let rest = text.blanking(found.map(\.range))
             if rest.contains(where: \.isLetter) { found.removeAll { $0.days.count == 1 } }
+            // "W" and "F" in different columns of a table: one of them may be the section.
+            if found.allSatisfy({ $0.days.count == 1 }), zip(found, found.dropFirst()).contains(where: { $1.range.location - $0.range.upperBound >= 3 }) {
+                mixed = true
+            }
+            // "M T W T F": the second T is Thursday. All seven are only the letters to choose from.
+            let letters = found.filter { $0.days.count == 1 && $0.range.length == 1 }
+            if letters.count > 1, letters.count == found.count {
+                if letters.count > 5 {
+                    found = []
+                } else if let together = decode(letters.map { text.slice($0.range) }.joined()) {
+                    for i in found.indices { found[i].days = [together[i]] }
+                }
+                if letters.count >= 5 { mixed = true }
+            }
             if !found.isEmpty { hits = found }
         }
         hits.sort { $0.range.location < $1.range.location }
@@ -103,7 +118,7 @@ enum DayText {
                 length = 1
                 switch c {
                 case "M": day = 2
-                case "T": day = out.contains(3) ? 5 : 3   // "MTWTF": the second T is Thursday
+                case "T": day = out.contains(3) || out.contains(4) ? 5 : 3   // "MTWTF", "WTF": this T is Thursday
                 case "W": day = 4
                 case "R": day = 5
                 case "F": day = 6

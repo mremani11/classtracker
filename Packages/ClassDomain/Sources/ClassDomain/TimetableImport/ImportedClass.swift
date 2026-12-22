@@ -155,6 +155,8 @@ public enum ImportNote: Sendable, Hashable {
     case stopsAfter(CalendarDay)
     /// The names of its events differ, so it may be more than one thing.
     case otherNames
+    /// "Maths test", "Chess club".
+    case maybeNotAClass
     /// It says it's cancelled, or that you dropped it.
     case cancelled
     /// An exam, office hours, a deadline…
@@ -181,6 +183,7 @@ public enum ImportNote: Sendable, Hashable {
         case .movedOnce: return "Your calendar moved this one to another time"
         case .stopsAfter: return "It stops in your calendar. Check its last day"
         case .otherNames: return "The names in your calendar differ. Check it"
+        case .maybeNotAClass: return "Is this a class? Remove it if it isn't"
         case .cancelled: return "It says it's cancelled or dropped"
         case .notAClass: return "It looks like an exam or office hours"
         }

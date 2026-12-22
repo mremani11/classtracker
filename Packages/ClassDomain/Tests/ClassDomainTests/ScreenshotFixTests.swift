@@ -265,4 +265,107 @@ final class ScreenshotFixTests: XCTestCase {
         XCTAssertEqual(summary(r), ["ZOL 201 Mon 9:00-9:50", "QUA 110 Tue 9:00-9:50"])
         XCTAssertEqual(r.classes.map(\.room), ["KRB 101", "KRB 120"])
     }
+
+    // MARK: Relatives of the above, found while fixing
+
+    private func list(_ texts: [String]) -> TimetableImportResult { read(texts.enumerated().map { line($1, 20, 100 + Double($0) * 40) }) }
+
+    func testAMissedHeadingInAnAgenda() {
+        // The time goes back: another day has started.
+        let back = list(["Monday", "9:00 - 9:50 BIO 201", "11:00 - 11:50 CHEM 110", "8:00 - 8:50 ECON 101", "Wednesday", "9:00 - 9:50 ART 110"])
+        XCTAssertEqual(summary(back), ["BIO 201 Mon 9:00-9:50", "CHEM 110 Mon 11:00-11:50", "ART 110 Wed 9:00-9:50", "ECON 101 ? 8:00-8:50"])
+        // Room for a heading, and the next one skips a day.
+        func agenda(_ next: String) -> [RecognizedLine] {
+            [line("Monday", 20, 100), line("9:00 - 9:50 BIO 201", 20, 140), line("13:00 - 13:50 ART 110", 20, 240), line(next, 20, 300),
+             line("9:00 - 9:50 CHEM 110", 20, 340)]
+        }
+        XCTAssertEqual(found(read(agenda("Wednesday")), "ART 110").map(\.weekdays), [[]])
+        XCTAssertEqual(found(read(agenda("Tuesday")), "ART 110").map(\.weekdays), [[2]], "a long lunch")
+        // The first one missed.
+        XCTAssertEqual(list(["9:00 - 9:50 Biology", "Tuesday", "9:00 - 9:50 Art history"]).classes.map(\.weekdays), [[3], []])
+    }
+
+    func testCardsBesideEachOther() {
+        for names in [["BIO 201", "CHEM 110"], ["Maths", "History"]] {
+            let r = read(cell([names[0], "Mon, Wed", "9:00 - 9:50"], 20, 100) + cell([names[1], "Tue, Thu", "11:00 - 12:15"], 400, 100))
+            XCTAssertEqual(summary(r), ["\(names[0]) Mon Wed 9:00-9:50", "\(names[1]) Tue Thu 11:00-12:15"])
+        }
+    }
+
+    func testDayLettersInARow() {
+        XCTAssertEqual(list(["BIO 201 M T W T F 9:00 - 9:50"]).classes.map(\.weekdays), [[2, 3, 4, 5, 6]])
+        XCTAssertEqual(list(["BIO 201 T T 9:00 - 9:50"]).classes.map(\.weekdays), [[3, 5]])
+        XCTAssertEqual(list(["BIO 201 S M T W T F S 9:00 - 9:50"]).classes.map(\.weekdays), [[]], "only the letters to choose from")
+    }
+
+    func testNamesThatLookLikeDays() {
+        XCTAssertEqual(list(["CHEM 110 Dr. Sun 10:00 AM - 10:50 AM"]).classes.map(\.weekdays), [[]])
+        XCTAssertEqual(list(["SAT prep MWF 4:00 PM - 5:00 PM"]).classes.map(\.weekdays), [[2, 4, 6]])
+        XCTAssertEqual(list(["BIO 201 WS 10:00 AM - 10:50 AM"]).classes.map(\.weekdays), [[]], "a workshop")
+    }
+
+    func testASectionColumn() {
+        let r = read([line("Course", 20, 60), line("Sec", 200, 60), line("Days", 300, 60), line("CHEM 110", 20, 100), line("W", 200, 100),
+                      line("F", 300, 100), line("9:00 - 9:50", 450, 100)])
+        XCTAssertEqual(summary(r), ["CHEM 110 Fri 9:00-9:50"])
+        let bare = read([line("CHEM 110", 20, 100), line("W", 200, 100), line("F", 300, 100), line("9:00 - 9:50", 450, 100)])
+        XCTAssertTrue(bare.classes[0].notes.contains(.checkDays))
+    }
+
+    func testTheDateOfAnExamBesideAClass() {
+        for exam in ["Dec 14 10:00 AM - 12:00 PM", "Mon 12/14 10:00 AM - 12:00 PM"] {
+            let r = read([line("BIO 201", 20, 100), line("MWF 9:00 AM - 9:50 AM", 200, 100), line(exam, 600, 100)])
+            XCTAssertEqual(summary(r), ["BIO 201 Mon Wed Fri 9:00-9:50"], exam)
+            XCTAssertEqual(r.leftOut.map(\.name), ["BIO 201 exam"], exam)
+        }
+    }
+
+    func testNotesWithoutFullTimes() {
+        // "9" isn't a time we trust; "Chem" must not end up as another day of "Bio".
+        let r = list(["Bio Monday 9", "Chem Tuesday 11-12:15"])
+        XCTAssertEqual(summary(r), ["Bio Mon ?-?", "Chem Tue 11:00-12:15"])
+    }
+
+    func testOneDayOfACalendar() {
+        let hours = ["9 AM", "10 AM", "11 AM", "12 PM"].enumerated().map { line($1, 20, 200 + Double($0) * 100) }
+        let r = read([line("Wednesday, January 13", 200, 40)] + hours + cell(["BIO 201"], 200, 210) + cell(["CHEM 110"], 200, 460))
+        XCTAssertEqual(summary(r), ["BIO 201 Wed 9:00-?", "CHEM 110 Wed 11:30-?"])
+        XCTAssertTrue(r.classes.allSatisfy { $0.notes.contains(.timeFromPosition) })
+    }
+
+    func testARoomFurtherUnderItsClass() {
+        let r = read(header(week, from: 200) + [line("9:00 - 9:50", 20, 200), line("10:00 - 10:50", 20, 300)] + [line("BIO 201", 200, 190), line("SCI 101", 200, 230)])
+        XCTAssertEqual(summary(r), ["BIO 201 Mon 9:00-9:50"])
+        XCTAssertEqual(r.classes[0].room, "SCI 101")
+    }
+
+    func testAPlaceThatLooksLikeACodeAboveATitle() {
+        let r = read(header(["Mon", "Tue", "Wed"]) + cell(["Main 12", "History", "9:00 - 9:50"], 100, 200))
+        XCTAssertEqual(r.classes.map(\.nameChoices), [["History", "Main 12"]])
+    }
+
+    func testTwoWeeks() {
+        // Beside each other.
+        let wide = read(header(week + week) + cell(["BIO 201", "9:00 - 9:50"], 100, 200) + cell(["BIO 201", "9:00 - 9:50"], 1100, 200)
+            + cell(["CHEM 110", "9:00 - 9:50"], 300, 200))
+        XCTAssertEqual(summary(wide), ["BIO 201 Mon 9:00-9:50", "CHEM 110 Tue 9:00-9:50"])
+        XCTAssertEqual(wide.classes.map(\.missing), [[], [.howOften]])
+        // Under each other, with a heading missed in the second one.
+        let tall = read(header(week) + cell(["BIO 201", "9:00 - 9:50"], 100, 200) + header(["Mon", "Tue", "", "Thu", "Fri"], y: 540)
+            + cell(["BIO 201", "9:00 - 9:50"], 100, 640) + cell(["CHEM 110", "9:00 - 9:50"], 500, 640))
+        XCTAssertEqual(summary(tall), ["BIO 201 Mon 9:00-9:50", "CHEM 110 ? 9:00-9:50"])
+        XCTAssertEqual(tall.classes.map(\.missing), [[], [.day, .howOften]])
+        // Headings in a list.
+        let headed = list(["Week A", "Monday", "9:00 - 9:50 BIO 201", "Tuesday", "9:00 - 9:50 CHEM 110"])
+        XCTAssertEqual(headed.classes.map(\.missing), [[.howOften], [.howOften]])
+    }
+
+    func testDroppedCoursesAndDatesOfTheirOwn() {
+        let r = list(["BIO 201 - Intro Biology", "Status: Dropped", "MWF 9:00AM - 9:50AM", "CHEM 110 - General Chemistry", "Status: Enrolled", "TTh 9:00AM - 9:50AM"])
+        XCTAssertEqual(summary(r), ["CHEM 110 Tue Thu 9:00-9:50"])
+        XCTAssertEqual(r.leftOut.map(\.name), ["BIO 201"])
+        for dates in ["01/04/2027 - 02/12/2027", "until Feb 12", "starts Jan 18"] {
+            XCTAssertTrue(list(["BIO 201 MWF 9:00AM - 9:50AM \(dates)"]).classes[0].notes.contains(.ownDates), dates)
+        }
+    }
 }

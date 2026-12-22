@@ -121,13 +121,27 @@ enum CourseText {
     static func activity(in text: String) -> String? {
         activity.matches(in: text).first.map { text.slice($0.range).tidied.lowercased() }
     }
+    private static let doubtful = Pattern(
+        #"\b(?:tests?|resit|retake|meeting|appointment|interview|consultation|advising|tutoring|party|club|social|rehearsal|practice|training|shift|work)\b"#)
+
+    /// "Maths test", "Chess club": maybe not something to go to every week.
+    static func isDoubtful(_ text: String) -> Bool { doubtful.matches(text) }
     static func mayBeActivity(_ text: String) -> Bool { activity.matches(text) || maybeActivity.matches(text) }
 
     private static let dateRange = Pattern(
         #"\b\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\s*(?:[-–—]|to)\s*\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:,? \d{4})?\s*(?:[-–—]|to)\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b"#)
 
-    /// "01/04/2027 - 02/12/2027": a class with dates of its own.
-    static func hasDates(_ text: String) -> Bool { dateRange.matches(text) }
+    private static let singleDate = Pattern(
+        #"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b|\b\d{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"#)
+
+    /// "Mon 12/14": this happens once.
+    static func isOnADate(_ text: String) -> Bool { singleDate.matches(text) && !dateRange.matches(text) }
+
+    private static let oneDate = Pattern(
+        #"\b(?:until|till|through|thru|ends?|from|starts?|starting|begins?|beginning)\s+(?:on\s+)?(?:\d{1,2}\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d{1,2}[/.-]\d{1,2}\b)|\b(?:first|second|1st|2nd) half\b"#)
+
+    /// "01/04/2027 - 02/12/2027", "until Feb 12": a class with dates of its own.
+    static func hasDates(_ text: String) -> Bool { dateRange.matches(text) || oneDate.matches(text) }
 
     // MARK: Rooms and the rest
 
@@ -143,7 +157,9 @@ enum CourseText {
     private static let placeLike = Pattern(#"^[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+)? \d{1,4}[A-Z]?$"#, caseInsensitive: false)
 
     /// "Main 4", "Hall 12": a place when it's a line of its own under a name.
-    static func isPlaceLike(_ text: String) -> Bool { placeLike.matches(text.tidied) }
+    static func isPlaceLike(_ text: String) -> Bool { placeLike.matches(text.tidied) && !codeLikeDate.matches(text.tidied) }
+    /// "Jan 12".
+    private static let codeLikeDate = Pattern(#"^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d"#)
 
     /// A column heading, not a place.
     private static let roomHeadings: Set<String> = ["room", "rm", "building", "bldg", "campus", "floor", "hall", "center", "centre"]
