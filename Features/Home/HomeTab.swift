@@ -7,7 +7,6 @@ import ClassSync
 /// vote on a small card.
 struct HomeTab: View {
     @State private var showCrewList = false
-    @State private var recap: ShownRecap?
     @State private var joining = false
     /// Vote cards I answered since Home came up: they say so until I leave.
     @State private var answered: Set<String> = []
@@ -16,6 +15,7 @@ struct HomeTab: View {
 
     private var router: TabRouter { TabRouter.shared }
     private var social: SocialModel { SocialModel.shared }
+    private var recaps: RecapCenter { RecapCenter.shared }
 
     var body: some View {
         NavigationStack {
@@ -28,21 +28,18 @@ struct HomeTab: View {
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
             .navigationDestination(isPresented: $joining) { CircleView() }
         }
-        .fullScreenCover(item: $recap) { shown in
+        .fullScreenCover(item: Binding(get: { recaps.turn.open.map { ShownRecap(recap: $0.card.recap) } },
+                                       set: { if $0 == nil { recaps.interrupted() } })) { shown in
             RecapScreen(recap: shown.recap,
-                        onClose: { close(shown) },
+                        onClose: { recaps.close() },
                         onSeeBoard: {
-                            close(shown)
+                            recaps.close()
                             router.openBoard()
                         })
+                .onAppear { recaps.cameUp() }
         }
         .onChange(of: router.tab) { _, _ in answered = [] }
         .onChange(of: router.homeCrewID) { _, _ in answered = [] }
-    }
-
-    private func close(_ shown: ShownRecap) {
-        if FakePreview.home != .recap { RecapCenter.shared.dismissTakeover() }
-        recap = nil
     }
 
     // MARK: Content
@@ -58,7 +55,7 @@ struct HomeTab: View {
         return ScrollView {
             VStack(spacing: 0) {
                 HomeHeader(top: top, crews: crews, picked: picked, now: now,
-                           openRecap: { recap = ShownRecap(recap: $0) }, join: { joining = true })
+                           openRecap: { recaps.open($0) }, join: { joining = true })
                     .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
                     .overlay(alignment: .top) {
                         if crews.count > 1 {
@@ -100,12 +97,11 @@ struct HomeTab: View {
             + crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name, hasNew: $0.unseen > 0 && FakePreview.home != .caughtUp) }
     }
 
-    private func waitingRecap(now: Date) -> (recap: Recap, crewID: String)? {
-        let center = RecapCenter.shared
-        if let recap = center.takeover, let id = center.takeoverCrewID { return (recap, id) }
+    private func waitingRecap(now: Date) -> RecapTurn.Card? {
+        if let card = recaps.onHome(now: now) { return card }
         guard FakePreview.home == .recap, let id = social.selectedCrewID else { return nil }
         let week = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
-        return social.recap(.week, containing: week.start, at: now).map { ($0, id) }
+        return social.recap(.week, containing: week.start, at: now).map { RecapTurn.Card(crewID: id, recap: $0) }
     }
 }
 

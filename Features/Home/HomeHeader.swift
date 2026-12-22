@@ -9,7 +9,7 @@ struct HomeHeader: View {
     /// The Crew picked by name; nil: All.
     var picked: CrewLook?
     var now: Date
-    var openRecap: (Recap) -> Void
+    var openRecap: (RecapTurn.Card) -> Void
     var join: () -> Void
 
     /// Which unseen photo is up (swiping goes through them).
@@ -34,8 +34,8 @@ struct HomeHeader: View {
             HomeTopCard(kicker: picked?.name ?? "This week", title: "No photos yet this week",
                         sub: "The first one from class shows up here.") { plain }
                 .accessibilityElement(children: .combine)
-        case .recap(let recap, let crewID):
-            recapCard(recap, crewID: crewID)
+        case .recap(let card):
+            recapCard(card)
         case .passed(let overtake, let crew):
             passedCard(overtake, crew: crew)
         case .unseen(let photos):
@@ -180,22 +180,24 @@ struct HomeHeader: View {
 
     // MARK: Sunday recap
 
-    private func recapCard(_ recap: Recap, crewID: String) -> some View {
-        let crew = crews.first { $0.id == crewID }
+    private func recapCard(_ card: RecapTurn.Card) -> some View {
+        let recap = card.recap
+        let crew = crews.first { $0.id == card.crewID }
         let names = Dictionary((crew?.snapshot?.members ?? []).map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         let me = CrewScreens.myID
         let title = CrewCopy.recapTitle(recap, names: names, me: me)
         let sub = CrewCopy.recapSub(recap, me: me)
-        return HomeTopCard(kicker: "▶\u{FE0E} Last week · your recap is ready",
-                           trailing: crews.count > 1 && picked == nil ? crew?.name : nil, title: title, sub: sub) {
-            LastWeekMosaic(crewID: crewID, week: recap.interval)
+        // Under "All" it's one Crew's: which one. With its name picked above, that says it.
+        let named = crews.count > 1 && picked == nil ? crew?.name : nil
+        return HomeTopCard(kicker: "▶\u{FE0E} Last week · your recap is ready", trailing: named, title: title, sub: sub) {
+            LastWeekMosaic(crewID: card.crewID, week: recap.interval)
         }
-        .onTapGesture { openRecap(recap) }
+        .onTapGesture { openRecap(card) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Last week’s recap is ready. \(title). \(sub)")
+        .accessibilityLabel("Last week’s recap\(named.map { " in \($0)" } ?? "") is ready. \(title). \(sub)")
         .accessibilityHint("Plays the recap")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { openRecap(recap) }
+        .accessibilityAction { openRecap(card) }
     }
 }
 

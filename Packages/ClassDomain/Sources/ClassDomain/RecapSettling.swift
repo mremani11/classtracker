@@ -1,8 +1,8 @@
 import Foundation
 
-/// When last week's recap may open by itself. The phone first gets what it had saved, maybe Friday's
+/// When last week's recap may start to wait on Home (`RecapTurn`). The phone first gets what it had saved, maybe Friday's
 /// classes, and the server's answers after that, one part at a time. So the recap waits until nothing
-/// newer has come in for a few seconds. Without a connection that is also when it opens. Pure.
+/// newer has come in for a few seconds. Without a connection that is also when it shows up. Pure.
 public struct RecapSettling: Sendable, Hashable {
     /// Nothing newer for this long: this is all there is.
     public static let quiet: TimeInterval = 4
@@ -20,7 +20,7 @@ public struct RecapSettling: Sendable, Hashable {
     /// The app came back from the background: what it has can be old again.
     public mutating func restart() { crewID = nil }
 
-    /// Seconds until it's worth asking again, or nil: open it.
+    /// Seconds until it's worth asking again, or nil: this is all there is.
     /// - Parameter version: another number whenever newer data came in.
     public mutating func wait(crewID: String, version: Int, at now: Date) -> TimeInterval? {
         if self.crewID != crewID {

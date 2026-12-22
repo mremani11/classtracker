@@ -14,10 +14,15 @@ final class PhotoRouter: ObservableObject {
 
     /// The camera that's open, or nil.
     @Published var cameraRequest: CameraRequest?
+    /// The screens in its way are closing: nothing else may come up.
+    private(set) var isOpening = false
     private var latest: CameraRequest?
     private let closeScreens: @MainActor () async -> Void
 
     init(closeScreens: @escaping @MainActor () async -> Void = {
+        // First: closed by the camera, neither the badge nor the recap has been seen.
+        BadgeCenter.shared.standAside()
+        RecapCenter.shared.interrupted()
         await ScreenCloser.closeAll()
         TabRouter.shared.stories = nil
     }) {
@@ -40,9 +45,12 @@ final class PhotoRouter: ObservableObject {
         let request = CameraRequest(occurrenceID: occurrenceID)
         latest = request
         cameraRequest = nil
+        isOpening = true
         await closeScreens()
         // Another class's reminder was tapped meanwhile: that one wins.
-        if latest == request { cameraRequest = request }
+        guard latest == request else { return }
+        cameraRequest = request
+        isOpening = false
     }
 }
 

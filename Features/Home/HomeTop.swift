@@ -7,7 +7,8 @@ import ClassSync
 enum HomeTop {
     case loading
     case noCrew
-    case recap(Recap, crewID: String)
+    /// Of the Crew on screen: the others' last week isn't on this phone.
+    case recap(RecapTurn.Card)
     case passed(Overtake, crew: CrewLook)
     /// Newest first; swipe goes through them.
     case unseen([StoryPhoto])
@@ -26,14 +27,14 @@ enum HomeTop {
     ///   - crews: the Crews shown (all of them, or the one picked).
     ///   - recap: last week's recap if it's still to be watched.
     @MainActor
-    static func decide(crews: [CrewLook], photos: [StoryPhoto], recap: (recap: Recap, crewID: String)?, seen: Set<String>,
+    static func decide(crews: [CrewLook], photos: [StoryPhoto], recap: RecapTurn.Card?, seen: Set<String>,
                        me: String?, now: Date, calendar: Calendar, preview: FakePreview.Home = .automatic) -> HomeTop {
         guard !crews.isEmpty else { return .noCrew }
         guard crews.contains(where: { $0.snapshot != nil }) else { return .loading }
 
         if let recap, crews.contains(where: { $0.id == recap.crewID }),
            preview == .recap || (preview == .automatic && now < recap.recap.interval.end.addingTimeInterval(recapStays)) {
-            return .recap(recap.recap, crewID: recap.crewID)
+            return .recap(recap)
         }
         if let me, preview == .automatic || preview == .passed {
             let week = Scoring.weekInterval(containing: now, calendar: calendar)

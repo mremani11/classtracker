@@ -382,10 +382,11 @@ final class Stage8FakeDataTests: XCTestCase {
         XCTAssertEqual(page.weekStart, lastWeek.start)
         XCTAssertFalse(page.winners.isEmpty)
         XCTAssertNotNil(page.photo)
-        XCTAssertNotNil(center.takeover, "and the recap opens")
-        center.dismissTakeover()
+        XCTAssertNotNil(center.onHome(), "and the recap waits on Home")
+        center.open(try XCTUnwrap(center.onHome()))
+        center.close()
         center.check()
-        XCTAssertNil(center.takeover, "once")
+        XCTAssertNil(center.onHome(), "once")
     }
 
     func testTheFakeReelRunsFromMondayToFriday() throws {

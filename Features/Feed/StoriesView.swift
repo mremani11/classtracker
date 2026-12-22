@@ -85,12 +85,18 @@ struct StoriesView: View {
         }
         .background {
             Color.clear.fullScreenCover(item: $recap) { shown in
-                RecapScreen(recap: shown.recap, onClose: { recap = nil }, onSeeBoard: {
-                    recap = nil
+                RecapScreen(recap: shown.recap, onClose: { close(shown) }, onSeeBoard: {
+                    close(shown)
                     TabRouter.shared.openBoard()
                 })
             }
         }
+    }
+
+    /// Watched here is watched: Home doesn't offer it again.
+    private func close(_ shown: ShownRecap) {
+        if let id = social.selectedCrewID { RecapCenter.shared.watched(RecapTurn.Card(crewID: id, recap: shown.recap)) }
+        recap = nil
     }
 
     private func watch(_ id: String) {
