@@ -123,7 +123,7 @@ struct ImportCheckView: View {
     }
 
     private func title(_ count: Int) -> String {
-        count == 1 ? "We found 1 class" : "We found \(count) classes"
+        count == 0 ? "We found no classes" : count == 1 ? "We found 1 class" : "We found \(count) classes"
     }
 
     private func edit(_ item: ImportReview.Item) {

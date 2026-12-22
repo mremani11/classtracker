@@ -107,7 +107,7 @@ private struct ImportStartView: View {
         }
         // Counts only: what the timetable says stays out of the log.
         TrackingLog.write("timetable.screenshot", ["found": result.classes.count, "unplaced": result.unplaced.count])
-        if result.classes.isEmpty && result.unplaced.isEmpty {
+        if result.classes.isEmpty && result.unplaced.isEmpty && result.leftOut.isEmpty {
             problem = "Try a screenshot where the days and times are easy to read, or type your classes in."
         } else {
             step = .check(result)
