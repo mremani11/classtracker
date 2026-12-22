@@ -103,8 +103,17 @@ New: nothing for this exists.
 - Widgets: latest photo, who made it today, your rank. They need a widget extension and shared storage. **Test early whether this survives free sideloading:** SideStore may change the App Group, and extensions use up app IDs.
 - The Lock Screen card as drawn needs push to start on its own. Until the paid developer account, use a normal notification with the same words.
 
-### Last: welcome, invite and join
-Being designed now. Leave the current "Your circle" screens working until then.
+### 11. Welcome, invite and join
+Designed: see "Welcome, invite and join" in `docs/design/README.md`. Needs stage 3 (several Crews, profile pictures).
+- Replaces the setup screen and the "Your circle" create and join screens. Notifications are asked for after the timetable is added, not at the start.
+- **One link for everyone.** The person inviting never types a friend's name.
+- **The invite must work before you're a member.** Today someone with a code can only read the group ID and who created it. To show "Jo saved you a seat, 5 friends in Lab Rats", the invite needs a small preview: Crew name, who invited you, and how many people are in it. Friends' pictures are only visible to people holding the code. Never put any of this in the public link preview: the message card shows only the mark and "Jo saved you a seat".
+- `createdBy` is who made the Crew, not who sent the invite. Any member can invite, so the link has to say who sent it.
+- **Limit: 30 people per Crew** (proposed). There is no limit today. Enforce it when joining, including two people taking the last seat at once.
+- **Links that open the app** need the paid developer account and a web page. Until then, share text with the code: "Jo saved you a seat in Lab Rats. Open Tendance and type K7M 4QX". Codes keep the current 6 characters.
+- Installing the app loses the link, so the welcome screen must always offer "I have a code". Offer to paste it; don't read the clipboard without a tap.
+- **Tests:** wrong code; full Crew; already a member; joining while offline; leaving and coming back.
+- **Done when** a friend goes from the message to "You're in" on their own phone without help.
 
 ## Defaults to use where the owner hasn't decided
 

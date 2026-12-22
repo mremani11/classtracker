@@ -156,8 +156,23 @@ Tap an unsure class: [Were you there?](screens/07-were-you-there-1.jpg) → [Who
 ### Light mode
 [Home](screens/20-light-home.jpg), [Board](screens/20-light-board.jpg), [Me week](screens/20-light-me-week.jpg), [Me month](screens/20-light-me-month.jpg), [posting](screens/20-light-camera-post.jpg). Other screens weren't drawn in light: use the light column of the colour table.
 
+### Welcome, invite and join
+The idea: **the logo is a seat.** The bar is the chair and the dot is a person. A free seat has a dashed circle where the dot goes; taking the seat puts your picture there and completes the logo. No illustrated people.
+
+Invited: [the message](screens/15-message.jpg) → [the invite](screens/15-invite.jpg) → [your picture and name](screens/15-your-picture.jpg) → [picture taken](screens/15-your-picture-done.jpg) → [you're in](screens/15-you-are-in.jpg) → timetable import.
+Starting a Crew: [welcome](screens/15-welcome.jpg) → [name it](screens/15-start-name-crew.jpg) → your picture and name → [save some seats](screens/15-save-seats.jpg) → [after sending](screens/15-save-seats-sent.jpg) → timetable import.
+By code: [empty](screens/15-code-empty.jpg), [filled](screens/15-code.jpg) → the invite. Full Crew: [every seat is taken](screens/15-crew-full.jpg).
+All states are in `source/PickSeat.html` and `source/PickSeatLight.html`.
+
+- **Motion:** when the picture lands, the dot drops in from the top with one small bounce (about 0.7 s), with a light haptic. With Reduce Motion it just appears.
+- In light mode the big mark is brick `5A1D11`, as the logo rules say. Buttons stay apricot.
+- The picture in the dot is always round and keeps the logo's curved gap. This is the only place the dot may be a photo.
+- Someone who already has a name and picture skips that step.
+- The grid on "Save some seats" shows the first 20 seats and fills as people join.
+
+Light mode: [welcome](screens/20-light-welcome.jpg), [name](screens/20-light-start-name-crew.jpg), [picture](screens/20-light-your-picture.jpg), [picture taken](screens/20-light-your-picture-done.jpg), [seats](screens/20-light-save-seats.jpg), [sent](screens/20-light-save-seats-sent.jpg), [invite](screens/20-light-invite.jpg), [code](screens/20-light-code.jpg), [in](screens/20-light-you-are-in.jpg), [full](screens/20-light-crew-full.jpg).
+
 ## Not designed yet
 
-- **Welcome, create a Crew, invite and join.** These are next. Don't invent them; keep the current setup and "Your circle" screens working, with the new colours and fonts, until the designs arrive.
 - Monthly and season recaps, and Crew settings (members, leaving, renaming).
 - Empty and error states. Until they're drawn: one plain sentence saying what's missing and one button that fixes it, on the normal background. No illustrations.
