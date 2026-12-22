@@ -4,12 +4,20 @@ import Foundation
 enum DataFlags {
     static let useFakeDataKey = "debug.useFakeData"
     static let countTestClassesKey = "debug.countTestClasses"
+    static let fakeCrewCountKey = "debug.fakeCrewCount"
 
     /// On: Home shows a fully seeded fake history. Off: my live tracker sessions + fake friends.
     /// Default ON until the friends test week.
     static var useFakeData: Bool {
         get { UserDefaults.standard.object(forKey: useFakeDataKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: useFakeDataKey) }
+    }
+
+    /// Fake data mode: how many fake Crews I'm in (`SeedData.crews`): 2 by default, 10 for the long
+    /// Crew list. Read on the next `AppDataModel.reload()`.
+    static var fakeCrewCount: Int {
+        get { UserDefaults.standard.object(forKey: fakeCrewCountKey) as? Int ?? 2 }
+        set { UserDefaults.standard.set(newValue, forKey: fakeCrewCountKey) }
     }
 
     /// On: test classes (home, library) count in my live stats, so a test class shows up on Home.

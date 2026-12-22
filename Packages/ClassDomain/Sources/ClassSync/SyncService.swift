@@ -114,7 +114,12 @@ public protocol SyncService: Sendable {
     /// Stores an in-app camera photo, shares it to the circle feed (a `photo` post dated
     /// `metadata.takenAt`, with `metadata.caption`) and returns its photo id. An invalid caption
     /// throws `SocialError.invalidCaption` before anything is stored.
-    func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String
+    ///
+    /// `selfie`: an optional second, small picture taken with the front camera (stage 5), stored
+    /// with the photo and fetched with `selfieData(_:)`. Both are checked by `PhotoBudget.check`
+    /// first (main ≤ 150 000 bytes, selfie ≤ 40 000, aim for ~20 KB). `publishPhoto(_:metadata:)`
+    /// is the same call without a selfie.
+    func publishPhoto(_ data: Data, selfie: Data?, metadata: PhotoMetadata) async throws -> String
 
     /// Group state as it changes. The current state is delivered first.
     func observeGroup() async -> AsyncStream<GroupSnapshot>
@@ -152,7 +157,10 @@ public protocol SyncService: Sendable {
     /// Declines (or, for the proposer, withdraws) an open proposal.
     func declineProposal(_ proposalID: String) async throws
     /// Signs the Agreement: I'm in the bet from next Monday. Already signed: no-op.
-    func signAgreement() async throws
+    /// `strokes`: the finger signature (stage 8), stored on my signature; nil or empty = date
+    /// only. Pass `strokes.fitting()`: over `SignatureStrokes.maxEncodedBytes` throws
+    /// `SocialError.signatureTooLarge`. `signAgreement()` is the same call without strokes.
+    func signAgreement(strokes: SignatureStrokes?) async throws
 
     // MARK: Cancellations
 
@@ -175,6 +183,26 @@ public protocol SyncService: Sendable {
     /// Replaces my profile picture in this Crew (`Member.profilePicture`); nil removes it. The
     /// phone makes it small (a square JPEG of about 160 px, ≤ 20 KB) and sends it to each Crew.
     func setProfilePicture(_ jpeg: Data?) async throws
+
+    // MARK: Stages 5, 7 and 8
+
+    /// The selfie stored with a shared photo (`publishPhoto(_:selfie:metadata:)`), or nil when it
+    /// has none or this service can't fetch it.
+    func selfieData(_ photoID: String) async throws -> Data?
+
+    /// Shows `badge` on my own photo post `itemID` (`FeedItem.badge`), or removes it (nil).
+    /// Someone else's post throws `SocialError.notYourPost`; an unknown one `.itemNotInFeed`.
+    /// The phone checks I earned the badge; the sync layer can't.
+    func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws
+
+    /// Replaces the badges I wear on my picture in this Crew (`Member.wornBadges`). More than
+    /// `WornBadges.maxWorn` throws `SocialError.tooManyWornBadges`; duplicates are dropped. Check
+    /// `WornBadges.validate(_:earned:)` against my shelf first. The app sends it to every Crew.
+    func setWornBadges(_ kinds: [BadgeKind]) async throws
+
+    /// Withdraws my summaries with these occurrence ids (`SessionSummary.id`) from this Crew, for
+    /// "Not on this week" undone before the class had a result. Unknown ids are ignored.
+    func unpublish(_ summaryIDs: [String]) async throws
 }
 
 /// Defaults so an implementation can adopt the photo/profile calls later. Screens treat a nil
@@ -183,4 +211,16 @@ extension SyncService {
     public func photoData(_ photoID: String) async throws -> Data? { nil }
     public func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws {}
     public func setProfilePicture(_ jpeg: Data?) async throws {}
+    public func selfieData(_ photoID: String) async throws -> Data? { nil }
+}
+
+/// The calls as they were before stages 5 and 8: no selfie, no strokes.
+extension SyncService {
+    public func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
+        try await publishPhoto(data, selfie: nil, metadata: metadata)
+    }
+
+    public func signAgreement() async throws {
+        try await signAgreement(strokes: nil)
+    }
 }

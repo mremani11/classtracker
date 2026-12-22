@@ -21,6 +21,10 @@ enum FirestoreLayout {
     /// Largest JPEG accepted inside a photo doc (the rules allow up to 150 000 bytes;
     /// `PhotoProcessing` aims for ~60 KB). Firestore's hard limit is 1 MiB per document.
     static let maxPhotoBytes = 150_000
+    /// Largest selfie JPEG inside a photo doc (`selfie`, stage 5): the rules allow 40 000 bytes; the
+    /// app aims for ~20 KB.
+    static let maxSelfieBytes = PhotoBudget.maxSelfieBytes
+    static let selfieField = "selfie"
 
     /// `{memberID}_{occurrenceID}`: one doc per member and session, so re-publishing overwrites.
     /// The rules check the `{uid}_` prefix. Firestore ids may not contain `/`.
@@ -65,7 +69,23 @@ enum FirestoreLayout {
         // A retired `optedOutOfMissedPosts` field on older docs is ignored.
         Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
                pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]),
-               profilePicture: profilePicture(fields[profilePictureField]))
+               profilePicture: profilePicture(fields[profilePictureField]),
+               wornBadges: wornBadges(fields[wornBadgesField]))
+    }
+
+    /// The badges I wear on my picture (stage 8): a list of at most 3 `BadgeKind` raw values on my
+    /// member doc in each Crew. Missing = none.
+    static let wornBadgesField = "wornBadges"
+
+    /// Unknown kinds (a newer app's) are skipped, duplicates dropped, at most 3.
+    static func wornBadges(_ value: Any?) -> [BadgeKind] {
+        guard let list = value as? [Any] else { return [] }
+        return WornBadges.kinds(from: list.compactMap { $0 as? String })
+    }
+
+    /// The whole list, replaced (only I write my doc). An empty list means none.
+    static func wornBadgesUpdate(_ kinds: [BadgeKind]) -> [String: Any] {
+        [wornBadgesField: WornBadges.kinds(from: kinds.map(\.rawValue)).map(\.rawValue)]
     }
 
     /// My profile picture on my member doc in each Crew: a small JPEG as Bytes.
@@ -101,6 +121,13 @@ enum FirestoreLayout {
         // several Crews still accept.
         if s.classPhotoTaken { f["hasClassPhoto"] = true }
         if let note = s.resolutionNote { f["resolutionNote"] = note }
+        // "Not on this week" (stage 7): only when set. It also writes `isCancelled: true`, so a
+        // build from before stage 7 scores it as the cancellation it is (excluded both ways) and
+        // never turns it into Missed. `summary(fields:)` reads the pair back as not-on only.
+        if s.notOnThisWeek {
+            f["notOn"] = true
+            f["isCancelled"] = true
+        }
         return f
     }
 
@@ -116,23 +143,27 @@ enum FirestoreLayout {
               let statusRaw = f["status"] as? String,
               let status = SessionStatus(rawValue: statusRaw)
         else { return nil }
+        let notOn = (f["notOn"] as? NSNumber)?.boolValue ?? false
         return SessionSummary(id: id, memberID: memberID, classID: classID, classLabel: label,
                               scheduledStart: start, scheduledEnd: end, minutesPresent: minutes,
                               status: status,
                               isTest: (f["isTest"] as? NSNumber)?.boolValue ?? false,
-                              isCancelled: (f["isCancelled"] as? NSNumber)?.boolValue ?? false,
+                              isCancelled: !notOn && ((f["isCancelled"] as? NSNumber)?.boolValue ?? false),
                               photoID: f["photoId"] as? String,
                               resolutionNote: f["resolutionNote"] as? String,
-                              classPhotoTaken: (f["hasClassPhoto"] as? NSNumber)?.boolValue ?? false)
+                              classPhotoTaken: (f["hasClassPhoto"] as? NSNumber)?.boolValue ?? false,
+                              notOnThisWeek: notOn)
     }
 
     // MARK: - groups/{groupId}/photos/{uid_uuid}
 
-    static func photoFields(memberID: String, jpeg: Data, metadata: PhotoMetadata) -> [String: Any] {
+    /// `selfie`: the optional small front-camera JPEG (stage 5), only when there is one.
+    static func photoFields(memberID: String, jpeg: Data, selfie: Data? = nil, metadata: PhotoMetadata) -> [String: Any] {
         var f: [String: Any] = ["memberId": memberID, "jpeg": jpeg, "takenAt": metadata.takenAt,
                                 "schemaVersion": schemaVersion]
         if let s = metadata.sessionID { f["sessionId"] = s }
         if let c = metadata.classID { f["classId"] = c }
+        if let selfie, !selfie.isEmpty { f[selfieField] = selfie }
         return f
     }
 
@@ -182,6 +213,14 @@ struct PublishLedger: Codable, Equatable {
         for s in summaries { written[s.key] = s }
     }
 
+    /// Occurrence ids of "Not on this week" summaries I sent that aren't among `mine` any more: the
+    /// mark was undone (or moved, after a timetable edit) before the class had a result of its own.
+    /// Only those are ever withdrawn; other summaries stay once sent.
+    func undoneNotOn(mine: [SessionSummary]) -> [String] {
+        let current = Set(mine.map(\.key))
+        return written.values.filter { $0.notOnThisWeek && !current.contains($0.key) }.map(\.id).sorted()
+    }
+
     /// A rejected write: forget it so the next publish tries again.
     mutating func forget(key: String) { written[key] = nil }
 }
@@ -199,6 +238,7 @@ struct CircleStore {
     static let membershipKey = "circle.membership"
     static let crewsKey = "crews.list"
     static let photoCrewChoiceKey = "crews.lastPhotoChoice"
+    static let wornBadgesKey = "crews.wornBadges"
     static let displayNameKey = "circle.displayName"
     static let ledgerKeyPrefix = "circle.publishLedger."
 
@@ -227,6 +267,15 @@ struct CircleStore {
         nonmutating set {
             if let newValue { defaults.set(newValue, forKey: Self.photoCrewChoiceKey) }
             else { defaults.removeObject(forKey: Self.photoCrewChoiceKey) }
+        }
+    }
+
+    /// The badges I chose to wear, the same in every Crew (stage 8); nil = never chosen on this phone.
+    var wornBadges: [BadgeKind]? {
+        get { defaults.stringArray(forKey: Self.wornBadgesKey).map { WornBadges.kinds(from: $0) } }
+        nonmutating set {
+            if let newValue { defaults.set(newValue.map(\.rawValue), forKey: Self.wornBadgesKey) }
+            else { defaults.removeObject(forKey: Self.wornBadgesKey) }
         }
     }
 

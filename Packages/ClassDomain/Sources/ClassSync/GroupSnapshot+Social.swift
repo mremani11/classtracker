@@ -266,10 +266,11 @@ extension GroupSnapshot {
 
     /// Signs the Agreement. Returns the new signature, or nil when already signed.
     @discardableResult
-    public mutating func signAgreement(by memberID: String, at now: Date,
+    public mutating func signAgreement(by memberID: String, strokes: SignatureStrokes? = nil, at now: Date,
                                        calendar: Calendar) throws -> AgreementSignature? {
         guard let s = try Bet.sign(by: memberID, memberIDs: group.memberIDs, existing: signatures,
-                                   settings: settings(at: now), at: now, calendar: calendar) else { return nil }
+                                   settings: settings(at: now), strokes: strokes, at: now,
+                                   calendar: calendar) else { return nil }
         signatures.append(s)
         return s
     }
@@ -315,6 +316,36 @@ extension GroupSnapshot {
         guard let i = members.firstIndex(where: { $0.id == memberID }) else { throw SocialError.notAMember(memberID) }
         members[i].profilePicture = jpeg
         return members[i]
+    }
+
+    /// Shows `badge` on a member's own stored photo post (nil removes it). Returns the post.
+    @discardableResult
+    public mutating func setPostBadge(_ badge: BadgeKind?, on itemID: String, by memberID: String) throws -> FeedItem {
+        try requireMember(memberID)
+        guard let i = posts.firstIndex(where: { $0.id == itemID }) else { throw SocialError.itemNotInFeed(itemID) }
+        guard posts[i].memberID == memberID, case .photo = posts[i].kind else { throw SocialError.notYourPost }
+        posts[i].badge = badge
+        return posts[i]
+    }
+
+    /// Replaces the badges a member wears (count and duplicates checked by `WornBadges.validate`).
+    @discardableResult
+    public mutating func setWornBadges(_ kinds: [BadgeKind], for memberID: String) throws -> Member {
+        try requireMember(memberID)
+        let worn = try WornBadges.validate(kinds)
+        guard let i = members.firstIndex(where: { $0.id == memberID }) else { throw SocialError.notAMember(memberID) }
+        members[i].wornBadges = worn
+        return members[i]
+    }
+
+    /// Removes a member's summaries with these occurrence ids. Returns the keys removed.
+    @discardableResult
+    public mutating func removeSummaries(_ summaryIDs: [String], of memberID: String) -> [String] {
+        let ids = Set(summaryIDs)
+        let gone = summaries.filter { $0.memberID == memberID && ids.contains($0.id) }.map(\.key)
+        summaries.removeAll { $0.memberID == memberID && ids.contains($0.id) }
+        normalise()
+        return gone
     }
 
     /// Leaving, quietly: the member is gone, and so are their sessions and photo posts from what

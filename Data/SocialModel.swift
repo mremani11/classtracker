@@ -13,9 +13,9 @@ import ClassSync
 /// implementation, and comes back as the user-facing message of the rule it broke (or nil).
 ///
 /// Which service:
-/// - "Use fake data" on: one `FakeSync` per fake Crew (`SeedData.crews`), on the real clock, signed
-///   in as the seed's first member; the one on screen is `SyncProvider.fakeCrewID`. Re-seeded when
-///   the day changes.
+/// - "Use fake data" on: one `FakeSync` per fake Crew (`SeedData.crews`, `DataFlags.fakeCrewCount` of
+///   them), on the real clock, signed in as the seed's first member; the one on screen is
+///   `SyncProvider.fakeCrewID`. Re-seeded when the day or the number of Crews changes.
 /// - Off: `SocialModel.liveSync()`, the `FirebaseSync` of the Crew on screen (the same instance Home
 ///   observes, so the Crew has one set of Firestore listeners), or nil when Firebase isn't in the
 ///   build or this phone is in no Crew: the screens then say how to join one.
@@ -40,7 +40,7 @@ final class SocialModel {
     private(set) var revision = 0
 
     @ObservationIgnored private var sync: (any SyncService)?
-    @ObservationIgnored private var fake: (syncs: [String: FakeSync], crews: [CrewMembership], day: Date)?
+    @ObservationIgnored private var fake: (syncs: [String: FakeSync], crews: [CrewMembership], day: Date, count: Int)?
     @ObservationIgnored private var observeTask: Task<Void, Never>?
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
@@ -72,24 +72,31 @@ final class SocialModel {
         let next: (any SyncService)?
         if wantFake {
             let day = calendar.startOfDay(for: now)
-            if fake?.day != day {
+            let count = DataFlags.fakeCrewCount
+            if fake?.day != day || fake?.count != count {
                 let calendar = self.calendar
-                let seeds = SeedData.crews(now: now, calendar: calendar)
+                let seeds = SeedData.crews(now: now, calendar: calendar, count: count)
                 var syncs: [String: FakeSync] = [:]
                 for seed in seeds {
                     syncs[seed.group.id] = FakeSync(seed: seed, calendar: calendar, now: { Date() })
                 }
                 let crews = seeds.map { CrewMembership(groupID: $0.group.id, groupName: $0.group.name, inviteCode: "FAKE00") }
-                fake = (syncs, crews, day)
+                fake = (syncs, crews, day, count)
             }
-            let shownID = SyncProvider.shared.fakeCrewID ?? fake?.crews.first?.groupID
-            next = shownID.flatMap { fake?.syncs[$0] }
+            next = shownFakeCrewID.flatMap { fake?.syncs[$0] }
         } else {
             fake = nil
             next = Self.liveSync()
         }
         isFake = wantFake
         if !Self.same(next, sync) { attach(next) }
+    }
+
+    /// The fake Crew on screen: the one picked, or the first (none picked, or it's no longer seeded).
+    private var shownFakeCrewID: String? {
+        guard let fake else { return nil }
+        if let id = SyncProvider.shared.fakeCrewID, fake.syncs[id] != nil { return id }
+        return fake.crews.first?.groupID
     }
 
     private static func same(_ a: (any SyncService)?, _ b: (any SyncService)?) -> Bool {
@@ -135,9 +142,11 @@ final class SocialModel {
             pushedPins = true
             Task { await syncPins() }
         }
-        // My picture in this Crew, sent again if an earlier write didn't land (once per run).
+        // My picture and worn badges in this Crew, sent again if an earlier write didn't land (once
+        // per run).
         if !isFake, let snapshot {
             SyncProvider.shared.resendPictureIfNeeded(groupID: snapshot.group.id, snapshot: snapshot)
+            SyncProvider.shared.resendWornBadgesIfNeeded(groupID: snapshot.group.id, snapshot: snapshot)
         }
         RecapCenter.shared.check()
     }
@@ -157,7 +166,7 @@ final class SocialModel {
 
     /// The Crew on screen.
     var selectedCrewID: String? {
-        isFake ? (SyncProvider.shared.fakeCrewID ?? fake?.crews.first?.groupID) : SyncProvider.shared.crews.selectedID
+        isFake ? shownFakeCrewID : SyncProvider.shared.crews.selectedID
     }
 
     /// Shows another of my Crews on Home, the feed and the bet.
@@ -204,6 +213,62 @@ final class SocialModel {
         } else {
             SyncProvider.shared.pushProfilePicture(jpeg)
         }
+    }
+
+    // MARK: - Badges (stage 8)
+
+    /// The badges a member wears on their picture (at most 3, in their order): mine as chosen on this
+    /// phone, others' from the Crew on screen (or another of my Crews they're in).
+    func wornBadges(_ memberID: String) -> [BadgeKind] {
+        if !isFake, memberID == me?.id, let mine = SyncProvider.shared.wornBadges { return mine }
+        if let member = snapshot?.member(memberID) { return member.wornBadges }
+        for snap in SyncProvider.shared.otherCrewSnapshots.values {
+            if let member = snap.member(memberID) { return member.wornBadges }
+        }
+        return []
+    }
+
+    /// Wears these badges (at most 3; empty: none) in every Crew I'm in. Offer only badges on my shelf:
+    /// this checks the count, not that I earned them. Nil = done, otherwise the message to show.
+    @discardableResult
+    func setWornBadges(_ kinds: [BadgeKind]) -> String? {
+        let worn: [BadgeKind]
+        do {
+            worn = try WornBadges.validate(kinds)
+        } catch {
+            return SocialErrorText.message(for: error)
+        }
+        if isFake {
+            let syncs: [FakeSync] = fake.map { Array($0.syncs.values) } ?? []
+            for sync in syncs {
+                Task { try? await sync.setWornBadges(worn) }
+            }
+        } else {
+            SyncProvider.shared.pushWornBadges(worn)
+        }
+        return nil
+    }
+
+    /// Shows a badge on my own photo post `itemID` in the Crew on screen (nil removes it), and on the
+    /// same photo in my other Crews that got it. Nil = done, otherwise the message to show.
+    func setPostBadge(_ badge: BadgeKind?, on itemID: String) async -> String? {
+        if let message = await run({ try await $0.setPostBadge(badge, on: itemID) }) { return message }
+        guard !isFake, let shown = snapshot?.group.id,
+              let copies = PhotoStore.shared.library.photos.compactMap(\.sharedCrewPhotoIDs).first(where: { ids in
+                  ids[shown].map { FeedItem.photoID($0) } == itemID
+              }) else { return nil }
+        for (groupID, photoID) in copies where groupID != shown {
+            guard let service = service(for: groupID) else { continue }
+            // Not waited for: a Crew that hasn't loaded yet would hold up the screen.
+            Task {
+                do {
+                    try await service.setPostBadge(badge, on: FeedItem.photoID(photoID))
+                } catch {
+                    TrackingLog.write("social.post_badge_failed", ["group": groupID, "err": "\(error)"])
+                }
+            }
+        }
+        return nil
     }
 
     // MARK: - Reading
@@ -305,7 +370,11 @@ final class SocialModel {
     func proposeSeason(_ season: Season?) async -> String? { await run { _ = try await $0.proposeSeason(season) } }
     func accept(_ proposalID: String) async -> String? { await run { try await $0.acceptProposal(proposalID) } }
     func decline(_ proposalID: String) async -> String? { await run { try await $0.declineProposal(proposalID) } }
-    func signAgreement() async -> String? { await run { try await $0.signAgreement() } }
+    /// `strokes`: the finger signature (stage 8), thinned here if it's too long; nil = date only.
+    func signAgreement(strokes: SignatureStrokes? = nil) async -> String? {
+        let fitted = strokes?.fitting()
+        return await run { try await $0.signAgreement(strokes: fitted) }
+    }
 
     func postCancellation(_ request: CancellationRequest) async -> String? {
         await run { _ = try await $0.postCancellation(request) }
@@ -330,12 +399,14 @@ final class SocialModel {
     }
 
     /// Posts a photo's ~60 KB share variant, with an optional one-line caption, to the feed of each
-    /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`).
+    /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`). The
+    /// photo's selfie, if it has one (`PhotoStore.add(_:occurrence:takenAt:selfie:)`), goes with it.
     func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
         guard sync != nil, inGroup else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
         guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
             return PhotoPostResult(failure: "The photo file is missing.")
         }
+        let selfie = PhotoStore.shared.selfieData(for: record)
         var metadata = record.syncMetadata
         metadata.caption = caption
         var result = PhotoPostResult()
@@ -346,7 +417,7 @@ final class SocialModel {
                 continue
             }
             do {
-                let id = try await service.publishPhoto(data, metadata: metadata)
+                let id = try await service.publishPhoto(data, selfie: selfie, metadata: metadata)
                 result.posted.append(groupID)
                 // Fake ids are in-memory only; remember real ones (for summaries and profile pins).
                 if !isFake { PhotoStore.shared.markShared(record.id, photoID: id, groupID: groupID) }
@@ -384,6 +455,18 @@ final class SocialModel {
         }
         guard let sync, let data = try? await sync.photoData(photoID), let image = UIImage(data: data) else { return nil }
         images.setObject(image, forKey: photoID as NSString)
+        return image
+    }
+
+    /// A shared photo's selfie, for the rounded inset (stage 5): from this phone when it's mine, else
+    /// downloaded with its photo. Nil = the photo has none.
+    func selfie(_ photoID: String) async -> UIImage? {
+        let key = "\(photoID)|selfie"
+        if let cached = cachedImage(key) { return cached }
+        var data = PhotoStore.shared.record(sharedPhotoID: photoID).flatMap { PhotoStore.shared.selfieData(for: $0) }
+        if data == nil, let sync { data = try? await sync.selfieData(photoID) }
+        guard let data, let image = UIImage(data: data) else { return nil }
+        images.setObject(image, forKey: key as NSString)
         return image
     }
 

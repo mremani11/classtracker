@@ -155,12 +155,16 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
     }
 
-    /// Writes the photo and its feed post in one batch (the rules check the post against the photo).
-    /// The post goes through the reducer's `addPost` like FakeSync's; if this phone has no snapshot
-    /// yet it is written anyway and the rules decide (members only).
-    func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
+    /// Writes the photo (with its selfie, if any) and its feed post in one batch (the rules check the
+    /// post against the photo). The post goes through the reducer's `addPost` like FakeSync's; if this
+    /// phone has no snapshot yet it is written anyway and the rules decide (members only).
+    ///
+    /// If the batch with a selfie is refused (rules from before stage 5 not replaced yet), it is
+    /// written again without the selfie, so the photo still reaches the Crew.
+    func publishPhoto(_ data: Data, selfie: Data?, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
         guard data.count <= FirestoreLayout.maxPhotoBytes else { throw FirebaseSyncError.photoTooLarge(data.count) }
+        try PhotoBudget.check(main: data, selfie: selfie)
         let caption = try Captions.validate(metadata.caption)
         let uid = try await FirebaseIdentity.uid()
         let id = FirestoreLayout.newPhotoDocID(memberID: uid)
@@ -172,16 +176,33 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             sharePost = (try? hub.apply { try $0.addPost(post) }) != nil
         }
 
-        var fields = FirestoreLayout.photoFields(memberID: uid, jpeg: data, metadata: metadata)
-        fields["createdAt"] = FieldValue.serverTimestamp()
-        let batch = db.batch()
-        batch.setData(fields, forDocument: collection(FirestoreLayout.photos).document(id))
-        if sharePost, let postFields = FirestoreLayout.postFields(post) {
-            batch.setData(postFields, forDocument: collection(FirestoreLayout.feed).document(id))
+        let photoRef = collection(FirestoreLayout.photos).document(id)
+        let feedRef = collection(FirestoreLayout.feed).document(id)
+        let postFields = sharePost ? FirestoreLayout.postFields(post) : nil
+        let db = self.db
+        let write: (Data?, @escaping (Error?) -> Void) -> Void = { selfie, completion in
+            var fields = FirestoreLayout.photoFields(memberID: uid, jpeg: data, selfie: selfie, metadata: metadata)
+            fields["createdAt"] = FieldValue.serverTimestamp()
+            let batch = db.batch()
+            batch.setData(fields, forDocument: photoRef)
+            if let postFields { batch.setData(postFields, forDocument: feedRef) }
+            batch.commit(completion: completion)
         }
-        batch.commit(completion: Self.logFailure("photo \(id)"))
+        let cache = photoCache
+        let selfieKey = FirestoreLayout.selfieCacheKey(id)
+        cache.store(selfie ?? FirestoreLayout.noSelfie, for: selfieKey)
+        if let selfie {
+            write(selfie) { error in
+                guard let error else { return }
+                TrackingLog.write("sync.write_failed", ["what": "photo+selfie \(id)", "err": "\(error)"])
+                cache.store(FirestoreLayout.noSelfie, for: selfieKey)
+                write(nil, Self.logFailure("photo \(id)"))
+            }
+        } else {
+            write(nil, Self.logFailure("photo \(id)"))
+        }
         photoCache.store(data, for: id)
-        TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "post": sharePost])
+        TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "selfie": selfie?.count ?? 0, "post": sharePost])
         return id
     }
 
@@ -196,11 +217,27 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// serves it from its own offline cache when it can). Nil for an unknown or deleted photo.
     func photoData(_ photoID: String) async throws -> Data? {
         if let cached = photoCache.data(for: photoID) { return cached }
+        return try await fetchPhotoDoc(photoID)?.jpeg
+    }
+
+    /// A shared photo's selfie (stage 5): from the cache, else its photo doc (the same doc as the
+    /// photo, so the first of the two calls downloads both). Nil when the photo has none.
+    func selfieData(_ photoID: String) async throws -> Data? {
+        if let cached = photoCache.data(for: FirestoreLayout.selfieCacheKey(photoID)) {
+            return cached == FirestoreLayout.noSelfie ? nil : cached
+        }
+        return try await fetchPhotoDoc(photoID)?.selfie
+    }
+
+    /// Reads `photos/{id}` once and caches its JPEG and selfie (or that it has none).
+    private func fetchPhotoDoc(_ photoID: String) async throws -> (jpeg: Data, selfie: Data?)? {
         guard FirestoreLayout.isValidDocID(photoID) else { return nil }
         let doc = try await collection(FirestoreLayout.photos).document(photoID).getDocument()
         guard let fields = doc.data(), let jpeg = FirestoreLayout.photoJPEG(fields: fields) else { return nil }
         photoCache.store(jpeg, for: photoID)
-        return jpeg
+        let selfie = FirestoreLayout.photoSelfie(fields: fields)
+        photoCache.store(selfie ?? FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(photoID))
+        return (jpeg, selfie)
     }
 
     /// Replaces my profile pins on my member doc (through the reducer). The weekly
@@ -227,6 +264,48 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         if let jpeg { value = jpeg } else { value = FieldValue.delete() }
         update(collection(FirestoreLayout.members).document(uid),
                [FirestoreLayout.profilePictureField: value], what: "profilePicture")
+    }
+
+    /// Replaces the badges I wear on my member doc in this Crew (stage 8). Like the profile picture
+    /// it needs no snapshot (only I write my doc). Before the owner pastes the stage 8 rules the
+    /// write is refused and logged; nothing else breaks.
+    func setWornBadges(_ kinds: [BadgeKind]) async throws {
+        let worn = try WornBadges.validate(kinds)
+        let uid = try await FirebaseIdentity.uid()
+        _ = try? hub.apply { try $0.setWornBadges(worn, for: uid) }
+        update(collection(FirestoreLayout.members).document(uid),
+               FirestoreLayout.wornBadgesUpdate(worn), what: "wornBadges")
+    }
+
+    /// Withdraws my summaries with these occurrence ids from this Crew (stage 7: "Not on this week"
+    /// undone before the class had a result): their docs are deleted and the ledger forgets them,
+    /// so a later publish writes them again.
+    func unpublish(_ summaryIDs: [String]) async throws {
+        guard !summaryIDs.isEmpty else { return }
+        let uid = try await FirebaseIdentity.uid()
+        _ = try? hub.apply { $0.removeSummaries(summaryIDs, of: uid) }
+        lock.withLock {
+            var ledger = store.ledger(groupID: groupID, memberID: uid)
+            for id in summaryIDs { ledger.forget(key: "\(uid)|\(id)") }
+            store.saveLedger(ledger, groupID: groupID, memberID: uid)
+        }
+        let summariesRef = collection(FirestoreLayout.summaries)
+        for id in summaryIDs {
+            let docID = FirestoreLayout.summaryDocID(memberID: uid, occurrenceID: id)
+            guard FirestoreLayout.isValidDocID(docID) else { continue }
+            summariesRef.document(docID).delete(completion: Self.logFailure("unpublish"))
+        }
+        TrackingLog.write("sync.unpublish", ["count": summaryIDs.count])
+    }
+
+    /// Withdraws "Not on this week" summaries this Crew got that are gone from `mine` (all my current
+    /// summaries): the mark was undone. Works from the ledger, so an undo made offline, or just before
+    /// the app was closed, still reaches the Crew on the next reload.
+    func withdrawUndoneNotOn(mine: [SessionSummary]) async throws {
+        let uid = try await FirebaseIdentity.uid()
+        let ids = lock.withLock { store.ledger(groupID: groupID, memberID: uid).undoneNotOn(mine: mine) }
+        guard !ids.isEmpty else { return }
+        try await unpublish(ids)
     }
 
     // MARK: - SyncService: social commands
@@ -315,13 +394,39 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                FirestoreLayout.proposalUpdate(from: before, to: r.result.1, at: r.now), what: "accept")
     }
 
-    /// Writes `signatures/{my uid}` once (the reducer makes signing twice a no-op).
-    func signAgreement() async throws {
+    /// Writes `signatures/{my uid}` once (the reducer makes signing twice a no-op), with my drawn
+    /// signature when there is one. If that write is refused (rules from before stage 8), it is
+    /// written again without the strokes, so I'm still in the bet.
+    func signAgreement(strokes: SignatureStrokes?) async throws {
         let calendar = self.calendar
-        let r = try await run { s, me, now in try s.signAgreement(by: me, at: now, calendar: calendar) }
+        let r = try await run { s, me, now in
+            try s.signAgreement(by: me, strokes: strokes, at: now, calendar: calendar)
+        }
         guard let signature = r.result else { return }
-        collection(FirestoreLayout.signatures).document(r.me)
-            .setData(FirestoreLayout.signatureFields(signature), completion: Self.logFailure("sign"))
+        let ref = collection(FirestoreLayout.signatures).document(r.me)
+        guard signature.strokes != nil else {
+            ref.setData(FirestoreLayout.signatureFields(signature), completion: Self.logFailure("sign"))
+            return
+        }
+        var dateOnly = signature
+        dateOnly.strokes = nil
+        let fallback = FirestoreLayout.signatureFields(dateOnly)
+        ref.setData(FirestoreLayout.signatureFields(signature)) { error in
+            guard let error else { return }
+            TrackingLog.write("sync.write_failed", ["what": "sign+strokes", "err": "\(error)"])
+            ref.setData(fallback, completion: Self.logFailure("sign"))
+        }
+    }
+
+    /// Shows a badge on my own photo post (nil removes it): an update of the post's `badge` field
+    /// only, which the rules allow its author alone.
+    func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws {
+        let r = try await run { s, me, _ in try s.setPostBadge(badge, on: itemID, by: me) }
+        guard let docID = FirestoreLayout.postDocID(r.result) else { return }
+        let value: Any
+        if let badge { value = badge.rawValue } else { value = FieldValue.delete() }
+        update(collection(FirestoreLayout.feed).document(docID), [FirestoreLayout.postBadgeField: value],
+               what: "postBadge")
     }
 
     func declineProposal(_ proposalID: String) async throws {

@@ -50,20 +50,28 @@ extension FirestoreLayout {
 
     // MARK: - signatures/{uid}
 
-    /// One doc per signer, id = their uid, written once by them: `{signedAt, effectiveFrom}`.
+    /// One doc per signer, id = their uid, written once by them: `{signedAt, effectiveFrom}`, plus
+    /// `strokes` (Bytes, `SignatureStrokes.encoded()`, ≤ 8 000) when they drew a signature (stage 8).
     static func signatureFields(_ s: AgreementSignature) -> [String: Any] {
-        ["signedAt": s.signedAt, "effectiveFrom": s.effectiveFrom, "schemaVersion": schemaVersion]
+        var f: [String: Any] = ["signedAt": s.signedAt, "effectiveFrom": s.effectiveFrom, "schemaVersion": schemaVersion]
+        if let strokes = s.strokes, !strokes.isEmpty, let data = try? strokes.encoded() { f["strokes"] = data }
+        return f
     }
 
+    /// Unreadable strokes are dropped; the signature still counts.
     static func signature(id: String, fields f: [String: Any]) -> AgreementSignature? {
         guard let signedAt = f["signedAt"] as? Date, let from = f["effectiveFrom"] as? Date else { return nil }
-        return AgreementSignature(memberID: id, signedAt: signedAt, effectiveFrom: from)
+        let strokes = (f["strokes"] as? Data).flatMap { try? SignatureStrokes(encoded: $0) }
+        return AgreementSignature(memberID: id, signedAt: signedAt, effectiveFrom: from,
+                                  strokes: strokes.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     // MARK: - feed/{photoDocId}  (photo posts; every other feed item is derived, see FeedItem)
 
     /// The post's doc id is the photo's doc id, so it starts with the author's uid and the rules can
     /// check the photo is theirs. `createdAt` is when the photo was taken (as in `FakeSync`).
+    /// The badge is never written at creation (the create rule keeps its old shape): the author sets
+    /// it afterwards with an update touching only `badge` (`FirebaseSync.setPostBadge`).
     static func postFields(_ item: FeedItem) -> [String: Any]? {
         guard case .photo(let photoID, let sessionID, let caption) = item.kind else { return nil }
         var f: [String: Any] = ["authorId": item.memberID, "type": item.kind.typeName, "photoId": photoID,
@@ -81,11 +89,26 @@ extension FirestoreLayout {
             guard let photoID = f["photoId"] as? String else { return nil }
             return FeedItem(id: FeedItem.photoID(photoID), memberID: author, createdAt: createdAt,
                             kind: .photo(photoID: photoID, sessionID: f["sessionId"] as? String,
-                                         caption: f["caption"] as? String))
+                                         caption: f["caption"] as? String),
+                            badge: postBadge(f[postBadgeField]))
         default:
             // Written by a newer app: kept as `.unknown`, which screens skip.
             return FeedItem(id: "\(type):\(docID)", memberID: author, createdAt: createdAt, kind: .unknown(type: type))
         }
+    }
+
+    /// The badge the author shows on their photo post (stage 8): a `BadgeKind` raw value.
+    static let postBadgeField = "badge"
+
+    /// Nil when missing, not a string, or a kind this build doesn't know.
+    static func postBadge(_ value: Any?) -> BadgeKind? {
+        (value as? String).flatMap(BadgeKind.init(rawValue:))
+    }
+
+    /// The feed doc of a photo post: its photo id. Nil for any other item.
+    static func postDocID(_ item: FeedItem) -> String? {
+        guard case .photo(let photoID, _, _) = item.kind, isValidDocID(photoID) else { return nil }
+        return photoID
     }
 
     // MARK: - reactions/{uid}_{sha256(itemId, emoji)}
@@ -353,6 +376,19 @@ extension FirestoreLayout {
         guard let data = fields["jpeg"] as? Data, !data.isEmpty else { return nil }
         return data
     }
+
+    /// The selfie inside a photo doc (stage 5); nil when it has none (or it is over the cap).
+    static func photoSelfie(fields: [String: Any]) -> Data? {
+        guard let data = fields[selfieField] as? Data, !data.isEmpty, data.count <= maxSelfieBytes else { return nil }
+        return data
+    }
+
+    /// Where a photo's selfie is kept in `SharedPhotoCache` (next to the photo).
+    static func selfieCacheKey(_ photoID: String) -> String { "\(photoID)_selfie" }
+
+    /// Kept under `selfieCacheKey` for a photo that has none (photos never change), so it's only asked
+    /// for once. One byte: never a JPEG.
+    static let noSelfie = Data([0])
 
     /// A string Firestore accepts as one document id: `document(_:)` raises an exception (not a
     /// Swift error) on a slash, so ids that come from other people are checked first.

@@ -313,7 +313,7 @@ final class FakeSyncSocialTests: XCTestCase {
         // Alex's most recent session this week.
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
         let mine = try XCTUnwrap(snap.summaries.last { $0.memberID == "alex" && !$0.isTest && !$0.isCancelled
-            && $0.scheduledStart >= week.start })
+            && !$0.notOnThisWeek && $0.scheduledStart >= week.start })
         let before = Scoring.score(for: "alex", sessions: snap.summaries, in: week, at: now)
 
         let c = try await sync.postCancellation(CancellationRequest(session: mine, note: "Room flooded 🌊"))

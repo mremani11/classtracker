@@ -7,8 +7,8 @@ import ClassSync
 /// the tracker's stores or sync directly.
 ///
 /// Three sources. The Debug toggle "Use fake data" picks fake vs live; `SyncProvider` picks the live Crew:
-/// - fake (default until friends week): a fully seeded history (`SeedData`, two Crews), signed in as
-///   its first member;
+/// - fake (default until friends week): a fully seeded history (`SeedData`, two Crews, or ten with
+///   `DataFlags.fakeCrewCount`), signed in as its first member;
 /// - live, in Firebase Crews: my sessions from the tracker (`VisitStore` + `Schedule`, via
 ///   `SessionAdapter`) published to every Crew through `FirebaseSync`; friends in the Crew on screen
 ///   come from one long-lived snapshot listener;
@@ -72,7 +72,6 @@ final class AppDataModel {
         generation += 1
         let token = generation
         let calendar = Calendar.current
-        let seed = SeedData.generate(now: now, calendar: calendar)
         let saved = resolutions.all()
         isFake = DataFlags.useFakeData
         savedSeason = seasons.get()
@@ -84,9 +83,10 @@ final class AppDataModel {
         SyncProvider.shared.observeOtherCrews()
 
         if isFake {
-            // Fake data has two Crews (`SeedData.crews`); show the one picked on screen.
+            // Fake data has several Crews (`SeedData.crews`); show the one picked on screen.
             let fakeCrewID = SyncProvider.shared.fakeCrewID
-            let shown = [seed, SeedData.secondCrew(from: seed)].first { $0.group.id == fakeCrewID } ?? seed
+            let crews = SeedData.crews(now: now, calendar: calendar, count: DataFlags.fakeCrewCount)
+            let shown = crews.first { $0.group.id == fakeCrewID } ?? crews[0]
             let me = shown.members[0]
             let summaries = shown.summaries.map { s in
                 s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: s) : s
@@ -105,6 +105,7 @@ final class AppDataModel {
             return
         }
 
+        let seed = SeedData.generate(now: now, calendar: calendar)
         let me = Self.liveMember
         let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule,
                                             memberID: me.id, resolutions: saved,
@@ -163,6 +164,15 @@ final class AppDataModel {
                 }
             }
             guard let self, token == self.generation else { return }
+            // Only the newest reload withdraws: an older one doesn't know a mark made since.
+            for crew in crews {
+                do {
+                    try await crew.withdrawUndoneNotOn(mine: mine)
+                } catch {
+                    TrackingLog.write("home.withdraw_failed", ["group": crew.groupID, "err": "\(error)"])
+                }
+            }
+            guard token == self.generation else { return }
             self.liveContext = (me, mine, terms)
             self.startObserving(sync)
             self.recomputeFromSnapshot(now: now, calendar: calendar)

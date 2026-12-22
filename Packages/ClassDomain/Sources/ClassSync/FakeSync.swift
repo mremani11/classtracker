@@ -11,6 +11,7 @@ public actor FakeSync: SyncService {
     private let fallbackMe: Member
     private var state: GroupSnapshot
     private var photos: [String: (data: Data, metadata: PhotoMetadata)] = [:]
+    private var selfies: [String: Data] = [:]
     private var nextPhotoNumber = 1
     private var nextID = 1
     private var observers: [UUID: AsyncStream<GroupSnapshot>.Continuation] = [:]
@@ -23,9 +24,10 @@ public actor FakeSync: SyncService {
     public init(currentMember: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary] = [],
                 posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                 cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
-                signatures: [AgreementSignature] = [],
+                signatures: [AgreementSignature] = [], selfies: [String: Data] = [:],
                 calendar: Calendar, now: @escaping @Sendable () -> Date) {
         self.meID = currentMember.id
+        self.selfies = selfies
         self.fallbackMe = currentMember
         var state = GroupSnapshot(group: group, members: members, summaries: [], posts: posts,
                                   reactions: reactions, comments: comments, cancellations: cancellations,
@@ -44,7 +46,7 @@ public actor FakeSync: SyncService {
         self.init(currentMember: me, group: seed.group, members: seed.members, summaries: seed.summaries,
                   posts: seed.posts, reactions: seed.reactions, comments: seed.comments,
                   cancellations: seed.cancellations, proposals: seed.proposals,
-                  signatures: seed.signatures, calendar: calendar, now: now)
+                  signatures: seed.signatures, selfies: seed.selfies, calendar: calendar, now: now)
     }
 
     public func currentMember() async throws -> Member {
@@ -59,8 +61,9 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
-    public func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
+    public func publishPhoto(_ data: Data, selfie: Data?, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
+        try PhotoBudget.check(main: data, selfie: selfie)
         var metadata = metadata
         metadata.caption = try Captions.validate(metadata.caption)
         let id = "photo-\(nextPhotoNumber)"
@@ -69,6 +72,7 @@ public actor FakeSync: SyncService {
         if state.group.memberIDs.contains(meID) { try state.addPost(post) }
         nextPhotoNumber += 1
         photos[id] = (data, metadata)
+        if let selfie { selfies[id] = selfie }
         broadcast()
         return id
     }
@@ -144,8 +148,8 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
-    public func signAgreement() async throws {
-        try state.signAgreement(by: meID, at: clock(), calendar: calendar)
+    public func signAgreement(strokes: SignatureStrokes?) async throws {
+        try state.signAgreement(by: meID, strokes: strokes, at: clock(), calendar: calendar)
         broadcast()
     }
 
@@ -174,6 +178,23 @@ public actor FakeSync: SyncService {
 
     public func setProfilePicture(_ jpeg: Data?) async throws {
         _ = try state.setProfilePicture(jpeg, for: meID)
+        broadcast()
+    }
+
+    public func selfieData(_ photoID: String) async throws -> Data? { selfies[photoID] }
+
+    public func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws {
+        try state.setPostBadge(badge, on: itemID, by: meID)
+        broadcast()
+    }
+
+    public func setWornBadges(_ kinds: [BadgeKind]) async throws {
+        try state.setWornBadges(kinds, for: meID)
+        broadcast()
+    }
+
+    public func unpublish(_ summaryIDs: [String]) async throws {
+        state.removeSummaries(summaryIDs, of: meID)
         broadcast()
     }
 
