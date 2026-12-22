@@ -103,7 +103,7 @@ struct HomeHeader: View {
         let next = more > 0 ? "\(more) more unseen · swipe for next" : "tap to watch"
         return PhotoText(kicker: picked == nil ? place : "● New · \(CrewCopy.ago(photo.createdAt, now: now, style: .medium))",
                          trailing: count > 1 ? "Photo \(position + 1) of \(count) unseen" : "1 unseen photo", title: title,
-                         sub: (verified ? "✓ Verified · " : "") + next)
+                         sub: verified ? "✓ Verified · \(next)" : next.prefix(1).uppercased() + next.dropFirst())
     }
 
     private func spoken(_ photo: StoryPhoto, extra: String) -> String {
@@ -154,7 +154,7 @@ struct HomeHeader: View {
         let theirs = counts ? "\(o.theirs.attendedCount)" : CrewCopy.percent(o.theirs)
         let mine = counts ? "\(o.mine.attendedCount)" : CrewCopy.percent(o.mine)
         return HomeTopCard(kicker: "⚡ Just happened", trailing: picked == nil && crews.count > 1 ? crew.name : nil,
-                           title: "\(name) just went \(classes) ahead of you", sub: tie + "tap for the board") {
+                           title: "\(name) just went \(classes) ahead of you", sub: tie.isEmpty ? "Tap for the board" : tie + "tap for the board") {
             plain.overlay(alignment: .top) {
                 if !textSize.isAccessibilitySize {   // the title below needs the room, and says the same
                     HStack(alignment: .firstTextBaseline, spacing: 18) {

@@ -46,10 +46,11 @@ final class ScreenRenderTests: XCTestCase {
     func testHome() throws {
         preview(.automatic)
         try shoot("home") { MainTabView() }
+        preview(.newPhoto)
         router.pickOnHome("circle-2")
         try shoot("home-lab-rats") { MainTabView() }
         router.pickOnHome(nil)
-        for state in [FakePreview.Home.caughtUp, .passed, .recap] {
+        for state in [FakePreview.Home.newPhoto, .caughtUp, .passed, .recap] {
             preview(state)
             try shoot("home-\(state.rawValue)", dark: true, light: false) { MainTabView() }
         }
@@ -57,6 +58,7 @@ final class ScreenRenderTests: XCTestCase {
 
     func testHomeWithTenCrews() async throws {
         try await load(crews: 10)
+        preview(.newPhoto)
         try shoot("home-ten", dark: true, light: false) { MainTabView() }
         let crews = CrewScreens.crews(now: .now)
         try shoot("home-ten-list", dark: true, light: false) {

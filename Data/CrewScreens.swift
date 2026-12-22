@@ -115,12 +115,13 @@ enum FakePreview {
     static let unsureKey = "debug.fakeUnsureClass"
 
     enum Home: String, CaseIterable, Identifiable {
-        case automatic, caughtUp, passed, recap
+        case automatic, newPhoto, caughtUp, passed, recap
 
         var id: String { rawValue }
         var title: String {
             switch self {
             case .automatic: return "As it comes"
+            case .newPhoto: return "A new photo"
             case .caughtUp: return "All caught up"
             case .passed: return "Someone passes you"
             case .recap: return "Sunday recap"
