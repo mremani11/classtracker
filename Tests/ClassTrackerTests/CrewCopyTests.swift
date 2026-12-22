@@ -167,19 +167,19 @@ final class HomeTopTests: XCTestCase {
         return try XCTUnwrap(StoryPhoto(crewID: "a", item: item))
     }
 
-    private func top(_ crews: [CrewLook], recap: (recap: Recap, crewID: String)? = nil, seen: Set<String> = []) -> HomeTop {
+    private func top(_ crews: [CrewLook], recap: RecapTurn.Card? = nil, seen: Set<String> = []) -> HomeTop {
         HomeTop.decide(crews: crews, photos: crews.flatMap(\.photos), recap: recap, seen: seen, me: "me", now: now, calendar: calendar)
     }
 
     func testTheRecapComesFirstThenUnseenThenCaughtUp() throws {
         let jo = try photo("jo", hoursAgo: 1), mine = try photo("me", hoursAgo: 2)
         let recap = Recap(period: .week, interval: DateInterval(start: now.addingTimeInterval(-8 * 86_400), duration: 7 * 86_400), leaderboard: [], winners: [], isFinal: true)
-        guard case .recap(_, let id) = top([crew([jo])], recap: (recap, "a")) else { return XCTFail("recap") }
-        XCTAssertEqual(id, "a")
+        guard case .recap(let card) = top([crew([jo])], recap: .init(crewID: "a", recap: recap)) else { return XCTFail("recap") }
+        XCTAssertEqual(card.crewID, "a")
         var old = recap
         old.interval = DateInterval(start: now.addingTimeInterval(-10 * 86_400), duration: 7 * 86_400)
-        guard case .unseen = top([crew([jo])], recap: (old, "a")) else { return XCTFail("by Wednesday the new week counts") }
-        guard case .unseen(let list) = top([crew([jo, mine])], recap: (recap, "another Crew")) else { return XCTFail("unseen") }
+        guard case .unseen = top([crew([jo])], recap: .init(crewID: "a", recap: old)) else { return XCTFail("by Wednesday the new week counts") }
+        guard case .unseen(let list) = top([crew([jo, mine])], recap: .init(crewID: "another Crew", recap: recap)) else { return XCTFail("unseen") }
         XCTAssertEqual(list, [jo], "my own photo is never new")
         guard case .caughtUp(let shown, let isToday) = top([crew([jo, mine])], seen: [jo.id]) else { return XCTFail("caught up") }
         XCTAssertEqual(shown, jo)

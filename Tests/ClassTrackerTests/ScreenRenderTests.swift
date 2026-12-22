@@ -227,6 +227,49 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// A badge without a place goes to the corner, where the selfie is: just below it. And on my own photo.
+    func testBadgesOnPhotos() async throws {
+        let photo = try XCTUnwrap(CrewScreens.crew("circle-2", now: .now)?.photos.first { $0.memberID != "alex" })
+        await SocialModel.shared.changeFakeCrew("circle-2") { crew in
+            for i in crew.posts.indices { crew.posts[i].badge = nil }
+            guard let i = crew.posts.firstIndex(where: { $0.id == photo.item.id }) else { return }
+            crew.posts[i].badge = .earlyBird
+            crew.posts[i].badgePosition = nil
+        }
+        preview(.newPhoto)
+        router.pickOnHome("circle-2")
+        try shoot("home-badge") { MainTabView() }
+        try shoot("stories-badge", dark: true, light: false) { StoriesView(request: .init(crewID: "circle-2", start: .photo(photo.id))) }
+        let badged = try XCTUnwrap(CrewScreens.current(photo, in: "circle-2"))
+        XCTAssertEqual(badged.item.badge, .earlyBird)
+        try shoot("comments-badge") { CommentsScreen(photo: badged) }
+
+        let mine = MeCalendar.classes(in: Scoring.weekInterval(containing: .now, calendar: .current), now: .now).last { $0.mark == .photo }
+        guard let mine, let post = CrewScreens.photos(CrewScreens.crews(now: .now)).first(where: { $0.photoID == mine.photoID }) else { return }
+        let problem = await SocialModel.shared.setPostBadge(.perfectWeek, at: BadgePosition(x: 0.3, y: 0.4), on: post.item.id, in: post.crewID)
+        XCTAssertNil(problem)
+        try shoot("photo-badge", dark: true, light: false) { PhotoViewer(request: PhotoViewerRequest(classes: [mine])) }
+    }
+
+    /// Cancelled in one Crew, and the other one hasn't got it.
+    func testAPartlyFailedCancellation() async throws {
+        let start = Date.now.addingTimeInterval(20 * 3600)
+        let request = CancellationRequest(sessionID: "bio-alex:partly", classID: "bio", classLabel: "BIO 201", scheduledStart: start,
+                                          scheduledEnd: start.addingTimeInterval(3000))
+        SocialModel.shared.unreachableFakeCrews = ["circle-2": 0.1]
+        _ = await SocialModel.shared.postCancellationEverywhere(request)
+        for _ in 0..<50 where PostCancellationView.crewsWithout(request).count != 1 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(PostCancellationView.crewsWithout(request), ["Lab Rats"])
+        try shoot("class-cancelled-partly") {
+            ClassCard(item: CalendarClass(id: request.sessionID, classID: "bio", label: "BIO 201", start: start, end: start.addingTimeInterval(3000),
+                                          mark: .off, isCancelled: true), now: .now, close: {})
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
+        }
+        try shoot("cancel-sheet-partly") { PostCancellationView(request: request) }
+    }
+
     /// The largest text size there is.
     func testLargestText() throws {
         for tab in [TabRouter.Tab.home, .board, .me] {

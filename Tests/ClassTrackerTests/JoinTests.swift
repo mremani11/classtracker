@@ -263,4 +263,19 @@ final class JoinTests: XCTestCase {
         let before = planned("join#r0#d2:20260114", -24), after = planned("join#r0#d2:20260116", 24), unknown = planned("other:20260114", -24)
         XCTAssertEqual(ResultBackfill.predating([before, after, unknown]), [before.id])
     }
+
+    // MARK: Badges on photos
+
+    func testWhereTheSelfieIsAndTheBadgeNot() throws {
+        let view = CGSize(width: 402, height: 452)
+        let selfie = SelfieSpot(height: 93, top: 108).frame(in: view)
+        XCTAssertEqual(selfie, CGRect(x: 402 - 16 - 71, y: 108, width: 71, height: 93))
+        var item = FeedItem(id: "photo:a", memberID: "jo", createdAt: .now, kind: .photo(photoID: "a", sessionID: nil))
+        XCTAssertNil(SharedPhotoView.Sticker(item, size: 72))
+        item.badge = .earlyBird
+        let sticker = try XCTUnwrap(SharedPhotoView.Sticker(item, size: 72))
+        XCTAssertEqual(sticker.position, .defaultCorner)
+        let place = PhotoPlacement(photo: nil, in: view).keepingInside(PhotoPlacement(photo: nil, in: view).point(sticker.position), size: 81, clearOf: selfie)
+        XCTAssertGreaterThanOrEqual(place.y - 40.5, selfie.maxY)
+    }
 }
