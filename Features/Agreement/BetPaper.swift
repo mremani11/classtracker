@@ -200,7 +200,7 @@ enum BetCopy {
     /// The text on the paper changed while someone who hasn't signed was looking at it.
     static let changedUnderYou = "The bet just changed, so the signing box is empty again. Read it before you sign."
 
-    /// I was writing the first bet and someone else's came in. `hadSigned`: I was at the signing step.
+    /// I was writing the first bet and someone else's came in. `hadSigned`: there was ink of mine.
     static func cameFirst(_ name: String, bet: String, hadSigned: Bool) -> (title: String, text: String) {
         ("\(name)’s bet came first",
          "“\(sentence(bet))”\n" + (hadSigned ? "Your signature wasn’t used. " : "")

@@ -90,7 +90,7 @@ struct WriteBetView: View {
         startedFirst = false
         confirming = false
         let theirs = social.settings(at: .now).flatMap(Bet.textToSign) ?? ""
-        let notice = BetCopy.cameFirst(social.name(other), bet: theirs, hadSigned: step == .sign)
+        let notice = BetCopy.cameFirst(social.name(other), bet: theirs, hadSigned: !ink.isEmpty)
         cameFirst = notice
         ink.clear()
         error = nil
