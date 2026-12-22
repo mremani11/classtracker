@@ -17,6 +17,10 @@ enum SessionAdapter {
     ///   as attended and earns the Verified seal. A photo whose class has no record yet (the
     ///   backfill hasn't run since, or the class predates its timetable entry) still yields a summary
     ///   once the window is over: Unverified, 0 minutes, resolved by the photo. Hours never come from photos.
+    /// - **"Not on this week"** (`schedule.notOn`, stage 7): a marked session's summary is flagged
+    ///   `notOnThisWeek` (scored like a cancellation, never Missed). A marked session with no result
+    ///   gets a flagged summary at once (Unverified, 0 minutes), so my Crews see it, even ahead of
+    ///   the class. Nothing else about it changes, so undoing the mark brings back what was there.
     static func summaries(records: [VisitRecord], schedule: Schedule, memberID: String,
                           resolutions: [String: SessionResolution], countTestClasses: Bool,
                           classPhotos: [PhotoRecord] = [], now: Date = .now,
@@ -39,7 +43,8 @@ enum SessionAdapter {
         let recorded = Set(records.map(\.occurrenceID))
         let photoOnly = photosBySession.keys.sorted().compactMap { id -> SessionSummary? in
             guard !recorded.contains(id), let first = photosBySession[id]?.first,
-                  let occ = schedule.occurrences(on: first.takenAt, calendar: calendar).first(where: { $0.id == id }),
+                  let occ = schedule.occurrences(on: first.takenAt, calendar: calendar, includingNotOn: true)
+                      .first(where: { $0.id == id }),
                   now > Attendance.photoWindow(scheduledStart: occ.start, scheduledEnd: occ.end).end,
                   let photo = firstClassPhoto(id, start: occ.start, end: occ.end) else { return nil }
             let summary = SessionSummary(
@@ -50,7 +55,7 @@ enum SessionAdapter {
             return apply(resolutions[id], to: summary)
         }
 
-        return (records.compactMap { rec -> SessionSummary? in
+        let fromRecords = records.compactMap { rec -> SessionSummary? in
             guard rec.status != .watching, let status = SessionStatus(rawValue: rec.status.rawValue) else { return nil }
             let meeting = meetings[rec.meetingID]
             let minutes = Attendance.minutesPresent(
@@ -64,8 +69,24 @@ enum SessionAdapter {
                 minutesPresent: minutes, status: status,
                 isTest: countTestClasses ? false : (meeting?.isTest ?? false))
             return withPhoto(apply(resolutions[rec.occurrenceID], to: summary))
-        } + photoOnly)
-        .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+        }
+
+        let marks = schedule.notOn ?? NotOnThisWeek()
+        let marked = marks.occurrenceIDs
+        var out = (fromRecords + photoOnly).map { s -> SessionSummary in
+            var s = s
+            s.notOnThisWeek = marked.contains(s.id)
+            return s
+        }
+        // A record still `watching` (marked while the class was on) made no summary above either.
+        let made = Set(out.map(\.id))
+        out += marks.entries.filter { !made.contains($0.id) }.map { e -> SessionSummary in
+            let meeting = meetings[e.meetingID]
+            return e.summary(memberID: memberID, classID: TimetableConversion.classID(fromMeetingID: e.meetingID),
+                             classLabel: meeting?.className ?? "Class",
+                             isTest: countTestClasses ? false : (meeting?.isTest ?? false))
+        }
+        return out.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
     /// Applies a local resolution: note and photo. Minutes are never touched: a resolved

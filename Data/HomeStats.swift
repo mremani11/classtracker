@@ -67,7 +67,8 @@ struct HomeStats {
     /// Names of the season's title holders so far.
     var seasonTitleHolders: [String]
 
-    /// My sessions, newest first.
+    /// My sessions, newest first. An upcoming class marked "Not on this week" already has a summary; it
+    /// isn't recent yet.
     var recent: [SessionSummary]
 
     /// Best current class streak (the headline number).
@@ -134,6 +135,6 @@ struct HomeStats {
             seasonal: rows(seasonal),
             mySeasonRank: seasonal.first { $0.memberID == me.id }?.rank,
             seasonTitleHolders: Scoring.titleHolders(seasonal).map { names[$0] ?? $0 },
-            recent: Array(mine.sorted { ($0.scheduledStart, $0.id) > ($1.scheduledStart, $1.id) }.prefix(recentLimit)))
+            recent: Array(mine.filter { $0.scheduledStart <= now || !$0.notOnThisWeek }.sorted { ($0.scheduledStart, $0.id) > ($1.scheduledStart, $1.id) }.prefix(recentLimit)))
     }
 }

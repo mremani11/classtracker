@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import ClassDomain
 
 /// SwiftData copy of a timetable class: the source of truth for the timetable.
 /// The tracker's `Schedule` is derived from it on every save (`TimetableSync.push`).
@@ -34,14 +35,18 @@ final class TimetableClass {
         retiredMeetingsData = (try? JSONEncoder().encode(entry.retired)) ?? Data()
         archivedAt = entry.archivedAt
         self.createdAt = createdAt
+        TimetableRecurrenceStore.set(entry.recurrence, for: entry.id)
     }
 
+    /// The recurrence lives in `TimetableRecurrenceStore`, not in this model, so the SwiftData
+    /// schema (and every saved timetable) stays exactly as it was.
     var entry: TimetableEntry {
         TimetableEntry(id: classID, name: name, placeID: placeID, weekdays: weekdays,
                        startMinute: startMinute, endMinute: endMinute, termStart: termStart, termEnd: termEnd,
                        revision: revision, effectiveFrom: effectiveFrom,
                        retired: (try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)) ?? [],
-                       archivedAt: archivedAt)
+                       archivedAt: archivedAt,
+                       recurrence: TimetableRecurrenceStore.recurrence(for: classID))
     }
 
     func update(from e: TimetableEntry) {
@@ -56,6 +61,31 @@ final class TimetableClass {
         effectiveFrom = e.effectiveFrom
         retiredMeetingsData = (try? JSONEncoder().encode(e.retired)) ?? Data()
         archivedAt = e.archivedAt
+        TimetableRecurrenceStore.set(e.recurrence, for: classID)
+    }
+}
+
+/// Each timetable class's recurrence (stage 7), beside the SwiftData model: JSON
+/// `[classID: MeetingRecurrence]` in the App Group defaults. Weekly classes have no entry, so a
+/// timetable saved before stage 7 reads as all weekly. New key only; nothing else is touched.
+enum TimetableRecurrenceStore {
+    static let key = "timetable.recurrence.v1"
+
+    static func recurrence(for classID: String, defaults: UserDefaults = AppGroup.defaults) -> MeetingRecurrence {
+        all(defaults)[classID] ?? .weekly
+    }
+
+    static func set(_ recurrence: MeetingRecurrence, for classID: String, defaults: UserDefaults = AppGroup.defaults) {
+        var map = all(defaults)
+        guard map[classID] ?? .weekly != recurrence else { return }
+        map[classID] = recurrence == .weekly ? nil : recurrence
+        if let data = try? JSONEncoder().encode(map) { defaults.set(data, forKey: key) }
+    }
+
+    static func all(_ defaults: UserDefaults = AppGroup.defaults) -> [String: MeetingRecurrence] {
+        guard let data = defaults.data(forKey: key),
+              let map = try? JSONDecoder().decode([String: MeetingRecurrence].self, from: data) else { return [:] }
+        return map
     }
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import ClassDomain
 
 /// A place the app watches: a classroom building, the gym, or a ring (campus, home).
 struct WatchedPlace: Codable, Hashable, Identifiable {
@@ -22,6 +23,8 @@ struct WatchedPlace: Codable, Hashable, Identifiable {
 }
 
 /// One weekly meeting of a class, e.g. Bio 101 on Tuesdays 10:00 to 10:50 in the Science building.
+/// `recurrence` (stage 7) narrows which weeks it meets: nil = every week (all meetings saved
+/// before it existed), every two weeks, or only on exact dates.
 struct ClassMeeting: Codable, Hashable, Identifiable {
     var id: String
     var className: String
@@ -35,6 +38,16 @@ struct ClassMeeting: Codable, Hashable, Identifiable {
     var termEnd: Date
     /// Test classes (home, library) never count toward a real bet.
     var isTest: Bool = false
+    /// Which weeks (or days) it meets; nil = weekly. Optional so saved schedules decode unchanged.
+    var recurrence: MeetingRecurrence? = nil
+
+    /// True when this meeting has a session on `day` (weekday, term and recurrence).
+    func meets(on day: Date, calendar: Calendar) -> Bool {
+        let midnight = calendar.startOfDay(for: day)
+        return calendar.component(.weekday, from: day) == weekday
+            && midnight >= calendar.startOfDay(for: termStart) && midnight <= termEnd
+            && MeetingRecurrence.resolved(recurrence).includes(midnight, calendar: calendar)
+    }
 }
 
 /// A concrete class session: one meeting on one date.
@@ -62,28 +75,54 @@ struct ClassOccurrence: Hashable, Identifiable {
 struct Schedule: Codable {
     var places: [WatchedPlace] = []
     var meetings: [ClassMeeting] = []
+    /// Sessions marked "Not on this week" (stage 7). Optional so saved schedules decode unchanged;
+    /// nil = none. Screens change it through `NotOnThisWeekStore`, which also tells the Crews.
+    var notOn: NotOnThisWeek? = nil
 
     func place(id: String) -> WatchedPlace? { places.first { $0.id == id } }
 
-    /// All class sessions that start on the given day, in local time.
-    func occurrences(on day: Date, calendar: Calendar = .current) -> [ClassOccurrence] {
-        let weekday = calendar.component(.weekday, from: day)
+    /// Occurrence ids marked "Not on this week".
+    var notOnIDs: Set<String> { notOn?.occurrenceIDs ?? [] }
+
+    /// All class sessions that start on the given day, in local time, honouring each meeting's
+    /// recurrence. Sessions marked "Not on this week" are left out (no tracking, reminder, camera
+    /// window, backfill result or "classes left"), unless `includingNotOn` (screens that list them
+    /// to offer the undo).
+    func occurrences(on day: Date, calendar: Calendar = .current, includingNotOn: Bool = false) -> [ClassOccurrence] {
         let midnight = calendar.startOfDay(for: day)
+        let skipped = includingNotOn ? [] : notOnIDs
         return meetings
-            .filter { $0.weekday == weekday && midnight >= calendar.startOfDay(for: $0.termStart) && midnight <= $0.termEnd }
-            .compactMap { m in
+            .filter { $0.meets(on: midnight, calendar: calendar) }
+            .compactMap { m -> ClassOccurrence? in
                 guard let start = calendar.date(byAdding: .minute, value: m.startMinute, to: midnight),
                       let end = calendar.date(byAdding: .minute, value: m.endMinute, to: midnight) else { return nil }
-                return ClassOccurrence(meeting: m, start: start, end: end)
+                let occ = ClassOccurrence(meeting: m, start: start, end: end)
+                return skipped.contains(occ.id) ? nil : occ
             }
             .sorted { $0.start < $1.start }
     }
 
-    func occurrences(from: Date, days: Int, calendar: Calendar = .current) -> [ClassOccurrence] {
+    func occurrences(from: Date, days: Int, calendar: Calendar = .current,
+                     includingNotOn: Bool = false) -> [ClassOccurrence] {
         (0..<days).flatMap { offset -> [ClassOccurrence] in
             guard let day = calendar.date(byAdding: .day, value: offset, to: from) else { return [] }
-            return occurrences(on: day, calendar: calendar)
+            return occurrences(on: day, calendar: calendar, includingNotOn: includingNotOn)
         }
+    }
+
+    /// Marks a session "Not on this week". Throws `NotOnThisWeekError.classEnded` once it is over.
+    mutating func markNotOn(_ occ: ClassOccurrence, at now: Date) throws {
+        var marks = notOn ?? NotOnThisWeek()
+        try marks.mark(TimetableOccurrence(id: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start,
+                                           scheduledEnd: occ.end), at: now)
+        notOn = marks
+    }
+
+    /// Undoes a mark, while the class hasn't ended. Not marked: nothing changes.
+    mutating func undoNotOn(_ occurrenceID: String, at now: Date) throws {
+        guard var marks = notOn else { return }
+        try marks.undo(occurrenceID, at: now)
+        notOn = marks.isEmpty ? nil : marks
     }
 
     /// The class being watched right now (inside its grace window), if any.

@@ -61,7 +61,8 @@ enum ResultBackfill {
         let records = VisitStore.all()
         let hasResult = Set(records.values.filter { locationOn || $0.status != .watching }.map(\.occurrenceID))
         let due = Backfill.occurrencesNeedingResult(occurrences(schedule, from: lastRun, to: now, calendar: calendar),
-                                                    lastRun: lastRun, now: now, addedAt: added, hasResult: hasResult)
+                                                    lastRun: lastRun, now: now, addedAt: added, hasResult: hasResult,
+                                                    notOn: schedule.notOnIDs)
         guard !due.isEmpty else { return 0 }
 
         let results: [VisitRecord] = due.map { occ in
