@@ -49,7 +49,11 @@ env:
 
 jobs:
   story:
-    name: Two phones on the Firebase emulator
+    name: Two phones on the Firebase emulator (${{ matrix.try }})
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [1, 2, 3, 4]
     runs-on: macos-26
     timeout-minutes: 50
     steps:
@@ -124,7 +128,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: e2e-screenshots
+          name: e2e-screenshots-${{ matrix.try }}
           path: build/e2e/screenshots
           if-no-files-found: warn
           retention-days: 14
@@ -132,7 +136,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: e2e-logs
+          name: e2e-logs-${{ matrix.try }}
           path: |
             build/e2e/logs
             build/e2e/*.log
