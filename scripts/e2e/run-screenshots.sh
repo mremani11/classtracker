@@ -9,6 +9,8 @@ source "$(dirname "$0")/lib.sh"
 
 boot "$SIM"
 xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+# A made-up timetable among the phone's photos, for "Use a screenshot".
+xcrun simctl addmedia "$SIM" "$(dirname "$0")/made-up-timetable.png" || true
 failed=0
 for look in light dark; do
   echo "::group::The screens in $look mode"

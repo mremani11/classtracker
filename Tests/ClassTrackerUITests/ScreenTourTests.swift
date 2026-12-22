@@ -23,6 +23,7 @@ final class ScreenTourTests: XCTestCase {
         board(t)
         me(t)
         settings(t)
+        timetable(t)
 
         open(t, home: "recap")
         recap(t)
@@ -158,7 +159,87 @@ final class ScreenTourTests: XCTestCase {
         t.scrollToTop()
         t.tap(t.reading("Timetable", as: .button), "Timetable")
         t.see(t.app.navigationBars["Timetable"], "the timetable")
+        t.screenshot("timetable-empty")
+    }
+
+    /// From the empty timetable: brings in the made-up one the script put in the phone's photos
+    /// (scripts/e2e/made-up-timetable.png), then a class's editor and the other ways to bring classes in.
+    @MainActor
+    private func timetable(_ t: TendanceApp) {
+        t.tap(t.button("Bring in your timetable"), "Bring in your timetable")
+        let screenshot = t.see(t.reading("Use a screenshot"), "the ways to bring in a timetable")
+        t.screenshot("timetable-import")
+        screenshot.tap()
+        if pickNewestPhoto(t), t.reading("We found").waitForExistence(timeout: 60) {
+            t.screenshot("timetable-import-check")
+            t.tap(t.button("Every 2 weeks"), "every 2 weeks, for the lab")
+            t.see(t.reading("Next one is on"), "which week the lab is on")
+            t.screenshot("timetable-import-check-lab")
+            t.tap(t.button("Last day: set the day"), "Last day: set the day")
+            t.see(t.button("Use this day"), "Use this day")
+            t.screenshot("timetable-import-check-last-day")
+            let nextMonth = t.button("Next Month")
+            if nextMonth.exists, nextMonth.isHittable { nextMonth.tap() }
+            let day = t.app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS ' 15'")).firstMatch
+            if day.waitForExistence(timeout: 3), day.isHittable { day.tap() }
+            t.tap(t.button("Use this day"), "Use this day")
+            t.screenshot("timetable-import-check-done")
+            t.tap(t.button("Looks right"), "Looks right")
+        } else {
+            t.screenshot("FAILED-timetable-from-a-screenshot")
+            XCTFail("No classes from the screenshot")
+            t.launch()   // out of the photo picker
+            t.openTab("Me")
+            t.tap(t.element("me.settings"), "the Settings button on Me")
+            t.tap(t.reading("Timetable", as: .button), "Timetable")
+        }
+
+        let bio = t.reading("BIO 201", as: .button)
+        t.see(bio, "BIO 201 in the timetable")
         t.screenshot("timetable")
+        t.tap(bio, "BIO 201")
+        t.see(t.app.navigationBars["Edit class"], "the class's editor")
+        t.screenshot("class-editor")
+        t.scrollToEnd()
+        t.screenshot("class-editor-end")
+        t.tap(t.reading("Pick the exact days", as: .button), "Pick the exact days")
+        t.see(t.reading("Tap your"), "the month to tap days in")
+        t.screenshot("class-editor-exact-days")
+        for _ in 0..<2 { t.app.navigationBars.buttons.firstMatch.tap() }
+
+        t.tap(t.button("Bring in more classes"), "Bring in more classes")
+        t.tap(t.reading("Google Calendar", as: .button), "Google Calendar")
+        t.see(t.button("Choose your calendars"), "the help for Google Calendar")
+        t.screenshot("timetable-import-google")
+        t.app.navigationBars.buttons.firstMatch.tap()
+        t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
+        if allow.waitForExistence(timeout: 10) {
+            t.screenshot("timetable-import-calendar-question")
+            allow.tap()
+        }
+        t.see(t.reading("Which events are classes?"), "my calendars")
+        t.screenshot("timetable-import-apple-calendar")
+        t.app.navigationBars.buttons.firstMatch.tap()
+        t.tap(t.reading("Type them in", as: .button), "Type them in")
+        t.see(t.app.navigationBars["Add class"], "a new class")
+        t.screenshot("timetable-type-in")
+    }
+
+    /// The system's photo picker is another process, but its pictures are in the tree. The phone's own
+    /// sample pictures are years old, so the one of today is the script's.
+    @MainActor
+    private func pickNewestPhoto(_ t: TendanceApp) -> Bool {
+        let photos = t.app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        guard photos.firstMatch.waitForExistence(timeout: 40) else { return false }
+        Thread.sleep(forTimeInterval: 2)
+        let all = photos.allElementsBoundByIndex
+        print("Pictures in the picker: \(all.map(\.label))")
+        let month = Date().formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US")))
+        let day = Date().formatted(.dateTime.day())
+        guard let mine = all.first(where: { $0.label.contains("\(month) \(day)") }) ?? all.first else { return false }
+        mine.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        return true
     }
 
     @MainActor

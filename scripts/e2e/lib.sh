@@ -11,21 +11,15 @@ SHOTS="$(cd "$OUT/screenshots" && pwd)"
 XCTESTRUN=$(ls "$DERIVED_DATA"/Build/Products/*.xctestrun 2>/dev/null | head -1)
 [ -n "$XCTESTRUN" ] || { echo "::error::No .xctestrun file: was the app built for testing?"; exit 1; }
 
-# Turns a phone on (or waits until it is) and gives it a moment. A fresh boot keeps the runner's few
-# cores busy for minutes; the tests have been shown to pass during that, so it isn't waited out.
+# Turns a phone on (or waits until it is). It keeps the runner busy for minutes after that; the tests pass
+# during it, and it never got quiet in the time worth waiting, so nothing waits for it.
 boot() {
-  local sim=$1 idle start=$SECONDS
+  local sim=$1 start=$SECONDS
   xcrun simctl boot "$sim" 2>/dev/null || true
   xcrun simctl bootstatus "$sim" -b | tail -1
   echo "Booted after $((SECONDS - start)) s"
   # No "Speed up your typing" page over the keyboard the first time it comes up.
   xcrun simctl spawn "$sim" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
-  for _ in 1 2 3; do
-    idle=$(top -l 2 -n 0 -s 3 | awk '/CPU usage/ {v=$7} END {sub(/%/, "", v); print int(v)}')
-    [ "${idle:-0}" -ge 40 ] && break
-    sleep 3
-  done
-  echo "Went on after $((SECONDS - start)) s (CPU ${idle:-?}% idle)"
 }
 
 # Keeps the app's own log (TrackingLog: sync errors, created Crews...) and turns the phone off. Its
