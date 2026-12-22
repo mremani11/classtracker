@@ -26,6 +26,9 @@ private struct TimetableList: View {
     /// The class just taken off, shown with an Undo.
     @State private var justOff: ClassOccurrence?
     @State private var errorText: String?
+    /// Swiped away, waiting for "Delete" in the question.
+    @State private var deletingClass: TimetableClass?
+    @State private var deletingPlace: TimetablePlace?
 
     private var active: [TimetableClass] { classes.filter { $0.archivedAt == nil } }
 
@@ -47,7 +50,6 @@ private struct TimetableList: View {
                     ForEach(Array(active.enumerated()), id: \.element.classID) { index, c in
                         row(c, index)
                     }
-                    .onDelete(perform: deleteClasses)
                     Button {
                         importing = true
                     } label: {
@@ -89,6 +91,22 @@ private struct TimetableList: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorText ?? "")
+        }
+        .confirmationDialog(deletingClass.map { "Delete \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { deletingClass != nil }, set: { if !$0 { deletingClass = nil } }),
+                            titleVisibility: .visible, presenting: deletingClass) { c in
+            Button("Delete \(c.name)", role: .destructive) { deleteClass(c) }
+            Button("Cancel", role: .cancel) {}
+        } message: { c in
+            Text(DeleteText.message(c.entry, today: .now, calendar: .current))
+        }
+        .confirmationDialog(deletingPlace.map { "Delete \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }),
+                            titleVisibility: .visible, presenting: deletingPlace) { p in
+            Button("Delete \(p.name)", role: .destructive) { deletePlace(p) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The app stops watching this place. Your classes and history don’t change.")
         }
         .sheet(item: $editingPlace) { place in
             PlacePickerView(title: place.name,
@@ -143,6 +161,10 @@ private struct TimetableList: View {
                 .tint(Color(uiColor: ThemeToken.inkMute.uiColor))
             }
         }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // Not `role: .destructive`: that takes the row away before the question is answered.
+            Button("Delete") { deletingClass = c }.tint(.red)
+        }
     }
 
     /// "Friday's BIO is off", with Undo (docs/design/screens/04-class-not-on-done.jpg).
@@ -176,9 +198,10 @@ private struct TimetableList: View {
                     PlaceRow(place: p, classCount: active.filter { $0.placeID == p.placeID }.count)
                 }
                 .foregroundStyle(Theme.ink)
-                .deleteDisabled(isUsed(p))
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if !isUsed(p) { Button("Delete") { deletingPlace = p }.tint(.red) }
+                }
             }
-            .onDelete(perform: deletePlaces)
             if !places.contains(where: { $0.kind == .homeRing }) {
                 Button("Add home ring…") { addingRing = RingChoice(kind: .homeRing) }
             }
@@ -219,24 +242,20 @@ private struct TimetableList: View {
         }
     }
 
-    private func deleteClasses(at offsets: IndexSet) {
-        let calendar = Calendar.current
-        for c in offsets.map({ active[$0] }) {
-            if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: calendar) {
-                c.update(from: archived)
-            } else {
-                ClassRoomStore.set("", for: c.classID)
-                context.delete(c)
-            }
+    private func deleteClass(_ c: TimetableClass) {
+        if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: .current) {
+            c.update(from: archived)
+        } else {
+            ClassRoomStore.set("", for: c.classID)
+            context.delete(c)
         }
         TimetableSync.push(context)
         refreshSummary()
     }
 
-    private func deletePlaces(at offsets: IndexSet) {
-        for p in offsets.map({ places[$0] }) where !isUsed(p) {
-            context.delete(p)
-        }
+    private func deletePlace(_ p: TimetablePlace) {
+        guard !isUsed(p) else { return }
+        context.delete(p)
         TimetableSync.push(context)
         refreshSummary()
     }
@@ -245,6 +264,16 @@ private struct TimetableList: View {
         let s = TrackingEngine.shared.schedule
         let tests = s.meetings.filter(\.isTest).count
         trackerSummary = "Tracker has \(s.meetings.count - tests) class meetings, \(tests) test classes, \(s.places.count) places."
+    }
+}
+
+/// What deleting a class does, in words.
+enum DeleteText {
+    static func message(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> String {
+        guard TimetableConversion.hasPast(entry, today: today, calendar: calendar) || !entry.retired.isEmpty else {
+            return "It has no past classes, so nothing of it stays."
+        }
+        return "It stops from today on. Your past classes and their results stay in your history and keep counting."
     }
 }
 

@@ -3,34 +3,70 @@ import SwiftData
 import ClassDomain
 
 /// Saves a checked import into the timetable. Existing classes are only touched when the user chose
-/// "Change it", and then like any edit: their past classes stay.
+/// "Change mine", and then like any edit: their past classes stay.
+///
+/// All or nothing: the timetable is saved first, and only then the tracker, the rooms and the "Not on"
+/// marks follow. When saving fails, everything is as it was and the check screen says so.
 @MainActor
 enum ImportSaver {
-    static func save(_ plan: ImportReview.Plan, in context: ModelContext, now: Date = .now, calendar: Calendar = .current) {
-        let classes = (try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []
-        for change in plan.inserts {
-            context.insert(TimetableClass(entry: change.entry))
+    /// - Returns: the "Not on" marks that didn't work, to tell the user.
+    /// - Throws: the timetable couldn't be saved. Nothing has changed.
+    static func save(_ plan: ImportReview.Plan, in context: ModelContext, now: Date = .now, calendar: Calendar = .current,
+                     commit: (ModelContext) throws -> Void = { try $0.save() },
+                     push: (ModelContext) -> Void = { TimetableSync.push($0) }) throws -> [ImportReview.Plan.Mark] {
+        // What others changed goes first, so undoing ours can't undo theirs.
+        if context.hasChanges { try commit(context) }
+        let classes = try context.fetch(FetchDescriptor<TimetableClass>())
+
+        // Writing a class also writes its rhythm, which isn't in SwiftData (`TimetableRecurrenceStore`).
+        let recurrences = AppGroup.defaults.data(forKey: TimetableRecurrenceStore.key)
+        var added: [TimetableClass] = [], changed: [(model: TimetableClass, before: TimetableEntry)] = []
+        do {
+            for change in plan.inserts {
+                let new = TimetableClass(entry: change.entry)
+                context.insert(new)
+                added.append(new)
+            }
+            for change in plan.updates {
+                guard let old = classes.first(where: { $0.classID == change.entry.id && $0.archivedAt == nil }) else { throw Problem.classIsGone }
+                let before = old.entry
+                changed.append((old, before))
+                old.update(from: TimetableConversion.applyEdit(old: before, edited: change.entry, now: now, calendar: calendar))
+            }
+            try commit(context)
+        } catch {
+            for (model, before) in changed { model.update(from: before) }
+            for model in added { context.delete(model) }
+            context.rollback()
+            AppGroup.defaults.set(recurrences, forKey: TimetableRecurrenceStore.key)
+            TrackingLog.write("timetable.import_failed", ["added": plan.inserts.count, "changed": plan.updates.count, "err": "\(type(of: error))"])
+            throw error
         }
-        for change in plan.updates {
-            guard let old = classes.first(where: { $0.classID == change.entry.id }) else { continue }
-            old.update(from: TimetableConversion.applyEdit(old: old.entry, edited: change.entry, now: now, calendar: calendar))
-        }
+
         for change in plan.inserts + plan.updates where !change.room.isEmpty {
             ClassRoomStore.set(change.room, for: change.entry.id)
         }
-        TimetableSync.push(context)
-        TrackingLog.write("timetable.import", ["added": plan.inserts.count, "changed": plan.updates.count])
+        push(context)
+        TrackingLog.write("timetable.import", ["added": plan.inserts.count, "changed": plan.updates.count, "off": plan.marks.count])
 
-        // Days the calendar left out: "Not on this week", now that the classes exist.
-        for change in plan.inserts + plan.updates {
-            for day in change.daysOff {
-                guard let date = day.date(in: calendar) else { continue }
-                let classes = TrackingEngine.shared.schedule.occurrences(on: date, calendar: calendar)
-                for occ in classes where TimetableConversion.classID(fromMeetingID: occ.meeting.id) == change.entry.id
-                    && NotOnThisWeekStore.canChange(occ, now: now) {
-                    try? NotOnThisWeekStore.mark(occ, now: now)
-                }
-            }
+        // "Not on this week", now that the classes exist.
+        return plan.marks.filter { !mark($0, now: now, calendar: calendar) }
+    }
+
+    private enum Problem: Error {
+        /// Deleted while the check screen was open.
+        case classIsGone
+    }
+
+    /// False when that class isn't there or is over.
+    private static func mark(_ mark: ImportReview.Plan.Mark, now: Date, calendar: Calendar) -> Bool {
+        guard let date = mark.day.date(in: calendar) else { return false }
+        let classes = TrackingEngine.shared.schedule.occurrences(on: date, calendar: calendar, includingNotOn: true)
+            .filter { mark.classIDs.contains(TimetableConversion.classID(fromMeetingID: $0.meeting.id)) }
+        guard !classes.isEmpty else { return false }
+        for occ in classes where !NotOnThisWeekStore.isMarked(occ.id) {
+            do { try NotOnThisWeekStore.mark(occ, now: now) } catch { return false }
         }
+        return true
     }
 }

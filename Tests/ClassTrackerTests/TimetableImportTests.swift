@@ -4,8 +4,8 @@ import EventKit
 import ClassDomain
 @testable import ClassTracker
 
-/// Stage 7, the app's side: a draft becomes a timetable entry with the right classes, an import never
-/// touches what's there without being told to, and Apple's text recognition feeds the parser.
+/// Stage 7, the app's side: a draft becomes a timetable entry with the right classes, and Apple's text
+/// recognition feeds the parser. The check screen is in `ImportReviewTests`, saving in `ImportSaverTests`.
 final class TimetableImportTests: XCTestCase {
     private let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
@@ -35,14 +35,6 @@ final class TimetableImportTests: XCTestCase {
         return d
     }
 
-    private func found(_ classes: [ImportedClass]) -> TimetableImportResult {
-        TimetableImportResult(classes: TimetableImport.ordered(classes))
-    }
-
-    private func bio(_ days: Set<Int> = [2, 4], _ start: Int = 540, end: Int? = 590, recurrence: MeetingRecurrence? = .weekly) -> ImportedClass {
-        ImportedClass(name: "BIO 201", weekdays: days, startMinute: start, endMinute: end, recurrence: recurrence)
-    }
-
     private func existing(_ days: [Int] = [2, 4], start: Int = 540, place: String = "sci") -> TimetableEntry {
         TimetableEntry(id: "bio", name: "Bio 201", placeID: place, weekdays: days, startMinute: start, endMinute: start + 50,
                        termStart: date(2026, 9, 1), termEnd: date(2027, 4, 9))
@@ -59,6 +51,37 @@ final class TimetableImportTests: XCTestCase {
         XCTAssertEqual(d.nextTwoWeekDay(now: now, calendar: calendar), jan(14))
         let entry = try XCTUnwrap(d.entry(id: "lab", now: now, calendar: calendar))
         XCTAssertEqual(classDays(entry, days: 40), [jan(14), jan(28), CalendarDay(year: 2027, month: 2, day: 11)])
+    }
+
+    func testNextOneIsOnFollowsTheFirstDayAndTheClock() {
+        var d = draft("BIO lab", [2])
+        d.howOften = .everyTwoWeeks
+        d.startMinute = 540
+        d.endMinute = 590
+        XCTAssertEqual(d.twoWeekChoices(now: now, calendar: calendar), [jan(11), jan(18)], "it's Monday noon: today's is over")
+        XCTAssertEqual(d.nextTwoWeekDay(now: now, calendar: calendar), jan(11))
+        d.endMinute = 750
+        XCTAssertEqual(d.twoWeekChoices(now: now, calendar: calendar), [jan(4), jan(11)], "still going on")
+        d.termStart = date(2027, 1, 13)
+        XCTAssertEqual(d.twoWeekChoices(now: now, calendar: calendar), [jan(18), jan(25)])
+        d.anchor = jan(11)
+        XCTAssertEqual(d.nextTwoWeekDay(now: now, calendar: calendar), jan(25))
+    }
+
+    func testDeletingSaysWhatHappensToTheHistory() {
+        XCTAssertTrue(DeleteText.message(existing(), today: now, calendar: calendar).contains("stay in your history"))
+        var new = existing()
+        new.termStart = date(2027, 1, 11)
+        XCTAssertFalse(DeleteText.message(new, today: now, calendar: calendar).contains("history"))
+    }
+
+    func testSummariesShowTheEnd() {
+        let d = draft()
+        XCTAssertEqual(ClassText.summary(d, showsEnd: true), "Thu, \(ClassText.time(870)) to \(ClassText.time(990))")
+        XCTAssertEqual(ClassText.summary(d), "Thu at \(ClassText.time(870))")
+        var open = d
+        open.endMinute = nil
+        XCTAssertTrue(ClassText.summary(open, showsEnd: true).hasSuffix("no end yet"))
     }
 
     func testExactDaysWidenTheTerm() throws {
@@ -96,97 +119,6 @@ final class TimetableImportTests: XCTestCase {
         XCTAssertEqual(d.problem(calendar: calendar), "Choose how often it is.")
     }
 
-    // MARK: The check screen
-
-    func testNewClassesAreSavedWithTheChosenTerm() throws {
-        var review = ImportReview(result: found([bio()]), existing: [], now: now, calendar: calendar)
-        review.termEnd = date(2027, 5, 1)
-        let plan = try XCTUnwrap(review.plan(makeID: { "new" }))
-        XCTAssertEqual(plan.updates, [])
-        XCTAssertEqual(plan.inserts.map(\.entry.id), ["new"])
-        XCTAssertEqual(plan.inserts[0].entry.termEnd, date(2027, 5, 1))
-        XCTAssertFalse(plan.inserts[0].entry.hasPlace)
-    }
-
-    func testTheTermFollowsTheClassesThatAreThere() {
-        XCTAssertEqual(ImportReview(result: found([bio()]), existing: [existing()], now: now, calendar: calendar).termEnd, date(2027, 4, 9))
-    }
-
-    func testADuplicateIsNotAddedAgain() throws {
-        let review = ImportReview(result: found([bio()]), existing: [existing()], now: now, calendar: calendar)
-        XCTAssertTrue(review.items[0].isSkipped)
-        XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan())
-    }
-
-    func testAChangedClassNeedsAnAnswer() throws {
-        var review = ImportReview(result: found([bio([2, 4], 600, end: 650)]), existing: [existing()], now: now, calendar: calendar)
-        XCTAssertNil(review.plan(), "never replaced without asking")
-
-        review.items[0].decision = .skip
-        XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan())
-
-        review.items[0].decision = .keepBoth
-        XCTAssertEqual(try XCTUnwrap(review.plan(makeID: { "new" })).inserts.map(\.entry.id), ["new"])
-
-        review.items[0].decision = .replace
-        let plan = try XCTUnwrap(review.plan())
-        XCTAssertEqual(plan.inserts, [])
-        XCTAssertEqual(plan.updates.map(\.entry.id), ["bio"])
-        XCTAssertEqual(plan.updates[0].entry.placeID, "sci", "it keeps its building")
-        XCTAssertEqual(plan.updates[0].entry.termStart, date(2026, 9, 1))
-        // Past classes keep the old time.
-        let updated = TimetableConversion.applyEdit(old: existing(), edited: plan.updates[0].entry, now: now, calendar: calendar)
-        XCTAssertEqual(updated.retired.count, 2)
-        XCTAssertEqual(updated.startMinute, 600)
-    }
-
-    func testASecondMeetingOfAKnownClassIsNew() {
-        let review = ImportReview(result: found([bio(), bio([5], 870, end: 990)]), existing: [existing()], now: now, calendar: calendar)
-        XCTAssertEqual(review.items.map(\.match), [.duplicate(existingID: "bio"), .new])
-        XCTAssertEqual(review.plan()?.inserts.count, 1)
-    }
-
-    func testMissingThingsBlockSaving() throws {
-        var review = ImportReview(result: found([bio(end: nil), ImportedClass(name: "BIO lab", weekdays: [5], startMinute: 870, endMinute: nil,
-                                                                             recurrence: nil)]), existing: [], now: now, calendar: calendar)
-        XCTAssertNil(review.plan())
-        XCTAssertEqual(review.withoutEnd.count, 2)
-        review.setLength(50)
-        XCTAssertEqual(review.items.map(\.draft.endMinute), [590, 920])
-        XCTAssertEqual(review.firstProblem, "BIO lab: choose how often it is.")
-        review.items[1].draft.howOften = .everyTwoWeeks
-        let plan = try XCTUnwrap(review.plan())
-        XCTAssertEqual(classDays(plan.inserts[1].entry, days: 20), [jan(7), jan(21)])
-    }
-
-    func testEditingClearsTheNotes() {
-        var c = bio()
-        c.notes = [.hardToRead]
-        var review = ImportReview(result: found([c]), existing: [], now: now, calendar: calendar)
-        XCTAssertEqual(review.items[0].notes, [.hardToRead])
-        review.update(review.items[0].id, to: review.items[0].draft)
-        XCTAssertEqual(review.items[0].notes, [])
-        review.remove(review.items[0].id)
-        XCTAssertTrue(review.items.isEmpty)
-    }
-
-    func testDaysOffFollowTheSwitch() throws {
-        var c = bio()
-        c.daysOff = [jan(1), jan(18)]
-        var review = ImportReview(result: found([c]), existing: [], now: now, calendar: calendar)
-        XCTAssertEqual(review.items[0].daysOff, [jan(18)], "not in the past")
-        XCTAssertEqual(try XCTUnwrap(review.plan()).inserts[0].daysOff, [jan(18)])
-        review.items[0].marksDaysOff = false
-        XCTAssertEqual(try XCTUnwrap(review.plan()).inserts[0].daysOff, [])
-    }
-
-    func testTheCalendarsOwnEndIsUsed() throws {
-        var c = bio()
-        c.lastDay = CalendarDay(year: 2027, month: 3, day: 26)
-        let review = ImportReview(result: found([c]), existing: [], now: now, calendar: calendar)
-        XCTAssertEqual(try XCTUnwrap(review.plan()).inserts[0].entry.termEnd, date(2027, 3, 26))
-    }
-
     // MARK: Next classes
 
     func testNextClassesIncludeTheOnesThatAreOff() throws {
@@ -221,6 +153,7 @@ final class TimetableImportTests: XCTestCase {
     func testTheCalendarQuestionIsExplained() {
         let text = Bundle.main.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") as? String
         XCTAssertFalse((text ?? "").isEmpty, "without it iOS closes the app when it asks")
+        XCTAssertTrue((text ?? "").contains("shown to your Crews"), "it says what happens with what you save")
     }
 
     // MARK: Reading a picture with Vision

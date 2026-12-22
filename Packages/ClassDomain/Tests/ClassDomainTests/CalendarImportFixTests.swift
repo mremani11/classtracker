@@ -265,5 +265,11 @@ final class CalendarImportFixTests: XCTestCase {
         let a = imported(last: jan(11)), b = imported("BIO 201", [2], 570, first: jan(18), last: day(4, 9))
         XCTAssertEqual(TimetableImport.markSameTimes([a, b]).map(\.notes), [[], []])
         XCTAssertEqual(TimetableImport.markSameTimes([imported(last: day(4, 9)), b]).map { $0.notes.count }, [1, 1])
+        func together(_ a: ImportedClass, _ b: ImportedClass) -> Bool { TimetableImport.meetTogether(a, b, calendar: newYork) }
+        XCTAssertFalse(together(a, b))
+        XCTAssertTrue(together(imported(last: nil), b))
+        XCTAssertFalse(together(imported(last: nil, .everyTwoWeeks(anchor: jan(4))), imported(last: nil, .everyTwoWeeks(anchor: jan(11)))))
+        XCTAssertTrue(together(imported(last: nil, .everyTwoWeeks(anchor: jan(4))), imported(last: nil, .exactDates([jan(18)]))))
+        XCTAssertFalse(together(imported(last: nil), imported("CHEM 110", [2], 590, last: nil)), "right after it")
     }
 }

@@ -17,6 +17,8 @@ struct ClassFormSections: View {
             if draft.howOften != .exactDays {
                 WeekdayPicker(selection: $draft.weekdays)
                     .listRowSeparator(.hidden)
+                    // Seven buttons of 44 pt need the width, also on the smallest phone.
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             }
             TimeRow(title: "Starts", minute: $draft.startMinute, suggestion: 9 * 60)
             TimeRow(title: "Ends", minute: $draft.endMinute, suggestion: (draft.startMinute ?? 9 * 60) + 50)
@@ -183,33 +185,46 @@ struct NextWeekRow: View {
     }
 }
 
-/// Seven toggle buttons, Monday first. Values are Calendar weekdays (1 = Sunday).
+/// Seven toggle buttons, Monday first. Values are Calendar weekdays (1 = Sunday). Each is at least 44 pt
+/// wide; where seven don't fit (Display Zoom, large text) they take two rows.
 struct WeekdayPicker: View {
     @Binding var selection: Set<Int>
 
     private static let order = [2, 3, 4, 5, 6, 7, 1]
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Self.order, id: \.self) { day in
-                let on = selection.contains(day)
-                Button {
-                    if on { selection.remove(day) } else { selection.insert(day) }
-                } label: {
-                    Text(Self.short(day))
-                        .font(.figtree(.caption, .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Theme.ink : Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .foregroundStyle(on ? Theme.background : Theme.ink)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Self.full(day))
-                .accessibilityAddTraits(on ? .isSelected : [])
+        ViewThatFits(in: .horizontal) {
+            row(Self.order)
+            VStack(spacing: 4) {
+                row(Array(Self.order.prefix(4)))
+                row(Array(Self.order.suffix(3)))
             }
         }
+    }
+
+    private func row(_ days: [Int]) -> some View {
+        // No space between the buttons: the gap you see is inside them, so it counts as a target.
+        HStack(spacing: 0) { ForEach(days, id: \.self, content: button) }
+    }
+
+    private func button(_ day: Int) -> some View {
+        let on = selection.contains(day)
+        return Button {
+            if on { selection.remove(day) } else { selection.insert(day) }
+        } label: {
+            Text(Self.short(day))
+                .font(.figtree(.caption, .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(minWidth: 42, maxWidth: .infinity, minHeight: 44)
+                .background(on ? Theme.ink : Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(on ? Theme.background : Theme.ink)
+                .padding(.horizontal, 1)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Self.full(day))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     static func short(_ weekday: Int) -> String { ClassText.shortWeekday(weekday) }

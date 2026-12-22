@@ -61,7 +61,7 @@ struct ClassDraft: Equatable {
         startMinute = imported.startMinute
         endMinute = imported.endMinute
         room = imported.room ?? ""
-        self.termStart = termStart
+        self.termStart = imported.firstDay?.date(in: calendar) ?? termStart
         self.termEnd = imported.lastDay?.date(in: calendar) ?? termEnd
         if let recurrence = imported.recurrence { set(recurrence) }
         if anchor == nil { anchor = imported.seenOn }
@@ -98,7 +98,7 @@ struct ClassDraft: Equatable {
     func twoWeekChoices(now: Date = .now, calendar: Calendar = .current) -> [CalendarDay] {
         var out: [CalendarDay] = []
         var weeks: [DateInterval] = []
-        for day in ClassDays.next(14, weekdays: weekdays, recurrence: .weekly, from: max(now, termStart), calendar: calendar) {
+        for day in ClassDays.next(14, weekdays: weekdays, recurrence: .weekly, from: firstOpenDay(now: now, calendar: calendar), calendar: calendar) {
             guard let date = day.date(in: calendar) else { continue }
             let week = Scoring.weekInterval(containing: date, calendar: calendar)
             if !weeks.contains(week) {
@@ -113,7 +113,18 @@ struct ClassDraft: Equatable {
     /// The next day of an every-2-weeks class.
     func nextTwoWeekDay(now: Date = .now, calendar: Calendar = .current) -> CalendarDay? {
         guard howOften == .everyTwoWeeks, let recurrence = recurrence(now: now, calendar: calendar) else { return nil }
-        return ClassDays.next(1, weekdays: weekdays, recurrence: recurrence, from: max(now, termStart), calendar: calendar).first
+        return ClassDays.next(1, weekdays: weekdays, recurrence: recurrence, from: firstOpenDay(now: now, calendar: calendar), calendar: calendar).first
+    }
+
+    /// The first day a class can still be on: the first day of the class, or today, or tomorrow when the
+    /// class would be over by now.
+    private func firstOpenDay(now: Date, calendar: Calendar) -> Date {
+        let first = calendar.startOfDay(for: termStart), today = calendar.startOfDay(for: now)
+        guard first <= today else { return first }
+        if let end = endMinute ?? startMinute, end <= ClassText.minute(of: now, calendar: calendar) {
+            return calendar.date(byAdding: .day, value: 1, to: today) ?? now
+        }
+        return today
     }
 
     // MARK: Saving
@@ -232,14 +243,32 @@ enum ClassText {
         return first.formatted(.dateTime.month(.abbreviated))
     }
 
-    /// "Mon, Wed at 9:00", "Thu every 2 weeks at 14:30", "Jan 7, 21 at 14:30"; "?" for what's missing.
-    static func summary(_ draft: ClassDraft, calendar: Calendar = .current) -> String {
-        let at = draft.startMinute.map { " at \(time($0))" } ?? ""
+    /// "Mon, Wed at 9:00", "Thu every 2 weeks at 14:30", "Jan 7, 21 at 14:30".
+    ///
+    /// - Parameter showsEnd: "Mon, Wed, 9:00 to 9:50": where the user checks what we read.
+    static func summary(_ draft: ClassDraft, showsEnd: Bool = false, calendar: Calendar = .current) -> String {
+        let at: String
+        switch (draft.startMinute, draft.endMinute) {
+        case let (start?, end?) where showsEnd: at = ", \(timeRange(start, end))"
+        case let (nil, end?) where showsEnd: at = ", until \(time(end))"
+        case (nil, nil) where showsEnd: at = ", no time yet"
+        case let (start?, _): at = showsEnd ? ", \(time(start)), no end yet" : " at \(time(start))"
+        default: at = ""
+        }
         if draft.howOften == .exactDays {
             return (draft.dates.isEmpty ? "No days yet" : dates(draft.dates, calendar: calendar)) + at
         }
         let on = draft.weekdays.isEmpty ? "No day yet" : days(draft.weekdays)
         return on + (draft.howOften == .everyTwoWeeks ? " every 2 weeks" : "") + at
+    }
+
+    /// "Jan 11 to Apr 9", with the year when it isn't this one.
+    static func term(_ first: Date, _ last: Date?) -> String {
+        func text(_ date: Date) -> String {
+            let isThisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+            return date.formatted(isThisYear ? .dateTime.day().month(.abbreviated) : .dateTime.day().month(.abbreviated).year())
+        }
+        return last.map { "\(text(first)) to \(text($0))" } ?? "From \(text(first))"
     }
 
     /// Whether to say "lab" on the screens that pick exact days.

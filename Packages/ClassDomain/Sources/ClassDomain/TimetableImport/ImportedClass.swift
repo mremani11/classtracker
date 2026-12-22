@@ -261,9 +261,11 @@ public enum TimetableImport {
     /// Only classes whose term reaches the imported one count: the same class in an earlier term is
     /// history, and this one is new.
     ///
-    /// - Parameter knowsLastDay: `lastDay` comes from the calendar, not from the term we assume.
-    public static func match(_ imported: ImportedClass, against existing: [ExistingClass], knowsLastDay: Bool = false,
-                             calendar: Calendar) -> ImportMatch {
+    /// - Parameters:
+    ///   - knowsFirstDay: `firstDay` comes from the calendar, not from the term we assume.
+    ///   - knowsLastDay: the same for `lastDay`.
+    public static func match(_ imported: ImportedClass, against existing: [ExistingClass], knowsFirstDay: Bool = true,
+                             knowsLastDay: Bool = false, calendar: Calendar) -> ImportMatch {
         let key = nameKey(imported.name)
         guard !key.isEmpty else { return .new }
         let sameName = existing.filter { nameKey($0.name) == key && shareTime($0, imported) }
@@ -275,7 +277,7 @@ public enum TimetableImport {
                 && !days.isEmpty && days == existingDays
                 && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
         }
-        if let same = sameSlot.first(where: { sameDates(imported, $0, knowsLastDay: knowsLastDay, calendar: calendar) }) {
+        if let same = sameSlot.first(where: { sameDates(imported, $0, knowsFirstDay: knowsFirstDay, knowsLastDay: knowsLastDay, calendar: calendar) }) {
             return .duplicate(existingID: same.id)
         }
         if let same = sameSlot.first { return .otherDates(existingID: same.id) }
@@ -300,6 +302,20 @@ public enum TimetableImport {
         }
     }
 
+    /// Are two imported classes ever on at the same time? One that isn't known to stop goes on.
+    public static func meetTogether(_ a: ImportedClass, _ b: ImportedClass, calendar: Calendar) -> Bool {
+        guard let startA = a.startMinute, let startB = b.startMinute,
+              startA < max(b.endMinute ?? 0, startB + 1), startB < max(a.endMinute ?? 0, startA + 1),
+              let from = [a.firstDay, b.firstDay].compactMap({ $0 }).max(), let first = from.date(in: calendar) else { return false }
+        // Long enough for every rhythm.
+        let later = calendar.date(byAdding: .day, value: 366, to: first).map { CalendarDay($0, calendar: calendar) } ?? from
+        let to = [a.lastDay, b.lastDay].compactMap { $0 }.min() ?? later
+        func days(_ c: ImportedClass) -> [CalendarDay] {
+            ClassDays.all(weekdays: c.weekdays, recurrence: c.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
+        }
+        return !Set(days(a)).isDisjoint(with: days(b))
+    }
+
     /// Do their terms have a day in common?
     private static func shareTime(_ e: ExistingClass, _ i: ImportedClass) -> Bool {
         e.lastDay >= (i.firstDay ?? e.lastDay) && e.firstDay <= (i.lastDay ?? e.firstDay)
@@ -307,11 +323,12 @@ public enum TimetableImport {
 
     /// No class of the one falls outside the term of the other. An existing class that goes on longer is
     /// only a difference when the calendar says that it stops.
-    private static func sameDates(_ i: ImportedClass, _ e: ExistingClass, knowsLastDay: Bool, calendar: Calendar) -> Bool {
+    private static func sameDates(_ i: ImportedClass, _ e: ExistingClass, knowsFirstDay: Bool, knowsLastDay: Bool,
+                                  calendar: Calendar) -> Bool {
         func found(_ from: CalendarDay, _ to: CalendarDay) -> [CalendarDay] {
             ClassDays.all(weekdays: i.weekdays, recurrence: i.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
         }
-        if let first = i.firstDay, first < e.firstDay, found(first, e.firstDay).contains(where: { $0 < e.firstDay }) { return false }
+        if knowsFirstDay, let first = i.firstDay, first < e.firstDay, found(first, e.firstDay).contains(where: { $0 < e.firstDay }) { return false }
         guard let last = i.lastDay, i.recurrence?.isExactDates != true else { return true }
         if last > e.lastDay, found(e.lastDay, last).contains(where: { $0 > e.lastDay }) { return false }
         return !knowsLastDay || last >= e.lastDay || !e.days(from: last, to: e.lastDay, calendar: calendar).contains { $0 > last }

@@ -54,7 +54,7 @@ private struct ImportStartView: View {
                     row("Outlook", "For school accounts", "calendar") { step = .accountHelp(.outlook) }
                     row("Type them in", "One class at a time", "pencil") { step = .typeIn }
                 }
-                Text("Your screenshot and calendar are read on this phone. They’re never uploaded.")
+                Text("Your screenshot and calendars are read on this phone and never uploaded. The names and times of the classes you save are shown to your Crews.")
                     .font(.figtree(.footnote))
                     .foregroundStyle(Theme.inkMute)
                     .padding(.horizontal, 4)

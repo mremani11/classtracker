@@ -22,6 +22,9 @@ struct CalendarImportView: View {
     /// Everything seen so far, so a class unticked by hand stays that way when the dates change.
     @State private var seen: Set<String> = []
     @State private var loaded = false
+    /// Goes up with every search, so a slow one can't replace a later one.
+    @State private var searchID = 0
+    @State private var searching = false
 
     var body: some View {
         Group {
@@ -65,7 +68,12 @@ struct CalendarImportView: View {
     private var form: some View {
         Form {
             Section {
-                if candidates.isEmpty {
+                if searching && candidates.isEmpty {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Looking in your calendars…").foregroundStyle(Theme.inkMute)
+                    }
+                } else if candidates.isEmpty {
                     Text("No events with a time in these calendars and dates.").foregroundStyle(Theme.inkMute)
                 }
                 ForEach(candidates) { c in
@@ -75,6 +83,8 @@ struct CalendarImportView: View {
                 }
             } header: {
                 Text("Which events are classes?")
+            } footer: {
+                Text("We ticked the ones with a course code. Nothing is uploaded while you choose. The names and times of the classes you save are shown to your Crews.")
             }
             .cardRows()
 
@@ -106,7 +116,7 @@ struct CalendarImportView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button("Continue", action: finish)
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(picked.isEmpty)
+                .disabled(picked.isEmpty || searching)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .background(Theme.background)
@@ -121,9 +131,10 @@ struct CalendarImportView: View {
     private var picked: [CalendarCandidate] { candidates.filter { ticked.contains($0.id) } }
 
     private func detail(_ c: CalendarCandidate) -> String {
-        c.classes.map { one in
-            ClassText.summary(ClassDraft(imported: one, termStart: from, termEnd: to, calendar: .current))
+        let when = c.classes.map { one in
+            ClassText.summary(ClassDraft(imported: one, termStart: from, termEnd: to, calendar: .current), showsEnd: true)
         }.joined(separator: " · ")
+        return c.isCancelled ? "Cancelled · \(when)" : when
     }
 
     private func load() {
@@ -134,24 +145,37 @@ struct CalendarImportView: View {
         search()
     }
 
-    private func search() {
-        guard access == .allowed else { return }
-        let calendar = Calendar.current
+    private func range(_ calendar: Calendar) -> DateInterval? {
         let start = calendar.startOfDay(for: from)
         // EventKit looks at 4 years at most; a year is plenty for a term.
         let latest = calendar.date(byAdding: .year, value: 1, to: start) ?? start
         let end = min(calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: to)) ?? to, latest)
-        guard start < end else { return }
-        let range = DateInterval(start: start, end: end)
-        candidates = CalendarRepetition.candidates(reader.events(in: chosen, range: range), in: range, calendar: calendar)
-        for c in candidates where !seen.contains(c.id) {
-            seen.insert(c.id)
-            if c.looksLikeClass { ticked.insert(c.id) }
+        return start < end ? DateInterval(start: start, end: end) : nil
+    }
+
+    private func search() {
+        let calendar = Calendar.current
+        guard access == .allowed, let range = range(calendar) else { return }
+        searchID += 1
+        searching = true
+        let id = searchID, chosen = chosen, reader = reader
+        Task {
+            let found = await reader.candidates(in: chosen, range: range, calendar: calendar)
+            guard id == searchID else { return }
+            searching = false
+            candidates = found
+            for c in found where !seen.contains(c.id) {
+                seen.insert(c.id)
+                if c.looksLikeClass { ticked.insert(c.id) }
+            }
         }
     }
 
     private func finish() {
-        found = TimetableImportResult(classes: TimetableImport.ordered(picked.flatMap(\.classes)))
+        let calendar = Calendar.current
+        guard let range = range(calendar) else { return }
+        found = TimetableImportResult(classes: TimetableImport.ordered(picked.flatMap(\.classes)),
+                                      lookedAt: CalendarDay(range.start, calendar: calendar)...CalendarDay(range.end.addingTimeInterval(-1), calendar: calendar))
     }
 }
 
