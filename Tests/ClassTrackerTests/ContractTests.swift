@@ -124,8 +124,6 @@ final class ContractLayoutTests: XCTestCase {
         f[FirestoreLayout.postBadgeField] = "someFutureBadge"
         let unknown = try XCTUnwrap(FirestoreLayout.post(id: "uidA_p1", fields: f))
         XCTAssertNil(unknown.badge)
-        XCTAssertEqual(FirestoreLayout.postDocID(post), "uidA_p1")
-        XCTAssertNil(FirestoreLayout.postDocID(FeedItem(id: "x", memberID: "u", createdAt: start, kind: .unknown(type: "x"))))
     }
 
     // MARK: Signature
@@ -153,7 +151,6 @@ final class ContractLayoutTests: XCTestCase {
         XCTAssertTrue(rules.contains("incoming().jpeg.size() <= \(PhotoBudget.maxMainBytes)"))
         XCTAssertTrue(rules.contains("incoming().selfie.size() <= \(PhotoBudget.maxSelfieBytes)"))
         XCTAssertTrue(rules.contains("b.size() <= \(WornBadges.maxWorn)"))
-        XCTAssertTrue(rules.contains("hasOnly(['badge'])"))
         XCTAssertTrue(rules.contains("incoming().strokes.size() <= 8192"))
         XCTAssertLessThanOrEqual(SignatureStrokes.maxEncodedBytes, 8192)
         // Every kind is a word the rules accept.

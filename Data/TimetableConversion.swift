@@ -12,7 +12,8 @@ import ClassDomain
 struct TimetableEntry: Equatable {
     var id: String
     var name: String
-    var placeID: String
+    /// A `WatchedPlace` id, or `ClassMeeting.noPlaceID` (the default) for a class without a place.
+    var placeID: String = ClassMeeting.noPlaceID
     /// Calendar weekdays, 1 = Sunday ... 7 = Saturday.
     var weekdays: [Int]
     /// Minutes after local midnight.
@@ -34,6 +35,7 @@ struct TimetableEntry: Equatable {
     var recurrence: MeetingRecurrence = .weekly
 
     var isArchived: Bool { archivedAt != nil }
+    var hasPlace: Bool { placeID != ClassMeeting.noPlaceID }
 }
 
 /// Pure conversion between the timetable (SwiftData) and the tracker's `Schedule`.
@@ -237,7 +239,7 @@ enum TimetableConversion {
     }
 }
 
-/// A class's term (kept free of ClassDomain so this file has no package dependency).
+/// A class's term, from its meetings. `SessionAdapter.terms` turns it into `ClassDomain.TermRange`.
 struct TermRangeValue: Equatable {
     var classID: String
     var name: String

@@ -34,8 +34,9 @@ final class SyncProvider {
     /// Fake data mode: the fake Crew on screen (nil = the first).
     private(set) var fakeCrewID: String?
     /// The latest snapshot of each of my Crews that is not on screen, from its light listener set
-    /// (`CrewListenerPlan`): this week's summaries and photo posts, the group and its members. Live
-    /// Crews only. Stage 4's Home lists them.
+    /// (`CrewListenerPlan`): this week's summaries, photo posts and cancellations, the group and its
+    /// members (`GroupSnapshot.loaded` says what is missing). Live Crews only: screens read
+    /// `SocialModel.crewSnapshots`, which also covers the Crew on screen and the fake ones.
     private(set) var otherCrewSnapshots: [String: GroupSnapshot] = [:]
 
     private let store: CircleStore
@@ -180,6 +181,17 @@ final class SyncProvider {
         }
     }
 
+    /// Photos, signatures and "Not on this week" flags the servers of my Crews hadn't answered yet when
+    /// the app was closed: checked, and sent again if they were refused (`FirebaseSync.settlePending`).
+    /// Call at launch and on foreground; free when nothing waits.
+    func settlePendingWrites() {
+        guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = FirebaseIdentity.currentUID else { return }
+        for id in crews.groupIDs where !store.pending(groupID: id, memberID: uid).isEmpty {
+            guard let sync = sync(for: id) else { continue }
+            Task { if await sync.settlePending() { AppDataModel.shared.reload() } }
+        }
+    }
+
     /// Full set for the Crew on screen (and the recently shown ones), light for the others
     /// (`CrewListenerPlan`).
     private func applyListenerPlan() {
@@ -223,7 +235,10 @@ final class SyncProvider {
     func leave(_ groupID: String? = nil) async throws {
         guard let id = groupID ?? crews.selectedID, crews.crew(id) != nil else { return }
         try await CircleService.leave(groupID: id)
-        if let uid = FirebaseIdentity.currentUID { store.clearLedger(groupID: id, memberID: uid) }
+        if let uid = FirebaseIdentity.currentUID {
+            store.clearLedger(groupID: id, memberID: uid)
+            store.savePending(PendingWrites(), groupID: id, memberID: uid)
+        }
         var list = crews
         list.remove(id)
         crews = list

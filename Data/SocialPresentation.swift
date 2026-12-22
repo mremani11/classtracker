@@ -11,6 +11,7 @@ enum SocialErrorText {
     /// The line to show inline under the control that failed.
     static func message(for error: Error) -> String {
         if let e = error as? SocialError { return e.message }
+        if let e = error as? NotOnThisWeekError { return e.message }
         if let e = error as? CommentValidationError { return e.message }
         if let e = error as? SyncError {
             switch e {

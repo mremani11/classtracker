@@ -196,9 +196,9 @@ final class CrewListenerPlanTests: XCTestCase {
     }
 
     func testLightSetIsSmallAndThisWeekOnly() throws {
-        XCTAssertEqual(CrewListenerPlan.listeners(.light), [.group, .members, .summaries, .feed])
+        XCTAssertEqual(CrewListenerPlan.listeners(.light), [.group, .members, .summaries, .cancellations, .feed])
         let queries = CrewListenerPlan.queries(.light, now: now, calendar: calendar)
-        XCTAssertEqual(queries.map(\.listener), [.group, .members, .summaries, .feed])
+        XCTAssertEqual(queries.map(\.listener), CrewListenerPlan.listeners(.light))
 
         let monday = Scoring.weekInterval(containing: now, calendar: calendar).start
         let lightStart = monday.addingTimeInterval(-2 * 86_400)
@@ -212,6 +212,28 @@ final class CrewListenerPlanTests: XCTestCase {
         XCTAssertEqual(feed.since, lightStart)
         XCTAssertGreaterThan(lightStart, FirestoreLayout.socialWindowStart(now: now, calendar: calendar),
                              "the light feed reaches back less far than the full one")
+
+        // On demand, for the photos the light feed has.
+        let conversations = CrewListenerPlan.conversationQueries(now: now, calendar: calendar)
+        XCTAssertEqual(conversations.map(\.listener), [.reactions, .comments])
+        XCTAssertEqual(Set(conversations.map(\.since)), [lightStart])
+    }
+
+    /// Posted a day after the class, challenged at the last minute, still open on Monday: the vote card
+    /// needs it, although the class was last week.
+    func testLightSetHasEveryCancellationStillOpenForAVote() throws {
+        let monday = Scoring.weekInterval(containing: now, calendar: calendar).start
+        let q = try XCTUnwrap(CrewListenerPlan.queries(.light, now: monday, calendar: calendar).first { $0.listener == .cancellations })
+        XCTAssertEqual(q.field, "scheduledStart")
+        let end = monday.addingTimeInterval(-5 * 86_400 + 60), start = end.addingTimeInterval(-3 * 3600)
+        let posted = end.addingTimeInterval(Cancellations.postAfterWindow)
+        let challenged = posted.addingTimeInterval(Cancellations.challengeWindow - 1)
+        let c = Cancellation(id: "c", posterID: "a", sessionID: "s", classID: "c", classLabel: "Bio", scheduledStart: start,
+                             scheduledEnd: end, postedAt: posted,
+                             challenge: .init(challengerID: "b", challengedAt: challenged,
+                                              votes: [.init(memberID: "b", keepCancellation: false, votedAt: challenged)]))
+        guard case .voting = Cancellations.status(of: c, memberIDs: ["a", "b", "c", "d"], at: monday) else { return XCTFail("still open") }
+        XCTAssertGreaterThanOrEqual(start, try XCTUnwrap(q.since))
     }
 
     func testLightAssemblerYieldsWithoutSocialListeners() {
@@ -219,7 +241,8 @@ final class CrewListenerPlanTests: XCTestCase {
         XCTAssertNil(a.update(groupFields: ["name": "Flat 4"]))
         XCTAssertNil(a.update(members: [Member(id: "uidA", displayName: "Alex")]))
         XCTAssertNil(a.update(summaries: []))
-        XCTAssertNotNil(a.update(posts: []), "a light set has no reactions, comments, proposals or cancellations to wait for")
+        XCTAssertNil(a.update(posts: []))
+        XCTAssertNotNil(a.update(cancellations: []), "a light set has no reactions, comments or proposals to wait for")
     }
 
     func testHubDropsSnapshotsFromADetachedSet() throws {

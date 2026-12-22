@@ -59,7 +59,7 @@ enum ResultBackfill {
         }
 
         let records = VisitStore.all()
-        let hasResult = Set(records.values.filter { locationOn || $0.status != .watching }.map(\.occurrenceID))
+        let hasResult = Set(records.values.filter { Self.hasResult($0, locationOn: locationOn) }.map(\.occurrenceID))
         let due = Backfill.occurrencesNeedingResult(occurrences(schedule, from: lastRun, to: now, calendar: calendar),
                                                     lastRun: lastRun, now: now, addedAt: added, hasResult: hasResult,
                                                     notOn: schedule.notOnIDs)
@@ -75,6 +75,13 @@ enum ResultBackfill {
         TrackingLog.write("backfill", ["unsure": results.count, "location": locationOn,
                                        "since": lastRun.timeIntervalSince1970])
         return results.count
+    }
+
+    /// With location on, a record still `watching` is the tracker's to finish, except one whose class was
+    /// put back on after it started: if the tracker didn't get to it (it looks back two days), Unsure is
+    /// all it can be.
+    static func hasResult(_ record: VisitRecord, locationOn: Bool) -> Bool {
+        record.status != .watching || (locationOn && record.partUnwatched != true)
     }
 
     /// Every timetable occurrence on the days the walk covers (`Backfill.daysToWalk`: from the day

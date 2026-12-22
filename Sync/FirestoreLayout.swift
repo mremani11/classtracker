@@ -177,7 +177,7 @@ enum FirestoreLayout {
                          summaries: [SessionSummary], posts: [FeedItem] = [], reactions: [Reaction] = [],
                          comments: [Comment] = [], proposals: [SettingProposal] = [],
                          proposalAcceptedAt: [String: Date] = [:], cancellations: [Cancellation] = [],
-                         signatures: [AgreementSignature] = [],
+                         signatures: [AgreementSignature] = [], loaded: SnapshotParts = .all,
                          calendar: Calendar = .current) -> GroupSnapshot {
         let sortedMembers = members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
         let memberIDs = sortedMembers.map(\.id)
@@ -193,7 +193,8 @@ enum FirestoreLayout {
             comments: comments.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             cancellations: cancellations.sorted { ($0.postedAt, $0.id) < ($1.postedAt, $1.id) },
             proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
-            signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) })
+            signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) },
+            loaded: loaded)
         snap.normalise()
         return snap
     }
@@ -241,6 +242,7 @@ struct CircleStore {
     static let wornBadgesKey = "crews.wornBadges"
     static let displayNameKey = "circle.displayName"
     static let ledgerKeyPrefix = "circle.publishLedger."
+    static let pendingKeyPrefix = "sync.pendingWrites.v1."
 
     var defaults: UserDefaults = .standard
 
@@ -312,5 +314,21 @@ struct CircleStore {
 
     func clearLedger(groupID: String, memberID: String) {
         defaults.removeObject(forKey: Self.ledgerKeyPrefix + groupID + "." + memberID)
+    }
+
+    /// The writes a Crew's server hasn't answered yet (`PendingWrites`). No key: none.
+    func pending(groupID: String, memberID: String) -> PendingWrites {
+        guard let data = defaults.data(forKey: Self.pendingKeyPrefix + groupID + "." + memberID),
+              let pending = try? JSONDecoder().decode(PendingWrites.self, from: data) else { return PendingWrites() }
+        return pending
+    }
+
+    func savePending(_ pending: PendingWrites, groupID: String, memberID: String) {
+        let key = Self.pendingKeyPrefix + groupID + "." + memberID
+        if pending.isEmpty {
+            defaults.removeObject(forKey: key)
+        } else if let data = try? JSONEncoder().encode(pending) {
+            defaults.set(data, forKey: key)
+        }
     }
 }

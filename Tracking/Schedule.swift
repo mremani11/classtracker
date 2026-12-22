@@ -28,6 +28,8 @@ struct WatchedPlace: Codable, Hashable, Identifiable {
 struct ClassMeeting: Codable, Hashable, Identifiable {
     var id: String
     var className: String
+    /// The place it is held in (`Schedule.places`), or `noPlaceID`: a class can do without one (imports
+    /// don't have any). It then follows the photo path, also with location on.
     var placeID: String
     /// 1 = Sunday ... 7 = Saturday (Calendar.weekday).
     var weekday: Int
@@ -40,6 +42,12 @@ struct ClassMeeting: Codable, Hashable, Identifiable {
     var isTest: Bool = false
     /// Which weeks (or days) it meets; nil = weekly. Optional so saved schedules decode unchanged.
     var recurrence: MeetingRecurrence? = nil
+
+    /// The one value that means "no place". A stored string like any other, so saved timetables and
+    /// schedules keep their format; no place ever has this id.
+    static let noPlaceID = ""
+
+    var hasPlace: Bool { placeID != Self.noPlaceID }
 
     /// True when this meeting has a session on `day` (weekday, term and recurrence).
     func meets(on day: Date, calendar: Calendar) -> Bool {
@@ -63,6 +71,12 @@ struct ClassOccurrence: Hashable, Identifiable {
     var watchEnd: Date { end.addingTimeInterval(5 * 60) }
     var halfwayPoint: Date { start.addingTimeInterval(end.timeIntervalSince(start) / 2) }
 
+    /// The day in an occurrence id (`meetingID:yyyyMMdd`), at midnight. Fake ids have the same form.
+    static func day(ofID id: String) -> Date? {
+        guard let colon = id.lastIndex(of: ":") else { return nil }
+        return dayKey.date(from: String(id[id.index(after: colon)...]))
+    }
+
     static let dayKey: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
@@ -80,6 +94,10 @@ struct Schedule: Codable {
     var notOn: NotOnThisWeek? = nil
 
     func place(id: String) -> WatchedPlace? { places.first { $0.id == id } }
+
+    /// Location can say something about this class: it has a place, and the place is known. Any other
+    /// class is never tracked and never Missed by the tracker (`LocationVerdict`).
+    func canTrack(_ occ: ClassOccurrence) -> Bool { occ.meeting.hasPlace && place(id: occ.meeting.placeID) != nil }
 
     /// Occurrence ids marked "Not on this week".
     var notOnIDs: Set<String> { notOn?.occurrenceIDs ?? [] }
@@ -110,6 +128,12 @@ struct Schedule: Codable {
         }
     }
 
+    /// The session with this occurrence id, also when it's marked "Not on this week".
+    func occurrence(id: String, calendar: Calendar = .current) -> ClassOccurrence? {
+        guard let day = ClassOccurrence.day(ofID: id) else { return nil }
+        return occurrences(on: day, calendar: calendar, includingNotOn: true).first { $0.id == id }
+    }
+
     /// Marks a session "Not on this week". Throws `NotOnThisWeekError.classEnded` once it is over.
     mutating func markNotOn(_ occ: ClassOccurrence, at now: Date) throws {
         var marks = notOn ?? NotOnThisWeek()
@@ -125,13 +149,16 @@ struct Schedule: Codable {
         notOn = marks.isEmpty ? nil : marks
     }
 
-    /// The class being watched right now (inside its grace window), if any.
-    func currentOccurrence(at now: Date = .now) -> ClassOccurrence? {
-        occurrences(on: now).first { $0.watchStart <= now && now <= $0.watchEnd }
+    /// The class being watched right now (inside its grace window), if any. `trackable`: only one
+    /// location can say something about (`canTrack`), as the tracker asks.
+    func currentOccurrence(at now: Date = .now, trackable: Bool = false) -> ClassOccurrence? {
+        occurrences(on: now).first { $0.watchStart <= now && now <= $0.watchEnd && (!trackable || canTrack($0)) }
     }
 
-    /// The next class starting within `window` seconds, if any.
-    func upcomingOccurrence(within window: TimeInterval, at now: Date = .now) -> ClassOccurrence? {
-        occurrences(from: now, days: 2).first { $0.start > now && $0.start.timeIntervalSince(now) <= window }
+    /// The next class starting within `window` seconds, if any. `trackable` as above.
+    func upcomingOccurrence(within window: TimeInterval, at now: Date = .now, trackable: Bool = false) -> ClassOccurrence? {
+        occurrences(from: now, days: 2).first {
+            $0.start > now && $0.start.timeIntervalSince(now) <= window && (!trackable || canTrack($0))
+        }
     }
 }

@@ -11,6 +11,8 @@ extension SeedData {
     static let lab = ClassDef(id: "chemlab", label: "Chem Lab", weekdays: [6], startMinute: 14 * 60 + 30,
                               endMinute: 16 * 60 + 20)
     static let labMemberID = "alex"
+    /// Me in the fake data: the first member of every fake Crew.
+    public static let meID = "alex"
 
     static func labRecurrence(now: Date, calendar: Calendar) -> MeetingRecurrence {
         .everyTwoWeeks(anchor: CalendarDay(Scoring.weekInterval(containing: now, calendar: calendar).start,

@@ -1,0 +1,242 @@
+import XCTest
+import FirebaseFirestore
+import ClassDomain
+import ClassSync
+@testable import ClassTracker
+
+/// `FirebaseSync` on the real Firebase SDK, offline: what a write refused while the app was closed
+/// becomes at the next launch, a badge on an old photo, and commands in a Crew that isn't on screen.
+/// "The server" is `ServerLookup`; a new `FirebaseSync` on the same store is a relaunch.
+final class PendingWriteTests: XCTestCase {
+    private let me = "uidA"
+    private let now = Date(timeIntervalSince1970: 1_797_523_200)   // Thu 17 Dec 2026, 16:00 UTC
+    private let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }()
+    private let strokes = SignatureStrokes(strokes: [[.init(x: 0.1, y: 0.5), .init(x: 0.9, y: 0.4)]])
+    private let jpeg = Data(repeating: 3, count: 50_000), selfie = Data(repeating: 4, count: 15_000)
+
+    private var db: Firestore!
+    private var groupID = ""
+    private var store: CircleStore!
+    private var cache: SharedPhotoCache!
+
+    override func setUp() async throws {
+        db = try await FirestoreSelfTest.offlineFirestore()
+        groupID = "selftest-\(UUID().uuidString)"
+        let suite = "ct-tests-\(UUID().uuidString)"
+        store = CircleStore(defaults: UserDefaults(suiteName: suite)!)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ct-\(UUID().uuidString)")
+        cache = SharedPhotoCache(directory: dir)
+        addTeardownBlock {
+            UserDefaults().removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        write("", ["name": "Flat 4"])
+        for (id, name) in [(me, "Alex"), ("uidB", "Sam")] { write("members/\(id)", ["displayName": name, "joinCode": "ABCDEF"]) }
+    }
+
+    // MARK: Helpers
+
+    private func ref(_ path: String) -> DocumentReference {
+        let group = db.collection(FirestoreLayout.groups).document(groupID)
+        let parts = path.split(separator: "/").map(String.init)
+        return parts.count == 2 ? group.collection(parts[0]).document(parts[1]) : group
+    }
+
+    private func write(_ path: String, _ fields: [String: Any]) { ref(path).setData(fields, completion: { _ in }) }
+
+    private func read(_ path: String) async -> [String: Any]? {
+        (try? await ref(path).getDocument(source: .cache))?.data().map(FirebaseSync.plain)
+    }
+
+    private actor Lost { var photos: [String] = []; func add(_ p: String) { photos.append(p) } }
+
+    /// `server`: the fields it has for any doc asked about (empty: it refused it; nil: can't tell).
+    private func launch(server: [String: Bool]? = nil, lost: Lost? = nil) -> FirebaseSync {
+        let now = self.now, me = self.me
+        return FirebaseSync(groupID: groupID, fallbackDisplayName: "Alex", db: db, store: store, calendar: calendar,
+                            photoCache: cache,
+                            archive: SharedPhotoArchive(jpeg: { _ in nil }, notShared: { photo, _ in await lost?.add(photo) }),
+                            identity: { me },
+                            server: ServerLookup(waitForQueue: { _ in }, fields: { _ in server }), now: { now })
+    }
+
+    private var pending: PendingWrites { store.pending(groupID: groupID, memberID: me) }
+
+    private func snapshot(_ sync: FirebaseSync, where ok: @escaping @Sendable (GroupSnapshot) -> Bool) async throws -> GroupSnapshot {
+        let found = await withTaskGroup(of: GroupSnapshot?.self) { group in
+            group.addTask {
+                for await s in await sync.observeGroup() where ok(s) { return s }
+                return nil
+            }
+            group.addTask { try? await Task.sleep(nanoseconds: 10_000_000_000); return nil }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
+        }
+        return try XCTUnwrap(found, "no such snapshot within 10 s")
+    }
+
+    // MARK: Photos
+
+    func testAPhotoRefusedWhileTheAppWasClosedIsSentAgainWithoutTheSelfie() async throws {
+        let first = launch()
+        let id = try await first.publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(sessionID: "s", takenAt: now, caption: "hi"))
+        XCTAssertEqual(pending.entries.map(\.id), [id], "saved until the server answers")
+        let before = await read("photos/\(id)")
+        XCTAssertNotNil(before?["selfie"])
+
+        // Can't tell yet: nothing happens.
+        let offline = await launch(server: nil).settlePending()
+        XCTAssertFalse(offline)
+        XCTAssertEqual(pending.entry(id)?.tries, 1)
+
+        // Relaunched; the server refused it.
+        let again = await launch(server: [:]).settlePending()
+        XCTAssertFalse(again)
+        let photo = await read("photos/\(id)"), post = await read("feed/\(id)")
+        XCTAssertNil(photo?["selfie"])
+        XCTAssertEqual(photo?["jpeg"] as? Data, jpeg)
+        XCTAssertEqual(post?["caption"] as? String, "hi", "the same post, under the same id")
+        XCTAssertEqual(pending.entry(id)?.tries, 2)
+
+        // And now it has it.
+        _ = await launch(server: ["stored": true]).settlePending()
+        XCTAssertTrue(pending.isEmpty)
+        withExtendedLifetime(first) {}
+    }
+
+    func testAPhotoTheServerNeverTakesStopsCountingAsShared() async throws {
+        let lost = Lost()
+        let id = try await launch().publishPhoto(jpeg, selfie: nil, metadata: PhotoMetadata(takenAt: now))
+        for _ in 0..<3 { _ = await launch(server: [:], lost: lost).settlePending() }
+        let photos = await lost.photos
+        XCTAssertEqual(photos, [id])
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    // MARK: Signatures and the bet
+
+    func testARefusedDrawingLeavesADateOnlySignature() async throws {
+        write("proposals/uidB_p", ["proposerId": "uidB", "createdAt": now, "type": "agreement", "text": "Loser buys pizza",
+                                   "acceptances": ["uidB": now], "outcome": "agreed", "closedAt": now,
+                                   "effectiveFrom": now.addingTimeInterval(4 * 86_400)])
+        try await launch().signAgreement(strokes: strokes)
+        let drawn = await read("signatures/\(me)")
+        XCTAssertNotNil(drawn?["strokes"])
+        _ = await launch(server: [:]).settlePending()
+        let plain = await read("signatures/\(me)")
+        XCTAssertNil(plain?["strokes"])
+        XCTAssertEqual(plain?["signedAt"] as? Date, now, "signed when I signed")
+        // Signing again with a drawing says so instead of dropping it.
+        do {
+            try await launch().signAgreement(strokes: strokes)
+            XCTFail("should throw")
+        } catch { XCTAssertEqual(error as? SocialError, .alreadySigned) }
+    }
+
+    func testTheAuthorsDrawingAndTheFallbackForTheWholeBet() async throws {
+        let proposal = try await launch().proposeAgreement("Loser buys pizza", strokes: strokes)
+        let drawn = await read("signatures/\(me)")
+        XCTAssertEqual((drawn?["strokes"] as? Data)?.count, strokes.encodedSize)
+        XCTAssertEqual(pending.entries.count, 1)
+        _ = await launch(server: [:]).settlePending()
+        let plain = await read("signatures/\(me)"), bet = await read("proposals/\(proposal.id)")
+        XCTAssertNotNil(plain?["signedAt"])
+        XCTAssertNil(plain?["strokes"])
+        XCTAssertEqual(bet?["text"] as? String, "Loser buys pizza")
+        XCTAssertEqual(bet?["outcome"] as? String, "agreed")
+    }
+
+    // MARK: "Not on this week"
+
+    func testARefusedFlagIsPublishedAgain() async throws {
+        let flagged = SessionSummary(id: "bio:20261218", memberID: me, classID: "bio", classLabel: "Bio", scheduledStart: now,
+                                     scheduledEnd: now.addingTimeInterval(3000), minutesPresent: 0, status: .unverified,
+                                     notOnThisWeek: true)
+        try await launch().publish([flagged])
+        XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.notOnID(flagged.id)])
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [], "counts as sent")
+
+        let again = await launch(server: ["isCancelled": true]).settlePending()
+        XCTAssertTrue(again, "a doc without the flag doesn't count: reload")
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me).changed([flagged]), [flagged], "goes out with the next publish")
+        XCTAssertTrue(pending.isEmpty)
+
+        try await launch().publish([flagged])
+        let kept = await launch(server: ["notOn": true]).settlePending()
+        XCTAssertFalse(kept)
+        XCTAssertTrue(pending.isEmpty)
+
+        // Undone while it was waiting: nothing left to check.
+        var other = flagged
+        other.id = "bio:20261221"
+        try await launch().publish([other])
+        try await launch().unpublish([other.id])
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    // MARK: A badge on last week's photo
+
+    func testABadgeNeedsNoSnapshotOfThePhoto() async throws {
+        write("feed/uidA_old", ["authorId": me, "type": "photo", "photoId": "uidA_old", "createdAt": now.addingTimeInterval(-9 * 86_400)])
+        let sync = launch()
+        sync.useListenerSet(.light)
+        _ = try await snapshot(sync) { $0.posts.isEmpty }
+        try await sync.setPostBadge(.perfectWeek, at: BadgePosition(x: 0.25, y: 0.75), on: "photo:uidA_old")
+        var post = await read("feed/uidA_old")
+        XCTAssertEqual(post.flatMap { FirestoreLayout.post(id: "uidA_old", fields: $0) }?.badge, .perfectWeek)
+        XCTAssertEqual(post.flatMap { FirestoreLayout.post(id: "uidA_old", fields: $0) }?.badgePosition, BadgePosition(x: 0.25, y: 0.75))
+        try await sync.setPostBadge(.perfectWeek, on: "photo:uidA_old")
+        post = await read("feed/uidA_old")
+        XCTAssertNil(post?["badgeAt"], "back to the default corner")
+        try await sync.setPostBadge(nil, on: "photo:uidA_old")
+        post = await read("feed/uidA_old")
+        XCTAssertNil(post?["badge"])
+        do {
+            try await sync.setPostBadge(.perfectWeek, on: "photo:uidB_1")
+            XCTFail("should throw")
+        } catch { XCTAssertEqual(error as? SocialError, .itemNotInFeed("photo:uidB_1")) }
+    }
+
+    // MARK: A Crew that isn't on screen
+
+    func testActingInALightCrew() async throws {
+        let taken = now.addingTimeInterval(-3600)
+        write("feed/uidB_1", ["authorId": "uidB", "type": "photo", "photoId": "uidB_1", "createdAt": taken])
+        write("comments/uidB_x", ["itemId": "photo:uidB_1", "authorId": "uidB", "text": "hello", "createdAt": taken, "reports": [String: Any]()])
+        write("cancellations/uidB_c", ["posterId": "uidB", "sessionId": "bio:20261217", "classId": "bio", "classLabel": "Bio",
+                                       "scheduledStart": taken, "scheduledEnd": now, "postedAt": taken,
+                                       "challenge": ["challengerId": "uidC", "challengedAt": taken] as [String: Any],
+                                       "votes": ["uidC": ["keep": false, "at": taken] as [String: Any]] as [String: Any]])
+        let sync = launch()
+        sync.useListenerSet(.light)
+        let light = try await snapshot(sync) { !$0.posts.isEmpty && !$0.cancellations.isEmpty }
+        XCTAssertEqual(light.loaded, [])
+        XCTAssertTrue(light.comments.isEmpty)
+
+        try await sync.voteOnCancellation("uidB_c", keep: true)
+        let voted = await read("cancellations/uidB_c")
+        XCTAssertNotNil((voted?["votes"] as? [String: Any])?[me])
+
+        // Without anyone holding them, the command loads the reactions itself.
+        try await sync.react("🔥", to: "photo:uidB_1")
+        let reaction = await read("reactions/\(FirestoreLayout.reactionDocID(memberID: me, itemID: "photo:uidB_1", emoji: "🔥"))")
+        XCTAssertNotNil(reaction)
+
+        sync.holdConversations()
+        let open = try await snapshot(sync) { $0.loaded.contains(.conversations) && !$0.reactions.isEmpty }
+        XCTAssertEqual(open.comments.map(\.text), ["hello"])
+        sync.releaseConversations()
+        let closed = try await snapshot(sync) { !$0.loaded.contains(.conversations) }
+        XCTAssertTrue(closed.reactions.isEmpty)
+
+        // The bet isn't loaded here: proposing must not look like the Crew's first one.
+        do {
+            _ = try await sync.proposeAgreement("Mine", strokes: nil)
+            XCTFail("should throw")
+        } catch { XCTAssertEqual(error as? SocialError, .notLoaded) }
+    }
+}

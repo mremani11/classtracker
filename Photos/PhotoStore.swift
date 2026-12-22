@@ -159,6 +159,18 @@ final class PhotoStore: ObservableObject {
         try? save()
     }
 
+    /// The Crew's server refused the photo for good: it no longer counts as posted there, so my summary
+    /// in that Crew stops pointing at it.
+    func markNotShared(photoID: String, groupID: String) {
+        guard let index = library.photos.firstIndex(where: { $0.sharedCrewPhotoIDs?[groupID] == photoID }) else { return }
+        library.photos[index].sharedCrewPhotoIDs?[groupID] = nil
+        if library.photos[index].sharedPhotoID == photoID {
+            let left = library.photos[index].sharedCrewPhotoIDs ?? [:]
+            library.photos[index].sharedPhotoID = left.keys.sorted().first.flatMap { left[$0] }
+        }
+        try? save()
+    }
+
     func record(sharedPhotoID: String) -> PhotoRecord? {
         library.photos.first { r in
             r.sharedPhotoID == sharedPhotoID || (r.sharedCrewPhotoIDs?.values.contains(sharedPhotoID) ?? false)

@@ -71,7 +71,7 @@ extension FirestoreLayout {
     /// The post's doc id is the photo's doc id, so it starts with the author's uid and the rules can
     /// check the photo is theirs. `createdAt` is when the photo was taken (as in `FakeSync`).
     /// The badge is never written at creation (the create rule keeps its old shape): the author sets
-    /// it afterwards with an update touching only `badge` (`FirebaseSync.setPostBadge`).
+    /// it afterwards with an update touching only `badge` and `badgeAt` (`FirebaseSync.setPostBadge`).
     static func postFields(_ item: FeedItem) -> [String: Any]? {
         guard case .photo(let photoID, let sessionID, let caption) = item.kind else { return nil }
         var f: [String: Any] = ["authorId": item.memberID, "type": item.kind.typeName, "photoId": photoID,
@@ -90,7 +90,7 @@ extension FirestoreLayout {
             return FeedItem(id: FeedItem.photoID(photoID), memberID: author, createdAt: createdAt,
                             kind: .photo(photoID: photoID, sessionID: f["sessionId"] as? String,
                                          caption: f["caption"] as? String),
-                            badge: postBadge(f[postBadgeField]))
+                            badge: postBadge(f[postBadgeField]), badgePosition: badgePosition(f[badgePositionField]))
         default:
             // Written by a newer app: kept as `.unknown`, which screens skip.
             return FeedItem(id: "\(type):\(docID)", memberID: author, createdAt: createdAt, kind: .unknown(type: type))
@@ -105,10 +105,25 @@ extension FirestoreLayout {
         (value as? String).flatMap(BadgeKind.init(rawValue:))
     }
 
-    /// The feed doc of a photo post: its photo id. Nil for any other item.
-    static func postDocID(_ item: FeedItem) -> String? {
-        guard case .photo(let photoID, _, _) = item.kind, isValidDocID(photoID) else { return nil }
-        return photoID
+    /// Where the badge sits: `{x, y}`, 0…1 of the photo from its top left. Missing = the default corner.
+    static let badgePositionField = "badgeAt"
+
+    static func badgePositionFields(_ p: BadgePosition) -> [String: Any] { ["x": p.x, "y": p.y] }
+
+    /// Nil when missing, not two numbers, or off the photo.
+    static func badgePosition(_ value: Any?) -> BadgePosition? {
+        guard let f = value as? [String: Any], let x = (f["x"] as? NSNumber)?.doubleValue,
+              let y = (f["y"] as? NSNumber)?.doubleValue,
+              (0...1).contains(x), (0...1).contains(y) else { return nil }
+        return BadgePosition(x: x, y: y)
+    }
+
+    /// The feed (and photo) doc of a photo post's item id, `photo:<doc id>`. Nil for any other item.
+    static func photoDocID(itemID: String) -> String? {
+        let prefix = FeedItem.photoID("")
+        guard itemID.hasPrefix(prefix) else { return nil }
+        let id = String(itemID.dropFirst(prefix.count))
+        return isValidDocID(id) ? id : nil
     }
 
     // MARK: - reactions/{uid}_{sha256(itemId, emoji)}

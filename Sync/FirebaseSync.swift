@@ -45,7 +45,13 @@ enum FirebaseSyncError: Error, LocalizedError {
 ///
 /// One listener pipeline per instance (`SnapshotHub`), started by the first `observeGroup()` or
 /// command, shared by every observer, removed when the instance goes away. How much it listens to
-/// is its `listenerSet` (`CrewListenerPlan`): full for the Crew on screen, light for the others.
+/// is its `listenerSet` (`CrewListenerPlan`): full for the Crew on screen, light for the others, plus
+/// reactions and comments while somebody holds them (`holdConversations`).
+///
+/// **Refused writes.** Rules from before stages 5, 7 and 8 refuse a selfie, drawn strokes and the "Not
+/// on this week" flag. Those writes are remembered (`PendingWrites`) until the server has them; a
+/// refused one is sent again without its optional part, in this run or after a relaunch
+/// (`settlePending`), so the photo or the signature itself is never lost.
 final class FirebaseSync: SyncService, @unchecked Sendable {
     let groupID: String
     private let db: Firestore
@@ -58,6 +64,15 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private let hub = SnapshotHub()
     private let photoCache: SharedPhotoCache
     private var listenerSetValue: ListenerSet = .full
+    private var pipeline: Pipeline?
+    /// How many want this Crew's reactions and comments right now.
+    private var conversationHolds = 0
+    /// Pending writes sent in this run and not answered yet: their completion handler settles them.
+    private var inFlight: Set<String> = []
+    private var isSettling = false
+    private let identity: @Sendable () async throws -> String
+    private let server: ServerLookup
+    private let archive: SharedPhotoArchive
 
     /// How long a command waits for the first snapshot (from the cache it is near-instant; only a
     /// phone that never synced this circle and is offline runs into it).
@@ -65,8 +80,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     init(groupID: String, fallbackDisplayName: String, db: Firestore = Firestore.firestore(),
          store: CircleStore = CircleStore(), calendar: Calendar = .current,
-         photoCache: SharedPhotoCache = .shared,
-         now: @escaping @Sendable () -> Date = { Date() }) {
+         photoCache: SharedPhotoCache = .shared, archive: SharedPhotoArchive = .phone,
+         identity: @escaping @Sendable () async throws -> String = { try await FirebaseIdentity.uid() },
+         server: ServerLookup = ServerLookup(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.groupID = groupID
         self.fallbackDisplayName = fallbackDisplayName
         self.db = db
@@ -74,6 +90,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         self.calendar = calendar
         self.clock = now
         self.photoCache = photoCache
+        self.archive = archive
+        self.identity = identity
+        self.server = server
     }
 
     deinit { hub.stop() }
@@ -114,20 +133,32 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     // MARK: - SyncService: sessions and photos
 
     func currentMember() async throws -> Member {
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await identity()
         let doc = try? await collection(FirestoreLayout.members).document(uid).getDocument()
         if let fields = doc?.data() { return FirestoreLayout.member(id: uid, fields: Self.plain(fields)) }
         return Member(id: uid, displayName: fallbackDisplayName)
     }
 
     func publish(_ summaries: [SessionSummary]) async throws {
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await identity()
         if let foreign = summaries.first(where: { $0.memberID != uid }) {
             throw SyncError.notCurrentMember(foreign.memberID)
         }
         let todo: [SessionSummary] = lock.withLock {
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             let todo = ledger.changed(summaries)
+            // A "Not on this week" flag is remembered until the server has it; any other version of
+            // that class's summary replaces it.
+            var pending = store.pending(groupID: groupID, memberID: uid)
+            for s in todo {
+                if s.notOnThisWeek {
+                    pending.put(PendingWrite(notOnSummaryID: s.id))
+                    inFlight.insert(PendingWrite.notOnID(s.id))
+                } else {
+                    pending.remove(PendingWrite.notOnID(s.id))
+                }
+            }
+            store.savePending(pending, groupID: groupID, memberID: uid)
             ledger.record(todo)
             store.saveLedger(ledger, groupID: groupID, memberID: uid)
             return todo
@@ -143,14 +174,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             fields["updatedAt"] = FieldValue.serverTimestamp()
             let docID = FirestoreLayout.summaryDocID(memberID: uid, occurrenceID: s.id)
             let key = s.key
+            let flagID = s.notOnThisWeek ? PendingWrite.notOnID(s.id) : nil
             summariesRef.document(docID).setData(fields) { [weak self] error in
-                guard let error, let self else { return }
-                TrackingLog.write("sync.write_failed", ["doc": docID, "err": "\(error)"])
-                self.lock.withLock {
-                    var ledger = self.store.ledger(groupID: self.groupID, memberID: uid)
-                    ledger.forget(key: key)
-                    self.store.saveLedger(ledger, groupID: self.groupID, memberID: uid)
+                guard let self else { return }
+                if let error {
+                    TrackingLog.write("sync.write_failed", ["doc": docID, "err": "\(error)"])
+                    self.forgetPublished(key, uid: uid)
                 }
+                if let flagID { self.forgetPending(flagID, uid: uid) }
             }
         }
     }
@@ -159,51 +190,49 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// post against the photo). The post goes through the reducer's `addPost` like FakeSync's; if this
     /// phone has no snapshot yet it is written anyway and the rules decide (members only).
     ///
-    /// If the batch with a selfie is refused (rules from before stage 5 not replaced yet), it is
-    /// written again without the selfie, so the photo still reaches the Crew.
+    /// Remembered until the server has it. If the batch with a selfie is refused (rules from before
+    /// stage 5 not replaced yet), it is written again without the selfie under the same ids, also when
+    /// the app was closed in between (`settlePending`), so the photo still reaches the Crew.
     func publishPhoto(_ data: Data, selfie: Data?, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
         guard data.count <= FirestoreLayout.maxPhotoBytes else { throw FirebaseSyncError.photoTooLarge(data.count) }
         try PhotoBudget.check(main: data, selfie: selfie)
-        let caption = try Captions.validate(metadata.caption)
-        let uid = try await FirebaseIdentity.uid()
+        var metadata = metadata
+        metadata.caption = try Captions.validate(metadata.caption)
+        let uid = try await identity()
         let id = FirestoreLayout.newPhotoDocID(memberID: uid)
-        let post = FeedItem(id: FeedItem.photoID(id), memberID: uid, createdAt: metadata.takenAt,
-                            kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: caption))
+        let post = Self.photoPost(id, uid: uid, metadata: metadata)
         startListening()
         var sharePost = true
         if await hub.firstSnapshot(timeout: 2) != nil {
             sharePost = (try? hub.apply { try $0.addPost(post) }) != nil
         }
 
-        let photoRef = collection(FirestoreLayout.photos).document(id)
-        let feedRef = collection(FirestoreLayout.feed).document(id)
-        let postFields = sharePost ? FirestoreLayout.postFields(post) : nil
-        let db = self.db
-        let write: (Data?, @escaping (Error?) -> Void) -> Void = { selfie, completion in
-            var fields = FirestoreLayout.photoFields(memberID: uid, jpeg: data, selfie: selfie, metadata: metadata)
-            fields["createdAt"] = FieldValue.serverTimestamp()
-            let batch = db.batch()
-            batch.setData(fields, forDocument: photoRef)
-            if let postFields { batch.setData(postFields, forDocument: feedRef) }
-            batch.commit(completion: completion)
-        }
-        let cache = photoCache
-        let selfieKey = FirestoreLayout.selfieCacheKey(id)
-        cache.store(selfie ?? FirestoreLayout.noSelfie, for: selfieKey)
-        if let selfie {
-            write(selfie) { error in
-                guard let error else { return }
-                TrackingLog.write("sync.write_failed", ["what": "photo+selfie \(id)", "err": "\(error)"])
-                cache.store(FirestoreLayout.noSelfie, for: selfieKey)
-                write(nil, Self.logFailure("photo \(id)"))
-            }
-        } else {
-            write(nil, Self.logFailure("photo \(id)"))
-        }
         photoCache.store(data, for: id)
+        photoCache.store(selfie ?? FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(id))
+        let pending = PendingWrite(photoID: id, metadata: metadata, hasPost: sharePost)
+        remember(pending, uid: uid)
+        writePhoto(id, uid: uid, jpeg: data, selfie: selfie, metadata: metadata, hasPost: sharePost,
+                   completion: answer(to: pending, uid: uid))
         TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "selfie": selfie?.count ?? 0, "post": sharePost])
         return id
+    }
+
+    private static func photoPost(_ id: String, uid: String, metadata: PhotoMetadata) -> FeedItem {
+        FeedItem(id: FeedItem.photoID(id), memberID: uid, createdAt: metadata.takenAt,
+                 kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption))
+    }
+
+    private func writePhoto(_ id: String, uid: String, jpeg: Data, selfie: Data?, metadata: PhotoMetadata,
+                            hasPost: Bool, completion: @escaping @Sendable (Error?) -> Void) {
+        var fields = FirestoreLayout.photoFields(memberID: uid, jpeg: jpeg, selfie: selfie, metadata: metadata)
+        fields["createdAt"] = FieldValue.serverTimestamp()
+        let batch = db.batch()
+        batch.setData(fields, forDocument: collection(FirestoreLayout.photos).document(id))
+        if hasPost, let post = FirestoreLayout.postFields(Self.photoPost(id, uid: uid, metadata: metadata)) {
+            batch.setData(post, forDocument: collection(FirestoreLayout.feed).document(id))
+        }
+        batch.commit(completion: completion)
     }
 
     /// Latest-only stream of the circle; the current snapshot first once every listener answered.
@@ -258,7 +287,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         if let jpeg, jpeg.count > FirestoreLayout.maxProfilePictureBytes {
             throw FirebaseSyncError.pictureTooLarge(jpeg.count)
         }
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await identity()
         _ = try? hub.apply { try $0.setProfilePicture(jpeg, for: uid) }
         let value: Any
         if let jpeg { value = jpeg } else { value = FieldValue.delete() }
@@ -271,7 +300,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// write is refused and logged; nothing else breaks.
     func setWornBadges(_ kinds: [BadgeKind]) async throws {
         let worn = try WornBadges.validate(kinds)
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await identity()
         _ = try? hub.apply { try $0.setWornBadges(worn, for: uid) }
         update(collection(FirestoreLayout.members).document(uid),
                FirestoreLayout.wornBadgesUpdate(worn), what: "wornBadges")
@@ -282,8 +311,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// so a later publish writes them again.
     func unpublish(_ summaryIDs: [String]) async throws {
         guard !summaryIDs.isEmpty else { return }
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await identity()
         _ = try? hub.apply { $0.removeSummaries(summaryIDs, of: uid) }
+        for id in summaryIDs { forgetPending(PendingWrite.notOnID(id), uid: uid) }
         lock.withLock {
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             for id in summaryIDs { ledger.forget(key: "\(uid)|\(id)") }
@@ -302,7 +332,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// summaries): the mark was undone. Works from the ledger, so an undo made offline, or just before
     /// the app was closed, still reaches the Crew on the next reload.
     func withdrawUndoneNotOn(mine: [SessionSummary]) async throws {
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await identity()
         let ids = lock.withLock { store.ledger(groupID: groupID, memberID: uid).undoneNotOn(mine: mine) }
         guard !ids.isEmpty else { return }
         try await unpublish(ids)
@@ -312,14 +342,16 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     func react(_ emoji: String, to itemID: String) async throws {
         let calendar = self.calendar
-        let r = try await run { s, me, now in try s.react(emoji, to: itemID, by: me, at: now, calendar: calendar) }
+        let r = try await run(needs: .conversations) { s, me, now in
+            try s.react(emoji, to: itemID, by: me, at: now, calendar: calendar)
+        }
         guard let added = r.result else { return }
         collection(FirestoreLayout.reactions).document(FirestoreLayout.reactionDocID(added))
             .setData(FirestoreLayout.reactionFields(added), completion: Self.logFailure("reaction"))
     }
 
     func unreact(_ emoji: String, from itemID: String) async throws {
-        let r = try await run { s, me, now in try s.unreact(emoji, from: itemID, by: me, at: now) }
+        let r = try await run(needs: .conversations) { s, me, now in try s.unreact(emoji, from: itemID, by: me, at: now) }
         guard let removed = r.result else { return }
         collection(FirestoreLayout.reactions).document(FirestoreLayout.reactionDocID(removed))
             .delete(completion: Self.logFailure("unreact"))
@@ -328,7 +360,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func comment(_ text: String, on itemID: String) async throws -> Comment {
         let calendar = self.calendar
         guard FirestoreLayout.isValidDocID(itemID) else { throw SocialError.itemNotInFeed(itemID) }
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .conversations) { s, me, now in
             try s.comment(id: FirestoreLayout.commentDocID(memberID: me, itemID: itemID), text: text, on: itemID,
                           by: me, at: now, calendar: calendar)
         }
@@ -340,7 +372,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     func reply(_ text: String, to commentID: String) async throws -> Comment {
         let calendar = self.calendar
         guard FirestoreLayout.isValidDocID(commentID) else { throw SocialError.commentNotFound(commentID) }
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .conversations) { s, me, now in
             try s.reply(id: FirestoreLayout.replyDocID(memberID: me, parentID: commentID), text: text,
                         to: commentID, by: me, at: now, calendar: calendar)
         }
@@ -350,7 +382,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     func editComment(_ commentID: String, text: String) async throws {
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .conversations) { s, me, now in
             (s.comments.first { $0.id == commentID }, try s.editComment(commentID, text: text, by: me, at: now))
         }
         guard let before = r.result.0 else { return }
@@ -359,7 +391,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     func deleteComment(_ commentID: String) async throws {
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .conversations) { s, me, now in
             (s.comments.first { $0.id == commentID }, try s.deleteComment(commentID, by: me, at: now))
         }
         guard let before = r.result.0 else { return }
@@ -368,7 +400,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     func reportComment(_ commentID: String) async throws {
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .conversations) { s, me, now in
             (s.comments.first { $0.id == commentID }, try s.reportComment(commentID, by: me, at: now))
         }
         guard let before = r.result.0 else { return }
@@ -376,8 +408,11 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                FirestoreLayout.commentUpdate(from: before, to: r.result.1), what: "reportComment")
     }
 
-    func proposeAgreement(_ text: String) async throws -> SettingProposal {
-        try await propose(.agreement(text: text))
+    /// The proposal and, when it signs me in, my signature go in one batch. If that is refused with
+    /// strokes (rules from before stage 8), it is written again with a date-only signature, so the bet
+    /// itself always goes through.
+    func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal {
+        try await propose(.agreement(text: text), strokes: strokes)
     }
 
     func proposeSeason(_ season: Season?) async throws -> SettingProposal {
@@ -386,7 +421,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     func acceptProposal(_ proposalID: String) async throws {
         let calendar = self.calendar
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .bet) { s, me, now in
             (s.proposal(proposalID), try s.acceptProposal(proposalID, by: me, at: now, calendar: calendar))
         }
         guard let before = r.result.0 else { return }
@@ -394,43 +429,46 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                FirestoreLayout.proposalUpdate(from: before, to: r.result.1, at: r.now), what: "accept")
     }
 
-    /// Writes `signatures/{my uid}` once (the reducer makes signing twice a no-op), with my drawn
-    /// signature when there is one. If that write is refused (rules from before stage 8), it is
-    /// written again without the strokes, so I'm still in the bet.
+    /// Writes `signatures/{my uid}` once, with my drawn signature when there is one. Signing twice is
+    /// a no-op, or `SocialError.alreadySigned` with strokes. If the write is refused (rules from before
+    /// stage 8), it is written again without the strokes, so I'm still in the bet.
     func signAgreement(strokes: SignatureStrokes?) async throws {
         let calendar = self.calendar
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .bet) { s, me, now in
             try s.signAgreement(by: me, strokes: strokes, at: now, calendar: calendar)
         }
         guard let signature = r.result else { return }
-        let ref = collection(FirestoreLayout.signatures).document(r.me)
-        guard signature.strokes != nil else {
-            ref.setData(FirestoreLayout.signatureFields(signature), completion: Self.logFailure("sign"))
-            return
-        }
-        var dateOnly = signature
-        dateOnly.strokes = nil
-        let fallback = FirestoreLayout.signatureFields(dateOnly)
-        ref.setData(FirestoreLayout.signatureFields(signature)) { error in
-            guard let error else { return }
-            TrackingLog.write("sync.write_failed", ["what": "sign+strokes", "err": "\(error)"])
-            ref.setData(fallback, completion: Self.logFailure("sign"))
-        }
+        let pending = PendingWrite(signature: signature)
+        remember(pending, uid: r.me)
+        collection(FirestoreLayout.signatures).document(r.me)
+            .setData(FirestoreLayout.signatureFields(signature), completion: answer(to: pending, uid: r.me))
     }
 
-    /// Shows a badge on my own photo post (nil removes it): an update of the post's `badge` field
-    /// only, which the rules allow its author alone.
-    func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws {
-        let r = try await run { s, me, _ in try s.setPostBadge(badge, on: itemID, by: me) }
-        guard let docID = FirestoreLayout.postDocID(r.result) else { return }
-        let value: Any
-        if let badge { value = badge.rawValue } else { value = FieldValue.delete() }
-        update(collection(FirestoreLayout.feed).document(docID), [FirestoreLayout.postBadgeField: value],
-               what: "postBadge")
+    /// Shows a badge on my own photo post, at `position` (nil: the default corner); a nil badge
+    /// removes both. It updates only those two fields of the post, which the rules allow its author
+    /// alone.
+    ///
+    /// My own photo is known by its id (it starts with my uid), so this needs no snapshot: a badge
+    /// earned on Monday also reaches last week's photo in a Crew that is only followed from this Monday.
+    func setPostBadge(_ badge: BadgeKind?, at position: BadgePosition?, on itemID: String) async throws {
+        let uid = try await identity()
+        guard let docID = FirestoreLayout.photoDocID(itemID: itemID), docID.hasPrefix("\(uid)_") else {
+            // Not mine, or not a photo: the reducer says which.
+            _ = try await run { s, me, _ in try s.setPostBadge(badge, at: position, on: itemID, by: me) }
+            return
+        }
+        _ = try? hub.apply { try $0.setPostBadge(badge, at: position, on: itemID, by: uid) }
+        var fields: [String: Any] = [FirestoreLayout.postBadgeField: FieldValue.delete(),
+                                     FirestoreLayout.badgePositionField: FieldValue.delete()]
+        if let badge {
+            fields[FirestoreLayout.postBadgeField] = badge.rawValue
+            if let position { fields[FirestoreLayout.badgePositionField] = FirestoreLayout.badgePositionFields(position) }
+        }
+        update(collection(FirestoreLayout.feed).document(docID), fields, what: "postBadge")
     }
 
     func declineProposal(_ proposalID: String) async throws {
-        let r = try await run { s, me, now in
+        let r = try await run(needs: .bet) { s, me, now in
             (s.proposal(proposalID), try s.declineProposal(proposalID, by: me, at: now))
         }
         guard let before = r.result.0 else { return }
@@ -469,13 +507,22 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     // MARK: - Command plumbing
 
-    /// Signs in, waits for the first snapshot, then runs `command` on it through the hub (as me, at
-    /// the injected clock). Throws the reducer's `SocialError`, or `SnapshotHubError.notSyncedYet`.
-    private func run<T>(_ command: (inout GroupSnapshot, _ me: String, _ now: Date) throws -> T)
+    /// Signs in, waits for the first snapshot that has `parts`, then runs `command` on it through the
+    /// hub (as me, at the injected clock). Throws the reducer's `SocialError`, or
+    /// `SnapshotHubError.notSyncedYet`.
+    ///
+    /// In a Crew that isn't on screen the reactions and comments are loaded for the command if nobody
+    /// holds them already. The bet isn't: its commands are for the Crew on screen and throw
+    /// `SocialError.notLoaded` elsewhere.
+    private func run<T>(needs parts: SnapshotParts = [],
+                        _ command: (inout GroupSnapshot, _ me: String, _ now: Date) throws -> T)
         async throws -> (result: T, me: String, now: Date) {
-        let me = try await FirebaseIdentity.uid()
+        let me = try await identity()
+        if parts.contains(.bet), listenerSet == .light { throw SocialError.notLoaded }
+        if parts.contains(.conversations) { holdConversations() }
+        defer { if parts.contains(.conversations) { releaseConversations() } }
         startListening()
-        guard await hub.firstSnapshot(timeout: Self.firstSnapshotTimeout) != nil else {
+        guard await hub.firstSnapshot(timeout: Self.firstSnapshotTimeout, with: parts) != nil else {
             throw SnapshotHubError.notSyncedYet
         }
         let now = clock()
@@ -483,32 +530,206 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         return (result, me, now)
     }
 
-    private func propose(_ change: SettingProposal.Change) async throws -> SettingProposal {
+    private func propose(_ change: SettingProposal.Change, strokes: SignatureStrokes? = nil) async throws -> SettingProposal {
         let calendar = self.calendar
-        let r = try await run { s, me, now in
-            (s.proposals, s.signature(me),
-             try s.propose(id: FirestoreLayout.newDocID(memberID: me), change: change, by: me,
+        let r = try await run(needs: .bet) { s, me, now in
+            (s.signature(me),
+             try s.propose(id: FirestoreLayout.newDocID(memberID: me), change: change, by: me, strokes: strokes,
                            at: now, calendar: calendar), s.signature(me))
         }
-        let (before, signedBefore, changed, signedAfter) = r.result
-        let batch = db.batch()
+        let (signedBefore, changed, signedAfter) = r.result
+        let proposal = changed[0], superseded = Array(changed.dropFirst())
         // The first Agreement in a Crew with no bet: proposing it signs it (`Bet` rule 5).
-        if signedBefore == nil, let signature = signedAfter {
+        let signature = signedBefore == nil ? signedAfter : nil
+        let completion: @Sendable (Error?) -> Void
+        if let signature, signature.strokes != nil {
+            let pending = PendingWrite(proposal: proposal, superseded: superseded, signature: signature)
+            remember(pending, uid: r.me)
+            completion = answer(to: pending, uid: r.me)
+        } else {
+            completion = Self.logFailure("proposal")
+        }
+        writeProposal(proposal, superseded: superseded, signature: signature, uid: r.me, completion: completion)
+        return proposal
+    }
+
+    private func writeProposal(_ proposal: SettingProposal, superseded: [SettingProposal], signature: AgreementSignature?,
+                               uid: String, completion: @escaping @Sendable (Error?) -> Void) {
+        let batch = db.batch()
+        if let signature {
             batch.setData(FirestoreLayout.signatureFields(signature),
-                          forDocument: collection(FirestoreLayout.signatures).document(r.me))
+                          forDocument: collection(FirestoreLayout.signatures).document(uid))
         }
-        for (i, p) in changed.enumerated() {
-            let ref = collection(FirestoreLayout.proposals).document(p.id)
-            if i == 0 {
-                batch.setData(FirestoreLayout.proposalFields(p), forDocument: ref)
-            } else if let old = before.first(where: { $0.id == p.id }) {
-                // Superseded: only `outcome` and `closedAt` change.
-                let u = FirestoreLayout.proposalUpdate(from: old, to: p, at: r.now)
-                if !u.isEmpty { batch.updateData(u, forDocument: ref) }
-            }
+        let proposals = collection(FirestoreLayout.proposals)
+        batch.setData(FirestoreLayout.proposalFields(proposal), forDocument: proposals.document(proposal.id))
+        for p in superseded {
+            // Only `outcome` and `closedAt` change.
+            var open = p
+            open.outcome = .open
+            open.closedAt = nil
+            batch.updateData(FirestoreLayout.proposalUpdate(from: open, to: p, at: proposal.createdAt),
+                             forDocument: proposals.document(p.id))
         }
-        batch.commit(completion: Self.logFailure("proposal"))
-        return changed[0]
+        batch.commit(completion: completion)
+    }
+
+    // MARK: - Writes the server hasn't answered yet (`PendingWrites`)
+
+    /// Checks what was still waiting when the app was closed (or couldn't be checked at the time), and
+    /// sends again what the server refused, without its optional part. Call at launch and on
+    /// foreground; costs nothing when nothing waits, else one read per write. Offline it waits for the
+    /// network. Returns true when a "Not on this week" flag has to be published again (reload).
+    func settlePending() async -> Bool {
+        guard let uid = try? await identity() else { return false }
+        let start: Bool = lock.withLock {
+            let waiting = store.pending(groupID: groupID, memberID: uid).entries.contains { !inFlight.contains($0.id) }
+            guard waiting, !isSettling else { return false }
+            isSettling = true
+            return true
+        }
+        guard start else { return false }
+        defer { lock.withLock { isSettling = false } }
+        do {
+            // Firestore's own queue first: it may still be sending what the last run left.
+            try await server.waitForQueue(db)
+        } catch {
+            TrackingLog.write("sync.settle_failed", ["group": groupID, "err": "\(error)"])
+            return false
+        }
+        let left: [String] = lock.withLock {
+            let ids = store.pending(groupID: groupID, memberID: uid).entries.map(\.id).filter { !inFlight.contains($0) }
+            inFlight.formUnion(ids)
+            return ids
+        }
+        var publishAgain = false
+        for id in left where await settle(id, uid: uid) { publishAgain = true }
+        return publishAgain
+    }
+
+    /// Asks the server about one pending write and does what `PendingWrite.next(after:)` says.
+    /// Returns true when the summary has to be published again.
+    @discardableResult
+    private func settle(_ id: String, uid: String) async -> Bool {
+        let stored = lock.withLock { store.pending(groupID: groupID, memberID: uid).entry(id) }
+        guard let write = stored else {
+            forgetPending(id, uid: uid)
+            return false
+        }
+        let step = write.next(after: await serverAnswer(write, uid: uid))
+        TrackingLog.write("sync.settle", ["group": groupID, "what": id, "try": write.tries, "step": Self.name(step)])
+        switch step {
+        case .done:
+            forgetPending(id, uid: uid)
+        case .wait:
+            _ = lock.withLock { inFlight.remove(id) }
+        case .publishAgain:
+            if case .notOn(let summaryID) = write.payload { forgetPublished("\(uid)|\(summaryID)", uid: uid) }
+            forgetPending(id, uid: uid)
+            return true
+        case .resend(let again):
+            await resend(again, uid: uid)
+        case .giveUp:
+            await giveUp(write, uid: uid)
+        }
+        return false
+    }
+
+    /// Is it on the server? A flag counts only when the doc there carries it.
+    private func serverAnswer(_ write: PendingWrite, uid: String) async -> PendingWrite.Answer {
+        let ref: DocumentReference
+        switch write.payload {
+        case .photo(_, let hasPost):   // same batch: the post is the small one to read
+            ref = collection(hasPost ? FirestoreLayout.feed : FirestoreLayout.photos).document(write.id)
+        case .signature:
+            ref = collection(FirestoreLayout.signatures).document(uid)
+        case .proposal(let proposal, _, _):
+            ref = collection(FirestoreLayout.proposals).document(proposal.id)
+        case .notOn(let summaryID):
+            ref = collection(FirestoreLayout.summaries)
+                .document(FirestoreLayout.summaryDocID(memberID: uid, occurrenceID: summaryID))
+        }
+        guard let fields = await server.fields(ref) else { return .unknown }
+        if case .notOn = write.payload { return (fields["notOn"] as? NSNumber)?.boolValue == true ? .stored : .missing }
+        return fields.isEmpty ? .missing : .stored
+    }
+
+    /// Sends a refused write again without its optional part, under the same ids.
+    private func resend(_ write: PendingWrite, uid: String) async {
+        remember(write, uid: uid)
+        let completion = answer(to: write, uid: uid)
+        switch write.payload {
+        case .photo(let metadata, let hasPost):
+            var jpeg = photoCache.data(for: write.id)
+            if jpeg == nil { jpeg = await archive.jpeg(write.id) }
+            guard let jpeg else { await giveUp(write, uid: uid); return }
+            photoCache.store(FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(write.id))
+            writePhoto(write.id, uid: uid, jpeg: jpeg, selfie: nil, metadata: metadata, hasPost: hasPost,
+                       completion: completion)
+        case .signature(let signature):
+            collection(FirestoreLayout.signatures).document(uid)
+                .setData(FirestoreLayout.signatureFields(signature), completion: completion)
+        case .proposal(let proposal, let superseded, let signature):
+            writeProposal(proposal, superseded: superseded, signature: signature, uid: uid, completion: completion)
+        case .notOn:
+            forgetPending(write.id, uid: uid)   // never resent here: the next publish writes it
+        }
+    }
+
+    /// The server won't take it. A photo then no longer counts as shared with this Crew, so my summary
+    /// there says "photo taken" instead of pointing at a photo the Crew doesn't have.
+    private func giveUp(_ write: PendingWrite, uid: String) async {
+        TrackingLog.write("sync.gave_up", ["group": groupID, "what": write.id])
+        forgetPending(write.id, uid: uid)
+        if case .photo = write.payload { await archive.notShared(write.id, groupID) }
+    }
+
+    /// Saved before the write is sent, so closing the app at any moment after can't lose it.
+    private func remember(_ write: PendingWrite, uid: String) {
+        lock.withLock {
+            var pending = store.pending(groupID: groupID, memberID: uid)
+            pending.put(write)
+            store.savePending(pending, groupID: groupID, memberID: uid)
+            inFlight.insert(write.id)
+        }
+    }
+
+    private func forgetPending(_ id: String, uid: String) {
+        lock.withLock {
+            inFlight.remove(id)
+            var pending = store.pending(groupID: groupID, memberID: uid)
+            guard pending.entry(id) != nil else { return }
+            pending.remove(id)
+            store.savePending(pending, groupID: groupID, memberID: uid)
+        }
+    }
+
+    /// Forgets that a summary was sent, so the next publish writes it again.
+    private func forgetPublished(_ key: String, uid: String) {
+        lock.withLock {
+            var ledger = store.ledger(groupID: groupID, memberID: uid)
+            ledger.forget(key: key)
+            store.saveLedger(ledger, groupID: groupID, memberID: uid)
+        }
+    }
+
+    /// The completion handler of a pending write: stored, or refused and settled at once.
+    private func answer(to write: PendingWrite, uid: String) -> @Sendable (Error?) -> Void {
+        { [weak self] error in
+            guard let self else { return }   // still remembered: checked at the next launch
+            guard let error else { self.forgetPending(write.id, uid: uid); return }
+            TrackingLog.write("sync.write_failed", ["what": write.id, "try": write.tries, "err": "\(error)"])
+            Task { await self.settle(write.id, uid: uid) }
+        }
+    }
+
+    private static func name(_ step: PendingWrite.Step) -> String {
+        switch step {
+        case .done: return "done"
+        case .resend: return "resend"
+        case .publishAgain: return "publishAgain"
+        case .giveUp: return "giveUp"
+        case .wait: return "wait"
+        }
     }
 
     /// Dotted keys are field paths, so the update touches only those map entries.
@@ -517,7 +738,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         ref.updateData(fields, completion: Self.logFailure(what))
     }
 
-    private static func logFailure(_ what: String) -> (Error?) -> Void {
+    private static func logFailure(_ what: String) -> @Sendable (Error?) -> Void {
         { error in
             if let error { TrackingLog.write("sync.write_failed", ["what": what, "err": "\(error)"]) }
         }
@@ -525,15 +746,67 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     // MARK: - Listeners
 
+    /// One attached listener set.
+    private struct Pipeline {
+        var set: ListenerSet
+        var assembler: SnapshotAssembler
+        var deliver: (GroupSnapshot?) -> Void
+        var listeners: StopBag
+        /// The reactions and comments listeners added to a light set, while held.
+        var conversations: StopBag?
+    }
+
+    /// Keeps this week's reactions and comments of a Crew that isn't on screen loaded until the
+    /// matching `releaseConversations()` (they nest). On the Crew on screen they always are.
+    func holdConversations() {
+        lock.withLock { conversationHolds += 1 }
+        updateConversations()
+    }
+
+    func releaseConversations() {
+        lock.withLock { conversationHolds = max(0, conversationHolds - 1) }
+        updateConversations()
+    }
+
+    private func updateConversations() {
+        let change: (pipeline: Pipeline, bag: StopBag, attach: Bool)? = lock.withLock {
+            guard let p = pipeline, p.set == .light else { return nil }
+            if conversationHolds > 0, p.conversations == nil {
+                let bag = StopBag()
+                pipeline?.conversations = bag
+                return (p, bag, true)
+            }
+            if conversationHolds == 0, let bag = p.conversations {
+                pipeline?.conversations = nil
+                return (p, bag, false)
+            }
+            return nil
+        }
+        guard let (p, bag, attach) = change else { return }
+        guard attach else {
+            bag.stop()
+            p.deliver(p.assembler.followConversations(false))
+            return
+        }
+        TrackingLog.write("sync.conversations", ["group": groupID])
+        p.listeners.add { bag.stop() }   // they go with the set they were added to
+        _ = p.assembler.followConversations(true)
+        for q in CrewListenerPlan.conversationQueries(now: clock(), calendar: calendar) {
+            let registration = register(q, assembler: p.assembler, deliver: p.deliver)
+            bag.add { registration.remove() }
+        }
+    }
+
     /// The listeners of the current `listenerSet` (`CrewListenerPlan`) feeding one `SnapshotAssembler`:
     ///
     /// | listener | full set (the Crew on screen) | light set (every other Crew) |
     /// | --- | --- | --- |
     /// | group doc, members | all (one doc per person) | same |
     /// | summaries | all (scoring needs the whole term) | `scheduledStart` ≥ this Monday − 2 days |
-    /// | cancellations, proposals, signatures | all (scoring, the settings in force and the bet need the history; a few docs) | none |
+    /// | cancellations | all (scoring needs the history; a few docs) | classes from late last week on (`lightCancellationsStart`) |
+    /// | proposals, signatures | all (the settings in force and the bet need the history; a few docs) | none |
     /// | feed | `createdAt` ≥ last week's Monday − 2 days (the feed shows this week; the recap ranks last week's) | `createdAt` ≥ this Monday − 2 days |
-    /// | reactions, comments | as the feed | none |
+    /// | reactions, comments | as the feed | none; as its feed while held (`holdConversations`) |
     ///
     /// Each listener reads its docs once when attached, then only changes, so keep this one pipeline
     /// alive (AppDataModel's observer) rather than re-creating it: the free tier allows 50 000 reads a
@@ -546,13 +819,15 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         let hub = self.hub
         let deliver: (GroupSnapshot?) -> Void = { if let s = $0 { hub.receive(s, attachment: attachment) } }
 
-        var regs: [ListenerRegistration] = []
+        let listeners = StopBag()
         for q in CrewListenerPlan.queries(set, now: clock(), calendar: calendar) {
-            regs.append(register(q, assembler: assembler, deliver: deliver))
+            let registration = register(q, assembler: assembler, deliver: deliver)
+            listeners.add { registration.remove() }
         }
         TrackingLog.write("sync.observe", ["group": groupID, "set": set.rawValue])
-        let all = regs
-        hub.onStop({ all.forEach { $0.remove() } }, attachment: attachment)
+        lock.withLock { pipeline = Pipeline(set: set, assembler: assembler, deliver: deliver, listeners: listeners) }
+        hub.onStop({ listeners.stop() }, attachment: attachment)
+        updateConversations()   // held since before this set was attached
     }
 
     /// `name`, narrowed to `q`'s window when it has one.
@@ -638,4 +913,45 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         if let a = value as? [Any] { return a.map(plainValue) }
         return value
     }
+}
+
+/// How `FirebaseSync.settlePending` finds out what became of a write. Replaceable for tests.
+struct ServerLookup: Sendable {
+    /// Returns once every write queued so far was answered, for better or worse. Offline: not before
+    /// the phone is online again.
+    var waitForQueue: @Sendable (Firestore) async throws -> Void = { try await $0.waitForPendingWrites() }
+
+    /// The doc's fields on the server, empty when there is no such doc; nil when that can't be told
+    /// (offline, not allowed, or a newer write to it is still queued).
+    var fields: @Sendable (DocumentReference) async -> [String: Any]? = { ref in
+        do {
+            let doc = try await ref.getDocument(source: .server)
+            return doc.metadata.hasPendingWrites ? nil : doc.data() ?? [:]
+        } catch {
+            TrackingLog.write("sync.lookup_failed", ["err": "\(error)"])
+            return nil
+        }
+    }
+}
+
+/// My own shared photos as the phone keeps them (`PhotoStore`), by their id in a Crew. Replaceable for
+/// tests.
+struct SharedPhotoArchive: Sendable {
+    /// The JPEG that was shared, to send it again.
+    var jpeg: @Sendable (_ photoID: String) async -> Data?
+    /// The server won't take this photo in this Crew.
+    var notShared: @Sendable (_ photoID: String, _ groupID: String) async -> Void
+
+    static let phone = SharedPhotoArchive(
+        jpeg: { photoID in
+            await MainActor.run {
+                PhotoStore.shared.record(sharedPhotoID: photoID).flatMap { PhotoStore.shared.data(for: $0, variant: .share) }
+            }
+        },
+        notShared: { photoID, groupID in
+            await MainActor.run {
+                PhotoStore.shared.markNotShared(photoID: photoID, groupID: groupID)
+                AppDataModel.shared.reload()   // my summary there drops the photo's id
+            }
+        })
 }

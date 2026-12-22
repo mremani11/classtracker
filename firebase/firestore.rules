@@ -10,7 +10,7 @@ rules_version = '2';
 //   groups/{groupId}/summaries/{uid_occurrenceId}  hasClassPhoto? (a photo not posted to this Crew),
 //                                       notOn? ("Not on this week": counts neither way)
 //   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes, selfie? (~20 KB)
-//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?, badge?
+//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?, badge?, badgeAt?
 //   groups/{groupId}/reactions/{uid_sha256}    one per member, item and emoji
 //   groups/{groupId}/comments/{uid_itemId}     my one comment on an item; reports: { uid: time }
 //   groups/{groupId}/comments/{uid_re_parentId} the photographer's one reply to a comment
@@ -167,12 +167,15 @@ service cloud.firestore {
           && optionalString(incoming(), 'caption', 640)
           && existsAfter(/databases/$(database)/documents/groups/$(groupId)/photos/$(postId));
 
-        // After posting, the author may put one of their badges on it, change it or take it off
-        // (which deletes the field). Nothing else about a post ever changes.
+        // After posting, the author may put one of their badges on it, drag it to a place
+        // (badgeAt: { x, y }, 0 to 1 of the photo), change it or take it off (which deletes both
+        // fields). Nothing else about a post ever changes.
         allow update: if isMember(groupId)
           && resource.data.authorId == me()
-          && incoming().diff(resource.data).affectedKeys().hasOnly(['badge'])
-          && (!('badge' in incoming()) || validBadgeKind(incoming().badge));
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['badge', 'badgeAt'])
+          && (!('badge' in incoming()) || validBadgeKind(incoming().badge))
+          && (!('badgeAt' in incoming())
+              || ('badge' in incoming() && validBadgePosition(incoming().badgeAt)));
         allow delete: if isMember(groupId) && resource.data.authorId == me();
       }
 
@@ -371,6 +374,13 @@ service cloud.firestore {
     // needs no new rules; the app ignores kinds it doesn't know.
     function validBadgeKind(k) {
       return k is string && k.matches('^[A-Za-z0-9]{1,40}$');
+    }
+
+    // Where a badge sits on its photo: two numbers from 0 to 1.
+    function validBadgePosition(p) {
+      return p is map && p.keys().hasOnly(['x', 'y']) && p.keys().hasAll(['x', 'y'])
+        && p.x is number && p.x >= 0 && p.x <= 1
+        && p.y is number && p.y >= 0 && p.y <= 1;
     }
 
     // At most 3 badge kinds (rules can't loop over a list, so each place is checked by hand).

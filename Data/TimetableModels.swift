@@ -8,6 +8,7 @@ import ClassDomain
 final class TimetableClass {
     @Attribute(.unique) var classID: String
     var name: String
+    /// `ClassMeeting.noPlaceID` (an empty string) for a class without a place.
     var placeID: String
     var weekdays: [Int]
     var startMinute: Int
