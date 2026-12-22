@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import ClassDomain
 
 /// Adds test classes (home, library, café) and shows today's visit records.
 /// Saving writes `TrackingEngine.shared.schedule`, which re-registers regions and reminders.
@@ -113,7 +114,7 @@ struct TestClassView: View {
         let calendar = Calendar.current
         let start = Date().addingTimeInterval(TimeInterval(startsInMinutes * 60))
         let day = calendar.startOfDay(for: start)
-        let startMinute = Int(start.timeIntervalSince(day) / 60)
+        let startMinute = ClassTime.minute(of: start, calendar: calendar)
 
         let place = WatchedPlace(id: UUID().uuidString, name: name, kind: .building,
                                  latitude: lat, longitude: lon, radius: radius)
