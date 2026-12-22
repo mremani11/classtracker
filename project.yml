@@ -130,12 +130,12 @@ schemes:
     build:
       targets:
         ClassTracker: all
-        ClassTrackerTests: [test]
+        ClassTrackerUITests: [test]
     test:
       config: Debug
       gatherCoverageData: false
       targets:
-        - ClassTrackerTests
+        - ClassTrackerUITests
     archive:
       config: Release
 

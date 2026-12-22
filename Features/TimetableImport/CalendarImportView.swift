@@ -27,6 +27,7 @@ struct CalendarImportView: View {
     @State private var searching = false
 
     var body: some View {
+        let _ = Diag.log("body access=\(access)")
         Group {
             switch access {
             case .allowed: form
@@ -38,9 +39,16 @@ struct CalendarImportView: View {
         .navigationTitle("Your calendars")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $found) { ImportCheckView(result: $0, onDone: onDone) }
+        .onAppear { Diag.log("page appears, access=\(access)") }
+        .onDisappear { Diag.log("page disappears, access=\(access)") }
         .task {
-            access = await reader.requestAccess()
+            Diag.watch()
+            Diag.log("task starts")
+            let a = await reader.requestAccess()
+            Diag.log("task got \(a), cancelled=\(Task.isCancelled)")
+            access = a
             load()
+            Diag.log("loaded=\(loaded) access=\(access)")
         }
     }
 

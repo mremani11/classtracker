@@ -1,4 +1,5 @@
 import EventKit
+import Foundation
 import ClassDomain
 
 /// The calendars on this iPhone through EventKit: Apple's own, and any Google or Outlook account added in
@@ -31,8 +32,16 @@ final class CalendarReader: @unchecked Sendable {
 
     /// Asks once; iOS shows its own question (`NSCalendarsFullAccessUsageDescription`).
     func requestAccess() async -> Access {
-        if Self.access == .notAsked { _ = try? await store.requestFullAccessToEvents() }
-        return Self.access
+        Diag.log("ask: before=\(EKEventStore.authorizationStatus(for: .event).rawValue)")
+        if Self.access == .notAsked {
+            do {
+                let granted = try await store.requestFullAccessToEvents()
+                Diag.log("answer: granted=\(granted)")
+            } catch { Diag.log("answer: error=\(error)") }
+        }
+        let read = Self.access
+        Diag.log("status right after=\(EKEventStore.authorizationStatus(for: .event).rawValue) read=\(read) cancelled=\(Task.isCancelled)")
+        return read
     }
 
     /// Every calendar except birthdays, by account.
@@ -94,5 +103,28 @@ final class CalendarReader: @unchecked Sendable {
         case .daily where interval % 7 == 0: return .weekly(interval / 7)
         default: return .other
         }
+    }
+}
+
+enum Diag {
+    static let start = Date()
+    static let lock = NSLock()
+    static func log(_ text: String) {
+        lock.lock(); defer { lock.unlock() }
+        let line = String(format: "%.3f ", Date().timeIntervalSince(start)) + text + "\n"
+        let url = URL(fileURLWithPath: "/tmp/tendance-calendar-diag.txt")
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? Data(line.utf8).write(to: url) }
+    }
+    static func watch() {
+        let t = Thread {
+            var last = -1
+            while true {
+                let s = EKEventStore.authorizationStatus(for: .event).rawValue
+                if s != last { log("watcher: status=\(s)"); last = s }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+        t.start()
     }
 }
