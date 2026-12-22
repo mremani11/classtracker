@@ -19,7 +19,7 @@ struct FeedCard: View {
                 photo(photoID: photoID, sessionID: sessionID)
                 if let caption, !caption.isEmpty {
                     Text(caption)
-                        .font(.body.weight(.medium))
+                        .font(.figtree(.body, .medium))
                         .padding(.horizontal, 14)
                         .padding(.top, 12)
                         .accessibilityLabel("Caption: \(caption)")
@@ -36,8 +36,8 @@ struct FeedCard: View {
             .padding(.bottom, 14)
             .padding(.top, isPhoto ? 12 : 0)
         }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .cardBackground()
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private var isPhoto: Bool {
@@ -55,8 +55,8 @@ struct FeedCard: View {
             HStack(spacing: 10) {
                 MemberAvatar(memberID: entry.item.memberID, name: social.name(entry.item.memberID))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    Text(relativeTime(entry.item.createdAt, now: now)).font(.caption).foregroundStyle(.secondary)
+                    Text(name).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.ink)
+                    Text(relativeTime(entry.item.createdAt, now: now)).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                 }
                 Spacer()
                 KindTag(kind: entry.item.kind)
@@ -83,13 +83,13 @@ struct FeedCard: View {
                         MemberAvatar(memberID: entry.item.memberID, name: social.name(entry.item.memberID), size: 34)
                             .overlay(Circle().strokeBorder(.white, lineWidth: 2))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(name).font(.subheadline.weight(.bold))
+                            Text(name).font(.figtree(.subheadline, .bold))
                             Text("\(caption) · \(entry.item.createdAt.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption.weight(.medium))
+                                .font(.figtree(.caption, .medium))
                                 .opacity(0.9)
                         }
                         Spacer()
-                        Text(relativeTime(entry.item.createdAt, now: now)).font(.caption.weight(.semibold)).opacity(0.9)
+                        Text(relativeTime(entry.item.createdAt, now: now)).font(.figtree(.caption, .semibold)).opacity(0.9)
                     }
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.4), radius: 3)
@@ -110,19 +110,19 @@ struct FeedCard: View {
             if let c = social.snapshot?.cancellation(id) {
                 CancellationCardContent(cancellation: c, now: now)
             } else {
-                Text("That cancellation is gone.").foregroundStyle(.secondary)
+                Text("That cancellation is gone.").foregroundStyle(Theme.inkMute)
             }
         case .agreementChanged(let id):
             if let p = social.snapshot?.proposal(id), let text = Self.agreementText(p) {
                 VStack(alignment: .leading, spacing: 10) {
-                    EventBlock(symbol: "📜", tint: .teal, title: "New Agreement, everyone signed",
+                    EventBlock(symbol: "📜", tint: Theme.raised, title: "New Agreement, everyone signed",
                                subtitle: effective(p))
-                    QuoteBlock(text: text, tint: .teal)
+                    QuoteBlock(text: text, tint: Theme.accentLine)
                 }
             }
         case .seasonChanged(let id):
             if let p = social.snapshot?.proposal(id), let season = Self.season(p) {
-                EventBlock(symbol: "🗓️", tint: .indigo,
+                EventBlock(symbol: "🗓️", tint: Theme.raised,
                            title: season.map { "New season: \($0.name)" } ?? "Season dropped",
                            subtitle: AgreementCopy.seasonText(season) + " · " + effective(p))
             }
@@ -148,7 +148,7 @@ struct FeedCard: View {
     }
 }
 
-/// Emoji tile, bold title, cheeky subtitle.
+/// Emoji tile, bold title, cheeky subtitle. `tint` fills the emoji tile.
 struct EventBlock: View {
     var symbol: String
     var tint: Color
@@ -160,26 +160,27 @@ struct EventBlock: View {
             Text(symbol)
                 .font(.system(size: 30))
                 .frame(width: 56, height: 56)
-                .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(tint, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.figtree(.headline)).fixedSize(horizontal: false, vertical: true)
+                Text(subtitle).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
     }
 }
 
+/// Quoted text on `raised` with a thin bar in `tint` down its left side.
 struct QuoteBlock: View {
     var text: String
     var tint: Color
 
     var body: some View {
         Text(text)
-            .font(.callout)
+            .font(.figtree(.callout))
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 4).padding(.vertical, 8)
             }
@@ -192,20 +193,20 @@ private struct KindTag: View {
     var body: some View {
         if let label {
             Text(label.text)
-                .font(.caption2.weight(.heavy))
+                .font(.figtree(.caption2, .bold))
                 .textCase(.uppercase)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(label.color.opacity(0.15), in: Capsule())
-                .foregroundStyle(label.color)
+                .background(Theme.raised, in: Capsule())
+                .foregroundStyle(Theme.inkSoft)
         }
     }
 
     private var label: (text: String, color: Color)? {
         switch kind {
-        case .cancellation: return ("cancelled?", .indigo)
-        case .agreementChanged: return ("agreement", .teal)
-        case .seasonChanged: return ("season", .indigo)
+        case .cancellation: return ("cancelled?", Theme.inkSoft)
+        case .agreementChanged: return ("agreement", Theme.inkSoft)
+        case .seasonChanged: return ("season", Theme.inkSoft)
         case .photo, .unknown: return nil
         }
     }
@@ -229,13 +230,13 @@ struct ReactionBar: View {
                     ForEach(chips) { chip in
                         Button { toggle(chip.emoji) } label: {
                             HStack(spacing: 4) {
-                                Text(chip.emoji).font(.body)
-                                Text("\(chip.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                                Text(chip.emoji).font(.figtree(.body))
+                                Text("\(chip.count)").font(.figtree(.subheadline, .semibold)).monospacedDigit()
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(chip.isMine ? Color.accentColor.opacity(0.2) : Color(.tertiarySystemFill), in: Capsule())
-                            .overlay(Capsule().strokeBorder(chip.isMine ? Color.accentColor : Color.clear, lineWidth: 1.5))
+                            .background(Theme.raised, in: Capsule())
+                            .overlay(Capsule().strokeBorder(chip.isMine ? Theme.accentLine : Color.clear, lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -249,12 +250,12 @@ struct ReactionBar: View {
                         withAnimation(.snappy) { showPalette.toggle() }
                     } label: {
                         Image(systemName: showPalette ? "xmark" : "face.smiling")
-                            .font(.body.weight(.semibold))
+                            .font(.figtree(.body, .semibold))
                             .frame(width: 36, height: 32)
-                            .background(Color(.tertiarySystemFill), in: Capsule())
+                            .background(Theme.raised, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.inkMute)
                     .accessibilityLabel(showPalette ? "Close reactions" : "Add a reaction")
                 }
             }
@@ -265,13 +266,13 @@ struct ReactionBar: View {
                             toggle(emoji)
                             withAnimation(.snappy) { showPalette = false }
                         } label: {
-                            Text(emoji).font(.title2).frame(maxWidth: .infinity, minHeight: 40)
+                            Text(emoji).font(.figtree(.title2)).frame(maxWidth: .infinity, minHeight: 40)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.vertical, 2)
-                .background(Color(.tertiarySystemFill), in: Capsule())
+                .background(Theme.raised, in: Capsule())
                 .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
             }
             InlineError(message: error)
@@ -299,21 +300,21 @@ private struct CommentPreview: View {
         let composer = CommentComposer.state(itemID: entry.id, me: social.me?.id, comments: social.snapshot?.comments ?? [])
         VStack(alignment: .leading, spacing: 4) {
             ForEach(entry.threads.suffix(2)) { thread in
-                (Text(social.name(thread.comment.authorID)).fontWeight(.semibold) + Text(" ") + Text(thread.comment.text))
-                    .font(.subheadline)
+                (Text(social.name(thread.comment.authorID)).font(.figtree(.subheadline, .semibold)) + Text(" ") + Text(thread.comment.text))
+                    .font(.figtree(.subheadline))
                     .lineLimit(2)
                 if let reply = thread.reply {
-                    (Text("↳ ") + Text(social.name(reply.authorID)).fontWeight(.semibold) + Text(" ") + Text(reply.text))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    (Text("↳ ") + Text(social.name(reply.authorID)).font(.figtree(.subheadline, .semibold)) + Text(" ") + Text(reply.text))
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(Theme.inkMute)
                         .lineLimit(2)
                         .padding(.leading, 16)
                 }
             }
             Button { open(composer == .write) } label: {
                 Text(FeedCopy.commentPill(count: entry.comments.count, composer: composer))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
             }
             .buttonStyle(.plain)
         }
@@ -367,7 +368,7 @@ struct PhotoPlaceholderArt: View {
                     } else {
                         Image(systemName: StableHash.pick(Self.symbols, for: key))
                             .font(.system(size: 64, weight: .bold))
-                        Text(label).font(.headline)
+                        Text(label).font(.figtree(.headline))
                     }
                 }
                 .foregroundStyle(.white.opacity(0.9))

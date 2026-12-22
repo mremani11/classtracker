@@ -20,7 +20,7 @@ struct AgreementView: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             content(now: context.date)
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Theme.background)
         .navigationTitle("The Agreement")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $proposingAgreement) {
@@ -65,12 +65,12 @@ struct AgreementView: View {
                         Label(social.hasAgreement(at: now) ? "Propose a change" : "Propose an Agreement",
                               systemImage: "square.and.pencil").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.teal)
+                    .buttonStyle(.bordered)
+                    .tint(Theme.ink)
                     .controlSize(.large)
                     LockNote(now: now, inBet: !social.signers.isEmpty)
 
-                    Text("Season").font(.title2.bold()).padding(.top, 12)
+                    Text("Season").font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2)).padding(.top, 12)
                     seasonCard(settings.season)
                     ForEach(settings.upcoming.filter { $0.subject == .season }) { p in
                         UpcomingCard(proposal: p)
@@ -82,13 +82,13 @@ struct AgreementView: View {
                         Label("Propose a season", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    .tint(.indigo)
+                    .tint(Theme.ink)
                     .controlSize(.large)
                     Text(social.signers.isEmpty
                          ? "The season is a date range with its own leaderboard and title. Everyone in the Crew accepts it, and it applies from the next Monday."
                          : "The season is a date range with its own leaderboard and title. It's part of the bet: everyone in the bet accepts it, and it applies from the next Monday.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Theme.inkMute)
                 }
                 .padding()
             }
@@ -100,19 +100,19 @@ struct AgreementView: View {
     private var noAgreementCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("No Agreement", systemImage: "face.smiling")
-                .font(.caption.weight(.heavy))
+                .font(.figtree(.caption, .bold))
                 .textCase(.uppercase)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.inkMute)
             Text("This Crew plays for fun.")
-                .font(.title3.weight(.semibold))
+                .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
             Text("Want stakes? Propose an Agreement (\"lowest % buys coffee\"). It starts next Monday, you sign it first, and anyone who wants in signs too.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.figtree(.subheadline))
+                .foregroundStyle(Theme.inkMute)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .cardBackground()
     }
 
     private func agreementHero(text: String, since: String, now: Date) -> some View {
@@ -123,23 +123,23 @@ struct AgreementView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("Our Agreement", systemImage: "signature")
-                    .font(.caption.weight(.heavy))
+                    .font(.figtree(.caption, .bold))
                     .textCase(.uppercase)
-                    .foregroundStyle(.teal)
+                    .foregroundStyle(Theme.accentLine)
                 Spacer()
                 Label(AgreementCopy.lockedUntil(now: now, calendar: .current), systemImage: "lock.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.caption, .semibold))
+                    .foregroundStyle(Theme.inkMute)
             }
             Text(text)
-                .font(.title3.weight(.semibold))
+                .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
                 .fixedSize(horizontal: false, vertical: true)
             Text(since)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.figtree(.footnote))
+                .foregroundStyle(Theme.inkMute)
 
             if signers.isEmpty {
-                Text("Nobody has signed yet.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Nobody has signed yet.").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
             } else {
                 HStack(spacing: -6) {
                     ForEach(signers, id: \.self) { id in
@@ -150,11 +150,11 @@ struct AgreementView: View {
                                 Image(systemName: pending ? "clock.fill" : "signature")
                                     .font(.system(size: 9, weight: .bold))
                                     .padding(3)
-                                    .background(Circle().fill(pending ? Color.orange : Color.teal))
-                                    .foregroundStyle(.white)
+                                    .background(Circle().fill(pending ? Theme.raised : Theme.accent))
+                                    .foregroundStyle(pending ? Theme.inkSoft : Theme.onAccent)
                                     .offset(x: 3, y: 3)
                             }
-                            .overlay(Circle().strokeBorder(Color(.secondarySystemGroupedBackground), lineWidth: 2))
+                            .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -163,33 +163,32 @@ struct AgreementView: View {
                 Text(out.isEmpty
                      ? "Everyone's in the bet."
                      : "In the bet: \(signers.count) of \(memberIDs.count) · not in: \(out.map { social.name($0) }.joined(separator: ", "))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.inkMute)
             }
 
             Divider()
             if mine == nil {
                 Button { sign() } label: {
-                    Label("Sign", systemImage: "signature").frame(maxWidth: .infinity)
+                    Label("Sign", systemImage: "signature")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.teal)
+                .buttonStyle(PrimaryButtonStyle())
                 .disabled(signing)
                 Text("You'd be in the bet from \(AgreementCopy.day(Proposals.effectiveDate(agreedAt: now, calendar: .current))). Not signing is fine: you still show on the board.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.caption))
+                    .foregroundStyle(Theme.inkMute)
             } else {
                 Label(AgreementCopy.myBetStatus(signature: mine, now: now),
                       systemImage: (mine?.effectiveFrom ?? now) <= now ? "checkmark.seal.fill" : "clock.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle((mine?.effectiveFrom ?? now) <= now ? Color.teal : Color.orange)
+                    .font(.figtree(.subheadline, .semibold))
+                    .foregroundStyle(Theme.accentLine)
             }
             InlineError(message: signError)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.teal.opacity(0.35)))
+        .cardBackground()
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.accentLine, lineWidth: 1))
     }
 
     private func sign() {
@@ -207,17 +206,17 @@ struct AgreementView: View {
         HStack(spacing: 14) {
             Text("🗓️").font(.system(size: 28))
                 .frame(width: 52, height: 52)
-                .background(Color.indigo.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(season?.name ?? "No season").font(.headline)
+                Text(season?.name ?? "No season").font(.figtree(.headline))
                 Text(season == nil ? "Weekly and monthly winners still count." : AgreementCopy.seasonText(season))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
             }
             Spacer(minLength: 0)
         }
         .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardBackground()
     }
 }
 
@@ -229,8 +228,8 @@ private struct LockNote: View {
     var body: some View {
         Label(AgreementCopy.lockNote(now: now, calendar: .current)
               + (inBet ? " Only people in the bet vote on changes." : ""), systemImage: "lock.fill")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.figtree(.footnote))
+            .foregroundStyle(Theme.inkMute)
     }
 }
 
@@ -242,13 +241,13 @@ private struct UpcomingCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Agreed · takes effect \(proposal.effectiveFrom.map(AgreementCopy.day) ?? "next Monday")",
                   systemImage: "checkmark.seal.fill")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.green)
+                .font(.figtree(.subheadline, .bold))
+                .foregroundStyle(Theme.accentLine)
             ChangeText(change: proposal.change)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardBackground()
     }
 }
 
@@ -257,8 +256,8 @@ private struct ChangeText: View {
 
     var body: some View {
         switch change {
-        case .agreement(let text): QuoteBlock(text: text, tint: .teal)
-        case .season(let season): QuoteBlock(text: AgreementCopy.seasonText(season), tint: .indigo)
+        case .agreement(let text): QuoteBlock(text: text, tint: Theme.accentLine)
+        case .season(let season): QuoteBlock(text: AgreementCopy.seasonText(season), tint: Theme.line)
         }
     }
 }
@@ -280,14 +279,14 @@ struct ProposalCard: View {
                                      names: social.names, me: social.me?.id, now: now, calendar: .current)
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Pending").font(.caption.weight(.heavy)).textCase(.uppercase)
+                Text("Pending").font(.figtree(.caption, .bold)).textCase(.uppercase)
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Color.orange.opacity(0.18), in: Capsule())
-                    .foregroundStyle(.orange)
+                    .overlay(Capsule().strokeBorder(Theme.accentLine, lineWidth: 1.5))
+                    .foregroundStyle(Theme.accentLine)
                 Spacer()
-                Text(relativeTime(proposal.createdAt, now: now)).font(.caption).foregroundStyle(.secondary)
+                Text(relativeTime(proposal.createdAt, now: now)).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
             }
-            Text("\(p.proposerName) proposes:").font(.subheadline.weight(.semibold))
+            Text("\(p.proposerName) proposes:").font(.figtree(.subheadline, .semibold))
             ChangeText(change: proposal.change)
 
             HStack(spacing: -6) {
@@ -298,37 +297,36 @@ struct ProposalCard: View {
                         .overlay(alignment: .bottomTrailing) {
                             if accepted {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .font(.caption)
-                                    .foregroundStyle(.white, .green)
+                                    .font(.figtree(.caption))
+                                    .foregroundStyle(Theme.onAccent, Theme.accent)
                                     .offset(x: 2, y: 2)
                             }
                         }
-                        .overlay(Circle().strokeBorder(Color(.secondarySystemGroupedBackground), lineWidth: 2))
+                        .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
                 }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Accepted: \(p.acceptedNames.joined(separator: ", "))")
 
             Text(p.waitingNames.isEmpty ? "Everyone accepted." : "Waiting on \(p.waitingNames.joined(separator: ", "))")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.figtree(.footnote))
+                .foregroundStyle(Theme.inkMute)
 
             HStack(spacing: 8) {
                 if p.canAccept {
                     Button { act { await social.accept(proposal.id) } } label: {
-                        Label("Accept", systemImage: "hand.thumbsup.fill").frame(maxWidth: .infinity)
+                        Label("Accept", systemImage: "hand.thumbsup.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
+                    .buttonStyle(PrimaryButtonStyle())
                 } else if p.iAccepted {
                     Label("You accepted", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.green)
+                        .font(.figtree(.subheadline, .semibold))
+                        .foregroundStyle(Theme.accentLine)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if p.mustSignToVote {
                     Label("Only people in the bet vote. Sign to have a say.", systemImage: "signature")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Theme.inkMute)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if p.canDecline {
@@ -341,19 +339,19 @@ struct ProposalCard: View {
             .disabled(busy)
 
             Text("If the last person in the bet accepts now, it takes effect \(AgreementCopy.day(p.effectiveIfAgreedNow)).")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.figtree(.caption))
+                .foregroundStyle(Theme.inkMute)
 
             if social.isFake && !p.waitingNames.isEmpty {
                 Button("Fake data: make the fake friends accept") {
                     Task { await social.fakeFriendsAccept(proposal.id) }
                 }
-                .font(.caption)
+                .font(.figtree(.caption))
             }
             InlineError(message: error)
         }
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardBackground()
         .confirmationDialog(p.declineLabel == "Withdraw" ? "Withdraw your proposal?" : "Decline this proposal?",
                             isPresented: $confirmingDecline, titleVisibility: .visible) {
             Button(p.declineLabel, role: .destructive) { act { await social.decline(proposal.id) } }
@@ -402,15 +400,18 @@ struct ProposeAgreementView: View {
                         Spacer()
                         Text("\(draft.characterCount)/\(draft.limit)")
                             .monospacedDigit()
-                            .foregroundStyle(draft.characterCount > draft.limit ? Color.red : Color.secondary)
+                            .foregroundStyle(draft.characterCount > draft.limit ? Theme.accentLine : Theme.inkMute)
                     }
                 }
+                .cardRows()
                 Section {
                     Label(AgreementCopy.lockNote(now: .now, calendar: .current), systemImage: "lock.fill")
-                        .font(.footnote)
+                        .font(.figtree(.footnote))
                     InlineError(message: error ?? (draft.text.isEmpty ? nil : draft.error))
                 }
+                .cardRows()
             }
+            .themedList()
             .navigationTitle(isFirst ? "Propose an Agreement" : "Propose a change")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -35,34 +35,39 @@ struct CommentsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if let entry {
-                    if entry.threads.isEmpty {
-                        Text("No comments yet. One each, ten words. Make them count.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(entry.threads) { thread in
-                        CommentRow(comment: thread.comment,
-                                   canReply: CommentComposer.canReply(to: thread, me: social.me?.id,
-                                                                      postAuthorID: postAuthorID),
-                                   onReply: { startReply(to: thread.comment) })
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: thread.comment) }
-                            .contextMenu { actions(for: thread.comment) }
-                        if let reply = thread.reply {
-                            CommentRow(comment: reply, isReply: true)
-                                .padding(.leading, 40)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: reply) }
-                                .contextMenu { actions(for: reply) }
+                Group {
+                    if let entry {
+                        if entry.threads.isEmpty {
+                            Text("No comments yet. One each, ten words. Make them count.")
+                                .foregroundStyle(Theme.inkMute)
                         }
+                        ForEach(entry.threads) { thread in
+                            CommentRow(comment: thread.comment,
+                                       canReply: CommentComposer.canReply(to: thread, me: social.me?.id,
+                                                                          postAuthorID: postAuthorID),
+                                       onReply: { startReply(to: thread.comment) })
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: thread.comment) }
+                                .contextMenu { actions(for: thread.comment) }
+                            if let reply = thread.reply {
+                                CommentRow(comment: reply, isReply: true)
+                                    .padding(.leading, 40)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) { actions(for: reply) }
+                                    .contextMenu { actions(for: reply) }
+                            }
+                        }
+                        if let rowError {
+                            InlineError(message: rowError)
+                        }
+                    } else {
+                        Text("That post is gone: the feed clears every Monday.")
+                            .foregroundStyle(Theme.inkMute)
                     }
-                    if let rowError {
-                        InlineError(message: rowError)
-                    }
-                } else {
-                    Text("That post is gone: the feed clears every Monday.")
-                        .foregroundStyle(.secondary)
                 }
+                .listRowBackground(Theme.bar)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.bar)
             .safeAreaInset(edge: .bottom) { composer }
             .navigationTitle("Comments")
             .navigationBarTitleDisplayMode(.inline)
@@ -81,7 +86,7 @@ struct CommentsSheet: View {
             Button { startEdit(comment) } label: {
                 Label("Edit", systemImage: "pencil")
             }
-            .tint(.blue)
+            .tint(Theme.inkFaint)
             Button(role: .destructive) { delete(comment) } label: {
                 Label("Delete", systemImage: "trash")
             }
@@ -90,7 +95,7 @@ struct CommentsSheet: View {
             Button { run { await social.reportComment(comment.id) } } label: {
                 Label("Report", systemImage: "flag")
             }
-            .tint(.orange)
+            .tint(Theme.inkFaint)
         }
     }
 
@@ -105,15 +110,15 @@ struct CommentsSheet: View {
             case (.comment, .deleted):
                 Label("You deleted your comment. One per post, so that's your say on this one.",
                       systemImage: "checkmark.bubble")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.inkMute)
                     .padding(.vertical, 6)
             default:
                 if let context = modeContext {
                     HStack {
-                        Text(context).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(context).font(.figtree(.caption, .semibold)).foregroundStyle(Theme.inkMute)
                         Spacer()
-                        Button("Cancel") { cancelMode() }.font(.caption.weight(.semibold))
+                        Button("Cancel") { cancelMode() }.font(.figtree(.caption, .semibold))
                     }
                 }
                 field
@@ -122,7 +127,7 @@ struct CommentsSheet: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(.bar)
+        .background(Theme.bar)
         .onChange(of: draft.text) { _, _ in serverError = nil }
     }
 
@@ -130,12 +135,12 @@ struct CommentsSheet: View {
     private func commentedBar(_ mine: Comment) -> some View {
         HStack(spacing: 12) {
             Label("You've commented", systemImage: "checkmark.bubble.fill")
-                .font(.subheadline.weight(.semibold))
+                .font(.figtree(.subheadline, .semibold))
             Spacer()
             Button("Edit") { startEdit(mine) }
             Button("Delete", role: .destructive) { delete(mine) }
         }
-        .font(.subheadline)
+        .font(.figtree(.subheadline))
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
     }
@@ -147,9 +152,9 @@ struct CommentsSheet: View {
                 .focused($focused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             Text(draft.counterText)
-                .font(.caption.weight(.bold))
+                .font(.figtree(.caption, .bold))
                 .monospacedDigit()
                 .foregroundStyle(counterColor)
                 .padding(.bottom, 10)
@@ -165,9 +170,8 @@ struct CommentsSheet: View {
 
     private var counterColor: Color {
         switch draft.counterLevel {
-        case .normal: return .secondary
-        case .warning: return .orange
-        case .limit: return .red
+        case .normal: return Theme.inkMute
+        case .warning, .limit: return Theme.accentLine
         }
     }
 
@@ -268,8 +272,8 @@ private struct CommentRow: View {
         HStack(alignment: .top, spacing: 10) {
             if isReply {
                 Image(systemName: "arrow.turn.down.right")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.caption))
+                    .foregroundStyle(Theme.inkMute)
                     .padding(.top, 6)
                     .accessibilityHidden(true)
             }
@@ -277,23 +281,23 @@ private struct CommentRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(comment.authorID == me ? "\(social.name(comment.authorID)) (you)" : social.name(comment.authorID))
-                        .font(.subheadline.weight(.semibold))
-                    Text(relativeTime(comment.createdAt)).font(.caption).foregroundStyle(.secondary)
+                        .font(.figtree(.subheadline, .semibold))
+                    Text(relativeTime(comment.createdAt)).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     if comment.isEdited {
-                        Text("edited").font(.caption).foregroundStyle(.secondary)
+                        Text("edited").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     }
                     if comment.isReported {
-                        Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.orange)
+                        Image(systemName: "flag.fill").font(.figtree(.caption2)).foregroundStyle(Theme.accentLine)
                             .accessibilityLabel("Reported")
                     }
                 }
-                Text(comment.text).font(isReply ? .callout : .body)
+                Text(comment.text).font(.figtree(isReply ? .callout : .body))
                 if let me, comment.isReported(by: me) {
-                    Text("You reported this.").font(.caption).foregroundStyle(.orange)
+                    Text("You reported this.").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
                 }
                 if canReply {
                     Button("Reply", action: onReply)
-                        .font(.caption.weight(.semibold))
+                        .font(.figtree(.caption, .semibold))
                         .buttonStyle(.borderless)
                         .padding(.top, 2)
                 }

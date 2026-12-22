@@ -20,6 +20,7 @@ struct DebugView: View {
             } footer: {
                 Text("Fake data: Home shows a seeded six-week history (you are Alex), plus a sample season tagged FAKE DATA when you haven't set one. Off: your real tracked classes, with your real circle if you joined one (Settings → Your circle), otherwise next to fake friends. Count test classes: a home/library test class shows up in your stats (turn off for real bets).")
             }
+            .cardRows()
 
             Section {
                 Toggle("CLMonitor A/B on test place", isOn: $abEnabled)
@@ -27,6 +28,7 @@ struct DebugView: View {
             } footer: {
                 Text("Also watches the first test place with CLMonitor and logs clmonitor.event lines next to the classic region.enter/exit lines.")
             }
+            .cardRows()
 
             Section("State") {
                 LabeledContent("Firebase", value: FirebaseBootstrap.isConfigured
@@ -41,6 +43,7 @@ struct DebugView: View {
                     Text(id).font(.caption.monospaced())
                 }
             }
+            .cardRows()
 
             Section {
                 Button("Run health check now") {
@@ -53,7 +56,9 @@ struct DebugView: View {
                 }
                 Button("Show setup again") { setupDone = false }
             }
+            .cardRows()
         }
+        .themedList()
         .navigationTitle("Debug")
         .onAppear { reload() }
     }

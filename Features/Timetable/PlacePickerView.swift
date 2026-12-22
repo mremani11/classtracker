@@ -72,7 +72,7 @@ struct PlacePickerView: View {
 
     private var searchBar: some View {
         HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.inkMute)
             TextField("Search a building or address", text: $query)
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
@@ -80,7 +80,7 @@ struct PlacePickerView: View {
             if searching { ProgressView() }
         }
         .padding(10)
-        .background(.bar)
+        .background(Theme.bar)
     }
 
     private var resultsList: some View {
@@ -91,7 +91,7 @@ struct PlacePickerView: View {
                 VStack(alignment: .leading) {
                     Text(item.name ?? "Result")
                     if let subtitle = item.placemark.title {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     }
                 }
             }
@@ -105,12 +105,12 @@ struct PlacePickerView: View {
             Map(position: $position) {
                 if let pin {
                     MapCircle(center: pin, radius: radius)
-                        .foregroundStyle(Color.blue.opacity(0.18))
-                        .stroke(Color.blue, lineWidth: 1.5)
+                        .foregroundStyle(Theme.accent.opacity(0.25))
+                        .stroke(Theme.accentLine, lineWidth: 1.5)
                     Annotation(name.isEmpty ? "Place" : name, coordinate: pin) {
                         Image(systemName: "mappin.circle.fill")
-                            .font(.title)
-                            .foregroundStyle(.red)
+                            .font(.figtree(.title))
+                            .foregroundStyle(Theme.accentLine)
                             .background(Circle().fill(.white))
                             .highPriorityGesture(
                                 DragGesture(coordinateSpace: .named("placeMap"))
@@ -139,13 +139,13 @@ struct PlacePickerView: View {
             }
             Text(pin == nil ? "Tap the map (or pick a search result) to drop the pin. Drag the pin to fine-tune." :
                     String(format: "Pin at %.5f, %.5f. Drag it or tap elsewhere to move it.", pin!.latitude, pin!.longitude))
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
             if !searchError.isEmpty {
-                Text(searchError).font(.footnote).foregroundStyle(.red)
+                Text(searchError).font(.figtree(.footnote)).foregroundStyle(Theme.accentLine)
             }
         }
         .padding()
-        .background(.bar)
+        .background(Theme.bar)
     }
 
     private func search() async {

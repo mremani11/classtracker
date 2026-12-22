@@ -43,9 +43,9 @@ struct RecapScreen: View {
         .overlay(alignment: .topTrailing) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.headline)
+                    .font(.figtree(.headline))
                     .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .background(.white.opacity(0.15), in: Circle())
             }
             .accessibilityLabel("Close recap")
             .padding(.trailing, 16)
@@ -60,15 +60,14 @@ struct RecapScreen: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
+                    .tint(.white)
                 }
                 Button(action: onSeeBoard) {
-                    Text("See the board").frame(maxWidth: .infinity, minHeight: 44)
+                    Text("See the board")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.yellow)
-                .foregroundStyle(.black)
+                .buttonStyle(PrimaryButtonStyle())
             }
-            .font(.headline)
+            .font(.figtree(.headline))
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
         }
@@ -90,10 +89,16 @@ struct RecapScreen: View {
 
 // MARK: - Cards
 
+/// The recap is always dark: the dark `raised` fading to the dark `background`. Fixed hexes so
+/// the shared image (rendered off screen) gets the same colours.
+private enum RecapColors {
+    static let top = Color(uiColor: UIColor(hex: ThemeToken.raised.hex.dark))
+    static let bottom = Color(uiColor: UIColor(hex: ThemeToken.background.hex.dark))
+}
+
 private struct RecapBackground: View {
     var body: some View {
-        LinearGradient(colors: [Color(red: 0.16, green: 0.10, blue: 0.36), Color(red: 0.04, green: 0.03, blue: 0.10)],
-                       startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [RecapColors.top, RecapColors.bottom], startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
     }
 }
@@ -108,11 +113,12 @@ private struct CardFrame<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(kicker)
-                    .font(.caption.weight(.heavy))
+                    .font(.figtree(.caption, .bold))
                     .textCase(.uppercase)
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(.white.opacity(0.7))
                 Text(title)
-                    .font(.system(.largeTitle, design: .rounded).weight(.heavy))
+                    .font(.bricolage(.largeTitle))
+                    .tracking(AppFont.titleTracking(.largeTitle))
                     .fixedSize(horizontal: false, vertical: true)
                 content
             }
@@ -136,30 +142,30 @@ private struct CrownCard: View {
             VStack(spacing: 14) {
                 Image(systemName: "crown.fill")
                     .font(.system(size: 72))
-                    .foregroundStyle(.yellow)
-                    .shadow(color: .yellow.opacity(0.5), radius: 16)
+                    .foregroundStyle(Theme.gold)
                     .scaleEffect(shown || reduceMotion ? 1 : 0.4)
                     .rotationEffect(.degrees(shown || reduceMotion ? -8 : -40))
                 HStack(spacing: -10) {
                     ForEach(recap.winners, id: \.self) { id in
                         MemberAvatar(memberID: id, name: names[id] ?? "?", size: 84)
-                            .overlay(Circle().strokeBorder(Color.yellow, lineWidth: 3))
+                            .overlay(Circle().strokeBorder(Theme.gold, lineWidth: 3))
                     }
                 }
                 if let top = recap.leaderboard.first, !recap.winners.isEmpty {
                     Text(RecapCopy.percent(top.score.attendancePercent))
-                        .font(.system(size: 56, weight: .heavy, design: .rounded))
+                        .font(.bricolage(size: 56, relativeTo: .largeTitle))
+                        .tracking(AppFont.titleTracking(56))
                     Text("\(top.score.attendedCount) of \(top.score.countedCount) classes · \(String(format: "%.1f", top.score.hours)) h")
-                        .font(.subheadline)
+                        .font(.figtree(.subheadline))
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 Text(RecapCopy.quip(recap))
-                    .font(.title3.weight(.semibold))
+                    .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
                     .multilineTextAlignment(.center)
                     .padding(.top, 4)
                 if !recap.isFinal {
                     Text("Not over yet: this is the story so far.")
-                        .font(.footnote)
+                        .font(.figtree(.footnote))
                         .foregroundStyle(.white.opacity(0.7))
                 }
             }
@@ -188,15 +194,15 @@ private struct StakeBand: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("The stake", systemImage: "signature")
-                .font(.caption.weight(.heavy))
+                .font(.figtree(.caption, .bold))
                 .textCase(.uppercase)
                 .foregroundStyle(.white.opacity(0.7))
-            Text(stake.text).font(.callout.weight(.medium)).lineLimit(4)
+            Text(stake.text).font(.figtree(.callout, .medium)).lineLimit(4)
             if let hook = RecapCopy.hookLine(stake, names: names) {
-                Text("☕ \(hook)").font(.headline)
+                Text("☕ \(hook)").font(.figtree(.headline))
             }
             Text("In the bet: \(RecapCopy.names(stake.inTheBet, names))")
-                .font(.caption)
+                .font(.figtree(.caption))
                 .foregroundStyle(.white.opacity(0.7))
         }
         .padding(16)
@@ -215,7 +221,7 @@ private struct TopPostsCard: View {
         CardFrame(kicker: "Top posts", title: "The Crew's favourites") {
             if recap.topPosts.isEmpty {
                 Text("No photos got love this week. Snap one in class next week.")
-                    .font(.headline)
+                    .font(.figtree(.headline))
                     .foregroundStyle(.white.opacity(0.8))
             }
             ForEach(Array(recap.topPosts.enumerated()), id: \.element.id) { index, post in
@@ -232,19 +238,20 @@ private struct TopPostsCard: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("#\(index + 1)")
-                            .font(.system(.title, design: .rounded).weight(.heavy))
-                            .foregroundStyle(.yellow)
-                        Text(names[post.item.memberID] ?? "Someone").font(.headline)
+                            .font(.bricolage(.title))
+                            .tracking(AppFont.titleTracking(.title))
+                            .foregroundStyle(.white)
+                        Text(names[post.item.memberID] ?? "Someone").font(.figtree(.headline))
                         Text(post.item.createdAt.formatted(.dateTime.weekday(.wide).hour().minute()))
-                            .font(.caption)
+                            .font(.figtree(.caption))
                             .foregroundStyle(.white.opacity(0.7))
-                        Text(emojis(for: post.item.id)).font(.title3)
+                        Text(emojis(for: post.item.id)).font(.figtree(.title3))
                     }
                     Spacer(minLength: 0)
                 }
             }
             Text("Picked by the Crew's reactions and comments.")
-                .font(.caption)
+                .font(.figtree(.caption))
                 .foregroundStyle(.white.opacity(0.6))
         }
     }
@@ -264,10 +271,10 @@ private struct WeeksWonCard: View {
             ForEach(recap.weeksWon, id: \.memberID) { won in
                 HStack(spacing: 12) {
                     MemberAvatar(memberID: won.memberID, name: names[won.memberID] ?? "?", size: 44)
-                    Text(names[won.memberID] ?? "Someone").font(.headline)
+                    Text(names[won.memberID] ?? "Someone").font(.figtree(.headline))
                     Spacer()
                     Text(String(repeating: "👑", count: min(won.count, 6)))
-                    Text("\(won.count)").font(.system(.title2, design: .rounded).weight(.heavy)).monospacedDigit()
+                    Text("\(won.count)").font(.bricolage(.title2)).monospacedDigit()
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(names[won.memberID] ?? "Someone"): \(won.count) weekly crowns")
@@ -283,31 +290,31 @@ private struct HighlightsCard: View {
     var body: some View {
         CardFrame(kicker: "Highlights", title: hasAny ? "The moments" : "A quiet one") {
             if let c = recap.biggestComeback {
-                HighlightRow(symbol: "arrow.uturn.up", tint: .orange, title: "Biggest comeback",
+                HighlightRow(symbol: "arrow.uturn.up", tint: BadgeTone.comeback.fill, title: "Biggest comeback",
                              who: c.memberID, names: names,
                              detail: "Back after a miss \(c.count == 1 ? "once" : "\(c.count) times") · \(c.classLabels.joined(separator: ", "))")
             }
             if let s = recap.longestStreak {
-                HighlightRow(symbol: "flame.fill", tint: .red, title: "Longest streak", who: s.memberID, names: names,
+                HighlightRow(symbol: "flame.fill", tint: Theme.accent, title: "Longest streak", who: s.memberID, names: names,
                              detail: "\(s.length) in a row in \(s.classLabel)")
             }
             if let m = recap.mostImproved {
-                HighlightRow(symbol: "chart.line.uptrend.xyaxis", tint: .green, title: "Most improved",
+                HighlightRow(symbol: "chart.line.uptrend.xyaxis", tint: BadgeTone.gettingBetter.fill, title: "Most improved",
                              who: m.memberID, names: names,
                              detail: "\(RecapCopy.percent(m.fromPercent)) → \(RecapCopy.percent(m.toPercent))")
             }
             if !recap.newBadges.isEmpty {
-                Text("New badges").font(.headline).padding(.top, 6)
+                Text("New badges").font(.figtree(.headline)).padding(.top, 6)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
                     ForEach(recap.newBadges) { b in
                         BadgeSticker(badge: b.badge, owner: names[b.memberID])
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Theme.ink)
                     }
                 }
             }
             if !hasAny {
                 Text("No comebacks, streaks or badges this time. Next one's yours.")
-                    .font(.headline)
+                    .font(.figtree(.headline))
                     .foregroundStyle(.white.opacity(0.8))
             }
         }
@@ -329,14 +336,14 @@ private struct HighlightRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: symbol)
-                .font(.title2)
+                .font(.figtree(.title2))
                 .foregroundStyle(tint)
                 .frame(width: 44, height: 44)
                 .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption.weight(.heavy)).textCase(.uppercase).foregroundStyle(.white.opacity(0.7))
-                Text(names[who] ?? "Someone").font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(.white.opacity(0.8))
+                Text(title).font(.figtree(.caption, .bold)).textCase(.uppercase).foregroundStyle(.white.opacity(0.7))
+                Text(names[who] ?? "Someone").font(.figtree(.headline))
+                Text(detail).font(.figtree(.subheadline)).foregroundStyle(.white.opacity(0.8))
             }
             Spacer(minLength: 0)
         }
@@ -353,18 +360,18 @@ private struct BoardCard: View {
         CardFrame(kicker: "The board", title: RecapCopy.title(recap)) {
             ForEach(recap.leaderboard, id: \.memberID) { e in
                 HStack(spacing: 12) {
-                    Text("\(e.rank)").font(.headline.monospacedDigit()).frame(width: 24, alignment: .leading)
+                    Text("\(e.rank)").font(.figtree(.headline).monospacedDigit()).frame(width: 24, alignment: .leading)
                     MemberAvatar(memberID: e.memberID, name: names[e.memberID] ?? "?", size: 32)
-                    Text(names[e.memberID] ?? "Someone").font(.headline)
-                        .fontWeight(e.memberID == me ? .heavy : .semibold)
+                    Text(names[e.memberID] ?? "Someone")
+                        .font(.figtree(.headline, e.memberID == me ? FigtreeWeight.bold : .semibold))
                     if recap.winners.contains(e.memberID) {
-                        Image(systemName: "crown.fill").foregroundStyle(.yellow).accessibilityLabel("Winner")
+                        Image(systemName: "crown.fill").foregroundStyle(Theme.gold).accessibilityLabel("Winner")
                     }
                     if recap.stake?.inTheBet.contains(e.memberID) == true {
-                        Image(systemName: "signature").font(.caption).foregroundStyle(.teal).accessibilityLabel("In the bet")
+                        Image(systemName: "signature").font(.figtree(.caption)).foregroundStyle(.white.opacity(0.7)).accessibilityLabel("In the bet")
                     }
                     Spacer()
-                    Text(RecapCopy.percent(e.score.attendancePercent)).font(.headline.monospacedDigit())
+                    Text(RecapCopy.percent(e.score.attendancePercent)).font(.figtree(.headline).monospacedDigit())
                 }
                 .padding(.vertical, 6)
                 .padding(.horizontal, 10)
@@ -382,7 +389,8 @@ struct ConfettiLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
 
-    private static let colors: [Color] = [.yellow, .pink, .mint, .orange, .cyan, .purple, .white]
+    private static let colors: [Color] = [Theme.accent, Theme.gold, BadgeTone.earlyBird.fill,
+                                          BadgeTone.gettingBetter.fill, .white]
     private static let count = 90
     private static let duration: TimeInterval = 4.5
 
@@ -432,34 +440,31 @@ struct RecapShareCard: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.20, green: 0.12, blue: 0.45), Color(red: 0.05, green: 0.03, blue: 0.12)],
-                           startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [RecapColors.top, RecapColors.bottom], startPoint: .top, endPoint: .bottom)
             VStack(spacing: 14) {
-                Text("CLASS TRACKER")
-                    .font(.caption.weight(.heavy))
-                    .kerning(2)
-                    .foregroundStyle(.yellow)
+                Wordmark(height: 18, color: Theme.accent)
                 if let crewName {
-                    Text(crewName).font(.headline).foregroundStyle(.white.opacity(0.8))
+                    Text(crewName).font(.figtree(.headline)).foregroundStyle(.white.opacity(0.8))
                 }
                 Text(RecapCopy.title(recap))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.figtree(.subheadline, .semibold))
                     .foregroundStyle(.white.opacity(0.7))
                 Spacer(minLength: 0)
-                Image(systemName: "crown.fill").font(.system(size: 64)).foregroundStyle(.yellow)
+                Image(systemName: "crown.fill").font(.system(size: 64)).foregroundStyle(Theme.gold)
                 HStack(spacing: -10) {
                     ForEach(recap.winners, id: \.self) { id in
                         MemberAvatar(memberID: id, name: names[id] ?? "?", size: 76)
-                            .overlay(Circle().strokeBorder(Color.yellow, lineWidth: 3))
+                            .overlay(Circle().strokeBorder(Theme.gold, lineWidth: 3))
                     }
                 }
                 Text(RecapCopy.crownLine(recap, names: names))
-                    .font(.system(.title, design: .rounded).weight(.heavy))
+                    .font(.bricolage(.title))
+                    .tracking(AppFont.titleTracking(.title))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white)
                 if let top = recap.leaderboard.first, !recap.winners.isEmpty {
                     Text(RecapCopy.percent(top.score.attendancePercent))
-                        .font(.system(size: 48, weight: .heavy, design: .rounded))
+                        .font(.bricolage(size: 48, relativeTo: .largeTitle))
                         .foregroundStyle(.white)
                 }
                 VStack(spacing: 6) {
@@ -473,11 +478,11 @@ struct RecapShareCard: View {
                         Text("☕ \(hook)")
                     }
                 }
-                .font(.callout.weight(.semibold))
+                .font(.figtree(.callout, .semibold))
                 .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 0)
                 Text(RecapCopy.quip(recap))
-                    .font(.footnote)
+                    .font(.figtree(.footnote))
                     .foregroundStyle(.white.opacity(0.7))
             }
             .padding(28)

@@ -16,7 +16,7 @@ struct HomeTab: View {
             List {
                 if !problems.isEmpty {
                     Section { HealthBanner(problems: problems) }
-                        .listRowBackground(Color.red)
+                        .listRowBackground(Theme.accent)
                 }
                 if let stats = model.stats {
                     MyStatsSection(stats: stats)
@@ -28,8 +28,10 @@ struct HomeTab: View {
                     RecentSection(stats: stats)
                 } else {
                     Section { ProgressView("Loading…") }
+                        .cardRows()
                 }
             }
+            .themedList()
             .navigationTitle("Home")
             .toolbar {
                 if model.isFake {
@@ -67,11 +69,11 @@ struct HomeTab: View {
 struct FakeDataTag: View {
     var body: some View {
         Text("FAKE DATA")
-            .font(.caption2.weight(.heavy))
+            .font(.figtree(.caption2, .bold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(Color.purple.opacity(0.2), in: Capsule())
-            .foregroundStyle(.purple)
+            .background(Theme.raised, in: Capsule())
+            .foregroundStyle(Theme.inkSoft)
             .accessibilityLabel("Showing fake data")
     }
 }
@@ -86,16 +88,16 @@ private struct MyStatsSection: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading) {
                     Text(percentText(stats.week.attendancePercent))
-                        .font(.system(size: 52, weight: .bold, design: .rounded))
-                    Text("attendance this week").font(.subheadline).foregroundStyle(.secondary)
+                        .titleFont(size: 52, relativeTo: .largeTitle)
+                    Text("attendance this week").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(String(format: "%.1f h", stats.week.hours)).font(.title2.bold())
+                    Text(String(format: "%.1f h", stats.week.hours)).font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2))
                     Text("\(stats.week.attendedCount) of \(stats.week.countedCount) classes")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                     if stats.week.pendingCount > 0 {
-                        Text("\(stats.week.pendingCount) pending").font(.footnote).foregroundStyle(.orange)
+                        Text("\(stats.week.pendingCount) pending").font(.figtree(.footnote)).foregroundStyle(Theme.accentLine)
                     }
                 }
             }
@@ -104,10 +106,10 @@ private struct MyStatsSection: View {
             HStack {
                 StatTile(value: "\(stats.bestCurrentStreak?.streak.current ?? 0)",
                          label: stats.bestCurrentStreak.map { "streak · \($0.label)" } ?? "class streak",
-                         symbol: "flame.fill", tint: .orange)
-                StatTile(value: "\(stats.bestEverStreak)", label: "best streak", symbol: "trophy.fill", tint: .yellow)
-                StatTile(value: "\(stats.dayStreak.current)", label: "day streak", symbol: "calendar", tint: .blue)
-                StatTile(value: "—", label: "gym visits", symbol: "dumbbell.fill", tint: .gray)
+                         symbol: "flame.fill", tint: Theme.accentLine)
+                StatTile(value: "\(stats.bestEverStreak)", label: "best streak", symbol: "trophy.fill", tint: Theme.inkMute)
+                StatTile(value: "\(stats.dayStreak.current)", label: "day streak", symbol: "calendar", tint: Theme.inkMute)
+                StatTile(value: "—", label: "gym visits", symbol: "dumbbell.fill", tint: Theme.inkMute)
             }
 
             if stats.classStreaks.count > 1 {
@@ -122,6 +124,7 @@ private struct MyStatsSection: View {
         } header: {
             Text("You · \(weekRange(stats.weekInterval))")
         }
+        .cardRows()
     }
 }
 
@@ -134,8 +137,8 @@ private struct StatTile: View {
     var body: some View {
         VStack(spacing: 2) {
             Image(systemName: symbol).foregroundStyle(tint)
-            Text(value).font(.title3.bold()).monospacedDigit()
-            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
+            Text(value).font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3)).monospacedDigit()
+            Text(label).font(.figtree(.caption2)).foregroundStyle(Theme.inkMute).lineLimit(2).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
     }
@@ -148,7 +151,7 @@ private struct BadgesRow: View {
         if badges.isEmpty {
             Label("No badges yet: 10 classes in a row, a perfect week or a comeback earns one.",
                   systemImage: "rosette")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
@@ -167,18 +170,35 @@ struct BadgeSticker: View {
     var owner: String?
 
     var body: some View {
-        let tint: Color = badge.kind.isTeasing ? .gray : .yellow
-        VStack(spacing: 2) {
-            Image(systemName: BadgeCopy.symbol(badge.kind)).font(.title2).foregroundStyle(tint)
-            Text(BadgeCopy.title(badge.kind)).font(.caption.bold())
-            if let owner { Text(owner).font(.caption2.weight(.semibold)) }
-            Text(BadgeCopy.subtitle(badge)).font(.caption2).foregroundStyle(.secondary)
+        let tone = BadgeTone.of(badge.kind)
+        VStack(spacing: 4) {
+            Image(systemName: BadgeCopy.symbol(badge.kind))
+                .font(.figtree(.title3, .semibold))
+                .foregroundStyle(tone?.icon ?? Theme.onMissed)
+                .frame(width: 44, height: 44)
+                .background(tone?.fill ?? Theme.missed, in: Circle())
+            Text(BadgeCopy.title(badge.kind)).font(.figtree(.caption, .bold)).foregroundStyle(Theme.ink)
+            if let owner { Text(owner).font(.figtree(.caption2, .semibold)).foregroundStyle(Theme.ink) }
+            Text(BadgeCopy.subtitle(badge)).font(.figtree(.caption2)).foregroundStyle(Theme.inkMute)
         }
         .padding(8)
-        .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .rotationEffect(.degrees(badge.kind.isTeasing ? 2 : -2))
         .accessibilityElement(children: .combine)
         .accessibilityHint(BadgeCopy.blurb(badge.kind))
+    }
+}
+
+extension BadgeTone {
+    /// The design's badge colours. Teasing badges (Sleep-in Specialist) get none: they're grey.
+    static func of(_ kind: BadgeKind) -> BadgeTone? {
+        switch kind {
+        case .perfectWeek, .tenStreak, .fullTerm: return .perfectWeek
+        case .eightAMWarrior: return .earlyBird
+        case .comeback: return .comeback
+        case .gettingBetter: return .gettingBetter
+        case .sleepInSpecialist: return nil
+        }
     }
 }
 
@@ -193,10 +213,10 @@ private struct CircleSection: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let rank = stats.myWeeklyRank {
                     Text("#\(rank) of \(stats.memberCount)")
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
-                        .foregroundStyle(rank == 1 ? Color.green : (rank == stats.memberCount ? Color.red : Color.primary))
+                        .titleFont(size: 40, relativeTo: .largeTitle)
+                        .foregroundStyle(Theme.ink)
                 }
-                Text(stats.gapLine).font(.headline)
+                Text(stats.gapLine).font(.figtree(.headline))
                 CrewAvatars(rows: stats.weekly)
             }
             .padding(.vertical, 4)
@@ -217,6 +237,7 @@ private struct CircleSection: View {
                 Text("\(Image(systemName: "signature")) = in the bet (signed the Agreement).")
             }
         }
+        .cardRows()
     }
 }
 
@@ -228,7 +249,7 @@ private struct CrewAvatars: View {
         HStack(spacing: -8) {
             ForEach(rows) { row in
                 MemberAvatar(memberID: row.memberID, name: row.name, size: 28)
-                    .overlay(Circle().strokeBorder(row.isMe ? Color.accentColor : Color(.systemBackground), lineWidth: 2))
+                    .overlay(Circle().strokeBorder(row.isMe ? Theme.accentLine : Theme.card, lineWidth: 2))
             }
         }
         .accessibilityHidden(true)
@@ -245,30 +266,30 @@ private struct LeaderboardRow: View {
             rowLine
             if let gapLine {
                 Text(gapLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.figtree(.caption))
+                    .foregroundStyle(Theme.inkMute)
                     .padding(.leading, 28)
             }
         }
-        .listRowBackground(row.isMe ? Color.accentColor.opacity(0.12) : nil)
+        .listRowBackground(row.isMe ? Theme.raised : Theme.card)
     }
 
     private var rowLine: some View {
         HStack {
-            Text("\(row.rank)").font(.headline.monospacedDigit()).frame(width: 28, alignment: .leading)
-            Text(row.isMe ? "\(row.name) (you)" : row.name).fontWeight(row.isMe ? .bold : .regular)
+            Text("\(row.rank)").font(.figtree(.headline).monospacedDigit()).frame(width: 28, alignment: .leading)
+            Text(row.isMe ? "\(row.name) (you)" : row.name).font(.figtree(.body, row.isMe ? FigtreeWeight.bold : .regular))
             if row.inTheBet {
                 Image(systemName: "signature")
-                    .font(.caption)
-                    .foregroundStyle(.teal)
+                    .font(.figtree(.caption))
+                    .foregroundStyle(Theme.inkMute)
                     .accessibilityLabel("In the bet")
             }
             Spacer()
             if row.pending > 0 {
-                Image(systemName: "hourglass").font(.caption).foregroundStyle(.orange)
+                Image(systemName: "hourglass").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
             }
-            Text(String(format: "%.1f h", row.hours)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
-            Text(percentText(row.percent)).font(.headline.monospacedDigit()).frame(width: 60, alignment: .trailing)
+            Text(String(format: "%.1f h", row.hours)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).monospacedDigit()
+            Text(percentText(row.percent)).font(.figtree(.headline).monospacedDigit()).frame(width: 60, alignment: .trailing)
         }
     }
 }
@@ -293,23 +314,23 @@ private struct AgreementSection: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if settings.agreement.text.isEmpty {
                             Text(social.hasAgreement(at: .now) ? "An Agreement starts next Monday." : "No Agreement: this Crew plays for fun.")
-                                .font(.callout.weight(.medium))
+                                .font(.figtree(.callout, .medium))
                         } else {
-                            Text(settings.agreement.text).font(.callout.weight(.medium)).lineLimit(3)
+                            Text(settings.agreement.text).font(.figtree(.callout, .medium)).lineLimit(3)
                         }
                         if !signers.isEmpty {
                             Label("\(signers.count) in the bet" + (me.map { signers.contains($0) } == true ? ", you included" : ""),
                                   systemImage: "signature")
-                                .font(.footnote).foregroundStyle(.teal)
+                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkSoft)
                         }
                         if !waiting.isEmpty {
                             Label(waiting.count == 1 ? "A proposal is waiting for you" : "\(waiting.count) proposals are waiting for you",
                                   systemImage: "exclamationmark.bubble.fill")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.orange)
+                                .font(.figtree(.footnote, .semibold))
+                                .foregroundStyle(Theme.accentLine)
                         } else if !settings.open.isEmpty {
                             Label("A change is pending", systemImage: "hourglass")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                         }
                     }
                     .padding(.vertical, 4)
@@ -317,6 +338,7 @@ private struct AgreementSection: View {
             } header: {
                 Label("The Agreement", systemImage: "signature")
             }
+            .cardRows()
         }
     }
 }
@@ -339,26 +361,27 @@ private struct RecapSection: View {
                 if let week, week.hasActivity {
                     Button { showing = ShownRecap(recap: week) } label: {
                         RecapRowLabel(title: "Last week's recap", detail: RecapCopy.crownLine(week, names: social.names),
-                                      symbol: "crown.fill", tint: .yellow)
+                                      symbol: "crown.fill", tint: Theme.gold)
                     }
                 }
                 Button {
                     showing = social.recap(.month, containing: lastMonth.start, at: now).map(ShownRecap.init)
                 } label: {
                     RecapRowLabel(title: "Last month's recap", detail: lastMonth.start.formatted(.dateTime.month(.wide)),
-                                  symbol: "calendar", tint: .pink)
+                                  symbol: "calendar", tint: Theme.inkMute)
                 }
                 if AppDataModel.shared.stats?.season != nil {
                     Button {
                         showing = social.recap(.season, containing: now, at: now).map(ShownRecap.init)
                     } label: {
                         RecapRowLabel(title: "Season recap", detail: "So far, card by card",
-                                      symbol: "trophy.fill", tint: .indigo)
+                                      symbol: "trophy.fill", tint: Theme.inkMute)
                     }
                 }
             } header: {
                 Label("Recaps", systemImage: "sparkles")
             }
+            .cardRows()
             .fullScreenCover(item: $showing) { shown in
                 RecapScreen(recap: shown.recap, onClose: { showing = nil }, onSeeBoard: { showing = nil })
             }
@@ -380,15 +403,15 @@ private struct RecapRowLabel: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.title3)
+                .font(.figtree(.title3))
                 .foregroundStyle(tint)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(.primary)
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                Text(title).font(.figtree(.headline)).foregroundStyle(Theme.ink)
+                Text(detail).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.inkFaint)
         }
         .contentShape(Rectangle())
     }
@@ -411,6 +434,7 @@ private struct MonthSection: View {
         } header: {
             Text("This month · \(stats.monthInterval.start.formatted(.dateTime.month(.wide).year()))")
         }
+        .cardRows()
     }
 }
 
@@ -433,10 +457,10 @@ private struct SeasonSection: View {
                         Text(isGroupSetting
                              ? "Sample season from the fake data. The circle hasn't agreed one yet."
                              : "Sample season from the fake data. Set your own to replace it.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     }
                 }
-                Text(seasonRange(season)).font(.subheadline).foregroundStyle(.secondary)
+                Text(seasonRange(season)).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                 if let rank = stats.mySeasonRank {
                     LabeledContent("Your season rank", value: "#\(rank) of \(stats.memberCount)")
                 }
@@ -448,16 +472,18 @@ private struct SeasonSection: View {
             } header: {
                 Text("Season · \(season.name)")
             }
+            .cardRows()
         } else {
             Section {
                 Text(isGroupSetting
                      ? "A season is a date range (say a semester) with its own leaderboard and title. It's a circle setting: everyone accepts it, like the Agreement."
                      : "A season is your own date range (say a semester) with its own leaderboard and title, next to the weekly and monthly winners.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 Button(setTitle, action: edit)
             } header: {
                 Text("Season")
             }
+            .cardRows()
         }
     }
 
@@ -481,7 +507,7 @@ private struct RecentSection: View {
         Section("Recent sessions") {
             if stats.recent.isEmpty {
                 Text("No finished classes yet. They show up here after each class ends.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
             }
             ForEach(stats.recent) { s in
                 NavigationLink {
@@ -491,6 +517,7 @@ private struct RecentSection: View {
                 }
             }
         }
+        .cardRows()
     }
 }
 
@@ -501,14 +528,14 @@ struct SessionRow: View {
         let now = Date()
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(session.classLabel).font(.headline)
-                if session.isTest { Text("test").font(.caption2).foregroundStyle(.secondary) }
-                if session.isCancelled { Text("cancelled").font(.caption2).foregroundStyle(.secondary) }
+                Text(session.classLabel).font(.figtree(.headline))
+                if session.isTest { Text("test").font(.figtree(.caption2)).foregroundStyle(Theme.inkMute) }
+                if session.isCancelled { Text("cancelled").font(.figtree(.caption2)).foregroundStyle(Theme.inkMute) }
                 Spacer()
                 StatusChip(session: session, at: now)
             }
             Text("\(session.scheduledStart.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())) · \(session.minutesPresent)/\(session.scheduledMinutes) min")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
         }
     }
 }

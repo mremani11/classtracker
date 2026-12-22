@@ -45,21 +45,24 @@ struct LogView: View {
     var body: some View {
         List {
             if lines.isEmpty {
-                Text("The log is empty.").foregroundStyle(.secondary)
+                Text("The log is empty.").foregroundStyle(Theme.inkMute)
+                    .cardRows()
             }
             ForEach(lines) { line in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
-                        Text(line.event).font(.subheadline.bold())
+                        Text(line.event).font(.figtree(.subheadline, .bold))
                         Spacer()
-                        Text(Self.shortTime(line.time)).font(.caption).foregroundStyle(.secondary)
+                        Text(Self.shortTime(line.time)).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     }
                     if !line.fields.isEmpty {
-                        Text(line.fields).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(line.fields).font(.caption.monospaced()).foregroundStyle(Theme.inkMute)
                     }
                 }
             }
+            .cardRows()
         }
+        .themedList()
         .navigationTitle("Tracking log (\(lines.count))")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {

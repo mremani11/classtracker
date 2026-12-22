@@ -23,6 +23,7 @@ struct SessionDetailView: View {
                                        description: Text("It may have been removed when the data source changed."))
             }
         }
+        .background(Theme.background)
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -33,27 +34,29 @@ struct SessionDetailView: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(s.classLabel).font(.title2.bold())
+                    Text(s.classLabel).font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2))
                     Text(s.scheduledStart.formatted(date: .complete, time: .omitted))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.inkMute)
                     Text("\(s.scheduledStart.formatted(date: .omitted, time: .shortened)) – \(s.scheduledEnd.formatted(date: .omitted, time: .shortened))")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.inkMute)
                     HStack {
                         StatusChip(session: s, at: now)
-                        if s.isTest { Text("Test class").font(.caption).foregroundStyle(.secondary) }
-                        if s.isCancelled { Text("Cancelled").font(.caption).foregroundStyle(.secondary) }
+                        if s.isTest { Text("Test class").font(.figtree(.caption)).foregroundStyle(Theme.inkMute) }
+                        if s.isCancelled { Text("Cancelled").font(.figtree(.caption)).foregroundStyle(Theme.inkMute) }
                     }
                 }
                 .padding(.vertical, 4)
             }
+            .cardRows()
 
             Section("What this means") {
                 Text(SessionExplanation.text(for: s, at: now))
                 if pending {
                     LabeledContent("Resolve by", value: s.unverifiedDeadline.formatted(date: .abbreviated, time: .shortened))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.accentLine)
                 }
             }
+            .cardRows()
 
             Section {
                 LabeledContent("Present", value: "\(s.minutesPresent) min")
@@ -66,6 +69,7 @@ struct SessionDetailView: View {
             } footer: {
                 Text("Hours come only from minutes location measured. A photo or a note counts the class, not the minutes.")
             }
+            .cardRows()
 
             if s.status == .unverified && !s.isCancelled && now < s.unverifiedDeadline {
                 resolveSection(s)
@@ -75,6 +79,7 @@ struct SessionDetailView: View {
 
 
         }
+        .scrollContentBackground(.hidden)
         .onAppear { prefill(s) }
         .sheet(isPresented: $postingCancellation) {
             PostCancellationView(preselected: CancellationRequest(session: s))
@@ -95,13 +100,14 @@ struct SessionDetailView: View {
                     }
                 } else {
                     Text("Too late to post a cancellation: it's possible until 24 h after the class ends.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.inkMute)
                 }
             } header: {
                 Text("Cancelled?")
             } footer: {
                 Text("A cancelled class doesn't count for or against you. Your circle can challenge it for 48 h and vote it down.")
             }
+            .cardRows()
         }
     }
 
@@ -127,13 +133,14 @@ struct SessionDetailView: View {
             }
 
             if !savedMessage.isEmpty {
-                Text(savedMessage).font(.footnote).foregroundStyle(.green)
+                Text(savedMessage).font(.figtree(.footnote)).foregroundStyle(Theme.accentLine)
             }
         } header: {
             Text("Resolve")
         } footer: {
             Text("A note (or an in-class photo, during class) counts this class as attended. Your hours only include time location actually measured.")
         }
+        .cardRows()
     }
 
     private func proofText(_ s: SessionSummary) -> String {

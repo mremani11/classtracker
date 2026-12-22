@@ -21,19 +21,19 @@ struct CancellationCardContent: View {
                                          memberIDs: social.snapshot?.group.memberIDs ?? [],
                                          names: social.names, now: now)
         VStack(alignment: .leading, spacing: 12) {
-            EventBlock(symbol: p.tone == .overturned ? "🧢" : "🚫", tint: color(p.tone),
+            EventBlock(symbol: p.tone == .overturned ? "🧢" : "🚫", tint: Theme.raised,
                        title: "\(social.name(cancellation.posterID)) says \(cancellation.classLabel) was cancelled",
                        subtitle: classTime)
             if let note = cancellation.note {
-                QuoteBlock(text: note, tint: .indigo)
+                QuoteBlock(text: note, tint: Theme.line)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Label(p.statusTitle, systemImage: symbol(p.tone))
-                    .font(.subheadline.weight(.bold))
+                    .font(.figtree(.subheadline, .bold))
                     .foregroundStyle(color(p.tone))
-                Text(p.statusDetail).font(.footnote).foregroundStyle(.secondary)
+                Text(p.statusDetail).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 if let reason = cancellation.challenge?.reason {
-                    Text("Challenge: “\(reason)”").font(.footnote).italic()
+                    Text("Challenge: “\(reason)”").font(.figtree(.footnote)).italic()
                 }
             }
             if let tally = p.tally, p.tone == .voting {
@@ -63,30 +63,31 @@ struct CancellationCardContent: View {
                             let text = reason
                             act { await social.challenge(cancellation.id, reason: text.isEmpty ? nil : text) }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.indigo)
+                        .buttonStyle(.bordered)
+                        .tint(Theme.ink)
                         Button("Never mind") { challenging = false }
                             .buttonStyle(.bordered)
+                            .tint(Theme.inkMute)
                     }
                     Text("Your challenge counts as your vote to overturn. Everyone but the poster votes for 48 h; a majority overturns it, ties keep it.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.figtree(.caption))
+                        .foregroundStyle(Theme.inkMute)
                 }
             } else {
                 Button { withAnimation(.snappy) { challenging = true } } label: {
                     Label("Challenge it", systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.indigo)
+                .buttonStyle(.bordered)
+                .tint(Theme.ink)
             }
         }
         if p.actions.contains(.voteKeep) {
             HStack(spacing: 8) {
-                voteButton("It was cancelled", symbol: "checkmark", keep: true, mine: p.myVote == true, tint: .green)
-                voteButton("Overturn", symbol: "xmark", keep: false, mine: p.myVote == false, tint: .red)
+                voteButton("It was cancelled", symbol: "checkmark", keep: true, mine: p.myVote == true, tint: Theme.ink)
+                voteButton("Overturn", symbol: "xmark", keep: false, mine: p.myVote == false, tint: Theme.ink)
             }
             if p.myVote != nil {
-                Text("You can change your vote until it's decided.").font(.caption).foregroundStyle(.secondary)
+                Text("You can change your vote until it's decided.").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
             }
         }
     }
@@ -96,7 +97,7 @@ struct CancellationCardContent: View {
             act { await social.vote(cancellation.id, keep: keep) }
         } label: {
             Label(title, systemImage: mine ? "\(symbol).circle.fill" : symbol)
-                .font(.subheadline.weight(.semibold))
+                .font(.figtree(.subheadline, .semibold))
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)
@@ -123,10 +124,10 @@ struct CancellationCardContent: View {
 
     private func color(_ tone: CancellationPresentation.Tone) -> Color {
         switch tone {
-        case .open: return .indigo
-        case .voting: return .orange
-        case .stands: return .green
-        case .overturned: return .red
+        case .open: return Theme.inkSoft
+        case .voting: return Theme.accentLine
+        case .stands: return Theme.accentLine
+        case .overturned: return Theme.inkMute
         }
     }
 
@@ -140,7 +141,7 @@ struct CancellationCardContent: View {
     }
 }
 
-/// One dot per eligible voter: red = overturn, green = keep, grey = not voted yet.
+/// One dot per eligible voter: dark grey = overturn, apricot = keep, faint = not voted yet.
 private struct VoteDots: View {
     var tally: VoteTally
 
@@ -148,11 +149,11 @@ private struct VoteDots: View {
         HStack(spacing: 6) {
             ForEach(0..<max(tally.eligible, 0), id: \.self) { i in
                 Circle()
-                    .fill(i < tally.overturn ? Color.red : (i < tally.overturn + tally.keep ? Color.green : Color(.systemFill)))
+                    .fill(i < tally.overturn ? Theme.onMissed : (i < tally.overturn + tally.keep ? Theme.accent : Theme.raised))
                     .frame(width: 14, height: 14)
             }
             Spacer()
-            Text("\(tally.overturnNeeded) to overturn").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text("\(tally.overturnNeeded) to overturn").font(.figtree(.caption, .semibold)).foregroundStyle(Theme.inkMute)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(tally.overturn) to overturn, \(tally.keep) to keep, \(tally.overturnNeeded) needed to overturn")
@@ -200,47 +201,53 @@ struct PostCancellationView: View {
             Form {
                 if !social.inGroup {
                     Section { Text(SocialErrorText.notInCircle) }
+                    .cardRows()
                 } else if candidates.isEmpty {
                     Section {
                         Text("No class you can cancel right now. You can post from a week before a class until 24 h after it ends.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.inkMute)
                     }
+                    .cardRows()
                 } else {
                     Section("Which class?") {
                         ForEach(candidates, id: \.sessionID) { r in
                             Button { selectedID = r.sessionID } label: {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(r.classLabel).font(.headline).foregroundStyle(.primary)
+                                        Text(r.classLabel).font(.figtree(.headline)).foregroundStyle(Theme.ink)
                                         Text(r.scheduledStart.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).hour().minute()))
-                                            .font(.subheadline).foregroundStyle(.secondary)
+                                            .font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                                     }
                                     Spacer()
                                     if selectedID == r.sessionID {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accentLine)
                                     }
                                 }
                             }
                         }
                     }
+                    .cardRows()
                     Section {
                         TextField("Note (optional): “Prof emailed”", text: $note)
                     } footer: {
                         Text("While it stands, this class doesn't count for or against you. Anyone in your circle can challenge it for 48 h; then everyone but you votes, a majority overturns it, ties keep it.")
                     }
+                    .cardRows()
                     Section {
                         Button(action: post) {
                             HStack {
                                 Spacer()
-                                if posting { ProgressView() } else { Text("Post cancellation").bold() }
+                                if posting { ProgressView() } else { Text("Post cancellation").font(.figtree(.body, .bold)) }
                                 Spacer()
                             }
                         }
                         .disabled(selected == nil || posting)
                         InlineError(message: error)
                     }
+                    .cardRows()
                 }
             }
+            .themedList()
             .navigationTitle("Class cancelled")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
