@@ -3,11 +3,16 @@ import Foundation
 /// Events with one name, for "Pick which events are classes".
 public struct CalendarCandidate: Sendable, Hashable, Identifiable {
     public var id: String
+    /// The name it will be saved under.
     public var name: String
+    /// What its events are called in the calendar, the most common first. Always shown: the name can hide what
+    /// they are ("BIO 201" for "BIO 201 study").
+    public var titles: [String] = []
     /// One per time of day.
     public var classes: [ImportedClass]
-    /// Ticked at first: only events with a course code. Class names go to the Crews, so a weekly "Therapy"
-    /// must be ticked by hand, and so must exams, office hours and courses that are cancelled.
+    /// Ticked at first: only events whose title starts with a course code ("BIO 201", "Lecture BIO 201"). Class
+    /// names go to the Crews, so a weekly "Therapy" or "Counseling - SSB 210" must be ticked by hand, and so
+    /// must exams, office hours, studying and courses that are cancelled.
     public var looksLikeClass: Bool
     /// Every event of it is cancelled.
     public var isCancelled: Bool
@@ -32,12 +37,19 @@ public enum CalendarRepetition {
             let isCancelled = classes.allSatisfy { $0.seenDays.isEmpty && $0.moves.isEmpty }
             let repeats = classes.contains { $0.recurrence != nil && $0.recurrence?.isExactDates == false }
             let isClass = group.isCourse && !group.isActivity && !(group.mayBeActivity && !repeats)
-            out.append(CalendarCandidate(id: group.id, name: group.name, classes: classes, looksLikeClass: isClass && !isCancelled,
-                                         isCancelled: isCancelled))
+            out.append(CalendarCandidate(id: group.id, name: group.name, titles: titles(group.events), classes: classes,
+                                         looksLikeClass: isClass && !isCancelled, isCancelled: isCancelled))
         }
         return out.sorted { a, b in
             a.looksLikeClass != b.looksLikeClass ? a.looksLikeClass : a.name.lowercased() < b.name.lowercased()
         }
+    }
+
+    /// What these events are called, the most common first. "Canceled: …" only when all of them are.
+    private static func titles(_ events: [CalendarEvent]) -> [String] {
+        let on = events.filter { !$0.isCancelled }
+        let byTitle = Dictionary(grouping: on.isEmpty ? events : on) { $0.title.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        return byTitle.sorted { a, b in (-a.value.count, a.key) < (-b.value.count, b.key) }.map(\.key)
     }
 
     // MARK: Which events are the same class
@@ -109,7 +121,7 @@ public enum CalendarRepetition {
             }
             let title = first.title.name
             let isActivity = main[0].title.isActivity
-            out.append(Group(id: key, name: isActivity ? main[0].title.full : title, isCourse: true, isActivity: isActivity,
+            out.append(Group(id: key, name: isActivity ? main[0].title.full : title, isCourse: main.allSatisfy(\.title.startsWithCourse), isActivity: isActivity,
                              mayBeActivity: main.contains { $0.title.mayBeActivity }, events: main.map(\.event)))
             for other in others {
                 out.append(Group(id: key + "|" + other.key, name: other.events[0].title.full, isCourse: false,
@@ -175,7 +187,7 @@ public enum CalendarRepetition {
                 if !out[i].moves.contains(move) { out[i].moves.append(move) }
             } else if e.start >= range.start && e.start < range.end {
                 var c = ImportedClass(name: name, weekdays: [new.weekday], startMinute: new.start, endMinute: new.end, room: room(e.location),
-                                      recurrence: .exactDates([to]), notes: [.movedOnce])
+                                      recurrence: .exactDates([to]), notes: from == nil ? [.movedOnce] : [.movedOnce, .seriesNotSeen])
                 c.replaces = from
                 c.seenDays = [to]
                 out.append(c)

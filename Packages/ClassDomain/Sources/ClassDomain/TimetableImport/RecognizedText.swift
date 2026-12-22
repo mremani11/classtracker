@@ -92,10 +92,10 @@ struct TextPiece: Sendable {
         }
     }
 
-    /// A start time and the end time under it as one text.
-    init(stacking top: TextPiece, over bottom: TextPiece) {
-        let dash = RecognizedWord(text: "-", box: top.box)
-        self.init(words: top.words + [dash] + bottom.words, confidence: min(top.confidence, bottom.confidence))
+    /// A start time and the end time (or, without a dash, the length) under it as one text.
+    init(stacking top: TextPiece, over bottom: TextPiece, dash: Bool = true) {
+        let dashes = dash ? [RecognizedWord(text: "-", box: top.box)] : []
+        self.init(words: top.words + dashes + bottom.words, confidence: min(top.confidence, bottom.confidence))
     }
 
     fileprivate static let dash = Pattern("^[-–—~]$")
@@ -140,7 +140,7 @@ struct TextPiece: Sendable {
     /// "10:15 - 10:35", without anything else: the hours beside a cell.
     private var isOnlyTime: Bool {
         let spans = ClockText.spans(in: text, joinNeighbours: false)
-        return !spans.isEmpty && text.blanking(spans.map(\.range)).allSatisfy(\.isWhitespace)
+        return !spans.isEmpty && ClockText.blankingTimes(text, joinNeighbours: false).allSatisfy(\.isWhitespace)
     }
 
     private var hasContent: Bool {

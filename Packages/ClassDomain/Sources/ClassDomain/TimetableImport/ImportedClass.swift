@@ -151,6 +151,8 @@ public enum ImportNote: Sendable, Hashable {
     case twoWeeksApart
     /// Moved to another time once.
     case movedOnce
+    /// Only the moved one is in the chosen dates, not the weekly class it belongs to.
+    case seriesNotSeen
     /// The calendar has no more of them after this day, inside the dates that were looked at.
     case stopsAfter(CalendarDay)
     /// The names of its events differ, so it may be more than one thing.
@@ -181,6 +183,7 @@ public enum ImportNote: Sendable, Hashable {
         case .twoWeeksApart: return "We saw it twice, two weeks apart"
         case .someWeeks: return "It's only in some weeks. Tell us which"
         case .movedOnce: return "Your calendar moved this one to another time"
+        case .seriesNotSeen: return "The weekly class itself isn't in the dates you chose. To get it, look at more weeks"
         case .stopsAfter: return "It stops in your calendar. Check its last day"
         case .otherNames: return "The names in your calendar differ. Check it"
         case .maybeNotAClass: return "Is this a class? Remove it if it isn't"

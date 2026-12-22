@@ -202,10 +202,10 @@ final class CalendarImportFixTests: XCTestCase {
     // MARK: 9. Private events
 
     func testOnlyEventsWithACourseCodeAreTicked() {
-        for title in ["Therapy", "Gym", "Maths", "Lunch with Sam", "Dr. Kim, Suite 204", "Therapy STE 300", "Flight KL 1234", "Lab", "Seminar"] {
+        for title in ["Introduction to Biology (BIO 201)", "Therapy", "Gym", "Maths", "Lunch with Sam", "Dr. Kim, Suite 204", "Therapy STE 300", "Flight KL 1234", "Lab", "Seminar"] {
             XCTAssertEqual(find([4, 11].map { event(title, at(2027, 1, $0)) }).map(\.looksLikeClass), [false], title)
         }
-        for title in ["BIO 201", "BIO201", "Bio 201: Cells", "BIO 201 Lab", "Lecture BIO 201", "Introduction to Biology (BIO 201)", "MATH 51"] {
+        for title in ["BIO 201", "BIO201", "Bio 201: Cells", "BIO 201 Lab", "Lecture BIO 201", "MATH 51"] {
             XCTAssertEqual(find([4, 11].map { event(title, at(2027, 1, $0)) }).map(\.looksLikeClass), [true], title)
         }
         XCTAssertEqual(find([4, 11].map { event("Therapy STE 300", at(2027, 1, $0)) })[0].name, "Therapy STE 300", "all of the title, to choose by")

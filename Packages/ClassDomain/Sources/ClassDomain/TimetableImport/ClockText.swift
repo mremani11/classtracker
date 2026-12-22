@@ -16,7 +16,8 @@ enum ClockStyle: Sendable {
     }
 }
 
-/// Finds times in text: "9:00 AM - 9:50 AM", "9-10am", "14:30 to 16:30", "14h30", "930-1045".
+/// Finds times in text: "9:00 AM - 9:50 AM", "9-10am", "14:30 to 16:30", "14h30", "930-1045". And lengths,
+/// which look like times but aren't: "50m", "1h 15m".
 enum ClockText {
     enum Meridiem: Sendable { case am, pm }
 
@@ -31,6 +32,8 @@ enum ClockText {
         var isStrong: Bool
         var kind: Kind
         var range: NSRange
+        /// "1h15": quarter past one, or, right after another time, how long it takes.
+        var mayBeLength = false
 
         enum Kind: Sendable { case clock, dotted, hourOnly, digits }
 
@@ -51,6 +54,8 @@ enum ClockText {
     struct Span: Sendable {
         var start: Atom
         var end: Atom?
+        /// How long it is, instead of an end ("9:00 AM", "50 min").
+        var length: Int?
         var range: NSRange
         /// The start was written but can't be read ("?? - 12:15 PM"): this one time is the end.
         var isEndOnly = false
@@ -66,7 +71,8 @@ enum ClockText {
             let starts = start.candidates(literal: literal(start))
             guard let end else {
                 let best = starts.min { Self.preference($0) < Self.preference($1) }
-                return (best, nil, isGuess(start, starts, style))
+                let last = best.flatMap { b in length.map { b + $0 } }
+                return (best, last.flatMap { $0 < 24 * 60 ? $0 : nil }, isGuess(start, starts, style))
             }
             let ends = end.candidates(literal: literal(end))
             let pairs = starts.flatMap { s in ends.map { (s, $0) } }
@@ -106,8 +112,9 @@ enum ClockText {
     private static let separator = Pattern(#"^\s*(?:[-–—−~→>]+|to|until|till|à)\s*$"#)
 
     static func atoms(in text: String) -> [Atom] {
-        let clean = fixingDigits(text)
+        let clean = fixingDigits(text), lengths = lengths(in: text).map(\.range)
         return atomPattern.matches(in: clean).compactMap { m in
+            if lengths.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) { return nil }
             let g = m.groups
             let fullMeridiem = g[6].map { $0.lowercased() == "a" ? Meridiem.am : .pm }
             let shortMeridiem = g[7].map { $0.lowercased() == "a" ? Meridiem.am : .pm }
@@ -116,7 +123,8 @@ enum ClockText {
             if let h = g[1].flatMap({ Int($0) }), let min = g[3].flatMap({ Int($0) }) {
                 let dotted = g[2] == "."
                 atom = Atom(hour: h, minute: min, meridiem: meridiem, isPadded: g[1]?.hasPrefix("0") == true,
-                            isStrong: !dotted || meridiem != nil, kind: dotted ? .dotted : .clock, range: m.range)
+                            isStrong: !dotted || meridiem != nil, kind: dotted ? .dotted : .clock, range: m.range,
+                            mayBeLength: g[2]?.lowercased() == "h" && meridiem == nil && (1...6).contains(h) && g[1]?.hasPrefix("0") != true)
             } else if let digits = g[4], let n = Int(digits) {
                 atom = Atom(hour: n / 100, minute: n % 100, meridiem: meridiem, isPadded: digits.hasPrefix("0"),
                             isStrong: false, kind: .digits, range: m.range)
@@ -134,13 +142,30 @@ enum ClockText {
     /// Every time in the text. `joinNeighbours`: two times with only spaces or a line break between
     /// them are a start and an end ("9:00 AM" above "9:50 AM").
     static func spans(in text: String, joinNeighbours: Bool) -> [Span] {
-        let atoms = atoms(in: text)
+        let atoms = atoms(in: text), lengths = lengths(in: text)
         var out: [Span] = []
         var i = 0
         while i < atoms.count {
             let a = atoms[i]
+            func gap(to range: NSRange) -> String? {
+                range.location < a.range.upperBound ? nil : text.slice(NSRange(location: a.range.upperBound, length: range.location - a.range.upperBound))
+            }
+            // "9:00 AM 1h 15m". Three hours or more in a column of their own can be credits.
+            if a.isStrong, let l = lengths.first(where: { $0.range.location >= a.range.upperBound }), let minutes = l.minutes,
+               let between = gap(to: l.range), beforeLength.matches(between), minutes <= 150 || between.count < 3 {
+                out.append(Span(start: a, end: nil, length: minutes, range: NSUnionRange(a.range, l.range)))
+                i += 1
+                continue
+            }
             if i + 1 < atoms.count {
                 let b = atoms[i + 1]
+                // "9:00 AM 1h15", without a dash.
+                if b.mayBeLength, a.isStrong, !a.mayBeLength, a.hour < 24, !text.slice(a.range).lowercased().contains("h"),
+                   let between = gap(to: b.range), between.allSatisfy({ $0.isWhitespace || "(,·•".contains($0) }) {
+                    out.append(Span(start: a, end: nil, length: b.hour * 60 + b.minute, range: NSUnionRange(a.range, b.range)))
+                    i += 2
+                    continue
+                }
                 let gap = NSRange(location: a.range.upperBound, length: b.range.location - a.range.upperBound)
                 let between = text.slice(gap)
                 let written = separator.matches(between)
@@ -159,7 +184,70 @@ enum ClockText {
             }
             i += 1
         }
+        // One start and one length, further apart: "9:00 AM  SCI 101  50 min".
+        if out.count == 1, out[0].end == nil, out[0].length == nil, !out[0].isEndOnly {
+            let usable = lengths.compactMap(\.minutes)
+            if usable.count == 1, usable[0] <= 150 { out[0].length = usable[0] }
+        }
         return out
+    }
+
+    // MARK: Lengths
+
+    struct Length: Sendable {
+        /// Nil: a length, but not of the class ("10 min before", "3 hrs per week").
+        var minutes: Int?
+        var range: NSRange
+    }
+
+    /// One digit may have been misread as a letter ("lh 15m"). A lone "M" or "H" in capitals is a day or part
+    /// of a code.
+    private static let lengthPattern = Pattern(
+        #"(?<![\dA-Za-z:.,/])(?:(\d):(\d{2})\s?(?:h|[Hh][Rr][Ss]?|HRS?|[Hh][Oo][Uu][Rr][Ss]?)|([1-6Il|](?:[.,]\d{1,2})?)\s?(?:h|H(?=\s?\d{1,2}\s?M)|[Hh][Rr][Ss]?\.?|[Hh][Oo][Uu][Rr][Ss]?)(?:\s?(?:,|and|&)?\s?([\dOoIl|]{1,2})\s?(?:m|M(?![A-Za-z])|[Mm][Ii][Nn](?:[Ss]|[Uu][Tt][Ee][Ss]?)?)|\s(\d{2})(?![\d:.h]))?|([\dOoIl|]{1,3})\s?(?:m|[Mm][Ii][Nn](?:[Ss]|[Uu][Tt][Ee][Ss]?)?))(?![A-Za-z\d])\.?"#,
+        caseInsensitive: false)
+    private static let notItsLength = Pattern(
+        #"^\s*(?:before|after|early|late|ago|left|until|walk|drive|break|away|prior|notice|(?:per|a|each|/)\s?(?:day|w(?:ee)?k|month)|weekly|credits?|units?)\b"#)
+    private static let beforeLength = Pattern(#"^[\s(,·•|–—-]*(?:for\s+)?$"#)
+
+    /// Every length in the text, so they aren't taken for times or names.
+    static func lengths(in text: String) -> [Length] {
+        func number(_ s: String?) -> Int? {
+            s.flatMap { Int(String($0.map { c -> Character in c == "O" || c == "o" ? "0" : (c == "I" || c == "l" || c == "|") ? "1" : c })) }
+        }
+        return lengthPattern.matches(in: text).compactMap { m in
+            let g = m.groups
+            // "Ill m": something else.
+            guard text.slice(m.range).contains(where: \.isNumber) else { return nil }
+            var minutes: Int?
+            if let h = number(g[1]), let min = number(g[2]) {
+                minutes = h * 60 + min
+            } else if let hours = g[3] {
+                if let whole = number(hours) {
+                    minutes = whole * 60 + (number(g[4]) ?? number(g[5]) ?? 0)
+                } else if let part = Double(hours.replacingOccurrences(of: ",", with: ".")) {
+                    minutes = Int((part * 60).rounded())
+                }
+            } else {
+                minutes = number(g[6])
+            }
+            let after = text.slice(NSRange(location: m.range.upperBound, length: (text as NSString).length - m.range.upperBound))
+            let isIts = minutes.map(plausibleMinutes.contains) == true && !notItsLength.matches(after)
+            return Length(minutes: isIts ? minutes : nil, range: m.range)
+        }
+    }
+
+    /// The length, when the text says nothing else.
+    static func length(alone text: String) -> Int? {
+        let all = lengths(in: text)
+        if all.count == 1, let minutes = all[0].minutes, text.blanking([all[0].range]).tidied.isEmpty { return minutes }
+        let atoms = atoms(in: text)
+        guard atoms.count == 1, atoms[0].mayBeLength, text.blanking([atoms[0].range]).tidied.isEmpty else { return nil }
+        return atoms[0].hour * 60 + atoms[0].minute
+    }
+
+    /// The text without its times and lengths.
+    static func blankingTimes(_ text: String, joinNeighbours: Bool) -> String {
+        text.blanking(spans(in: text, joinNeighbours: joinNeighbours).map(\.range) + lengths(in: text).map(\.range))
     }
 
     /// Do these two make a start and an end, rather than a section number and a time, or two years?

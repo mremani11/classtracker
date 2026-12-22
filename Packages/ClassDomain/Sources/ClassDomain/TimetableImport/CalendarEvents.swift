@@ -98,8 +98,10 @@ public struct CalendarEvent: Sendable, Hashable {
 /// What the title of an event says.
 struct EventTitle {
     /// The course, when the title is about one: "BIO 201 - Introduction to Biology", "Introduction to
-    /// Biology (BIO 201)". Not "Therapy, APT 204".
+    /// Biology (BIO 201)". Not "Therapy, APT 204" or "Counseling - SSB 210".
     var course: String?
+    /// "BIO 201 …", "Lecture BIO 201": only then it's probably a class. A code further on can be a room.
+    var startsWithCourse = false
     /// The course with its kind of class ("BIO 201 lab"), else the title.
     var name: String
     /// The title without "Canceled:".
@@ -114,11 +116,15 @@ struct EventTitle {
 
     init(_ title: String) {
         isCancelled = CourseText.isCancelled(title)
-        let clean = Self.changes.matches(in: title).isEmpty ? title : title.blanking(Self.changes.matches(in: title).map(\.range))
-        full = CourseText.withoutCancelled(clean)
-        isActivity = CourseText.activity(in: full) != nil
+        let changes = Self.changes.matches(in: title).map(\.range)
+        full = isCancelled || !changes.isEmpty ? CourseText.withoutCancelled(title.blanking(changes))
+            : title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        isActivity = CourseText.activity(in: full) != nil || (!CourseText.codes(in: full).isEmpty && CourseText.isStudying(event: full))
         mayBeActivity = CourseText.mayBeActivity(full)
-        if let code = CourseText.codes(in: full).first(where: { !$0.isWeak }), Self.isAbout(code, full) {
+        let code = CourseText.codes(in: full).first { !$0.isWeak }
+        let text = full, isFirst = code.map { Self.isFirst($0, text) } ?? false
+        startsWithCourse = isFirst
+        if let code, isFirst || (CourseText.isSubject(code.prefix) && Self.isBeside(code, text)) {
             course = code.name
             name = code.name + (CourseText.component(in: full).map { " " + $0 } ?? "")
             let words = CourseText.withoutComponent(CourseText.withoutSection(full.blanking([code.range])))
@@ -129,11 +135,15 @@ struct EventTitle {
         }
     }
 
-    /// The code is at the start, after "Lecture", in brackets, or after a dash or colon.
-    private static func isAbout(_ code: CourseText.Code, _ text: String) -> Bool {
+    /// The code is at the start, or after "Lecture".
+    private static func isFirst(_ code: CourseText.Code, _ text: String) -> Bool {
         let before = text.slice(NSRange(location: 0, length: code.range.location))
-        guard let last = before.last(where: { !$0.isWhitespace }) else { return true }
-        return "([-–—:|/".contains(last) || CourseText.isSectionOnly(before)
+        return !before.contains { $0.isLetter || $0.isNumber } || CourseText.isSectionOnly(before)
+    }
+
+    /// The code is in brackets, or after a dash or colon.
+    private static func isBeside(_ code: CourseText.Code, _ text: String) -> Bool {
+        text.slice(NSRange(location: 0, length: code.range.location)).last { !$0.isWhitespace }.map { "([-–—:|/".contains($0) } ?? false
     }
 
     /// Notes about a change, not part of the name.

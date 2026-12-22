@@ -165,10 +165,10 @@ enum BlockReader {
 
         let spans = ClockText.spans(in: joined, joinNeighbours: true)
         // The text without its times, back in lines.
-        let bare = joined.blanking(spans.flatMap { s in
+        let bare = joined.blanking((spans.flatMap { s in
             [s.start.range] + (s.end.map { [$0.range, NSRange(location: s.start.range.upperBound,
                                                               length: $0.range.location - s.start.range.upperBound)] } ?? [])
-        }.filter { !joined.slice($0).contains("\n") })
+        } + ClockText.lengths(in: joined).map(\.range)).filter { !joined.slice($0).contains("\n") })
         let bareLines = zip(starts, texts).map { start, t in bare.slice(NSRange(location: start, length: (t as NSString).length)) }
         let codes = bareLines.enumerated().flatMap { i, t in CourseText.codes(in: t).map { (line: i, code: $0) } }
 
@@ -253,11 +253,17 @@ enum BlockReader {
         let all = lines.joined(separator: "\n")
         c.weeks = CourseText.weekNote(all)
         if CourseText.hasDates(all) { c.notes.append(.ownDates) }
+        // A date under the name ("Jan 25"): on that day only? The one above it is that of the day.
+        if c.weeks == nil, let name = lines.firstIndex(where: { !CourseText.isNoise($0) && !DayText.isDate($0) }),
+           lines[(name + 1)...].contains(where: { CourseText.isOnADate($0) && !CourseText.hasDates($0) && CourseText.activity(in: $0) == nil && CourseText.room(in: $0) == nil }) {
+            c.weeks = .someWeeks
+        }
         if block.contains(where: { $0.confidence < 0.4 }) { c.notes.append(.hardToRead) }
 
         // "World History" above "Main 12": the second is where, not what.
         let firstWords = lines.firstIndex { !CourseText.isNoise($0) } ?? 0
-        let activity = lines.enumerated().compactMap { i, line in activityWords(line, isTitle: i == firstWords) }.first
+        let hasCode = lines.contains { !CourseText.codes(in: $0).isEmpty }
+        let activity = lines.enumerated().compactMap { i, line in activityWords(line, isTitle: i == firstWords, isOfACourse: hasCode) }.first
         if activity != nil { c.notes.append(.notAClass) }
         let codes = lines.enumerated().flatMap { i, line in CourseText.codes(in: line).filter { !$0.isWeak || i <= firstWords } }
         // "Main 12" above "History": where, or which class?
@@ -298,7 +304,10 @@ enum BlockReader {
     }
 
     /// "midterm", when that's what this line is about, not "Final exam: 12/14" under a class.
-    private static func activityWords(_ line: String, isTitle: Bool) -> String? {
+    private static func activityWords(_ line: String, isTitle: Bool, isOfACourse: Bool) -> String? {
+        if isOfACourse, CourseText.activity(in: line) == nil, let found = CourseText.studying(in: line) {
+            return !CourseText.codes(in: line).isEmpty || line.tidied.lowercased().hasPrefix(found) ? found : nil
+        }
         guard let found = CourseText.activity(in: line) else { return nil }
         let isAll = line.tidied.lowercased() == found
         return isAll || isTitle || !CourseText.codes(in: line).isEmpty ? found : nil
@@ -668,11 +677,13 @@ struct WeekGrid {
     /// One day of a calendar app: the hours down the side, one after the other, and the classes beside them.
     init?(dayView pieces: [TextPiece], style: ClockStyle) {
         func isLabel(_ p: TextPiece) -> Bool {
-            guard let span = ClockText.spans(in: p.text, joinNeighbours: false).first, span.end == nil else { return false }
+            guard let span = ClockText.spans(in: p.text, joinNeighbours: false).first, span.end == nil, span.length == nil else { return false }
             return span.start.minute == 0 && span.range.length >= (p.text as NSString).length
         }
         let labels = pieces.filter(isLabel).sorted { $0.box.midY < $1.box.midY }
-        guard labels.count >= 4, let first = labels.first, labels.allSatisfy({ $0.box.overlapX(first.box) > 0.5 }) else { return nil }
+        guard labels.count >= 4, let first = labels.first, labels.allSatisfy({ $0.box.overlapX(first.box) > 0.5 }),
+              // "50 min" under a time: a list of classes, not of hours.
+              !pieces.contains(where: { $0.box.overlapX(first.box) > 0 && ClockText.length(alone: $0.text) != nil }) else { return nil }
         let steps = zip(labels, labels.dropFirst()).map { $1.box.midY - $0.box.midY }
         guard let least = steps.min(), let most = steps.max(), least > first.box.height * 1.5, most < least * 1.15 else { return nil }
         let right = labels.map(\.box.maxX).max() ?? 0
@@ -816,7 +827,7 @@ struct WeekGrid {
             if CourseText.codes(in: text).isEmpty && Self.titles(text).isEmpty { return }
             // With a time and without days of its own it's a class of a day we don't know. Without: when it's just
             // where another day would be. A list of courses beside the grid is wider than that.
-            let ownDays = DayText.days(in: text.blanking(ClockText.spans(in: text, joinNeighbours: true).map(\.range)), allowCodes: true).days
+            let ownDays = DayText.days(in: ClockText.blankingTimes(text, joinNeighbours: true), allowCodes: true).days
             let isAligned = distances.contains { axis.isWhereADayIsMissing($0, room: max(room, 1)) } && block.bounds.width < width
             if (hasTime && ownDays.isEmpty) || isAligned {
                 weeks[week].classes += classes(in: [block], hours, judge, width, unplaced: &weeks[week].unplaced).map { $0.imported(days: []) }
@@ -837,7 +848,7 @@ struct WeekGrid {
 
     /// Words beside a grid that aren't times or the names of its rows.
     private static func titles(_ text: String) -> [String] {
-        text.blanking(ClockText.spans(in: text, joinNeighbours: false).map(\.range)).split(separator: "\n").map { String($0).tidied }
+        ClockText.blankingTimes(text, joinNeighbours: false).split(separator: "\n").map { String($0).tidied }
             .filter { !CourseText.isNoise($0) && !rowName.matches($0) && CourseText.weekNote($0) == nil }
     }
 
@@ -1078,7 +1089,7 @@ struct ColumnsWithoutDays {
             let spans = times(block)
             let names = block.filter { p in
                 !CourseText.codes(in: p.text).isEmpty
-                    || (ClockText.spans(in: p.text, joinNeighbours: false).isEmpty && !CourseText.isNoise(p.text))
+                    || (ClockText.spans(in: p.text, joinNeighbours: false).isEmpty && !CourseText.isNoise(ClockText.blankingTimes(p.text, joinNeighbours: false)))
             }
             return !spans.isEmpty && spans.count <= names.count
         }
@@ -1093,7 +1104,7 @@ struct ColumnsWithoutDays {
 
     private static func days(_ pieces: [TextPiece]) -> [Int] {
         pieces.flatMap { p in
-            DayText.days(in: p.text.blanking(ClockText.spans(in: p.text, joinNeighbours: false).map(\.range)), allowCodes: true).days
+            DayText.days(in: ClockText.blankingTimes(p.text, joinNeighbours: false), allowCodes: true).days
         }
     }
 

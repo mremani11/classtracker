@@ -96,12 +96,23 @@ enum CourseText {
     static func isLab(_ name: String) -> Bool { ["lab", "practical"].contains(component(in: name) ?? "") }
 
     private static let otherWeek = Pattern(
-        #"\b(?:every\s+(?:other|2|two|second|2nd)\b(?!\s+days?)|bi-?weekly|fortnight(?:ly)?s?|alternat(?:e|ing)|odd|even|w(?:ee)?ks?\s+[AB](?![a-z])(?!\s+[a-z])|[AB][ -]w(?:ee)?ks?)\b"#)
+        #"\b(?:every\s+(?:other|2|two|second|2nd)\b(?!\s+days?)|every\s+(?:14|fourteen)\s+days|bi-?weekly|fortnight(?:ly)?s?|alternat(?:e|ing)|odd|even|w(?:ee)?ks?\s+[AB](?![a-z])(?!\s+[a-z])|[AB][ -]w(?:ee)?ks?)\b"#)
     /// "every week", "twice a week": nothing to ask.
     private static let everyWeek = Pattern(
-        #"\b(?:every|each|all)\s+w(?:ee)?ks?\b|\b(?:once|twice|times?|days?|hours?|\d\s?x)\s+(?:a|per)\s+w(?:ee)?k\b|\bw(?:ee)?k at a glance\b"#)
+        #"\b(?:every|each|all)\s+w(?:ee)?ks?\b|\bevery\s+(?:7|seven)\s+days\b|\bevery\s+(?:week|school )?day\b|\b(?:once|twice|times?|days?|hours?|\d\s?x)\s+(?:a|per)\s+w(?:ee)?k\b|\bw(?:ee)?k at a glance\b"#)
+    private static let date = #"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}|\d{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d{1,2}/\d{1,2}(?:/\d{2,4})?)"#
+    private static let rotationDay = #"\bdays?\s?(?:(?-i:[A-H])|[1-9])(?:\s?[,/&-]\s?(?:(?-i:[A-H])|[1-9]))*(?![A-Za-z0-9:.])|(?<![A-Za-z0-9])(?-i:[A-H](?:\s?/\s?[A-H])*)[ -]days?\b(?!\s+(?:in|of)\b)|(?<![A-Za-z0-9])(?-i:A\s?/\s?B)(?![A-Za-z0-9])"#
+    private static let rotation = Pattern(rotationDay)
+    /// "Day A": in a school week that shifts.
+    static func isRotation(_ text: String) -> Bool { rotation.matches(text) }
+
+    /// Some weeks, a rotation ("Day A", "A/B days"), or one time ("Jan 25 only").
     private static let someWeek = Pattern(
-        #"\bw(?:ee)?ks?\b|\bw(?:ee)?ks?\s?\d|\bW\d{1,2}(?:\s?[-–,/&]\s?W?\d{1,2})+\b|\bmonthly\b|\bevery\s+(?:3|4|three|four|third|3rd|fourth|4th)\b|\b(?:1st|2nd|3rd|4th|first|second|third|fourth|last)\s+(?:(?:and|&)\s+\w+\s+)?(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b"#)
+        #"\b\#(date)\s+only\b|\bonly\s+(?:on\s+)?\#(date)\b|\b(?:one|1)[ -](?:time|off)(?:\s+only)?\b|\b(?:only\s+once|once\s+only)\b"#
+        + #"|\b(?:once|twice|times?|\d\s?x)\s+(?:a|per|each)\s+(?:month|term|semester|year)\b|\b(?:every|each)\s+month\b"#
+        + #"|\bevery\s+(?:\d{1,2}|three|four|five|six|third|fourth|fifth|sixth)(?:rd|th)?\s+(?:w(?:ee)?ks?|days?)\b|\brotat(?:e|es|ing|ions?)\b"#
+        + #"|\#(rotationDay)"#
+        + #"|\bw(?:ee)?ks?\b|\bw(?:ee)?ks?\s?\d|\bW\d{1,2}(?:\s?[-–,/&]\s?W?\d{1,2})+\b|\bmonthly\b|\bevery\s+(?:3|4|three|four|third|3rd|fourth|4th)\b|\b(?:1st|2nd|3rd|4th|first|second|third|fourth|last)\s+(?:(?:and|&)\s+\w+\s+)?(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b"#)
 
     static func isEveryOtherWeek(_ text: String) -> Bool { otherWeek.matches(text.blanking(everyWeek.matches(in: text).map(\.range))) }
 
@@ -109,6 +120,11 @@ enum CourseText {
     static func weekNote(_ text: String) -> ImportNote? {
         if isEveryOtherWeek(text) { return .everyOtherWeek }
         return someWeek.matches(text.blanking(everyWeek.matches(in: text).map(\.range))) ? .someWeeks : nil
+    }
+
+    /// The text without what `weekNote` found: "Day A" on its own is nothing.
+    static func withoutWeeks(_ text: String) -> String {
+        [otherWeek, someWeek].reduce(text) { t, pattern in t.blanking(pattern.matches(in: t).map(\.range)) }.tidied
     }
 
     // MARK: Not a class
@@ -136,6 +152,17 @@ enum CourseText {
     static func activity(in text: String) -> String? {
         activity.matches(in: text).first.map { text.slice($0.range).tidied.lowercased() }
     }
+
+    private static let study = Pattern(
+        #"(?<!independent |directed |guided |field |case )\bstud(?:y|ying)\b(?!\s+(?:of|in|skills?|abroad|design|methods?)\b)|\btutoring\b"#)
+    /// In a picture, "Tutor: Smith" and "w/ Smith" are the teacher. In a calendar, "tutor w/ Jo" is an appointment.
+    private static let withAFriend = Pattern(#"\btutors?\b|\bw/(?!\s*(?:dr\b|prof|lab|lec|dis|rec|sem|tut))\s*[a-z]"#)
+
+    /// "BIO 201 study": about a course, but on your own. Only for text with a course code.
+    static func studying(in text: String) -> String? { study.matches(in: text).first.map { text.slice($0.range).lowercased() } }
+    /// The same for the title of an event: also "BIO 201 tutor w/ Jo".
+    static func isStudying(event title: String) -> Bool { study.matches(title) || withAFriend.matches(title) }
+
     private static let doubtful = Pattern(
         #"\b(?:tests?|resit|retake|meeting|appointment|interview|consultation|advising|tutoring|party|club|social|rehearsal|practice|training|shift|work)\b"#)
 

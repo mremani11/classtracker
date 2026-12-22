@@ -460,7 +460,9 @@ final class ScreenshotFixTests: XCTestCase {
                 for (row, slot) in slots.enumerated() where Double.random(in: 0...1, using: &dice) < 0.45 {
                     let name = names.randomElement(using: &dice)!
                     drawn.append((name, week.count == 7 ? column + 1 : column + 2, slot.1))
-                    let texts = [name] + (hasTimes ? [slot.0] : []) + (room.map { [$0] } ?? [])
+                    // On every third one a length instead of an end.
+                    let when = seed % 3 == 0 ? [slot.0.components(separatedBy: " ")[0], ["50m", "50 min", "0:50 h"][seed % 9 / 3]] : [slot.0]
+                    let texts = [name] + (hasTimes ? when : []) + (room.map { [$0] } ?? [])
                     let y = 150 + Double(row) * 110 - (hasTimes ? 0 : Double(texts.count - 1) * 12)
                     lines += texts.enumerated().map { put($1, column, y + Double($0) * 24) }
                 }
@@ -484,28 +486,61 @@ final class ScreenshotFixTests: XCTestCase {
     /// class comes out with its own name, days and time. Agendas sometimes miss a day heading.
     func testListsWrittenInManyWays() {
         let someDays: [([Int], [String])] = [
-            ([2, 4, 6], ["MWF", "Mon, Wed, Fri", "M W F", "MoWeFr", "Mon/Wed/Fri"]), ([3, 5], ["TTh", "Tue, Thu", "TR", "TuTh", "T Th", "Tues & Thurs"]),
+            ([2, 4, 6], ["MWF", "Mon, Wed, Fri", "M W F", "MoWeFr", "Mon/Wed/Fri", "M, W and F", "Mon W F", "Mon, Wed and Fri"]),
+            ([3, 5], ["TTh", "Tue, Thu", "TR", "TuTh", "T Th", "Tues & Thurs", "T and Th", "Tu and Th"]),
+            ([2, 3, 4, 5], ["M to Th", "MTWR", "Mon to Thu", "Mon Tue Wed Th", "Mon through Thu"]),
             ([2], ["M", "Mon", "Monday"]), ([5], ["R", "Th", "Thu"]), ([6], ["F", "Fri"]), ([2, 4], ["MW", "Mon Wed"]), ([4], ["W", "Wednesday"]),
         ]
         let times: [(start: Int, end: Int, texts: [String])] = [
-            (540, 590, ["9:00 AM - 9:50 AM", "9:00-9:50 AM", "9:00am-9:50am", "09:00 AM – 09:50 AM"]), (660, 735, ["11:00 AM - 12:15 PM", "11:00am-12:15pm"]),
-            (780, 830, ["1:00 PM - 1:50 PM", "1:00 - 1:50 PM"]), (870, 990, ["2:30 PM - 4:30 PM", "2:30-4:30pm"]), (1080, 1155, ["6:00 PM - 7:15 PM"]),
+            (540, 590, ["9:00 AM - 9:50 AM", "9:00-9:50 AM", "9:00am-9:50am", "09:00 AM – 09:50 AM", "9:00 AM 50m", "9:00 AM (50 min)"]),
+            (660, 735, ["11:00 AM - 12:15 PM", "11:00am-12:15pm", "11:00 AM 1h 15m", "11:00 AM, 75 min", "11:00 AM 1 hr 15 min"]),
+            (780, 830, ["1:00 PM - 1:50 PM", "1:00 - 1:50 PM", "1:00 PM 50 min"]), (870, 990, ["2:30 PM - 4:30 PM", "2:30-4:30pm", "2:30 PM 2h", "2:30 PM 2 hrs"]),
+            (1080, 1155, ["6:00 PM - 7:15 PM", "6:00 PM 1h15"]),
         ]
         let headings = [2: "Monday", 3: "Tuesday", 4: "Wednesday", 5: "Thursday", 6: "Friday"]
-        for seed in 1...900 {
+        for seed in 1...1600 {
             var dice = Dice(state: UInt64(seed) &* 0x9E37_79B9_7F4A_7C15)
             let names = [["BIO 201", "CHEM 110", "ECON 101", "STAT 230", "HIST 140"], ["Biology", "World History", "Maths", "French", "Physics"]].randomElement(using: &dice)!
                 .shuffled(using: &dice)
             let extra = ["", "Room 12", "SCI 101", "Sec F", "Section R", "Block T", "Dr. Vega", "J. Smith", "Lecture"].randomElement(using: &dice)!
-            let dayStyle = Int.random(in: 0..<6, using: &dice), timeStyle = Int.random(in: 0..<4, using: &dice)
+            let dayStyle = Int.random(in: 0..<8, using: &dice), timeStyle = Int.random(in: 0..<6, using: &dice)
             var y = 60.0, lines: [RecognizedLine] = [], drawn: [(name: String, days: Set<Int>, start: Int, end: Int, isUnderMissed: Bool)] = []
             func add(_ text: String, _ step: Double = 30) {
                 guard !text.isEmpty else { return }
                 lines.append(line(text, 20, y))
                 y += step
             }
-            let kind = seed % 7
-            if kind < 2 {
+            let kind = seed % 10
+            if kind >= 7 {
+                // The day left of its events (some not recognised), or above them; the time over its length, or
+                // name and time beside or under each other.
+                let days = [2, 3, 4, 5, 6].shuffled(using: &dice).prefix(Int.random(in: 3...5, using: &dice)).sorted()
+                let missed = Int.random(in: 0..<8, using: &dice), isBeside = kind > 7, form = Int.random(in: 0..<4, using: &dice), isDated = Bool.random(using: &dice)
+                for (i, day) in days.enumerated() {
+                    if isBeside {
+                        if i != missed {
+                            lines.append(line(String(headings[day]!.prefix(3)), 20, y))
+                            if isDated { lines.append(line("\(day + 9)", 20, y + 24)) }
+                        }
+                    } else if i == missed { y += 34 } else { add(headings[day]!, 34) }
+                    for time in times.shuffled(using: &dice).prefix(Int.random(in: 1...3, using: &dice)).sorted(by: { $0.start < $1.start }) {
+                        let name = names.randomElement(using: &dice)!, when = time.texts[timeStyle % time.texts.count], x = isBeside ? 140.0 : 20
+                        drawn.append((name, [day], time.start, time.end, i == missed))
+                        switch form {
+                        case 0:
+                            let hour = time.start / 60, length = [50: "50m", 75: "1h 15m", 120: "2h"][time.end - time.start]!
+                            lines += [line(String(format: "%d:%02d %@", hour > 12 ? hour - 12 : hour, time.start % 60, hour < 12 ? "AM" : "PM"), x, y),
+                                      line(length, x, y + 24), line(name, x + 160, y)]
+                            if extra.count > 1 { lines.append(line(extra, x + 160, y + 24)) }
+                            y += 74
+                        case 1: lines += [line(name, x, y), line(when, x + 220, y)]; y += 40
+                        case 2: lines += [line(when, x, y), line(name, x + 280, y)]; y += 40
+                        default: lines += [line(name, x, y), line(when, x, y + 24)]; y += 74
+                        }
+                    }
+                    y += 40
+                }
+            } else if kind < 2 {
                 let days = [2, 3, 4, 5, 6].shuffled(using: &dice).prefix(3).sorted(), missed = Int.random(in: 0..<6, using: &dice)
                 for (i, day) in days.enumerated() {
                     if i == missed { y += 30 } else { add(headings[day]!) }

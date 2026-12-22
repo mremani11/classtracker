@@ -69,8 +69,7 @@ struct CodeRoles: Sendable, Equatable {
     /// Words that could be the name of a class, without times, days, codes and people.
     private static func title(_ text: String) -> String? {
         guard DayText.heading(text) == nil else { return nil }
-        let spans = ClockText.spans(in: text, joinNeighbours: false).map(\.range)
-        let bare = text.blanking(spans + CourseText.codes(in: text).map(\.range))
+        let bare = ClockText.blankingTimes(text, joinNeighbours: false).blanking(CourseText.codes(in: text).map(\.range))
         let words = CourseText.withoutSection(bare.blanking(DayText.days(in: bare, allowCodes: true).ranges))
         guard !CourseText.isNoise(CourseText.withoutComponent(words)), CourseText.room(in: words) == nil, CourseText.weekNote(words) == nil,
               !CourseText.isCancelled(words) else { return nil }
