@@ -1,153 +1,133 @@
-import AVFoundation
 import SwiftUI
 import UIKit
 
-/// AVFoundation capture for the check-in camera. The capture session runs on its own serial queue;
-/// published state changes on the main queue. No photo picker or library import exists anywhere.
-final class CameraController: NSObject, ObservableObject {
-    enum Permission { case notDetermined, granted, denied }
+/// The big photo and the small one in its corner.
+struct CapturedPhoto {
+    var main: UIImage
+    /// Nil when that camera failed, is missing, or the selfie was skipped: the photo counts without it.
+    var selfie: UIImage?
+}
 
-    @Published private(set) var permission: Permission
-    @Published private(set) var isRunning = false
-    @Published private(set) var failure: String?
-
-    let session = AVCaptureSession()
-    private let output = AVCapturePhotoOutput()
-    private let queue = DispatchQueue(label: "camera.session")
-    private var configured = false
-    private var position: AVCaptureDevice.Position = .back
-    private var completion: ((UIImage?) -> Void)?
-
-    override init() {
-        permission = Self.systemPermission()
-        super.init()
+/// The camera screen's state: which camera is the big picture, and whether the selfie is still to come.
+/// Use it on the main queue. Pictures come from a `CameraSource`; no photo picker or library import
+/// exists anywhere.
+///
+/// - **Both at once** where the phone can: one tap takes both.
+/// - **One after the other** otherwise: the first tap takes the big photo, then the other camera
+///   opens in the corner and the next tap takes the selfie. No countdown, and it can be skipped.
+final class CameraController: ObservableObject {
+    enum Shot {
+        case taken(CapturedPhoto)
+        /// The big photo is in; tap again for the selfie.
+        case nowTheSelfie
+        case failed
     }
 
-    static func systemPermission() -> Permission {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: return .granted
-        case .notDetermined: return .notDetermined
-        default: return .denied
-        }
+    @Published private(set) var permission: CameraPermission
+    @Published private(set) var state = CameraSourceState()
+    /// The camera of the big picture.
+    @Published private(set) var mainSide: CameraSide = .back
+    /// One after the other: the big photo, while the selfie is still to come.
+    @Published private(set) var firstShot: UIImage?
+    @Published private(set) var isTaking = false
+    @Published var flashOn = false
+
+    private let source: any CameraSource
+    /// Turned on and not off again (`state.isRunning` follows a moment later).
+    private var isStarted = false
+
+    init(source: any CameraSource = CameraSources.make()) {
+        self.source = source
+        permission = source.permission
+        source.onChange = { [weak self] state in self?.state = state }
     }
 
-    /// Asks at first use (the system prompt shows NSCameraUsageDescription), then starts the session.
+    var isRunning: Bool { state.isRunning }
+    var failure: String? { state.failure }
+
+    /// The live big picture (nil once `firstShot` is taken).
+    var mainPreview: CALayer? { firstShot == nil ? state.previews[mainSide] : nil }
+    /// The live small picture: always with two cameras on, else only while it's the selfie's turn.
+    var selfiePreview: CALayer? { state.takesBoth || firstShot != nil ? state.previews[mainSide.other] : nil }
+
+    /// A picture is being taken, or the photo is in and the selfie is still to come. The end of the camera
+    /// window must not stop the camera then: the photo was started in time.
+    var isBusy: Bool { isTaking || firstShot != nil }
+    var canTake: Bool { state.isRunning && !isTaking }
+    var canFlip: Bool { firstShot == nil && !isTaking && state.sides.count > 1 }
+
+    /// Asks at first use (the system prompt shows NSCameraUsageDescription), then starts.
     func requestAccessAndStart() {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            permission = .granted
+        permission = source.permission
+        switch permission {
+        case .granted:
             start()
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async {
-                    self.permission = granted ? .granted : .denied
-                    TrackingLog.write("camera.permission", ["granted": granted])
-                    if granted { self.start() }
-                }
+            source.requestPermission { [weak self] granted in
+                guard let self else { return }
+                self.permission = granted ? .granted : .denied
+                TrackingLog.write("camera.permission", ["granted": granted])
+                if granted { self.start() }
             }
-        default:
-            permission = .denied
+        case .denied:
+            break
         }
     }
 
-    func start() {
-        queue.async {
-            if !self.configured { self.configure() }
-            if self.configured, !self.session.isRunning { self.session.startRunning() }
-            let running = self.session.isRunning
-            DispatchQueue.main.async { self.isRunning = running }
-        }
+    private func start() {
+        isStarted = true
+        source.start(liveSide)
     }
 
     func stop() {
-        queue.async {
-            if self.session.isRunning { self.session.stopRunning() }
-            DispatchQueue.main.async { self.isRunning = false }
-        }
+        guard isStarted else { return }
+        isStarted = false
+        source.stop()
     }
 
+    /// Back to an empty camera (a new photo, or a second try).
+    func reset() {
+        firstShot = nil
+        isTaking = false
+    }
+
+    /// Swaps the big and the small picture.
     func flip() {
-        queue.async {
-            let next: AVCaptureDevice.Position = self.position == .back ? .front : .back
-            guard let input = Self.input(for: next) else { return }
-            self.session.beginConfiguration()
-            for old in self.session.inputs { self.session.removeInput(old) }
-            if self.session.canAddInput(input) {
-                self.session.addInput(input)
-                self.position = next
+        guard canFlip else { return }
+        mainSide = mainSide.other
+        source.start(mainSide)
+    }
+
+    func take(_ done: @escaping (Shot) -> Void) {
+        guard canTake else { return }
+        isTaking = true
+        source.take(flash: flashOn) { [weak self] pictures in
+            // `isTaking` is off when the screen was reset meanwhile: this answer is from before.
+            guard let self, self.isTaking else { return }
+            self.isTaking = false
+            let small = pictures[self.mainSide.other]
+            if let first = self.firstShot {
+                done(.taken(CapturedPhoto(main: first, selfie: small)))
+            } else if let main = pictures[self.mainSide] {
+                if self.state.takesBoth || self.state.sides.count < 2 {
+                    done(.taken(CapturedPhoto(main: main, selfie: small)))
+                } else {
+                    self.firstShot = main
+                    self.source.start(self.mainSide.other)
+                    done(.nowTheSelfie)
+                }
+            } else {
+                done(.failed)
             }
-            self.session.commitConfiguration()
         }
     }
 
-    /// Takes one photo; `done` runs on the main queue with the image (orientation applied by UIImage).
-    func capture(_ done: @escaping (UIImage?) -> Void) {
-        queue.async {
-            guard self.session.isRunning else {
-                DispatchQueue.main.async { done(nil) }
-                return
-            }
-            if let connection = self.output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90   // the app is portrait-only
-            }
-            self.completion = done
-            self.output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
-        }
+    /// One after the other: keeps the photo without a selfie.
+    func skipSelfie() -> CapturedPhoto? {
+        guard let firstShot, !isTaking else { return nil }
+        return CapturedPhoto(main: firstShot, selfie: nil)
     }
 
-    // On `queue`.
-    private func configure() {
-        session.beginConfiguration()
-        session.sessionPreset = .photo
-        guard let input = Self.input(for: position), session.canAddInput(input), session.canAddOutput(output) else {
-            session.commitConfiguration()
-            DispatchQueue.main.async { self.failure = "This camera can't be used." }
-            TrackingLog.write("camera.configure_failed")
-            return
-        }
-        session.addInput(input)
-        session.addOutput(output)
-        session.commitConfiguration()
-        configured = true
-    }
-
-    private static func input(for position: AVCaptureDevice.Position) -> AVCaptureDeviceInput? {
-        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else { return nil }
-        return try? AVCaptureDeviceInput(device: device)
-    }
-}
-
-extension CameraController: AVCapturePhotoCaptureDelegate {
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        let image = error == nil ? photo.fileDataRepresentation().flatMap(UIImage.init(data:)) : nil
-        if let error { TrackingLog.write("camera.capture_failed", ["err": "\(error)"]) }
-        queue.async {
-            let done = self.completion
-            self.completion = nil
-            DispatchQueue.main.async { done?(image) }
-        }
-    }
-}
-
-/// Live preview layer.
-struct CameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
-
-    final class PreviewView: UIView {
-        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-    }
-
-    func makeUIView(context: Context) -> PreviewView {
-        let view = PreviewView()
-        view.backgroundColor = .black
-        view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
-        if let connection = view.previewLayer.connection, connection.isVideoRotationAngleSupported(90) {
-            connection.videoRotationAngle = 90
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: PreviewView, context: Context) {}
+    /// The camera to turn on when only one can be.
+    private var liveSide: CameraSide { firstShot == nil ? mainSide : mainSide.other }
 }

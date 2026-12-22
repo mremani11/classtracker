@@ -71,7 +71,7 @@ targets:
           - location
         NSLocationWhenInUseUsageDescription: Tendance logs when you arrive at and leave your classes.
         NSLocationAlwaysAndWhenInUseUsageDescription: Always lets Tendance log your classes without you opening the app.
-        NSCameraUsageDescription: Tendance takes in-class check-in photos with the in-app camera, and your profile picture if you choose to.
+        NSCameraUsageDescription: Tendance takes your class photos and the selfie in their corner, and your profile picture if you choose to.
         NSCalendarsFullAccessUsageDescription: "Tendance reads your calendars to list your events, so you can pick your classes. Nothing is uploaded while you choose and your calendars are never changed. The names and times of the classes you save are shown to your Crews."
         # Tendance fonts (docs/design/README.md, Type), static TTFs in Features/Theme/Fonts.
         UIAppFonts:

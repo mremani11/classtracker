@@ -1,0 +1,318 @@
+import SwiftUI
+import UIKit
+import ClassDomain
+import ClassSync
+
+/// After the shot (docs/design/screens/05-camera-post*.jpg, 20-light-camera-post.jpg): the photo with its
+/// selfie, the caption typed on it, who sees it, and "Post photo". The photo is already saved and counts;
+/// this only decides whether and where it is posted. Without a Crew there is nothing to choose.
+struct PhotoPostView: View {
+    let record: PhotoRecord
+    let photo: UIImage?
+    let selfie: UIImage?
+    /// Back to the camera for another try. Offered until something was sent.
+    var retake: () -> Void
+    var close: () -> Void
+
+    @State private var caption = CaptionDraft()
+    /// The Crews picked here (`PhotoAudience.picked`); nil until changed: the remembered choice.
+    @State private var picked: [String]?
+    /// Crews this photo already went to (a post to several where some failed).
+    @State private var posted: Set<String> = []
+    @State private var posting = false
+    @State private var failure: String?
+    @State private var showsList = false
+    @FocusState private var typing: Bool
+
+    private var social: SocialModel { SocialModel.shared }
+
+    var body: some View {
+        GeometryReader { safe in
+            GeometryReader { full in
+                // Scrolls only when very large text doesn't fit.
+                ScrollView {
+                    VStack(spacing: 0) {
+                        frame(topInset: max(48, safe.safeAreaInsets.top))
+                        // While typing the keyboard is there instead; its Done key brings this back.
+                        if !typing { controls }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: full.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
+            }
+            .ignoresSafeArea(.container)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .sheet(isPresented: $showsList) {
+            CrewChoiceList(audience: audience) { id in change { $0.toggle(id) } }
+        }
+    }
+
+    // MARK: The photo and its caption
+
+    private func frame(topInset: CGFloat) -> some View {
+        CameraFrame(className: record.className, note: .counts, topInset: topInset, leading: leading) {
+            ZStack {
+                if let photo { Image(uiImage: photo).resizable().scaledToFill() }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(selfie == nil ? "Your photo" : "Your photo, with a selfie in the corner")
+            .accessibilityAddTraits(.isImage)
+        } selfie: {
+            if let selfie { SelfieInset(selfie).accessibilityHidden(true) }
+        } bottom: {
+            if social.inGroup { captionField }
+        }
+        .frame(minHeight: 340, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture { typing = false }
+    }
+
+    /// Back to the camera; once something was sent (or failed), out of it.
+    private var leading: CameraLeadingButton {
+        posted.isEmpty && failure == nil
+            ? .retake { if !posting { retake() } }
+            : .close { if !posting { close() } }
+    }
+
+    /// One line, ≤ 10 words (emoji free), no links: the same rules as comments.
+    private var captionField: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                if caption.inlineMessage != nil {
+                    Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+                }
+                Text(caption.inlineMessage ?? "Caption, \(caption.limit) words max")
+            }
+            .font(.figtree(.footnote, caption.inlineMessage == nil ? .regular : .semibold))
+            .foregroundStyle(caption.inlineMessage == nil ? Color.white.opacity(0.88) : Theme.accent)
+            TextField("Caption", text: $caption.text, prompt: Text("Add a caption").foregroundStyle(.white.opacity(0.7)))
+                .titleFont(size: 24, relativeTo: .title2)
+                .foregroundStyle(.white)
+                .tint(.white)
+                .textInputAutocapitalization(.sentences)
+                .submitLabel(.done)
+                .focused($typing)
+                .disabled(posting)
+                .frame(minHeight: 44)
+                .overlay(alignment: .bottom) { Color.white.opacity(0.7).frame(height: 2) }
+                .accessibilityLabel("Caption, \(caption.limit) words max")
+                .accessibilityIdentifier("camera.caption")
+                .onChange(of: caption.text) { _, new in
+                    // One line: a pasted newline becomes a space.
+                    if new.contains(where: \.isNewline) {
+                        caption.text = String(new.map { $0.isNewline ? " " : $0 })
+                    }
+                    failure = nil
+                }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 32)
+    }
+
+    // MARK: Who sees it
+
+    @ViewBuilder
+    private var controls: some View {
+        VStack(spacing: 0) {
+            if social.inGroup {
+                crewButtons
+                    .disabled(posting)
+                    .padding(.horizontal, 16)
+                line.padding(.top, 10)
+            } else {
+                Text(social.crewChoices.isEmpty ? "Saved. Only you can see it."
+                                                : "Saved. Your crews haven't loaded, so it can't be posted right now.")
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.inkMute)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+            }
+            Button(action: finish) {
+                if posting { ProgressView().accessibilityLabel("Posting") } else { Text(buttonTitle) }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .accessibilityIdentifier("camera.post")
+            .disabled(posting || (willPost && !caption.isValid))
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+        }
+        .padding(.top, 26)
+        .padding(.bottom, 34)
+    }
+
+    private var crewButtons: some View {
+        // Side by side as drawn; under each other when long names or large text don't fit.
+        Group {
+            if !audience.usesList, audience.crews.contains(where: { $0.name.count > 14 }) {
+                VStack(spacing: 6) { crewButtonList }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { crewButtonList }
+                    VStack(spacing: 6) { crewButtonList }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Who sees this photo")
+    }
+
+    private var crewButtonList: some View {
+        ForEach(audience.buttons) { button in
+            CrewButton(button: button) {
+                Haptics.tap()
+                if button.opensList { showsList = true } else { change { $0.press(button) } }
+            }
+        }
+    }
+
+    /// Who will see it, or what went wrong.
+    @ViewBuilder
+    private var line: some View {
+        Group {
+            if let failure {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "exclamationmark.circle.fill").accessibilityHidden(true)
+                    Text(failure)
+                }
+                .foregroundStyle(Theme.accentLine)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("camera.postError")
+            } else {
+                Text(audience.hint).foregroundStyle(Theme.inkMute)
+            }
+        }
+        .font(.figtree(.footnote))
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+    }
+
+    private var audience: PhotoAudience {
+        let crews = social.crewChoices.map { PhotoAudience.Crew(id: $0.groupID, name: $0.groupName) }
+        if let picked { return PhotoAudience(crews: crews, picked: picked, posted: posted) }
+        let last = social.photoCrewChoice()
+        return PhotoAudience(crews: crews, picked: last.isAll ? [] : last.chosen)
+    }
+
+    private func change(_ edit: (inout PhotoAudience) -> Void) {
+        var next = audience
+        edit(&next)
+        picked = next.picked
+        failure = nil
+    }
+
+    /// Post (rather than just close) on the button.
+    private var willPost: Bool { social.inGroup && !audience.chosen.isEmpty }
+
+    private var buttonTitle: String {
+        if !willPost { return "Done" }
+        return failure == nil && posted.isEmpty ? "Post photo" : "Try again"
+    }
+
+    // MARK: Posting
+
+    /// Posts to the chosen Crews, then closes. When some fail the screen stays, says which, and leaves
+    /// those ticked: the button tries them again, or closes once they are unticked.
+    private func finish() {
+        guard willPost else {
+            close()
+            return
+        }
+        let audience = self.audience
+        if posted.isEmpty {
+            social.rememberPhotoCrewChoice(PhotoCrewChoice(crewIDs: audience.crews.map(\.id),
+                                                           remembered: audience.isEveryone ? nil : audience.picked))
+        }
+        posting = true
+        failure = nil
+        Task {
+            let result = await social.publishPhoto(record, caption: caption.caption, to: audience.chosen)
+            posting = false
+            var next = audience
+            next.markPosted(result.posted)
+            picked = next.picked
+            posted = next.posted
+            if !result.posted.isEmpty, !social.isFake { ClassPhotoChoice.posted(record) }
+            if let message = result.failure {
+                failure = message
+                Haptics.warning()
+                UIAccessibility.post(notification: .announcement, argument: message)
+            } else {
+                Haptics.success()
+                close()
+            }
+        }
+    }
+}
+
+/// A retake leaves the first try in my private archive (nothing I took is ever deleted), and a class's
+/// photo is its first one. When only a later one was posted, that one becomes the class's photo, so my
+/// Crews' calendars show it.
+@MainActor
+enum ClassPhotoChoice {
+    static func posted(_ record: PhotoRecord) {
+        let all = PhotoStore.shared.photos(forOccurrence: record.occurrenceID)
+        guard needsChoosing(record.id, among: all) else { return }
+        ResolutionStore.shared.attachPhoto(record.id, to: record.occurrenceID)
+        AppDataModel.shared.reload()
+    }
+
+    /// `photos`: the class's, oldest first. No choice when it's the first anyway, or when an earlier one
+    /// was posted: a Crew may only have that one.
+    static func needsChoosing(_ id: String, among photos: [PhotoRecord]) -> Bool {
+        guard let index = photos.firstIndex(where: { $0.id == id }), index > 0 else { return false }
+        return !photos[..<index].contains { $0.sharedPhotoID != nil }
+    }
+}
+
+/// "All crews", a Crew, or "Choose crews": a 44 pt pill, filled with ink when selected. A Crew that has the
+/// photo is only a label: nothing to tap, but still readable (a disabled button fades too much).
+private struct CrewButton: View {
+    var button: PhotoAudience.Button
+    var action: () -> Void
+
+    private var isPosted: Bool { button.isPosted }
+
+    var body: some View {
+        if isPosted {
+            pill
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(button.title), posted")
+                .accessibilityIdentifier("camera.crew.\(button.title)")
+        } else {
+            Button(action: action) { pill }
+                .buttonStyle(.plain)
+                .accessibilityLabel(button.title)
+                .accessibilityAddTraits(button.isSelected ? .isSelected : [])
+                .accessibilityHint(button.opensList ? "Opens the list of your crews" : "")
+                .accessibilityIdentifier("camera.crew.\(button.title)")
+        }
+    }
+
+    private var pill: some View {
+        HStack(spacing: 6) {
+            if button.isSelected || isPosted {
+                Image(systemName: "checkmark").font(.figtree(.footnote, .bold)).fontWeight(.bold)
+            }
+            Text(button.title)
+                .font(.figtree(.subheadline, .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            if button.opensList {
+                Image(systemName: "chevron.down").font(.figtree(.caption, .bold)).fontWeight(.bold)
+            }
+        }
+        .foregroundStyle(button.isSelected ? Theme.background : isPosted ? Theme.inkMute : Theme.inkSoft)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(button.isSelected ? Theme.ink : Color.clear, in: Capsule())
+        .overlay {
+            // No outline: not a button.
+            if !isPosted { Capsule().strokeBorder(button.isSelected ? Theme.ink : Theme.line, lineWidth: 1.5) }
+        }
+        .contentShape(Capsule())
+    }
+}
