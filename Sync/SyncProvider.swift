@@ -250,8 +250,12 @@ final class SyncProvider {
         try await CircleService.leave(groupID: id)
         syncs[id]?.markLeft()   // first, so nothing it is settling right now is saved again
         if let uid = currentUID() {
-            store.clearLedger(groupID: id, memberID: uid)
-            store.savePending(PendingWrites(), groupID: id, memberID: uid)
+            if let sync = syncs[id] {
+                await sync.clearSaved(uid: uid)
+            } else {
+                store.clearLedger(groupID: id, memberID: uid)
+                store.savePending(PendingWrites(), groupID: id, memberID: uid)
+            }
         }
         var list = crews
         list.remove(id)
