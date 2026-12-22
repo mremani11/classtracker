@@ -33,8 +33,9 @@ struct ClassMeeting: Codable, Hashable, Identifiable {
     var placeID: String
     /// 1 = Sunday ... 7 = Saturday (Calendar.weekday).
     var weekday: Int
-    /// Minutes after local midnight.
+    /// The time on the clock, in minutes: 540 is 9:00, also on the day the clocks change (`ClassTime`).
     var startMinute: Int
+    /// The same; 1440 or more is on the next day.
     var endMinute: Int
     var termStart: Date
     var termEnd: Date
@@ -112,9 +113,9 @@ struct Schedule: Codable {
         return meetings
             .filter { $0.meets(on: midnight, calendar: calendar) }
             .compactMap { m -> ClassOccurrence? in
-                guard let start = calendar.date(byAdding: .minute, value: m.startMinute, to: midnight),
-                      let end = calendar.date(byAdding: .minute, value: m.endMinute, to: midnight) else { return nil }
-                let occ = ClassOccurrence(meeting: m, start: start, end: end)
+                guard let time = ClassTime.session(on: midnight, startMinute: m.startMinute, endMinute: m.endMinute,
+                                                   calendar: calendar) else { return nil }
+                let occ = ClassOccurrence(meeting: m, start: time.start, end: time.end)
                 return skipped.contains(occ.id) ? nil : occ
             }
             .sorted { $0.start < $1.start }

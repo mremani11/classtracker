@@ -64,20 +64,67 @@ final class SeveralCrewsTests: XCTestCase {
         XCTAssertEqual(CrewFanout.summary(factOnly, photoVisible: true), factOnly)
     }
 
-    func testSummariesForEachCrewFollowWherePhotosWent() {
+    private func photo(_ archiveID: String, session: String = "bio:20261217", minute: Double = 10, sharedID: String) -> CrewPhoto {
+        CrewPhoto(archiveID: archiveID, sessionID: session, takenAt: photoClass().scheduledStart.addingTimeInterval(minute * 60),
+                  sharedID: sharedID)
+    }
+
+    func testEachCrewGetsItsOwnPhotoID() {
         let mine = [photoClass(), plainClass()]
-        let photoCrews = ["local-1": Set(["crew-a"])]
-        let a = CrewFanout.summaries(mine, forCrew: "crew-a", photoCrews: photoCrews)
-        let b = CrewFanout.summaries(mine, forCrew: "crew-b", photoCrews: photoCrews)
-        XCTAssertEqual(a.map(\.photoID), ["local-1", nil])
+        let a = CrewFanout.summaries(mine, photos: [photo("local-1", sharedID: "me_A")])
+        let b = CrewFanout.summaries(mine, photos: [])
+        XCTAssertEqual(a.map(\.photoID), ["me_A", nil], "the photo as this Crew has it, never the archive's id")
+        XCTAssertEqual(a.map(\.classPhotoTaken), [false, false])
         XCTAssertEqual(b.map(\.photoID), [nil, nil])
         XCTAssertEqual(b.map(\.classPhotoTaken), [true, false])
-        // A photo id the map doesn't cover counts as not posted to this Crew: the fact only, never a
-        // link to a photo the Crew may not have. (The app always covers every id: its
-        // `CrewPhotoSharing` maps ids missing from the archive to the Crew of the time.)
-        let unknown = CrewFanout.summaries(mine, forCrew: "crew-b", photoCrews: [:])
-        XCTAssertEqual(unknown.first?.photoID, nil)
-        XCTAssertEqual(unknown.first?.classPhotoTaken, true)
+        XCTAssertEqual(a.map { $0.scoringState(at: now) }, mine.map { $0.scoringState(at: now) })
+        XCTAssertEqual(b.map { $0.scoringState(at: now) }, mine.map { $0.scoringState(at: now) })
+        XCTAssertEqual(mine[0].photoID, "local-1", "mine keep the archive's id")
+    }
+
+    /// Photo 1 went to Crew A, photo 2 to Crew B: each shows the one it has.
+    func testSeveralPhotosOfOneClass() {
+        let mine = [photoClass()]   // its photo is local-1
+        XCTAssertEqual(CrewFanout.summaries(mine, photos: [photo("local-1", sharedID: "me_A1")])[0].photoID, "me_A1")
+        XCTAssertEqual(CrewFanout.summaries(mine, photos: [photo("local-2", minute: 20, sharedID: "me_B2")])[0].photoID, "me_B2")
+
+        let later = photo("local-2", minute: 20, sharedID: "me_C2"), latest = photo("local-3", minute: 30, sharedID: "me_C3")
+        XCTAssertEqual(CrewFanout.summaries(mine, photos: [latest, later])[0].photoID, "me_C2", "the earliest it has")
+        let first = photo("local-0", minute: 1, sharedID: "me_D0")
+        XCTAssertEqual(CrewFanout.summaries(mine, photos: [first, photo("local-1", sharedID: "me_D1")])[0].photoID, "me_D1",
+                       "the class's own photo goes before an earlier one")
+
+        let other = photo("local-9", session: "calc:20261217", sharedID: "me_9")
+        XCTAssertNil(CrewFanout.summaries(mine, photos: [other])[0].photoID, "another class's")
+        // A photo doesn't make a class count that doesn't count on this phone.
+        XCTAssertEqual(CrewFanout.summaries([plainClass()], photos: [other]), [plainClass()])
+    }
+
+    // MARK: - What an update doesn't send again
+
+    func testAnOlderBuildsSummariesFromBeforeThisWeekStay() {
+        let monday = Scoring.weekInterval(containing: now, calendar: calendar).start
+        func stays(_ written: SessionSummary, _ new: SessionSummary, week: Date) -> Bool {
+            CrewFanout.canStay(written, insteadOf: new, weekStart: week)
+        }
+        let old = photoClass()   // with the archive's id, as older builds sent it
+        let new = CrewFanout.summaries([old], photos: [photo("local-1", sharedID: "me_A")])[0]
+        let nextMonday = monday.addingTimeInterval(7 * 86_400)
+        XCTAssertFalse(stays(old, new, week: monday), "this week's is sent, so friends see the photo")
+        XCTAssertTrue(stays(old, new, week: nextMonday))
+        let fact = CrewFanout.summary(old, photoVisible: false)
+        XCTAssertTrue(stays(old, fact, week: nextMonday), "not in this Crew")
+        XCTAssertTrue(stays(fact, new, week: nextMonday), "an older build only said there is one")
+
+        // Everything else is still sent, however old the class is.
+        var noted = new
+        noted.resolutionNote = "Phone died"
+        XCTAssertFalse(stays(old, noted, week: nextMonday))
+        XCTAssertFalse(stays(new, fact, week: nextMonday), "the Crew's server refused the photo")
+        var without = old
+        without.photoID = nil
+        XCTAssertFalse(stays(without, new, week: nextMonday), "it didn't count before")
+        XCTAssertFalse(stays(old, without, week: nextMonday))
     }
 
     func testTwoCrewsAttendanceEverywhereAPhotoOnlyWherePicked() async throws {
@@ -89,11 +136,11 @@ final class SeveralCrewsTests: XCTestCase {
         let photoID = try await crewA.publishPhoto(Data([1, 2, 3]),
                                                    metadata: PhotoMetadata(sessionID: "bio:20261217", classID: "bio",
                                                                            takenAt: photoClass().scheduledStart.addingTimeInterval(600)))
-        let photoCrews = ["local-1": Set(["crew-a"])]
+        let photos = ["crew-a": [photo("local-1", sharedID: photoID)]]
 
         // Attendance goes to every Crew.
         for (id, sync) in crews {
-            try await sync.publish(CrewFanout.summaries([photoClass(), plainClass()], forCrew: id, photoCrews: photoCrews))
+            try await sync.publish(CrewFanout.summaries([photoClass(), plainClass()], photos: photos[id] ?? []))
         }
 
         let a = await crewA.snapshot()
@@ -103,7 +150,7 @@ final class SeveralCrewsTests: XCTestCase {
 
         // Crew A: the photo, its post, the seal.
         let bioA = try XCTUnwrap(a.summaries.first { $0.id == "bio:20261217" })
-        XCTAssertEqual(bioA.photoID, "local-1")
+        XCTAssertEqual(bioA.photoID, photoID, "the photo of its post, so a friend's page finds it")
         XCTAssertEqual(a.posts.map(\.id), [FeedItem.photoID(photoID)])
         XCTAssertTrue(a.hasVerifiedSeal(try XCTUnwrap(a.posts.first)))
         let photoInA = try await crewA.photoData(photoID)
@@ -129,8 +176,8 @@ final class SeveralCrewsTests: XCTestCase {
     func testLeavingOneCrewLeavesTheOtherIntact() async throws {
         let crewA = crew("crew-a", friend: "ria")
         let crewB = crew("crew-b", friend: "sam")
-        for (id, sync) in [("crew-a", crewA), ("crew-b", crewB)] {
-            try await sync.publish(CrewFanout.summaries([plainClass()], forCrew: id, photoCrews: [:]))
+        for sync in [crewA, crewB] {
+            try await sync.publish(CrewFanout.summaries([plainClass()], photos: []))
         }
         var list = CrewList()
         try list.add(CrewMembership(groupID: "crew-a", groupName: "A", inviteCode: "AAAAAA"))
