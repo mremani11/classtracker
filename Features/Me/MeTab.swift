@@ -1,0 +1,389 @@
+import SwiftUI
+import ClassDomain
+import ClassSync
+
+/// Me (`docs/design/screens/04-me-week.jpg`): my week as a calendar of squares, the month one tap away
+/// (only I see it), then my numbers and my badges. The timetable and Settings are behind the button at
+/// the top. Every photo I ever took is in the calendar.
+struct MeTab: View {
+    enum Span { case week, month }
+
+    /// Where a square or a button leads.
+    private enum Route: Hashable {
+        case profile
+        case settings
+        case badges
+        case session(String)
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var photoStore = PhotoStore.shared
+    @State private var route: Route?
+    @State private var span: Span
+    /// Any day of the month shown.
+    @State private var month = Date()
+    /// The class a card is open for.
+    @State private var selectedID: String?
+    @State private var viewing: PhotoViewerRequest?
+    @State private var day: MonthDay?
+    /// "The class is cancelled", open here and not in the class's card (`ClassCard.tellCrews`).
+    @State private var cancelling: Cancelling?
+
+    struct Cancelling: Identifiable {
+        var request: CancellationRequest
+        var id: String { request.sessionID }
+    }
+
+    /// - Parameter cancelling: with that sheet open (tests).
+    init(span: Span = .week, selected: String? = nil, cancelling: CancellationRequest? = nil) {
+        _span = State(initialValue: span)
+        _selectedID = State(initialValue: selected)
+        _cancelling = State(initialValue: cancelling.map { Cancelling(request: $0) })
+    }
+
+    private var model: AppDataModel { AppDataModel.shared }
+    private var social: SocialModel { SocialModel.shared }
+    private var calendar: Calendar { social.calendar }
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                content(now: context.date)
+            }
+            .background(Theme.background)
+            .coveredStatusBar()
+            .toolbar(.hidden, for: .navigationBar)
+            .clearsTabBar()
+            .navigationDestination(item: $route) { route in
+                switch route {
+                case .profile: NameAndPhotoView()
+                case .settings: SettingsView()
+                case .badges: BadgeShelfView()
+                case .session(let id): SessionDetailView(sessionID: id)
+                }
+            }
+        }
+        .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
+        .background {
+            Color.clear.sheet(item: $day) { DaySheet(day: $0) }
+        }
+        .background {
+            Color.clear.sheet(item: $cancelling) { PostCancellationView(request: $0.request) }
+        }
+    }
+
+    private func content(now: Date) -> some View {
+        let week = Scoring.weekInterval(containing: now, calendar: calendar)
+        let classes = MeCalendar.classes(in: week, now: now)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header(classes, now: now)
+                switch span {
+                case .week: weekView(classes, week: week, now: now)
+                case .month: monthView(now: now)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            .calmAnimation(selectedID, reduceMotion: reduceMotion)
+            .calmAnimation(span == .week, reduceMotion: reduceMotion)
+        }
+        .refreshable { model.reload() }
+    }
+
+    // MARK: Header
+
+    private func header(_ classes: [CalendarClass], now: Date) -> some View {
+        let name = CrewScreens.myID.flatMap { social.member($0)?.displayName } ?? SyncProvider.shared.displayName
+        let courses = CrewCopy.courses(classes)
+        return HStack(spacing: 12) {
+            Button { route = .profile } label: {
+                HStack(spacing: 18) {
+                    // Drawn at 52; a little bigger so the badges on it can be told apart.
+                    WornBadgesAvatar(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, name: name, size: 64)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name.isEmpty ? "You" : name).titleFont(.title2).foregroundStyle(Theme.ink)
+                        if !courses.isEmpty {
+                            Text(courses).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Change your name and picture")
+            Spacer(minLength: 0)
+            Button { route = .settings } label: { RoundIcon(icon: .settings) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings and timetable")
+                .accessibilityIdentifier("me.settings")
+        }
+        .padding(.leading, 6)
+        .padding(.top, 5)   // the upper badge sticks out
+        .padding(.bottom, 16)
+    }
+
+    private func title(_ text: String) -> some View {
+        // One line as drawn; with large text the choice goes under the title.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                titleText(text).fixedSize()
+                Spacer(minLength: 8)
+                spanButtons
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                titleText(text)
+                spanButtons.padding(.leading, -9)
+            }
+        }
+        .padding(.leading, 4)
+        .frame(minHeight: 52)
+    }
+
+    private func titleText(_ text: String) -> some View {
+        Text(text)
+            .titleFont(size: 25, relativeTo: .title2)
+            .foregroundStyle(Theme.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var spanButtons: some View {
+        HStack(spacing: 0) {
+            spanButton("Week", .week)
+            spanButton("Month", .month)
+        }
+    }
+
+    private func spanButton(_ text: String, _ value: Span) -> some View {
+        let on = span == value
+        return Button {
+            selectedID = nil
+            month = .now
+            span = value
+        } label: {
+            Text(text)
+                .font(.figtree(size: 16, on ? .bold : .medium, relativeTo: .callout))
+                .foregroundStyle(on ? Theme.ink : Theme.inkMute)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    if on { Capsule().fill(Theme.accentLine).frame(width: 20, height: 3).padding(.bottom, 5) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // MARK: Week
+
+    @ViewBuilder
+    private func weekView(_ classes: [CalendarClass], week: DateInterval, now: Date) -> some View {
+        let score = ClassCalendar.score(classes)
+        let selected = classes.first { $0.id == selectedID }
+        let crew = CrewScreens.crew(social.selectedCrewID, now: now)
+        let days = ClassCalendar.weekDays(of: week, classes: classes, calendar: calendar)
+        title(CrewCopy.week(went: score.went, counted: score.counted, left: ClassCalendar.left(classes), showsLeft: selected != nil))
+        Text(gap(crew))
+            .font(.figtree(.subheadline, .semibold))
+            .foregroundStyle(Theme.accentLine)
+            .padding(.leading, 4)
+        WeekGrid(days: days, classes: classes, today: calendar.startOfDay(for: now), calendar: calendar) { c in
+            Button { tap(c) } label: {
+                MyClassSquare(item: c, minHeight: selected == nil ? 108 : 92)
+                    .overlay {
+                        if c.id == selectedID, c.mark == .upcoming {
+                            RoundedRectangle(cornerRadius: CalendarSquare.cornerRadius, style: .continuous)
+                                .strokeBorder(Theme.ink, lineWidth: 2.5)
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c))")
+            .accessibilityHint(hint(c.mark))
+            .accessibilityIdentifier("me.class")
+        }
+        .padding(.top, 16)
+        if classes.isEmpty {
+            NoClasses { route = .settings }
+                .padding(.top, 16)
+        }
+        if let selected {
+            ClassCard(item: selected, pointer: pointer(selected, days: days), now: now, close: { selectedID = nil },
+                      openPhotos: { viewing = PhotoViewerRequest(classes: [selected]) },
+                      tellCrews: { cancelling = Cancelling(request: $0) })
+                .id(selected.id)
+                .padding(.top, 14)
+                .transition(.opacity)
+        } else {
+            StatsLine(stats: MeStats.make(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, crew: crew, now: now, calendar: calendar))
+                .padding(.top, 22)
+            BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
+                .padding(.top, 22)
+        }
+    }
+
+    /// "One behind Jo" in the Crew on screen.
+    private func gap(_ crew: CrewLook?) -> String {
+        guard let crew, crew.standing?.neighbor != nil else { return "" }
+        let text = CrewCopy.sentence(crew.standing?.gap, name: crew.neighborName)
+        return social.crewChoices.count > 1 && crew.standing?.gap != nil ? "\(text) in \(crew.name)" : text
+    }
+
+    /// The middle of the class's column, 0…1.
+    private func pointer(_ c: CalendarClass, days: [Date]) -> CGFloat? {
+        days.firstIndex { calendar.isDate($0, inSameDayAs: c.start) }.map { (CGFloat($0) + 0.5) / CGFloat(max(1, days.count)) }
+    }
+
+    private func tap(_ c: CalendarClass) {
+        switch c.mark {
+        case .photo:
+            viewing = PhotoViewerRequest(classes: [c])
+        case .unsure, .upcoming, .off, .noResult:
+            selectedID = selectedID == c.id ? nil : c.id
+        case .went, .missed:
+            route = .session(c.id)
+        }
+    }
+
+    private func spoken(_ c: CalendarClass) -> String {
+        switch c.mark {
+        case .photo: return "went, with a photo"
+        case .went: return "went"
+        case .missed: return "missed"
+        case .unsure: return "unsure: were you there?"
+        case .upcoming: return "coming up"
+        case .off: return c.isCancelled ? "cancelled" : "off this week"
+        case .noResult: return "not counted"
+        }
+    }
+
+    private func hint(_ mark: ClassMark) -> String {
+        switch mark {
+        case .photo: return "Opens the photo"
+        case .went, .missed: return "Opens the class"
+        case .unsure: return "Answer below"
+        case .upcoming, .off: return "More choices below"
+        case .noResult: return "Says why below"
+        }
+    }
+
+    // MARK: Month
+
+    @ViewBuilder
+    private func monthView(now: Date) -> some View {
+        let interval = Scoring.monthInterval(containing: month, calendar: calendar)
+        let classes = MeCalendar.classes(in: interval, now: now)
+        let score = ClassCalendar.score(classes)
+        let isThisMonth = interval.contains(now)
+        let name = interval.start.formatted(.dateTime.month(.wide))
+        title(CrewCopy.month(went: score.went, counted: score.counted, isThisMonth: isThisMonth, name: name))
+        HStack(spacing: 0) {
+            arrow(.chevronLeft, label: "Previous month", enabled: MeCalendar.earliest(now: now) < interval.start) { move(-1) }
+            Text(calendar.isDate(interval.start, equalTo: now, toGranularity: .year) ? name
+                 : interval.start.formatted(.dateTime.month(.wide).year()))
+                .font(.figtree(size: 16, .semibold, relativeTo: .callout))
+                .foregroundStyle(Theme.ink)
+                .frame(minWidth: 88)
+            arrow(.chevronRight, label: "Next month", enabled: !isThisMonth) { move(1) }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                SVGIcon.lock.stroked(size: 15, lineWidth: 2.2, round: false)
+                Text("Only you see this").font(.figtree(.footnote))
+            }
+            .foregroundStyle(Theme.inkMute)
+            .padding(.trailing, 12)
+            .accessibilityElement(children: .combine)
+        }
+        .padding(.horizontal, -8)
+        MonthGrid(rows: ClassCalendar.monthGrid(interval, classes: classes, calendar: calendar),
+                  today: calendar.startOfDay(for: now), calendar: calendar, open: open)
+            .padding(.top, 2)
+        BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
+            .padding(.top, 22)
+    }
+
+    private func arrow(_ icon: SVGIcon, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            icon.stroked(size: 20, lineWidth: 2.4)
+                .foregroundStyle(Theme.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+    }
+
+    private func move(_ by: Int) {
+        let start = Scoring.monthInterval(containing: month, calendar: calendar).start
+        month = calendar.date(byAdding: .month, value: by, to: start) ?? month
+    }
+
+    private func open(_ d: MonthDay) {
+        // A day that shows a photo opens all of its photos; the others list their classes.
+        if d.mark == .photo { viewing = PhotoViewerRequest(classes: d.classes) } else { day = d }
+    }
+}
+
+/// One of my classes on the week. Its photo is loaded and decoded away from the main thread.
+private struct MyClassSquare: View {
+    var item: CalendarClass
+    var minHeight: CGFloat
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        CalendarSquare(state: state, className: item.shortLabel, minHeight: minHeight)
+            .task(id: item.photoID) {
+                image = nil
+                if let id = item.photoID { image = await MyPhotos.load(id) }
+            }
+    }
+
+    private var state: CalendarSquareState {
+        switch item.mark {
+        case .photo:
+            return .wentWithPhoto(image ?? item.photoID.flatMap { MyPhotos.ready($0, label: item.label, crop: .square) })
+        case .went: return .wentNoPhoto
+        case .missed: return .missed
+        case .unsure: return .unsure
+        case .upcoming: return .upcoming
+        case .off: return .notOnThisWeek
+        case .noResult: return .noResult
+        }
+    }
+}
+
+/// My picture from this phone (the calendar works without a Crew too).
+struct MyAvatar: View {
+    var size: CGFloat
+
+    var body: some View {
+        if let image = ProfilePictureCache.shared.image(for: "\u{0}me", data: ProfilePictureStore.shared.data) {
+            Avatar(image: image, size: size)
+        } else {
+            MemberAvatar(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, name: "", size: size)
+        }
+    }
+}
+
+/// An empty week: what's missing and the one way to fix it.
+private struct NoClasses: View {
+    var open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("There are no classes in your timetable this week.")
+                .font(.figtree(.body))
+                .foregroundStyle(Theme.inkSoft)
+            Button("Add your timetable", action: open).buttonStyle(PrimaryButtonStyle(fullWidth: false))
+        }
+        .padding(.leading, 4)
+    }
+}

@@ -226,5 +226,10 @@ final class Stage8FixTests: XCTestCase {
         let selfie = CGRect(x: 208, y: 50, width: 76, height: 100)
         XCTAssertEqual(fill.keepingInside(CGPoint(x: 246, y: 80), size: 100, clearOf: selfie), CGPoint(x: 246, y: 200), "just below it")
         XCTAssertEqual(fill.keepingInside(CGPoint(x: 80, y: 80), size: 100, clearOf: selfie), CGPoint(x: 80, y: 80))
+        // The names and the ✕ are over the top of the photo.
+        XCTAssertEqual(fill.keepingInside(CGPoint(x: 150, y: 20), size: 100, top: 90), CGPoint(x: 150, y: 140))
+        XCTAssertEqual(fill.keepingInside(CGPoint(x: 150, y: 200), size: 100, top: 90), CGPoint(x: 150, y: 200))
+        XCTAssertEqual(fill.keepingInside(CGPoint(x: 246, y: 20), size: 100, top: 90, clearOf: selfie), CGPoint(x: 246, y: 200))
+        XCTAssertEqual(fill.keepingInside(CGPoint(x: 150, y: 20), size: 100, top: 200, bottom: 140), CGPoint(x: 150, y: 230), "no room: the middle")
     }
 }

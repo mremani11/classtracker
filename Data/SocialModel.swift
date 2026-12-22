@@ -51,6 +51,9 @@ final class SocialModel {
     @ObservationIgnored private var fakeTasks: [Task<Void, Never>] = []
     /// Fake data mode: my photos posted in this run, each as Crew → photo id (real ones: `PhotoStore`).
     @ObservationIgnored private var fakeCopies: [[String: String]] = []
+    /// Fake data mode: Crews that take this many seconds to answer and then fail, like a real one that
+    /// can't be reached.
+    @ObservationIgnored var unreachableFakeCrews: [String: Double] = [:]
     @ObservationIgnored private var observeTask: Task<Void, Never>?
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
@@ -333,8 +336,6 @@ final class SocialModel {
 
     func inTheBet(at now: Date) -> [String] { snapshot?.inTheBet(at: now) ?? [] }
 
-    func hasAgreement(at now: Date) -> Bool { snapshot?.hasAgreement(at: now) ?? false }
-
     /// Whose acceptance a proposal needs (everyone in the bet, or every member).
     func voters(for proposal: SettingProposal) -> [String] { snapshot?.voters(for: proposal) ?? [] }
 
@@ -355,6 +356,11 @@ final class SocialModel {
 
     /// "Calculus II" for a photo post: from the member's session, else from my own archive.
     func photoCaption(memberID: String, photoID: String, sessionID: String?, in groupID: String? = nil) -> String {
+        photoClass(memberID: memberID, photoID: photoID, sessionID: sessionID, in: groupID) ?? "In class"
+    }
+
+    /// The same, or nil when nothing on this phone says which class it was.
+    func photoClass(memberID: String, photoID: String, sessionID: String?, in groupID: String? = nil) -> String? {
         let shown = groupID.map { crewSnapshots[$0] } ?? snapshot
         if let sessionID,
            let s = shown?.summaries.first(where: { $0.memberID == memberID && $0.id == sessionID }) {
@@ -365,7 +371,7 @@ final class SocialModel {
            let local = PhotoStore.shared.photos(forOccurrence: sessionID).first {
             return local.className
         }
-        return "In class"
+        return nil
     }
 
     /// My own cancellation of a session, if I posted one.
@@ -380,6 +386,10 @@ final class SocialModel {
     func run(in groupID: String? = nil,
              _ action: @escaping @Sendable (any SyncService) async throws -> Void) async -> String? {
         guard let service = service(for: groupID) else { return SocialErrorText.notInCircle }
+        if isFake, let id = groupID ?? shownFakeCrewID, let seconds = unreachableFakeCrews[id] {
+            try? await Task.sleep(for: .seconds(seconds))
+            return SocialErrorText.message(for: URLError(.timedOut))
+        }
         do {
             try await action(service)
             return nil
@@ -391,9 +401,10 @@ final class SocialModel {
 
     /// `entry` is from that Crew's snapshot.
     func toggleReaction(_ emoji: String, on entry: FeedEntry, in groupID: String? = nil) async -> String? {
-        guard let me else { return SocialErrorText.notInCircle }
+        // Also in a Crew that loaded before the one on screen did.
+        guard let me = CrewScreens.myID else { return SocialErrorText.notInCircle }
         let itemID = entry.item.id
-        if ReactionBarModel.tapRemoves(emoji, counts: entry.reactions, me: me.id) {
+        if ReactionBarModel.tapRemoves(emoji, counts: entry.reactions, me: me) {
             return await run(in: groupID) { try await $0.unreact(emoji, from: itemID) }
         }
         return await run(in: groupID) { try await $0.react(emoji, to: itemID) }
@@ -442,8 +453,11 @@ final class SocialModel {
         return await run { try await $0.signAgreement(strokes: fitted, seen: seen) }
     }
 
+    /// Also nil when that Crew had it already: this phone may not have heard yet.
     func postCancellation(_ request: CancellationRequest, in groupID: String? = nil) async -> String? {
-        await run(in: groupID) { _ = try await $0.postCancellation(request) }
+        await run(in: groupID) {
+            do { _ = try await $0.postCancellation(request) } catch SocialError.duplicateCancellation {}
+        }
     }
 
     func challenge(_ cancellationID: String, reason: String?, in groupID: String? = nil) async -> String? {
@@ -519,11 +533,12 @@ final class SocialModel {
     func image(_ photoID: String, in groupID: String? = nil) async -> UIImage? {
         if let cached = cachedImage(photoID) { return cached }
         if let local = PhotoStore.shared.record(sharedPhotoID: photoID),
-           let image = PhotoStore.shared.thumbnail(for: local) {
+           let image = await PhotoFiles.image(at: PhotoStore.shared.fileURL(for: local, variant: .share)) {
             images.setObject(image, forKey: photoID as NSString)
             return image
         }
-        guard let service = service(for: groupID), let data = try? await service.photoData(photoID), let image = UIImage(data: data) else { return nil }
+        guard let service = service(for: groupID), let data = try? await service.photoData(photoID),
+              let image = await PhotoFiles.decoded(data) else { return nil }
         images.setObject(image, forKey: photoID as NSString)
         return image
     }
@@ -539,7 +554,7 @@ final class SocialModel {
         if mine == nil, let cached = cachedImage(key) { return cached }
         let data = await Self.sharedSelfie(photoID, service: service(for: groupID),
                                            archived: { mine.flatMap { PhotoStore.shared.selfieData(for: $0) } })
-        guard let data, let image = UIImage(data: data) else { return nil }
+        guard let data, let image = await PhotoFiles.decoded(data) else { return nil }
         if mine == nil { images.setObject(image, forKey: key as NSString) }
         return image
     }
@@ -560,7 +575,44 @@ final class SocialModel {
         await run { try await $0.setPinnedPhotos(pins) }
     }
 
+    /// Says one of my classes was cancelled, in every Crew I'm in that doesn't know yet. Nil = they all do,
+    /// otherwise which Crew didn't get it, and why. Trying again only asks those.
+    func postCancellationEverywhere(_ request: CancellationRequest) async -> String? {
+        guard let me = CrewScreens.myID, !crewChoices.isEmpty else { return SocialErrorText.notInCircle }
+        let crews = crewChoices
+        let missing = CancellationPosting.crewsWithout(sessionID: request.sessionID, by: me, crewIDs: crews.map(\.groupID),
+                                                       cancellations: crewSnapshots.mapValues(\.cancellations))
+        // Together: a Crew that hasn't loaded may take a while to say so.
+        let answers = await withTaskGroup(of: (id: String, problem: String?).self) { group -> [String: String] in
+            for id in missing {
+                group.addTask { @MainActor in (id, await self.postCancellation(request, in: id)) }
+            }
+            var out: [String: String] = [:]
+            for await answer in group where answer.problem != nil { out[answer.id] = answer.problem }
+            return out
+        }
+        TrackingLog.write("social.cancellation_posted", ["crews": missing.count, "failed": answers.count])
+        AppDataModel.shared.reload()
+        return CancellationPosting.problem(
+            posted: crews.filter { answers[$0.groupID] == nil }.map(\.groupName),
+            failed: crews.compactMap { crew in answers[crew.groupID].map { (name: crew.groupName, reason: $0) } })
+    }
+
     // MARK: - Fake Crew helpers (fake data mode only)
+
+    /// The fake Crews as they were seeded.
+    func restartFakeCrews() {
+        unreachableFakeCrews = [:]
+        stopFake()
+        AppDataModel.shared.reload()
+    }
+
+    /// Changes a fake Crew as if friends' phones had.
+    func changeFakeCrew(_ groupID: String, _ change: @escaping @Sendable (inout GroupSnapshot) -> Void) async {
+        guard let sync = fake?.syncs[groupID] else { return }
+        await sync.simulateRemote(change)
+        fakeSnapshots[groupID] = await sync.snapshot()
+    }
 
     /// My fake classes in `interval` with their marks as they are now (`NotOnThisWeekStore.classes(in:)`).
     func fakeClasses(in interval: DateInterval, now: Date) -> [PlannedClass] {

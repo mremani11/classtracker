@@ -4,13 +4,14 @@ import UIKit
 import ClassDomain
 import ClassSync
 
-/// Decides when last week's recap takes over the screen: on the first open after the week closed
-/// (Sunday 11:59 pm), once per Crew and week, and only if somebody had a class counted. Home keeps a
-/// way back to it. The rule itself is `RecapGate` (pure, tested).
+/// Last week's recap: it waits on top of Home from the first open after the week closed (Sunday 11:59 pm)
+/// until I've watched it, once per Crew and week, and only if somebody had a class counted. When it waits,
+/// makes place for a newer one, and is really on screen is `RecapTurn` (pure, tested).
 ///
-/// The phone first hands over what it had saved, which can be Friday's classes. So the recap opens once
-/// nothing newer has come in for a few seconds (`RecapSettling`, pure, tested), and until its winner card
-/// is on screen it keeps following the Crew (`RecapScreen`).
+/// The phone first hands over what it had saved, which can be Friday's classes. So the recap starts to wait
+/// once nothing newer has come in for a few seconds (`RecapSettling`, pure, tested). From then on it follows
+/// the Crew: on Home with every newer version, and once open until its winner card is on screen
+/// (`RecapScreen`).
 ///
 /// It also saves last week's page on this phone (`WeekPageStore`), whether or not the recap is watched.
 /// It waits for the same quiet moment: a page made from Friday's data that names somebody who has left
@@ -22,10 +23,8 @@ import ClassSync
 final class RecapCenter {
     static let shared = RecapCenter()
 
-    /// The recap to show full screen, or nil.
-    private(set) var takeover: Recap?
-    /// A recap is about to take over, as soon as its data is up to date. Other full-screen moments wait.
-    private(set) var isComing = false
+    /// What waits on Home, and what is open.
+    private(set) var turn = RecapTurn()
 
     private let defaults: UserDefaults
     private let pages: WeekPageStore
@@ -54,44 +53,88 @@ final class RecapCenter {
     /// Call when the circle's snapshot changes or the app comes to the foreground.
     func check(now: Date = .now) {
         let social = SocialModel.shared
-        // Without the reactions and the bet the recap would be wrong; both arrive a moment later.
-        guard social.inGroup, let snapshot = social.snapshot, snapshot.loaded == .all else { return expect(false) }
+        let crewID = social.selectedCrewID
         let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
-        guard let recap = social.recap(.week, containing: lastWeek.start, at: now), recap.hasActivity else { return expect(false) }
-        let groupID = snapshot.group.id
-        let seen = defaults.object(forKey: key(groupID)) as? Date
-        let opens = takeover == nil && RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: seen,
-                                                                    hasActivity: recap.hasActivity)
-        // Before anything is saved or shown, also when this week's recap was already watched. Fake data is
-        // never old.
-        if !social.isFake, let seconds = settling.wait(crewID: groupID, version: social.revision, at: now) {
-            expect(opens)
+        // Without the reactions and the bet the recap would be wrong; both arrive a moment later.
+        let snapshot = social.snapshot.flatMap { social.inGroup && $0.group.id == crewID && $0.loaded == .all ? $0 : nil }
+        let recap = snapshot == nil ? nil : social.recap(.week, containing: lastWeek.start, at: now)
+        let hasActivity = recap?.hasActivity ?? false
+        // Also when this week's recap was already watched: the page is saved after it. Fake data is never old.
+        let wait = social.isFake || !hasActivity ? nil
+            : settling.wait(crewID: crewID ?? "", version: social.revision, at: now)
+        change {
+            $0.update(crewID: crewID, lastWeek: lastWeek, recap: recap,
+                      seen: crewID.flatMap { defaults.object(forKey: key($0)) as? Date }, isSettled: wait == nil)
+        }
+        if let wait {
             nextLook?.cancel()
             nextLook = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(seconds + 0.05))
+                try? await Task.sleep(for: .seconds(wait + 0.05))
                 if !Task.isCancelled { self?.check() }
             }
             return
         }
+        guard let snapshot, let recap, hasActivity else { return }
         savePage(RecapStory(recap: recap, snapshot: snapshot, me: social.me?.id, now: now, calendar: social.calendar).page,
                  from: snapshot, fake: social.isFake, now: now)
-        guard opens else { return expect(false) }
-        // A badge is on screen: it checks again when it closes.
-        if BadgeCenter.shared.showing.isEmpty { takeover = recap }
-        expect(false)
     }
 
-    private func expect(_ coming: Bool) {
-        if isComing != coming { isComing = coming }
+    /// Redraws only when something is really different.
+    private func change(_ edit: (inout RecapTurn) -> Void) {
+        var next = turn
+        edit(&next)
+        if next != turn { turn = next }
     }
 
-    /// The takeover was closed: don't show this week's again.
-    func dismissTakeover() {
-        if let recap = takeover, let groupID = SocialModel.shared.snapshot?.group.id {
-            defaults.set(recap.interval.start, forKey: key(groupID))
-        }
-        takeover = nil
+    // MARK: On Home
+
+    /// The recap that waits on top of Home now. Only the Crew on screen's: the others have no last week here.
+    func onHome(now: Date = .now) -> RecapTurn.Card? {
+        let social = SocialModel.shared
+        guard let card = turn.waiting, card.crewID == social.selectedCrewID, card.crewID == social.snapshot?.group.id,
+              card.recap.interval.start == Recaps.lastFinishedWeek(before: now, calendar: social.calendar).start else { return nil }
+        return card
     }
+
+    // MARK: Full screen
+
+    /// I tapped it on Home. Not while something else is just coming up over Home.
+    func open(_ card: RecapTurn.Card, now: Date = .now) {
+        let screen = ScreenTurn.current
+        guard !screen.camera, !screen.other else { return }
+        // One that was asked for and never came up: it comes after this.
+        BadgeCenter.shared.standAside()
+        change { $0.open(card, at: now) }
+    }
+
+    /// It was asked for and never came up.
+    func giveUp() { change { $0.giveUp(at: .now) } }
+
+    /// It's on screen.
+    func cameUp() { change { $0.cameUp() } }
+
+    /// I closed it: don't show this week's again.
+    func close() { close(watched: true) }
+
+    /// Something more urgent closed it: it goes on waiting on Home.
+    func interrupted() { close(watched: false) }
+
+    private func close(watched: Bool) {
+        guard turn.open != nil else { return }
+        var seen: RecapTurn.Card?
+        change { seen = $0.close(watched: watched && FakePreview.home != .recap) }   // the made-up state stays
+        if let seen { remember(seen) }
+        BadgeCenter.shared.lookAgain()
+    }
+
+    /// I played it at the end of Stories.
+    func watched(_ card: RecapTurn.Card) {
+        guard FakePreview.home != .recap else { return }   // the made-up state stays
+        change { $0.watched(card) }
+        remember(card)
+    }
+
+    private func remember(_ card: RecapTurn.Card) { defaults.set(card.recap.interval.start, forKey: key(card.crewID)) }
 
     /// Saves the page now, unless the saved one is better, and its photo as soon as it's loaded.
     private func savePage(_ page: WeekPage?, from snapshot: GroupSnapshot, fake: Bool, now: Date) {

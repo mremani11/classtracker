@@ -19,7 +19,7 @@
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
 //   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
-//   SelfieInset, PhotoWithSelfie, SharedSelfie (Features/Theme)     showing a photo with its selfie
+//   SelfieInset (Features/Theme), PhotoSelfie (Features/Social)     showing a photo's selfie
 //
 // Occurrence ids are `ClassOccurrence.id` (the same key as `VisitRecord.occurrenceID`).
 

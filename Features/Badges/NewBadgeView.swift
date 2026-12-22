@@ -10,48 +10,35 @@ extension View {
 
 private struct NewBadgeMoments: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
-    /// Look once per opening of the app, not in the middle of something.
-    @State private var shouldLook = true
 
     private var center: BadgeCenter { BadgeCenter.shared }
 
-    func body(content: Content) -> some View {
-        content
-            .task { await look() }
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                shouldLook = true
-                Task { await look() }
-            }
-            .onChange(of: AppDataModel.shared.lastLoaded) { _, _ in Task { await look() } }
-            .onChange(of: RecapCenter.shared.takeover == nil) { _, closed in
-                guard closed else { return }
-                shouldLook = true
-                Task { await look() }
-            }
-            .fullScreenCover(isPresented: Binding(
-                get: { !center.showing.isEmpty },
-                set: { shown in
-                    if !shown {
-                        center.finish()
-                        RecapCenter.shared.check()
-                    }
-                }
-            )) {
-                NewBadgeFlow(badges: center.showing)
-            }
+    /// What looking for a new badge depends on.
+    private struct Look: Equatable {
+        var isDue: Bool
+        var isActive: Bool
+        var hasBadges: Bool
+
+        var isOn: Bool { isDue && isActive && hasBadges }
     }
 
-    private func look() async {
-        guard shouldLook else { return }
-        // The weekly recap goes first: give it a moment to open.
-        try? await Task.sleep(for: .seconds(1.5))
-        // Or longer, while it's waiting for the newest data.
-        while RecapCenter.shared.isComing, shouldLook, scenePhase == .active { try? await Task.sleep(for: .seconds(0.5)) }
-        guard shouldLook, scenePhase == .active, AppDataModel.shared.stats != nil,
-              RecapCenter.shared.takeover == nil else { return }
-        shouldLook = false
-        center.check()
+    func body(content: Content) -> some View {
+        let look = Look(isDue: center.isDue, isActive: scenePhase == .active, hasBadges: AppDataModel.shared.stats != nil)
+        content
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { center.lookAgain() }
+            }
+            .task(id: look) {
+                guard look.isOn else { return }
+                while !Task.isCancelled, center.isDue {
+                    // Not at once, and again a little later while something else is on screen.
+                    try? await Task.sleep(for: .seconds(1.5))
+                    if !Task.isCancelled { center.look() }
+                }
+            }
+            .fullScreenCover(isPresented: Binding(get: { !center.showing.isEmpty }, set: { if !$0 { center.finish() } })) {
+                NewBadgeFlow(badges: center.showing)
+            }
     }
 }
 

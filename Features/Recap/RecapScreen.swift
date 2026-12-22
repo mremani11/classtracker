@@ -300,7 +300,7 @@ struct ReelClipView: View {
                 PhotoShade()
                 if let badge = clip.item.badge {
                     BadgeOnPhoto(kind: badge, position: clip.item.shownBadgePosition, photoSize: photo?.size,
-                                 clearOf: selfie == nil ? nil : selfieFrame(in: geo.size))
+                                 clearOf: selfie == nil ? nil : selfieFrame(in: geo.size), top: geo.size.height * 150 / 874)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {

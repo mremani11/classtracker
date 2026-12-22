@@ -1,0 +1,412 @@
+import SwiftUI
+import ClassDomain
+import ClassSync
+
+/// My classes for the calendar: results, what's coming and my archive's photos. The rules are
+/// `ClassCalendar` (tested); this only reads the stores.
+@MainActor
+enum MeCalendar {
+    static func classes(in interval: DateInterval, now: Date) -> [CalendarClass] {
+        let model = AppDataModel.shared
+        _ = model.lastLoaded   // `NotOnThisWeekStore` isn't observed; every change to it reloads the model
+        let photos = PhotoStore.shared.library.photos.map {
+            CalendarPhoto(id: $0.id, sessionID: $0.occurrenceID, label: $0.className, takenAt: $0.takenAt)
+        }
+        let planned = NotOnThisWeekStore.classes(in: interval, now: now)
+        let list = ClassCalendar.classes(sessions: Array(model.mySessions.values), planned: planned, photos: photos,
+                                         cancelled: CrewScreens.myCancelledClasses,
+                                         predating: DataFlags.useFakeData ? [] : ResultBackfill.predating(planned),
+                                         in: interval, at: now)
+        return withPreviews(list, now: now)
+    }
+
+    /// Fake data: classes in a state that depends on the day or on luck.
+    private static func withPreviews(_ list: [CalendarClass], now: Date) -> [CalendarClass] {
+        var list = FakePreview.unsureClass ? withUnsureClass(list, now: now) : list
+        if FakePreview.classWithoutResult, let i = list.firstIndex(where: { $0.end <= now && !$0.classID.isEmpty }) {
+            list[i] = CalendarClass(id: list[i].id, classID: list[i].classID, label: list[i].label, start: list[i].start, end: list[i].end,
+                                    mark: .noResult)
+        }
+        return list
+    }
+
+    /// Fake data, "Were you there?": my latest finished class of the week asks, until I answer.
+    private static func withUnsureClass(_ list: [CalendarClass], now: Date) -> [CalendarClass] {
+        var list = list
+        guard let i = list.lastIndex(where: { $0.end <= now && !$0.classID.isEmpty && $0.mark != .off && $0.mark != .missed })
+        else { return list }
+        list[i].photoID = nil
+        list[i].photoIDs = []
+        list[i].mark = ResolutionStore.shared.get(list[i].id)?.note == nil ? .unsure : .went
+        return list
+    }
+
+    /// How far back the months go: my first class or photo.
+    static func earliest(now: Date) -> Date {
+        let sessions = AppDataModel.shared.mySessions.values.map(\.scheduledStart)
+        let photos = PhotoStore.shared.library.photos.map(\.takenAt)
+        return (sessions + photos).min() ?? now
+    }
+}
+
+// MARK: - The week
+
+/// Days across, each day's classes down.
+struct WeekGrid<Square: View>: View {
+    var days: [Date]
+    var classes: [CalendarClass]
+    var today: Date
+    var calendar: Calendar
+    @ViewBuilder var square: (CalendarClass) -> Square
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            ForEach(days, id: \.self) { day in
+                VStack(spacing: 6) {
+                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
+                        .font(.figtree(.footnote, day == today ? .bold : .medium))
+                        .foregroundStyle(day == today ? Theme.ink : Theme.inkMute)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityLabel(CrewCopy.weekday(day) + (day == today ? ", today" : ""))
+                    ForEach(classes.filter { calendar.isDate($0.start, inSameDayAs: day) }) { c in
+                        square(c)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                // A day with one class keeps its square's height next to a day with three.
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        // Seven words can't grow side by side; the full name is read out and on the class's card.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
+/// A square filled by a photo view (a friend's photo loads on its own; mine is a `CalendarSquare`).
+struct PhotoSquare<Photo: View>: View {
+    var label: String
+    var minHeight: CGFloat = 108
+    @ViewBuilder var photo: Photo
+
+    var body: some View {
+        Text(label)
+            .font(.figtree(size: 13, .semibold, relativeTo: .caption))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 9)
+            .frame(maxWidth: .infinity)
+            .photoScrim(.bottom, fade: 30, atEdge: 0.6)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottom)
+            .background { photo }
+            .clipShape(RoundedRectangle(cornerRadius: CalendarSquare.cornerRadius, style: .continuous))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(label), went, with a photo")
+    }
+}
+
+// MARK: - The month
+
+struct MonthGrid: View {
+    var rows: [[MonthDay?]]
+    var today: Date
+    var calendar: Calendar
+    var open: (MonthDay) -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(weekdays, id: \.self) { name in
+                    Text(name)
+                        .font(.figtree(.footnote, .medium))
+                        .foregroundStyle(Theme.inkMute)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(spacing: 6) {
+                    ForEach(rows[r].indices, id: \.self) { c in
+                        if let day = rows[r][c] {
+                            if day.classes.isEmpty {
+                                MonthSquare(day: day, isToday: day.date == today, calendar: calendar)
+                            } else {
+                                Button { open(day) } label: {
+                                    MonthSquare(day: day, isToday: day.date == today, calendar: calendar)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, minHeight: 70).accessibilityHidden(true)
+                        }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// Mon, Tue … for as many columns as there are.
+    private var weekdays: [String] {
+        let symbols = calendar.shortWeekdaySymbols   // Sunday first
+        return (0..<(rows.first?.count ?? 5)).map { symbols[($0 + 1) % 7] }
+    }
+}
+
+/// One day of the month (design README, "Month"): a photo wins; went without one is apricot with the
+/// mark; only a fully missed day is grey. A miss on another day is a small ✕ in the corner.
+struct MonthSquare: View {
+    var day: MonthDay
+    var isToday: Bool
+    var calendar: Calendar
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 18, style: .continuous) }
+    private var number: Int { calendar.component(.day, from: day.date) }
+
+    var body: some View {
+        Text("\(number)")
+            .font(.figtree(.footnote, .bold))
+            .foregroundStyle(textColor)
+            .padding(.leading, 10)
+            .padding(.top, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if day.mark == .photo { PhotoScrim(edge: .top, fade: 24, atEdge: 0.6).padding(.bottom, -24) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 70, alignment: .top)
+            .overlay(alignment: .bottomTrailing) { symbol }
+            .overlay(alignment: .topTrailing) {
+                if day.missed > 0 {
+                    Text("✕")
+                        .font(.bricolage(size: 13, relativeTo: .caption))
+                        .foregroundStyle(Theme.onMissed)
+                        .frame(width: 22, height: 22)
+                        .background(Theme.missed, in: Circle())
+                        .padding(6)
+                }
+            }
+            .background { fill }
+            .clipShape(shape)
+            .overlay { outline }
+            .contentShape(shape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken)
+    }
+
+    @ViewBuilder
+    private var symbol: some View {
+        switch day.mark {
+        case .went:
+            LogoMark().fill(Theme.onAccent).frame(width: 18, height: 24).padding(.trailing, 10).padding(.bottom, 8)
+        case .missed:
+            Text("✕").titleFont(size: 19, relativeTo: .headline).foregroundStyle(Theme.onMissed).padding(.trailing, 10).padding(.bottom, 7)
+        case .unsure:
+            Text("?").titleFont(size: 19, relativeTo: .headline).foregroundStyle(Theme.accentLine).padding(.trailing, 10).padding(.bottom, 7)
+        case .off:
+            Text("Off").font(.figtree(.caption, .semibold)).foregroundStyle(Theme.inkMute).padding(.trailing, 10).padding(.bottom, 8)
+        case .photo, .upcoming, .noResult, nil:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var fill: some View {
+        switch day.mark {
+        case .photo:
+            if let photo = day.classes.first(where: { $0.mark == .photo }), let id = photo.photoID {
+                MyPhotoView(photoID: id, label: photo.label)
+            }
+        case .went: Theme.accent
+        case .missed: Theme.missed
+        case .noResult: Theme.card
+        case .unsure, .upcoming, .off, nil: Color.clear
+        }
+    }
+
+    @ViewBuilder
+    private var outline: some View {
+        if isToday {
+            shape.strokeBorder(Theme.ink, lineWidth: 2)
+        } else if day.mark == .unsure {
+            shape.strokeBorder(Theme.accentLine, lineWidth: 2)
+        } else if day.mark == .upcoming || day.mark == .off {
+            shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+        }
+    }
+
+    private var textColor: Color {
+        switch day.mark {
+        case .photo: return .white
+        case .went: return Theme.onAccent
+        case .missed: return Theme.onMissed
+        case .unsure, .upcoming: return Theme.ink
+        case .off, .noResult, nil: return Theme.inkMute
+        }
+    }
+
+    private var spoken: String {
+        let date = day.date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        var parts = [date + (isToday ? ", today" : "")]
+        switch day.mark {
+        case .photo: parts.append("went, with a photo")
+        case .went: parts.append("went")
+        case .missed: parts.append("missed")
+        case .unsure: parts.append("unsure")
+        case .upcoming: parts.append("coming up")
+        case .off: parts.append("off")
+        case .noResult: parts.append("not counted")
+        case nil: parts.append("no class")
+        }
+        if day.missed > 0 { parts.append("missed \(day.missed)") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The classes of a day without photos, from the month.
+struct DaySheet: View {
+    var day: MonthDay
+    @Environment(\.dismiss) private var dismiss
+    @State private var viewing: PhotoViewerRequest?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(day.classes) { c in
+                        if !c.photoIDs.isEmpty {
+                            // Taken in a class that was cancelled or off: still mine to look at.
+                            Button { viewing = PhotoViewerRequest(classes: [c]) } label: { row(c, opens: true) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens your photo")
+                        } else if AppDataModel.shared.session(id: c.id) != nil {
+                            NavigationLink { SessionDetailView(sessionID: c.id) } label: { row(c, opens: true) }.buttonStyle(.plain)
+                        } else {
+                            row(c, opens: false)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .background(Theme.bar)
+            .navigationTitle(day.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
+        .presentationDetents([.medium, .large])
+        .presentationCornerRadius(34)
+        .presentationDragIndicator(.visible)
+    }
+
+    private func row(_ c: CalendarClass, opens: Bool) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(c.label).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
+                Text(CrewCopy.time(c.start)).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+            }
+            Spacer()
+            Text(word(c)).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.inkSoft)
+            if opens { SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 54)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func word(_ c: CalendarClass) -> String {
+        switch c.mark {
+        case .photo, .went: return "Went"
+        case .missed: return "✕ Missed"
+        case .unsure: return "? Unsure"
+        case .upcoming: return "Coming up"
+        case .off: return c.isCancelled ? "Cancelled" : "Off"
+        case .noResult: return "Not counted"
+        }
+    }
+}
+
+// MARK: - The numbers
+
+/// "92% season", "6 week streak", "3 weeks won".
+struct MeStats: Equatable {
+    var percent: String
+    /// "season", or "this month" while the Crew has no season.
+    var percentLabel: String
+    var weekStreak: Int
+    var weeksWon: Int?
+
+    @MainActor
+    static func make(memberID: String, crew: CrewLook?, now: Date, calendar: Calendar) -> MeStats {
+        let sessions = crew?.snapshot != nil ? crew?.sessions ?? []
+            : AppDataModel.shared.mySessions.values.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+        let season = AppDataModel.shared.stats?.season.flatMap { $0.contains(now) ? $0 : nil }
+        // The whole history, grouped by week: only when something in it changed.
+        let key = Key(sessions: sessions, memberIDs: crew?.memberIDs, season: season,
+                      month: Scoring.monthInterval(containing: now, calendar: calendar).start)
+        return known.value("\(crew?.id ?? "")|\(memberID)", key: key, now: now, until: {
+            Standings.goodUntil(sessions, at: now, calendar: calendar)
+        }) {
+            compute(memberID: memberID, crew: crew, sessions: sessions, season: season, now: now, calendar: calendar)
+        }
+    }
+
+    private struct Key: Equatable {
+        var sessions: [SessionSummary]
+        var memberIDs: [String]?
+        var season: Season?
+        var month: Date
+    }
+
+    @MainActor private static let known = Memo<Key, MeStats>()
+    /// How often they were worked out (for tests).
+    @MainActor static var made: Int { known.made }
+
+    private static func compute(memberID: String, crew: CrewLook?, sessions: [SessionSummary], season: Season?, now: Date,
+                                calendar: Calendar) -> MeStats {
+        let line = Scoring.score(for: memberID, sessions: sessions,
+                                 in: season?.interval ?? Scoring.monthInterval(containing: now, calendar: calendar), at: now)
+        return MeStats(percent: CrewCopy.percent(line), percentLabel: season == nil ? "this month" : "season",
+                       weekStreak: Standings.weekStreak(for: memberID, sessions: sessions, calendar: calendar, at: now),
+                       weeksWon: crew.map {
+                           Standings.weeksWon(by: memberID, memberIDs: $0.memberIDs, sessions: sessions, calendar: calendar, at: now)
+                       })
+    }
+}
+
+struct StatsLine: View {
+    var stats: MeStats
+
+    var body: some View {
+        // Side by side as drawn; one under the other when the text is large.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                stat(stats.percent, stats.percentLabel)
+                Spacer(minLength: 8)
+                stat("\(stats.weekStreak)", "week streak")
+                Spacer(minLength: 8)
+                if let won = stats.weeksWon { stat("\(won)", won == 1 ? "week won" : "weeks won") }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                stat(stats.percent, stats.percentLabel)
+                stat("\(stats.weekStreak)", "week streak")
+                if let won = stats.weeksWon { stat("\(won)", won == 1 ? "week won" : "weeks won") }
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(value).font(.figtree(.subheadline, .bold)).foregroundStyle(Theme.ink)
+            Text(label).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
