@@ -168,6 +168,7 @@ struct ImportCheckView: View {
             DayRow(title: "Last day", date: Binding(get: { review?.termEnd ?? .now }, set: { review?.termEnd = $0 }))
         }
         .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .cardBackground()
     }
 
