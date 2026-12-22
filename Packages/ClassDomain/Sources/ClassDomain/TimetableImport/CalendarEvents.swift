@@ -48,7 +48,11 @@ public struct CalendarEvent: Sendable, Hashable {
         self.count = count
     }
 
-    var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
+    /// Its length on the clock, also on the night the clocks change.
+    func minutes(calendar: Calendar) -> Int {
+        guard calendar.isDate(start, inSameDayAs: end) else { return Int(end.timeIntervalSince(start) / 60) }
+        return ClassTime.minute(of: end, calendar: calendar) - ClassTime.minute(of: start, calendar: calendar)
+    }
 
     /// When the series stops.
     enum SeriesEnd: Hashable {
@@ -64,9 +68,9 @@ public struct CalendarEvent: Sendable, Hashable {
         if let seriesEnd {
             let day = CalendarDay(seriesEnd, calendar: calendar)
             // A series split "from Monday on" ends just before that Monday's class. Midnight is just a date.
-            let clock = calendar.dateComponents([.hour, .minute], from: start)
-            if let midnight = day.date(in: calendar),
-               let thatDay = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: 0, of: midnight), thatDay > seriesEnd, seriesEnd != midnight,
+            let minute = ClassTime.minute(of: start, calendar: calendar)
+            if let midnight = day.date(in: calendar), seriesEnd != midnight,
+               let thatDay = ClassTime.session(on: midnight, startMinute: minute, endMinute: minute + 1, calendar: calendar), thatDay.start > seriesEnd,
                let before = calendar.date(byAdding: .day, value: -1, to: midnight) {
                 return .on(CalendarDay(before, calendar: calendar))
             }

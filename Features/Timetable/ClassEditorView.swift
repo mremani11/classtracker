@@ -16,6 +16,8 @@ struct ClassEditorView: View {
     @Query(sort: \TimetablePlace.name) private var allPlaces: [TimetablePlace]
 
     @State private var draft = ClassDraft()
+    /// As it was when it opened, to know if there is anything to lose.
+    @State private var original = ClassDraft()
     /// A new building picked on the map that didn't match an existing one (inserted on save).
     @State private var newPlace: WatchedPlace?
     @State private var placeNote = ""
@@ -32,13 +34,15 @@ struct ClassEditorView: View {
     /// Most people never turn location on, so they don't see a building here.
     private var showsBuilding: Bool { LocationSetting.isOn || draft.placeID != ClassMeeting.noPlaceID || newPlace != nil }
 
+    private var hasChanges: Bool { loaded && (draft != original || newPlace != nil) }
+
     var body: some View {
         Form {
             if let existing {
                 NextClassesSection(classID: existing.classID)
             }
 
-            ClassFormSections(draft: $draft)
+            ClassFormSections(draft: $draft, hasChanges: hasChanges)
 
             if draft.howOften != .exactDays {
                 Section {
@@ -79,6 +83,7 @@ struct ClassEditorView: View {
                 pick(place)
             }
         }
+        .asksBeforeLeaving(hasChanges)
         .onAppear(perform: load)
     }
 
@@ -121,8 +126,8 @@ struct ClassEditorView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        guard let existing else { return }
-        draft = ClassDraft(entry: existing.entry, room: ClassRoomStore.room(for: existing.classID))
+        if let existing { draft = ClassDraft(entry: existing.entry, room: ClassRoomStore.room(for: existing.classID)) }
+        original = draft
     }
 
     private func pick(_ place: PlaceDraft) {

@@ -5,6 +5,8 @@ import ClassDomain
 /// often, days and time.
 struct ClassFormSections: View {
     @Binding var draft: ClassDraft
+    /// The form has unsaved changes, for the screen that opens on top of it.
+    var hasChanges = false
 
     var body: some View {
         Section("Class") {
@@ -35,7 +37,7 @@ struct ClassFormSections: View {
                 NextWeekRow(draft: $draft)
             }
             NavigationLink {
-                ExactDaysView(draft: $draft)
+                ExactDaysView(draft: $draft, hasChangesBelow: hasChanges)
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Pick the exact days")

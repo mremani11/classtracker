@@ -179,13 +179,12 @@ enum ClassText {
     /// doesn't move it.
     static func date(_ minute: Int, calendar: Calendar = .current) -> Date {
         let today = calendar.startOfDay(for: .now)
-        return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: today)
+        return ClassTime.session(on: today, startMinute: minute, endMinute: minute + 1, calendar: calendar)?.start
             ?? today.addingTimeInterval(Double(minute) * 60)
     }
 
     static func minute(of date: Date, calendar: Calendar = .current) -> Int {
-        let c = calendar.dateComponents([.hour, .minute], from: date)
-        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
+        ClassTime.minute(of: date, calendar: calendar)
     }
 
     static func timeRange(_ start: Int, _ end: Int) -> String { "\(time(start)) to \(time(end))" }

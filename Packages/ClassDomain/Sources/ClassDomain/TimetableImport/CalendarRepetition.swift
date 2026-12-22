@@ -23,7 +23,7 @@ public enum CalendarRepetition {
             !$0.isAllDay && !$0.title.trimmingCharacters(in: .whitespaces).isEmpty
                 // One that was moved out of these dates still says that it isn't on in them.
                 && (isInside($0.start) || ($0.isDetached && $0.originalStart.map(isInside) == true))
-                && ClockText.plausibleMinutes.contains($0.minutes)
+                && ClockText.plausibleMinutes.contains($0.minutes(calendar: calendar))
         }
         var out: [CalendarCandidate] = []
         for group in groups(usable, calendar) {
@@ -75,8 +75,7 @@ public enum CalendarRepetition {
             }
             func slot(_ e: CalendarEvent) -> [Int] {
                 let at = e.isDetached ? e.originalStart ?? e.start : e.start
-                let c = calendar.dateComponents([.weekday, .hour, .minute], from: at)
-                return [c.weekday ?? 0, c.hour ?? 0, c.minute ?? 0]
+                return [calendar.component(.weekday, from: at), ClassTime.minute(of: at, calendar: calendar)]
             }
             // What the events say besides the code, the most common first; nothing at all is the plain class.
             let byRest = Dictionary(grouping: all) { TimetableImport.nameKey($0.title.rest) }
@@ -128,10 +127,8 @@ public enum CalendarRepetition {
         var length: Int
 
         init(_ start: Date, minutes: Int, _ calendar: Calendar) {
-            // Clock time, not seconds: 9:00 stays 9:00 when the clocks change.
-            let c = calendar.dateComponents([.weekday, .hour, .minute], from: start)
-            weekday = c.weekday ?? 1
-            self.start = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            weekday = calendar.component(.weekday, from: start)
+            self.start = ClassTime.minute(of: start, calendar: calendar)
             length = minutes
         }
 
@@ -140,13 +137,13 @@ public enum CalendarRepetition {
 
     private static func classes(_ name: String, _ all: [CalendarEvent], _ range: DateInterval, _ calendar: Calendar) -> [ImportedClass] {
         // Changed apart from its series and at another time now.
-        let usual = Set(all.filter { !$0.isDetached }.map { Slot($0.start, minutes: $0.minutes, calendar) })
+        let usual = Set(all.filter { !$0.isDetached }.map { Slot($0.start, minutes: $0.minutes(calendar: calendar), calendar) })
         func isMoved(_ e: CalendarEvent) -> Bool {
             guard e.isDetached, !e.isCancelled else { return false }
-            return e.originalStart.map { $0 != e.start } ?? (!usual.isEmpty && !usual.contains(Slot(e.start, minutes: e.minutes, calendar)))
+            return e.originalStart.map { $0 != e.start } ?? (!usual.isEmpty && !usual.contains(Slot(e.start, minutes: e.minutes(calendar: calendar), calendar)))
         }
         let moved = all.filter(isMoved)
-        let slots = Dictionary(grouping: all.filter { !isMoved($0) }) { Slot($0.start, minutes: $0.minutes, calendar) }
+        let slots = Dictionary(grouping: all.filter { !isMoved($0) }) { Slot($0.start, minutes: $0.minutes(calendar: calendar), calendar) }
             .sorted { ($0.key.start, $0.key.weekday) < ($1.key.start, $1.key.weekday) }
         let movedFrom = Set(moved.compactMap { e in e.originalStart.map { CalendarDay($0, calendar: calendar) } })
 
@@ -172,7 +169,7 @@ public enum CalendarRepetition {
         // A moved class belongs to its series; on its own, it's a class on that day only.
         for e in moved.sorted(by: { $0.start < $1.start }) {
             let from = e.originalStart.map { CalendarDay($0, calendar: calendar) }, to = CalendarDay(e.start, calendar: calendar)
-            let old = e.originalStart.map { Slot($0, minutes: e.minutes, calendar) }, new = Slot(e.start, minutes: e.minutes, calendar)
+            let old = e.originalStart.map { Slot($0, minutes: e.minutes(calendar: calendar), calendar) }, new = Slot(e.start, minutes: e.minutes(calendar: calendar), calendar)
             if let from, let old, let i = out.firstIndex(where: { $0.weekdays.contains(old.weekday) && $0.startMinute == old.start && $0.seenDays != [to] && !$0.notes.contains(.movedOnce) }) {
                 let move = ImportedMove(from: from, to: to, startMinute: new.start, endMinute: new.end, room: room(e.location))
                 if !out[i].moves.contains(move) { out[i].moves.append(move) }

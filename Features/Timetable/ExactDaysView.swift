@@ -5,9 +5,12 @@ import ClassDomain
 /// from the timetable (docs/design/screens/09-timetable-3-lab-days.jpg). Past days can't be changed.
 struct ExactDaysView: View {
     @Binding var draft: ClassDraft
+    /// The form under this screen has unsaved changes: a swipe down would lose those too.
+    var hasChangesBelow = false
 
     @Environment(\.dismiss) private var dismiss
     @State private var picked: Set<CalendarDay> = []
+    @State private var original: Set<CalendarDay> = []
     @State private var month = MonthGrid(containing: CalendarDay(.now, calendar: .current))
     @State private var loaded = false
 
@@ -42,6 +45,7 @@ struct ExactDaysView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .asksBeforeLeaving(picked != original, below: hasChangesBelow, what: "The days you tapped aren’t saved yet.")
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -52,6 +56,7 @@ struct ExactDaysView: View {
                 picked = Set(ClassDays.next(30, weekdays: draft.weekdays, recurrence: recurrence, from: .now, calendar: calendar)
                     .filter { $0 <= last })
             }
+            original = picked
             if let next = picked.sorted().first(where: { $0 >= today }) { month = MonthGrid(containing: next) }
         }
     }

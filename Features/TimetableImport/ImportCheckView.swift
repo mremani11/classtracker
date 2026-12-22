@@ -10,6 +10,8 @@ struct ImportCheckView: View {
 
     @Environment(\.modelContext) private var context
     @State private var review: ImportReview?
+    /// As it was found, to know if there are answers to lose.
+    @State private var original: ImportReview?
     @State private var editing: Editing?
     /// "Looks right" was tapped: a second tap does nothing.
     @State private var saving = false
@@ -43,10 +45,12 @@ struct ImportCheckView: View {
         .background(Theme.background)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .asksBeforeLeaving(review != original, what: "These classes aren’t in your timetable yet.")
         .onAppear {
             guard review == nil else { return }
             let saved = (try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []
             review = ImportReview(result: result, existing: saved.map(\.entry), marked: Self.marked())
+            original = review
         }
         .sheet(item: $editing) { target in
             ImportClassEditor(draft: target.draft, lastDay: target.lastDay, isNew: target.isNew) { draft, lastDay in
@@ -666,11 +670,16 @@ private struct ImportClassEditor: View {
     var onRemove: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    /// As it was when the sheet opened.
+    @State private var original: (draft: ClassDraft, lastDay: Date?)?
+    @State private var asking = false
+
+    private var hasChanges: Bool { original.map { $0.draft != draft || $0.lastDay != lastDay } ?? false }
 
     var body: some View {
         NavigationStack {
             Form {
-                ClassFormSections(draft: $draft)
+                ClassFormSections(draft: $draft, hasChanges: hasChanges)
                 if draft.howOften != .exactDays {
                     Section("Its first and last day") {
                         DayRow(title: "First day", date: $draft.termStart)
@@ -701,7 +710,7 @@ private struct ImportClassEditor: View {
             .navigationTitle(isNew ? "Add class" : "Edit class")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if hasChanges { asking = true } else { dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         onSave(draft, lastDay)
@@ -710,6 +719,9 @@ private struct ImportClassEditor: View {
                     .disabled(draft.problem() != nil)
                 }
             }
+            .interactiveDismissDisabled(hasChanges)
+            .discardQuestion(isPresented: $asking) { dismiss() }
+            .onAppear { if original == nil { original = (draft, lastDay) } }
         }
         .tendanceTheme()
     }
