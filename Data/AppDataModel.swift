@@ -81,7 +81,7 @@ final class AppDataModel {
         // dropped to the light, this-week-only set, which must not drive Home's scores.
         if firebase == nil || (observedSync != nil && observedSync !== firebase) { stopObserving() }
         SyncProvider.shared.observeOtherCrews()
-        SyncProvider.shared.settlePendingWrites()   // at launch; `RootView` does it on foreground
+        SyncProvider.shared.settlePendingWritesAtLaunch()   // once; `RootView` does it on foreground
 
         if isFake {
             // Fake data has several Crews (`SeedData.crews`); show the one picked on screen.
