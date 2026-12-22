@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Test build home: red health banner, then links to the test screens.
+/// Test build home: health banner, then links to the test screens.
 struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var problems: [HealthCheck.Problem] = []
@@ -12,7 +12,7 @@ struct HomeView: View {
                     Section {
                         HealthBanner(problems: problems)
                     }
-                    .listRowBackground(Color.red)
+                    .listRowBackground(Theme.accent)
                 }
 
                 Section {
@@ -26,6 +26,7 @@ struct HomeView: View {
                 } footer: {
                     Text("Weekly (Mon–Sun) and monthly winners are automatic. The season is a date range you choose, with its own leaderboard and title.")
                 }
+                .cardRows()
 
                 Section {
                     NavigationLink {
@@ -36,17 +37,21 @@ struct HomeView: View {
                 } header: {
                     Text("Circle")
                 }
+                .cardRows()
 
                 Section("Test") {
                     NavigationLink("Test classes and today's records") { TestClassView() }
                     NavigationLink("Tracking log") { LogView() }
                 }
+                .cardRows()
 
                 Section("Debug") {
                     NavigationLink("Debug settings") { DebugView() }
                 }
+                .cardRows()
             }
-            .navigationTitle("Class Tracker")
+            .themedList()
+            .navigationTitle("Tendance")
             .refreshable { refreshHealth() }
         }
         .onAppear { refreshHealth() }
@@ -79,15 +84,15 @@ struct HealthBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Tracking needs a fix", systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
+                .font(.figtree(.headline))
             ForEach(problems, id: \.self) { problem in
-                Text("• " + problem.rawValue).font(.footnote)
+                Text("• " + problem.rawValue).font(.figtree(.footnote))
             }
             OpenSettingsButton()
                 .buttonStyle(.bordered)
-                .tint(.white)
+                .tint(Theme.onAccent)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.onAccent)
         .padding(.vertical, 4)
     }
 }

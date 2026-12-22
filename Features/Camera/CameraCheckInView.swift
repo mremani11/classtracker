@@ -62,7 +62,7 @@ struct CameraCheckInView: View {
         .overlay(alignment: .topLeading) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
+                    .font(.figtree(.title3))
                     .foregroundStyle(.white)
                     .padding(12)
                     .background(.black.opacity(0.4), in: Circle())
@@ -111,7 +111,7 @@ struct CameraCheckInView: View {
     private var liveView: some View {
         VStack(spacing: 0) {
             Text(gate.occurrence?.meeting.className ?? "")
-                .font(.headline)
+                .font(.figtree(.headline))
                 .foregroundStyle(.white)
                 .padding(.top, 20)
                 .frame(maxWidth: .infinity)
@@ -127,7 +127,7 @@ struct CameraCheckInView: View {
                 .padding(.top, 12)
             if let location = gate.location, !location.isConfirmed {
                 Label(location.message, systemImage: location == .staleLocation ? "location.circle" : "location.slash")
-                    .font(.footnote)
+                    .font(.figtree(.footnote))
                     .foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -148,7 +148,7 @@ struct CameraCheckInView: View {
                 Spacer()
                 Button { camera.flip() } label: {
                     Image(systemName: "arrow.triangle.2.circlepath.camera")
-                        .font(.title2)
+                        .font(.figtree(.title2))
                         .foregroundStyle(.white)
                         .frame(width: 56, height: 56)
                 }
@@ -162,13 +162,13 @@ struct CameraCheckInView: View {
     private var deniedView: some View {
         VStack(spacing: 16) {
             Image(systemName: "camera.fill").font(.system(size: 44)).foregroundStyle(.white)
-            Text("Camera access is off").font(.title3.bold()).foregroundStyle(.white)
-            Text("Check-in photos come only from the in-app camera. Turn on Camera for Class Tracker in Settings.")
+            Text("Camera access is off").font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3)).foregroundStyle(.white)
+            Text("Check-in photos come only from the in-app camera. Turn on Camera for Tendance in Settings.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.white.opacity(0.8))
             if let url = URL(string: UIApplication.openSettingsURLString) {
                 Link("Open Settings", destination: url)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
             }
         }
         .padding(32)
@@ -177,7 +177,7 @@ struct CameraCheckInView: View {
     private func messageView(icon: String, title: String, detail: String) -> some View {
         VStack(spacing: 16) {
             Image(systemName: icon).font(.system(size: 44)).foregroundStyle(.white)
-            Text(title).font(.title3.bold()).foregroundStyle(.white).multilineTextAlignment(.center)
+            Text(title).font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3)).foregroundStyle(.white).multilineTextAlignment(.center)
             Text(detail).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.8))
             Button("Close") { dismiss() }
                 .buttonStyle(.bordered)
@@ -197,33 +197,34 @@ struct CameraCheckInView: View {
                     .padding(.top, 60)
             }
             Label("Saved to your archive", systemImage: "checkmark.circle.fill")
-                .font(.headline)
+                .font(.figtree(.headline))
                 .foregroundStyle(.white)
             let social = SocialModel.shared
             if social.inGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Post to \(social.circleName ?? "your circle")", isOn: $postToCircle)
-                        .tint(.green)
+                        .tint(Theme.accent)
                     if postToCircle {
                         captionField
                     }
                     Text(postToCircle ? "Visible to your circle until Sunday · kept in your archive"
                                       : "Only you will see it, in your archive.")
-                        .font(.footnote)
+                        .font(.figtree(.footnote))
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 24)
             }
             if let postError {
-                Text(postError).font(.footnote).foregroundStyle(.red).padding(.horizontal, 24)
+                Text(postError).font(.figtree(.footnote)).foregroundStyle(Theme.accent).padding(.horizontal, 24)
             }
             Button {
                 finish(record)
             } label: {
                 if posting { ProgressView() } else { Text(social.inGroup && postToCircle ? "Post" : "Done") }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 24)
             .disabled(posting || (postToCircle && social.inGroup && !caption.isValid))
             Spacer()
         }
@@ -247,15 +248,15 @@ struct CameraCheckInView: View {
                         postError = nil
                     }
                 Text(caption.counterText)
-                    .font(.caption.weight(.bold))
+                    .font(.figtree(.caption, .bold))
                     .monospacedDigit()
                     .foregroundStyle(captionCounterColor)
                     .accessibilityLabel("\(caption.wordCount) of \(caption.limit) words")
             }
             if let message = caption.inlineMessage {
                 Label(message, systemImage: "exclamationmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.accent)
             }
         }
     }
@@ -263,8 +264,7 @@ struct CameraCheckInView: View {
     private var captionCounterColor: Color {
         switch caption.counterLevel {
         case .normal: return .white.opacity(0.7)
-        case .warning: return .orange
-        case .limit: return .red
+        case .warning, .limit: return Theme.accent
         }
     }
 
@@ -365,11 +365,11 @@ struct CheckInButton: View {
                 Label("Check in with a photo", systemImage: "camera.fill")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrimaryButtonStyle())
             .disabled(!gate.isOpen)
             Text(caption)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.figtree(.footnote))
+                .foregroundStyle(Theme.inkMute)
         }
         .onAppear { gate = CheckInStatus.current(occurrenceID: occurrenceID) }
         .onReceive(tick) { _ in gate = CheckInStatus.current(occurrenceID: occurrenceID) }

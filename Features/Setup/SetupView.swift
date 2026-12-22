@@ -24,9 +24,10 @@ struct SetupView: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Class Tracker logs your classes from location, without you opening the app. It needs these four things on. Do them in order.")
-                        .font(.callout)
+                    Text("Tendance logs your classes from location, without you opening the app. It needs these four things on. Do them in order.")
+                        .font(.figtree(.callout))
                 }
+                .cardRows()
 
                 Section("1. Notifications") {
                     StatusRow(title: "Notifications", ok: notificationsOK, detail: Self.describe(notifications))
@@ -36,6 +37,7 @@ struct SetupView: View {
                         OpenSettingsButton()
                     }
                 }
+                .cardRows()
 
                 Section("2. Location: While Using, then Always") {
                     StatusRow(title: "Location", ok: alwaysOK, detail: Self.describe(location))
@@ -45,7 +47,7 @@ struct SetupView: View {
                     case .authorizedWhenInUse:
                         Button("Change to Always Allow") { TrackingEngine.shared.requestAlwaysUpgrade() }
                         Text("If no prompt appears, open Settings > Location and pick Always.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                         OpenSettingsButton()
                     case .authorizedAlways:
                         EmptyView()
@@ -53,25 +55,28 @@ struct SetupView: View {
                         OpenSettingsButton()
                     }
                 }
+                .cardRows()
 
                 Section("3. Precise Location") {
                     StatusRow(title: "Precise Location", ok: precise, detail: precise ? "On" : "Off")
                     if !precise && location != .notDetermined {
                         Text("Settings > Location > turn on Precise Location.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                         OpenSettingsButton()
                     }
                 }
+                .cardRows()
 
                 Section("4. Background App Refresh") {
                     StatusRow(title: "Background App Refresh", ok: backgroundRefresh,
                               detail: backgroundRefresh ? "On" : "Off")
                     if !backgroundRefresh {
                         Text("Settings > Background App Refresh must be on (and Low Power Mode off).")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                         OpenSettingsButton()
                     }
                 }
+                .cardRows()
 
                 Section {
                     Button {
@@ -83,7 +88,9 @@ struct SetupView: View {
                     }
                     .disabled(!allOK)
                 }
+                .cardRows()
             }
+            .themedList()
             .navigationTitle("Setup")
             .refreshable { refresh() }
         }
@@ -147,10 +154,10 @@ struct StatusRow: View {
     var body: some View {
         HStack {
             Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(ok ? .green : .red)
+                .foregroundStyle(ok ? Theme.accentLine : Theme.inkMute)
             Text(title)
             Spacer()
-            Text(detail).foregroundStyle(.secondary).font(.footnote)
+            Text(detail).foregroundStyle(Theme.inkMute).font(.figtree(.footnote))
         }
     }
 }

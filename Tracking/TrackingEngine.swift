@@ -336,7 +336,7 @@ final class TrackingEngine: NSObject {
     func appWillTerminate() {
         TrackingLog.write("will_terminate", ["tracking": isTrackingContinuously])
         BackupReminders.postNow(title: "Tracking is off",
-                                body: "You closed Class Tracker, so it can't log class until you open it again.")
+                                body: "You closed Tendance, so it can't log class until you open it again.")
     }
 
     // MARK: Runtime window

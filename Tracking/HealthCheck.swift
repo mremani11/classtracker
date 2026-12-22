@@ -9,9 +9,9 @@ enum HealthCheck {
     enum Problem: String, CaseIterable {
         case notAlways = "Location isn't set to Always, so classes can't be logged in the background."
         case notPrecise = "Precise Location is off. Class zones don't work without it."
-        case backgroundRefreshOff = "Background App Refresh is off for Class Tracker, so iOS may not wake it."
+        case backgroundRefreshOff = "Background App Refresh is off for Tendance, so iOS may not wake it."
         case lowPowerMode = "Low Power Mode is on. Tracking may be less reliable until it's off."
-        case signingExpiresSoon = "Class Tracker's 7-day signing runs out soon. Open SideStore to refresh it."
+        case signingExpiresSoon = "Tendance's 7-day signing runs out soon. Open SideStore to refresh it."
     }
 
     private(set) static var current: [Problem] = []
