@@ -275,7 +275,15 @@ final class JoinTests: XCTestCase {
         item.badge = .earlyBird
         let sticker = try XCTUnwrap(SharedPhotoView.Sticker(item, size: 72))
         XCTAssertEqual(sticker.position, .defaultCorner)
-        let place = PhotoPlacement(photo: nil, in: view).keepingInside(PhotoPlacement(photo: nil, in: view).point(sticker.position), size: 81, clearOf: selfie)
-        XCTAssertGreaterThanOrEqual(place.y - 40.5, selfie.maxY)
+        // Home, and Stories (bigger, on the whole screen): it never touches the selfie.
+        for (view, size, spot) in [(view, 72.0, SelfieSpot(height: 93, top: 108)),
+                                   (CGSize(width: 402, height: 770), 128.0, SelfieSpot(height: 107, top: 146))] {
+            let photo = PhotoPlacement(photo: nil, in: view), room = size * 144 / 128, selfie = spot.frame(in: view)
+            for y in stride(from: 0.0, through: 1, by: 0.05) {
+                let at = photo.keepingInside(photo.point(BadgePosition(x: sticker.position.x, y: y)), size: room, clearOf: selfie)
+                let badge = CGRect(x: at.x - room / 2, y: at.y - room / 2, width: room, height: room)
+                XCTAssertFalse(badge.insetBy(dx: 0.01, dy: 0.01).intersects(selfie), "\(y) in \(view)")
+            }
+        }
     }
 }
