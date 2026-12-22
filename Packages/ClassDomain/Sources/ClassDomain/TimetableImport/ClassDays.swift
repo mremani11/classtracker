@@ -18,6 +18,21 @@ public enum ClassDays {
         }
         return out
     }
+
+    /// Every day a class meets from `from` to `to`, both included (two years at most).
+    public static func all(weekdays: Set<Int>, recurrence: MeetingRecurrence, from: CalendarDay, to: CalendarDay,
+                           calendar: Calendar) -> [CalendarDay] {
+        if case .dates(let days) = recurrence { return days.filter { from <= $0 && $0 <= to } }
+        guard from <= to, !weekdays.isEmpty, let first = from.date(in: calendar), let last = to.date(in: calendar) else { return [] }
+        var out: [CalendarDay] = []
+        for offset in 0..<731 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: first), day <= last else { break }
+            if weekdays.contains(calendar.component(.weekday, from: day)), recurrence.includes(day, calendar: calendar) {
+                out.append(CalendarDay(day, calendar: calendar))
+            }
+        }
+        return out
+    }
 }
 
 /// One month as a calendar page, Monday first (weeks run Monday to Sunday everywhere in the app).

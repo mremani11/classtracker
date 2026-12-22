@@ -9,6 +9,9 @@ enum DayText {
         /// "Tue-Thu": a range or a pair? Only the days we saw are in `days`.
         var unsure = false
         var ranges: [NSRange] = []
+
+        /// "R": a day, or the letter of a section.
+        var isOneLetter: Bool { ranges.count == 1 && ranges[0].length == 1 }
     }
 
     private static let name = #"mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:s|nes(?:days?)?)?|thu(?:r(?:s(?:days?)?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?"#
@@ -20,15 +23,24 @@ enum DayText {
                                        caseInsensitive: false)
     private static let hyphen = Pattern(#"^\s*(?:[-–—]|to|through|thru)\s*$"#)
     /// Letters that spell days but mean something else.
-    private static let notCodes: Set<String> = ["TUT", "SUM", "US", "MS", "MR", "SMU", "TUM", "RUST", "MUST", "FSU"]
+    private static let notCodes: Set<String> = ["TUT", "SUM", "US", "MS", "MR", "SMU", "TUM", "RUST", "MUST", "FSU", "WS", "FS", "SS"]
+    /// The letter of a section, block or room: "Sec R", "Block F", "F Block". Never a day.
+    private static let labelLetter = Pattern(
+        #"\b(?:sect?(?:ion)?|blo?ck|blk|group|grp|period|per|pd|room|rm|set|stream|cohort|form|team|wing|floor|unit|part|level|zone|track|slot|house|year|yr|grade|div(?:ision)?|gate|bldg|building|hall|opt(?:ion)?|shift)\b\.?\s*[:#–-]?\s*[A-Z](?![A-Za-z0-9])"#
+        + #"|\bclass\s+[A-Z](?![A-Za-z0-9])(?!\s*[,/&]?\s*[MTWRFSU](?![A-Za-z0-9]))"#
+        + #"|(?<![A-Za-z0-9])[A-Z]\s+(?:block|blk|period|section|group)\b"#)
+
+    static func withoutLabelLetters(_ text: String) -> String { text.blanking(labelLetter.matches(in: text).map(\.range)) }
 
     private static let byPrefix = ["sun": 1, "mon": 2, "tue": 3, "wed": 4, "thu": 5, "fri": 6, "sat": 7]
 
     static func day(named text: String) -> Int? { byPrefix[String(text.lowercased().prefix(3))] }
 
     /// - Parameter allowCodes: also read "MWF" or "R". Only where days are expected (next to a time).
-    static func days(in text: String, allowCodes: Bool) -> Found {
+    static func days(in original: String, allowCodes: Bool) -> Found {
+        let text = withoutLabelLetters(original)
         var hits: [(range: NSRange, days: [Int])] = []
+        var mixed = false
         for m in names.matches(in: text) {
             if let d = day(named: text.slice(m.range)) { hits.append((m.range, [d])) }
         }
@@ -36,17 +48,26 @@ enum DayText {
             let glued = text.slice(m.range)
             hits.append((m.range, threeLetters.matches(in: glued).compactMap { day(named: glued.slice($0.range)) }))
         }
-        if allowCodes && hits.isEmpty {
+        if allowCodes {
             var found = codes.matches(in: text).compactMap { m in
                 decode(text.slice(m.range)).map { (range: m.range, days: $0) }
+            }
+            // "Dr. Sun MWF", "SAT prep TTh": the code is the days, the other word probably isn't.
+            if !hits.isEmpty, !found.contains(where: { $0.days.count > 1 }) { found = [] }
+            if !hits.isEmpty, !found.isEmpty { mixed = true }
+            // "R  MWF": a section letter beside the days. "MW F" is all days, as they're in order.
+            if found.contains(where: { $0.days.count > 1 }), found.contains(where: { $0.days.count == 1 }) {
+                mixed = true
+                let order = found.flatMap(\.days).map { ($0 + 5) % 7 }
+                if !zip(order, order.dropFirst()).allSatisfy({ $0 < $1 }) { found.removeAll { $0.days.count == 1 } }
             }
             // A single day only counts if it stands alone or with other day letters ("M W F"), not "Room F".
             let rest = text.blanking(found.map(\.range))
             if rest.contains(where: \.isLetter) { found.removeAll { $0.days.count == 1 } }
-            hits = found
+            if !found.isEmpty { hits = found }
         }
         hits.sort { $0.range.location < $1.range.location }
-        var out = Found(days: hits.flatMap(\.days), ranges: hits.map(\.range))
+        var out = Found(days: hits.flatMap(\.days), unsure: mixed, ranges: hits.map(\.range))
         for (a, b) in zip(hits, hits.dropFirst()) {
             let gap = NSRange(location: a.range.upperBound, length: b.range.location - a.range.upperBound)
             guard let from = a.days.last, let to = b.days.first, hyphen.matches(text.slice(gap)) else { continue }

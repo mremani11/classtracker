@@ -8,10 +8,11 @@ final class CalendarImportTests: XCTestCase {
 
     private func event(_ title: String, _ day: Date, _ from: (Int, Int), minutes: Int, rule: CalendarEvent.Rule? = nil,
                        seriesEnd: Date? = nil, allDay: Bool = false, cancelled: Bool = false, detached: Bool = false,
-                       location: String? = nil, _ calendar: Calendar = newYork) -> CalendarEvent {
+                       from original: Date? = nil, location: String? = nil, _ calendar: Calendar = newYork) -> CalendarEvent {
         let start = calendar.date(bySettingHour: from.0, minute: from.1, second: 0, of: day)!
         return CalendarEvent(title: title, location: location, start: start, end: start.adding(minutes: Double(minutes)),
-                             isAllDay: allDay, isCancelled: cancelled, isDetached: detached, rule: rule, seriesEnd: seriesEnd)
+                             isAllDay: allDay, isCancelled: cancelled, isDetached: detached, originalStart: original, rule: rule,
+                             seriesEnd: seriesEnd)
     }
 
     private func range(_ from: Date, weeks: Int, _ calendar: Calendar = newYork) -> DateInterval {
@@ -104,7 +105,7 @@ final class CalendarImportTests: XCTestCase {
         XCTAssertEqual(found.count, 2)
         XCTAssertTrue(found.allSatisfy { $0.classes[0].recurrence == nil })
         XCTAssertTrue(found[0].classes[0].notes.contains(.seenOnce))
-        XCTAssertEqual(found.map(\.looksLikeClass), [true, false], "a one-off without a class word isn't ticked")
+        XCTAssertEqual(found.map(\.looksLikeClass), [false, false], "only events with a course code are ticked")
     }
 
     func testNoPatternBecomesExactDays() {
@@ -128,7 +129,8 @@ final class CalendarImportTests: XCTestCase {
             event("BIO 201", at(2027, 1, $0), (9, 0), minutes: 50, rule: .weekly(1), cancelled: $0 == 11)
         })[0].classes[0]
         XCTAssertEqual(c.recurrence, .weekly)
-        XCTAssertEqual(c.daysOff, [jan(11)])
+        XCTAssertEqual(c.cancelledDays, [jan(11)])
+        XCTAssertEqual(c.daysOff, [], "cancelled is something else than not there")
     }
 
     func testACancelledClassWithoutARule() {
@@ -137,18 +139,21 @@ final class CalendarImportTests: XCTestCase {
         XCTAssertEqual(c.daysOff, [jan(18)])
     }
 
-    func testDaysBeforeTheSeriesStartsAreNotDaysOff() {
+    func testASeriesStartsOnItsOwnFirstDay() {
+        // Nothing on 4 January: no day off, and no class either.
         let c = find([11, 18].map { event("BIO 201", at(2027, 1, $0), (9, 0), minutes: 50, rule: .weekly(1)) }, weeks: 3)[0].classes[0]
+        XCTAssertEqual(c.firstDay, jan(11))
         XCTAssertEqual(c.daysOff, [])
     }
 
     func testOneMovedClassStaysASingleDay() {
         let found = find([event("BIO 201", at(2027, 1, 4), (9, 0), minutes: 50, rule: .weekly(1)),
-                          event("BIO 201", at(2027, 1, 12), (13, 0), minutes: 50, rule: .weekly(1), detached: true)])
+                          event("BIO 201", at(2027, 1, 12), (13, 0), minutes: 50, rule: .weekly(1), detached: true,
+                                from: at(2027, 1, 11, 9))])
         XCTAssertEqual(found.count, 1)
-        XCTAssertEqual(found[0].classes.count, 2)
-        XCTAssertEqual(found[0].classes[0].daysOff, [jan(11)])
-        XCTAssertEqual(found[0].classes[1].recurrence, .exactDates([jan(12)]))
+        XCTAssertEqual(found[0].classes.count, 1)
+        XCTAssertEqual(found[0].classes[0].daysOff, [], "moved, not off")
+        XCTAssertEqual(found[0].classes[0].moves, [ImportedMove(from: jan(11), to: jan(12), startMinute: 780, endMinute: 830)])
     }
 
     func testAllDayVeryLongAndEmptyEventsAreLeftOut() {
@@ -195,7 +200,8 @@ final class CalendarImportTests: XCTestCase {
 
     // MARK: Duplicates
 
-    private let bio = ExistingClass(id: "bio", name: "Bio 201", weekdays: [2, 4], startMinute: 540, endMinute: 590)
+    private let bio = ExistingClass(id: "bio", name: "Bio 201", weekdays: [2, 4], startMinute: 540, endMinute: 590,
+                                    firstDay: CalendarDay(year: 2027, month: 1, day: 4), lastDay: CalendarDay(year: 2027, month: 4, day: 9))
 
     private func imported(_ name: String, _ days: Set<Int>, _ start: Int?, _ end: Int?,
                           _ r: MeetingRecurrence? = .weekly) -> ImportedClass {
@@ -216,13 +222,15 @@ final class CalendarImportTests: XCTestCase {
     func testAChangedClassIsAskedAbout() {
         XCTAssertEqual(match(imported("BIO 201", [2, 4], 600, 650)), .differs(existingID: "bio"))
         XCTAssertEqual(match(imported("BIO 201", [2, 4, 6], 540, 590)), .differs(existingID: "bio"))
-        let thursday = ExistingClass(id: "thu", name: "BIO 201", weekdays: [5], startMinute: 870, endMinute: 990)
+        let thursday = ExistingClass(id: "thu", name: "BIO 201", weekdays: [5], startMinute: 870, endMinute: 990,
+                                     firstDay: jan(4), lastDay: CalendarDay(year: 2027, month: 4, day: 9))
         XCTAssertEqual(match(imported("BIO 201", [5], 900, 990), [bio, thursday]), .differs(existingID: "thu"), "the closest one")
     }
 
     func testRhythmIsPartOfADuplicate() {
         func two(_ day: Int) -> MeetingRecurrence { .everyTwoWeeks(anchor: jan(day)) }
-        let lab = ExistingClass(id: "lab", name: "BIO lab", weekdays: [5], startMinute: 870, endMinute: 990, recurrence: two(7))
+        let lab = ExistingClass(id: "lab", name: "BIO lab", weekdays: [5], startMinute: 870, endMinute: 990, recurrence: two(7),
+                                firstDay: jan(4), lastDay: CalendarDay(year: 2027, month: 4, day: 9))
         XCTAssertEqual(match(imported("BIO lab", [5], 870, 990, two(21)), [lab]), .duplicate(existingID: "lab"))
         XCTAssertEqual(match(imported("BIO lab", [5], 870, 990, two(14)), [lab]), .differs(existingID: "lab"))
         XCTAssertEqual(match(imported("BIO lab", [5], 870, 990, .weekly), [lab]), .differs(existingID: "lab"))

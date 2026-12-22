@@ -19,13 +19,30 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     public var room: String?
     /// Nil = we have to ask "How often is …?" (a lab, "Week A", a class seen only once).
     public var recurrence: MeetingRecurrence?
-    /// Days a repeating class is not in the calendar although it should be: a cancelled class or a break.
+    /// Days a repeating class is not in the calendar although it should be: a break, or a deleted class.
+    /// The calendar doesn't say why.
     public var daysOff: [CalendarDay]
-    /// Last day of the class, when the calendar says so.
+    /// Days the calendar says it's cancelled.
+    public var cancelledDays: [CalendarDay] = []
+    /// Classes the calendar moved to another day or time.
+    public var moves: [ImportedMove] = []
+    /// First day of the class in the dates that were looked at. Nil = not known: the term's first day.
+    public var firstDay: CalendarDay?
+    /// Last day of the class, when the calendar says so. Nil = the term's last day, or `asksLastDay`.
     public var lastDay: CalendarDay?
-    /// A day it was seen on: the week to suggest when it turns out to be every two weeks.
-    public var seenOn: CalendarDay?
+    /// It ends before the term does, but the calendar doesn't say when.
+    public var asksLastDay = false
+    /// The days it was seen on, cancelled ones left out.
+    public var seenDays: [CalendarDay] = []
+    /// A class seen only on the day it was moved to: the day it was moved from.
+    public var replaces: CalendarDay?
+    /// Two course codes that could both be the class, the other one its room: the user picks (`name` is
+    /// empty until then).
+    public var nameChoices: [String] = []
     public var notes: [ImportNote]
+
+    /// A day it was seen on: the week to suggest when it turns out to be every two weeks.
+    public var seenOn: CalendarDay? { seenDays.min() }
 
     public init(id: String = "", name: String, weekdays: Set<Int>, startMinute: Int?, endMinute: Int?,
                 room: String? = nil, recurrence: MeetingRecurrence? = .weekly, daysOff: [CalendarDay] = [],
@@ -49,11 +66,33 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
         if startMinute == nil { out.append(.start) }
         if endMinute == nil { out.append(.end) }
         if recurrence == nil { out.append(.howOften) }
+        if asksLastDay && lastDay == nil { out.append(.lastDay) }
         return out
     }
 
+    /// Not offered as a class: cancelled, an exam or office hours. The notes say which.
+    var isLeftOut: Bool { notes.contains(.cancelled) || notes.contains(.notAClass) }
+
     public mutating func add(_ note: ImportNote) {
         if !notes.contains(note) { notes.append(note) }
+    }
+}
+
+/// One class of a series that the calendar moved.
+public struct ImportedMove: Sendable, Hashable {
+    /// The day it would have been on.
+    public var from: CalendarDay
+    public var to: CalendarDay
+    public var startMinute: Int
+    public var endMinute: Int?
+    public var room: String?
+
+    public init(from: CalendarDay, to: CalendarDay, startMinute: Int, endMinute: Int?, room: String? = nil) {
+        self.from = from
+        self.to = to
+        self.startMinute = startMinute
+        self.endMinute = endMinute
+        self.room = room
     }
 }
 
@@ -66,7 +105,7 @@ extension MeetingRecurrence {
 
 /// Something an imported class still needs.
 public enum ImportGap: Sendable, Hashable {
-    case name, day, start, end, howOften
+    case name, day, start, end, howOften, lastDay
 
     /// Ready to show.
     public var message: String {
@@ -76,6 +115,7 @@ public enum ImportGap: Sendable, Hashable {
         case .start: return "We couldn't see when it starts"
         case .end: return "We couldn't see when it ends"
         case .howOften: return "We need to know how often it is"
+        case .lastDay: return "We couldn't see when its last class is"
         }
     }
 }
@@ -97,6 +137,10 @@ public enum ImportNote: Sendable, Hashable {
     case joinedRows
     /// The timetable says every other week, but not which week is next.
     case everyOtherWeek
+    /// It says something about weeks ("Weeks 1, 3, 5"), but not in a way we can use.
+    case someWeeks
+    /// The timetable gives this class dates of its own.
+    case ownDates
     /// Seen only once in the dates that were looked at.
     case seenOnce
     /// It has no regular pattern in the calendar, so we took the exact days.
@@ -107,6 +151,14 @@ public enum ImportNote: Sendable, Hashable {
     case twoWeeksApart
     /// Moved to another time once.
     case movedOnce
+    /// The calendar has no more of them after this day, inside the dates that were looked at.
+    case stopsAfter(CalendarDay)
+    /// The names of its events differ, so it may be more than one thing.
+    case otherNames
+    /// It says it's cancelled, or that you dropped it.
+    case cancelled
+    /// An exam, office hours, a deadline…
+    case notAClass
 
     /// Ready to show.
     public var message: String {
@@ -120,11 +172,17 @@ public enum ImportNote: Sendable, Hashable {
         case .sameTime(let other): return "Same time as \(other)"
         case .joinedRows: return "We joined several rows into one class. Check the end"
         case .everyOtherWeek: return "It's every other week. Tell us which week is next"
+        case .ownDates: return "It has dates of its own. Check its first and last day"
         case .seenOnce: return "We only saw it once"
         case .irregular: return "No regular pattern, so we took the exact days"
         case .onlyChosenDates: return "We only took the days in the dates you chose"
         case .twoWeeksApart: return "We saw it twice, two weeks apart"
+        case .someWeeks: return "It's only in some weeks. Tell us which"
         case .movedOnce: return "Your calendar moved this one to another time"
+        case .stopsAfter: return "It stops in your calendar. Check its last day"
+        case .otherNames: return "The names in your calendar differ. Check it"
+        case .cancelled: return "It says it's cancelled or dropped"
+        case .notAClass: return "It looks like an exam or office hours"
         }
     }
 }
@@ -134,10 +192,18 @@ public struct TimetableImportResult: Sendable, Hashable {
     public var classes: [ImportedClass]
     /// Course names we saw but couldn't find a day or time for: shown, never dropped silently.
     public var unplaced: [String]
+    /// What we saw but don't take for a class (cancelled, an exam, office hours), with a note that says
+    /// why. The user can still add it.
+    public var leftOut: [ImportedClass]
+    /// The dates that were looked at in a calendar, both included. Nil for a screenshot.
+    public var lookedAt: ClosedRange<CalendarDay>?
 
-    public init(classes: [ImportedClass] = [], unplaced: [String] = []) {
+    public init(classes: [ImportedClass] = [], unplaced: [String] = [], leftOut: [ImportedClass] = [],
+                lookedAt: ClosedRange<CalendarDay>? = nil) {
         self.classes = classes
         self.unplaced = unplaced
+        self.leftOut = leftOut
+        self.lookedAt = lookedAt
     }
 }
 
@@ -151,15 +217,25 @@ public struct ExistingClass: Sendable, Hashable, Identifiable {
     public var startMinute: Int
     public var endMinute: Int
     public var recurrence: MeetingRecurrence
+    /// Its term.
+    public var firstDay: CalendarDay
+    public var lastDay: CalendarDay
 
     public init(id: String, name: String, weekdays: Set<Int>, startMinute: Int, endMinute: Int,
-                recurrence: MeetingRecurrence = .weekly) {
+                recurrence: MeetingRecurrence = .weekly, firstDay: CalendarDay, lastDay: CalendarDay) {
         self.id = id
         self.name = name
         self.weekdays = weekdays
         self.startMinute = startMinute
         self.endMinute = endMinute
         self.recurrence = recurrence
+        self.firstDay = firstDay
+        self.lastDay = lastDay
+    }
+
+    /// The days it meets from `from` to `to`, both included.
+    public func days(from: CalendarDay, to: CalendarDay, calendar: Calendar) -> [CalendarDay] {
+        ClassDays.all(weekdays: weekdays, recurrence: recurrence, from: max(from, firstDay), to: min(to, lastDay), calendar: calendar)
     }
 }
 
@@ -167,33 +243,75 @@ public struct ExistingClass: Sendable, Hashable, Identifiable {
 public enum ImportMatch: Sendable, Hashable {
     /// Nothing like it yet.
     case new
-    /// It's already there: same name, days and times. Not added again.
+    /// It's already there: same name, days, times and dates. Not added again.
     case duplicate(existingID: String)
+    /// It's there, but it starts later or ends sooner or later than what was found: ask to change that.
+    case otherDates(existingID: String)
     /// A class with this name is there, but its days or times differ: the user must say what to do.
     case differs(existingID: String)
 }
 
 public enum TimetableImport {
-    /// Compares an imported class with the timetable. Never decides to replace anything: `differs` means
-    /// "ask".
-    public static func match(_ imported: ImportedClass, against existing: [ExistingClass],
+    /// Compares an imported class with the timetable. Never decides to replace anything: `otherDates` and
+    /// `differs` mean "ask".
+    ///
+    /// Only classes whose term reaches the imported one count: the same class in an earlier term is
+    /// history, and this one is new.
+    ///
+    /// - Parameter knowsLastDay: `lastDay` comes from the calendar, not from the term we assume.
+    public static func match(_ imported: ImportedClass, against existing: [ExistingClass], knowsLastDay: Bool = false,
                              calendar: Calendar) -> ImportMatch {
         let key = nameKey(imported.name)
         guard !key.isEmpty else { return .new }
-        let sameName = existing.filter { nameKey($0.name) == key }
+        let sameName = existing.filter { nameKey($0.name) == key && shareTime($0, imported) }
         let days = imported.recurrence?.dateWeekdays(calendar: calendar) ?? imported.weekdays
-        if let same = sameName.first(where: { e in
+        let sameSlot = sameName.filter { e in
             let existingDays = e.recurrence.dateWeekdays(calendar: calendar) ?? e.weekdays
             return e.startMinute == imported.startMinute
                 && (imported.endMinute == nil || e.endMinute == imported.endMinute)
                 && !days.isEmpty && days == existingDays
                 && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
-        }) {
+        }
+        if let same = sameSlot.first(where: { sameDates(imported, $0, knowsLastDay: knowsLastDay, calendar: calendar) }) {
             return .duplicate(existingID: same.id)
         }
+        if let same = sameSlot.first { return .otherDates(existingID: same.id) }
         // Prefer the one it overlaps with: that is the class whose time was changed.
         let closest = sameName.max { overlap($0, days, imported) < overlap($1, days, imported) }
         return closest.map { .differs(existingID: $0.id) } ?? .new
+    }
+
+    /// Classes in the timetable that are on at the same time as this one, whatever they're called: the same
+    /// class under another name, or two classes at once.
+    public static func clashes(_ imported: ImportedClass, with existing: [ExistingClass], calendar: Calendar) -> [ExistingClass] {
+        guard let start = imported.startMinute else { return [] }
+        let end = max(imported.endMinute ?? start + 1, start + 1)
+        return existing.filter { e in
+            guard e.startMinute < end, start < e.endMinute else { return false }
+            let from = max(imported.firstDay ?? e.firstDay, e.firstDay)
+            // A term is long enough to meet once in every rhythm; exact days can be further away.
+            let to = min(imported.lastDay ?? e.lastDay, e.lastDay)
+            let theirs = Set(e.days(from: from, to: to, calendar: calendar))
+            return !theirs.isDisjoint(with: ClassDays.all(weekdays: imported.weekdays, recurrence: imported.recurrence ?? .weekly,
+                                                          from: from, to: to, calendar: calendar))
+        }
+    }
+
+    /// Do their terms have a day in common?
+    private static func shareTime(_ e: ExistingClass, _ i: ImportedClass) -> Bool {
+        e.lastDay >= (i.firstDay ?? e.lastDay) && e.firstDay <= (i.lastDay ?? e.firstDay)
+    }
+
+    /// No class of the one falls outside the term of the other. An existing class that goes on longer is
+    /// only a difference when the calendar says that it stops.
+    private static func sameDates(_ i: ImportedClass, _ e: ExistingClass, knowsLastDay: Bool, calendar: Calendar) -> Bool {
+        func found(_ from: CalendarDay, _ to: CalendarDay) -> [CalendarDay] {
+            ClassDays.all(weekdays: i.weekdays, recurrence: i.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
+        }
+        if let first = i.firstDay, first < e.firstDay, found(first, e.firstDay).contains(where: { $0 < e.firstDay }) { return false }
+        guard let last = i.lastDay, i.recurrence?.isExactDates != true else { return true }
+        if last > e.lastDay, found(e.lastDay, last).contains(where: { $0 > e.lastDay }) { return false }
+        return !knowsLastDay || last >= e.lastDay || !e.days(from: last, to: e.lastDay, calendar: calendar).contains { $0 > last }
     }
 
     private static func overlap(_ e: ExistingClass, _ days: Set<Int>, _ i: ImportedClass) -> Int {
@@ -240,9 +358,16 @@ public enum TimetableImport {
 
     static func clash(_ a: ImportedClass, _ b: ImportedClass) -> Bool {
         guard let s1 = a.startMinute, let s2 = b.startMinute, !a.weekdays.isDisjoint(with: b.weekdays),
-              a.recurrence?.isExactDates != true, b.recurrence?.isExactDates != true else { return false }
+              a.recurrence?.isExactDates != true, b.recurrence?.isExactDates != true,
+              // One stops before the other starts: a class that got another time during the term.
+              !isOver(a, before: b), !isOver(b, before: a) else { return false }
         let e1 = a.endMinute ?? s1 + 1, e2 = b.endMinute ?? s2 + 1
         return s1 < e2 && s2 < e1
+    }
+
+    private static func isOver(_ a: ImportedClass, before b: ImportedClass) -> Bool {
+        guard let last = a.lastDay, let first = b.firstDay else { return false }
+        return last < first
     }
 
     /// Classes with the same name and times on different days are one class, in timetable order.
@@ -255,6 +380,8 @@ public enum TimetableImport {
                 !key.isEmpty && nameKey($0.name) == key && $0.startMinute == c.startMinute
                     && ($0.endMinute == c.endMinute || (c.endMinute == nil && c.startMinute != nil))
                     && $0.recurrence == c.recurrence
+                    // A day we couldn't see stays a question of its own.
+                    && $0.weekdays.isEmpty == c.weekdays.isEmpty
             }) {
                 if out[i].endMinute != c.endMinute { out[i].add(.hardToRead) }
                 out[i].weekdays.formUnion(c.weekdays)

@@ -25,8 +25,22 @@ enum CourseText {
         "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUNE", "JUL", "JULY", "AUG", "SEP", "SEPT", "OCT", "NOV", "DEC",
         "MARCH", "APRIL", "MON", "TUE", "TUES", "WED", "THU", "THUR", "THURS", "FRI", "SAT", "SUN", "MO", "TU", "WE", "TH", "FR",
         "SA", "SU", "AM", "PM", "MWF", "TTH", "MW", "TR", "WF", "MF", "HTTP", "CREDITS", "CR", "GPA", "ST", "ND", "RD", "SEAT",
-        "SEATS", "SPRING", "BLOCK", "SLOT",
+        "SEATS", "SPRING", "BLOCK", "SLOT", "APT", "STE", "SUITE", "FLIGHT", "GATE", "PO", "BOX", "TRAIN", "ROUTE", "RT",
+        "EXT", "TEL", "ORDER", "CASE", "PERIOD", "ROW", "LINE",
     ]
+
+    /// Course prefixes that many schools use, to tell "BIO 201" from the room "SCI 101".
+    private static let subjects: Set<String> = [
+        "ACC", "ACCT", "AFAM", "ANTH", "ARAB", "ARCH", "ART", "ARTH", "ARTS", "ASTR", "BCH", "BIO", "BIOC", "BIOL", "BME", "BUS", "BUSI",
+        "CALC", "CEE", "CHE", "CHEM", "CHIN", "CHM", "CIS", "CIV", "CLAS", "CMPT", "COM", "COMM", "COMP", "CPSC", "CS", "CSC", "CSCI",
+        "CSE", "DANC", "DRAM", "DS", "ECE", "ECO", "ECON", "EDU", "EDUC", "EE", "EECS", "ENG", "ENGL", "ENGR", "ENV", "ENVS", "FIN",
+        "FINA", "FREN", "FRE", "GEO", "GEOG", "GEOL", "GER", "GERM", "GOV", "GOVT", "HIS", "HIST", "HUM", "INFO", "ITAL", "JAPN", "KIN",
+        "LAW", "LING", "MAT", "MATH", "MATHS", "MCB", "ME", "MECH", "MGMT", "MGT", "MIS", "MKT", "MKTG", "MTH", "MUS", "MUSI", "NEUR",
+        "NURS", "ORGO", "PHIL", "PHY", "PHYS", "POL", "POLI", "POLS", "PSCI", "PSY", "PSYC", "PSYCH", "REL", "RELG", "RUSS", "SOC",
+        "SOCI", "SPAN", "SPA", "STA", "STAT", "STATS", "THEA", "WRIT", "WGS", "ZOOL",
+    ]
+
+    static func isSubject(_ prefix: String) -> Bool { subjects.contains(prefix) }
 
     static func codes(in text: String) -> [Code] {
         pattern.matches(in: text).compactMap { m in
@@ -67,9 +81,53 @@ enum CourseText {
     static func isLab(_ name: String) -> Bool { ["lab", "practical"].contains(component(in: name) ?? "") }
 
     private static let otherWeek = Pattern(
-        #"\b(?:every\s+(?:other|2|two|second)\s+weeks?|bi-?weekly|fortnightly|alternat(?:e|ing)\s+weeks?|(?:odd|even)\s+w(?:ee)?ks?|w(?:ee)?k\s+[AB](?![a-z])(?!\s+[a-z]))"#)
+        #"\b(?:every\s+(?:other|2|two|second|2nd)\b(?!\s+days?)|bi-?weekly|fortnight(?:ly)?s?|alternat(?:e|ing)|odd|even|w(?:ee)?ks?\s+[AB](?![a-z])(?!\s+[a-z])|[AB][ -]w(?:ee)?ks?)\b"#)
+    /// "every week", "twice a week": nothing to ask.
+    private static let everyWeek = Pattern(
+        #"\b(?:every|each|all)\s+w(?:ee)?ks?\b|\b(?:once|twice|times?|days?|hours?|\d\s?x)\s+(?:a|per)\s+w(?:ee)?k\b|\bw(?:ee)?k at a glance\b"#)
+    private static let someWeek = Pattern(
+        #"\bw(?:ee)?ks?\b|\bw(?:ee)?ks?\s?\d|\bW\d{1,2}(?:\s?[-–,/&]\s?W?\d{1,2})+\b|\bmonthly\b|\bevery\s+(?:3|4|three|four|third|3rd|fourth|4th)\b|\b(?:1st|2nd|3rd|4th|first|second|third|fourth|last)\s+(?:(?:and|&)\s+\w+\s+)?(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b"#)
 
-    static func isEveryOtherWeek(_ text: String) -> Bool { otherWeek.matches(text) }
+    static func isEveryOtherWeek(_ text: String) -> Bool { otherWeek.matches(text.blanking(everyWeek.matches(in: text).map(\.range))) }
+
+    /// The question to ask when a class's text says something about weeks. Nil = nothing, so every week.
+    static func weekNote(_ text: String) -> ImportNote? {
+        if isEveryOtherWeek(text) { return .everyOtherWeek }
+        return someWeek.matches(text.blanking(everyWeek.matches(in: text).map(\.range))) ? .someWeeks : nil
+    }
+
+    // MARK: Not a class
+
+    private static let cancelled = Pattern(
+        #"\bcancel(?:l?ed|lation)\b|\bno (?:class|lecture|lab|lesson|seminar|tutorial|section)(?:es|s)?\b(?! ?room)|\bpostponed\b|\bcalled off\b|\bnot meeting\b|\b(?:dropped|withdrawn)\b"#)
+
+    static func isCancelled(_ text: String) -> Bool { cancelled.matches(text) }
+    static func blankingCancelled(_ text: String) -> String { text.blanking(cancelled.matches(in: text).map(\.range)) }
+    static func withoutCancelled(_ text: String) -> String { blankingCancelled(text).tidied }
+
+    private static let status = Pattern(#"\b(?:enrolled|enroll|wait ?list(?:ed)?|open|closed|show|filter|registered)\b"#)
+
+    /// "Enrolled  Dropped  Waitlisted": the choices of a filter, not what a class is.
+    static func isStatusList(_ text: String) -> Bool { status.matches(text) }
+
+    /// Things around a course that nobody has to attend every week, or at all.
+    private static let activity = Pattern(
+        #"\b(?:final exam(?:ination)?s?|mid-?terms?(?: exams?)?|exam(?:ination)?s?|finals?(?!\s+(?:project|year|cut))|quiz(?:zes)?|(?:office|student|drop-?in|consultation) hours?|help (?:session|room|desk)s?|review sessions?|revision sessions?|study (?:group|session|hall)s?|(?:is |are )?due|deadlines?|homework|problem sets?|psets?)\b"#)
+    /// The same, unless it's the title of a course ("Project Management").
+    private static let maybeActivity = Pattern(
+        #"\b(?:tests?|review|revision|assignments?|essay|paper|project|presentations?|reading|readings|study|studying|tutoring|tutor|help|meeting|meetup|party|social|club|info(?:rmation)? session|orientation|registration|enrol?lment|make-?up|extra|optional|resit|retake|interview|appointment|consultation|advising|email|call|submit|hand in|buy|print|with)\b"#)
+
+    /// "midterm", "office hours". Nil for a class.
+    static func activity(in text: String) -> String? {
+        activity.matches(in: text).first.map { text.slice($0.range).tidied.lowercased() }
+    }
+    static func mayBeActivity(_ text: String) -> Bool { activity.matches(text) || maybeActivity.matches(text) }
+
+    private static let dateRange = Pattern(
+        #"\b\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\s*(?:[-–—]|to)\s*\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:,? \d{4})?\s*(?:[-–—]|to)\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b"#)
+
+    /// "01/04/2027 - 02/12/2027": a class with dates of its own.
+    static func hasDates(_ text: String) -> Bool { dateRange.matches(text) }
 
     // MARK: Rooms and the rest
 

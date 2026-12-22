@@ -14,9 +14,12 @@ struct ClassList {
         var heading: Int?
         var spans: [ClockText.Span]
         var text: String
-        /// `text` without times.
+        /// `text` without times and "cancelled".
         var bare: String
         var days: DayText.Found
+        /// The day is one letter ("R"), which could also be a section.
+        var isDayLetter: Bool
+        var isCancelled: Bool
         var codes: [CourseText.Code]
         var hardToRead: Bool
 
@@ -26,17 +29,23 @@ struct ClassList {
             text = pieces.map(\.text).joined(separator: "   ")
             heading = DayText.heading(text)
             spans = ClockText.spans(in: text, joinNeighbours: true)
-            bare = text.blanking(spans.map(\.range))
+            isCancelled = CourseText.isCancelled(text)
+            bare = CourseText.blankingCancelled(text.blanking(spans.map(\.range)))
             codes = CourseText.codes(in: bare)
             hardToRead = pieces.contains { $0.confidence < 0.4 }
             days = Self.days(in: bare.blanking(codes.map(\.range)), spans, pieces)
+            isDayLetter = days.isOneLetter
         }
+
+        /// "midterm", "office hours": the row isn't about the class itself.
+        var activity: String? { CourseText.activity(in: bare) }
 
         private static func days(in text: String, _ spans: [ClockText.Span], _ pieces: [TextPiece]) -> DayText.Found {
             let found = DayText.days(in: text, allowCodes: !spans.isEmpty || text.trimmingCharacters(in: .whitespaces).count < 12)
             if !found.days.isEmpty { return found }
-            // "Lab R 2:30": the word right before the time.
+            // "Lab R 2:30": the word right before the time, but not "Sec R 2:30".
             guard let first = spans.first else { return found }
+            let text = DayText.withoutLabelLetters(text)
             let before = text.slice(NSRange(location: 0, length: first.range.location)).split(whereSeparator: \.isWhitespace)
             guard let word = before.last, let days = DayText.decode(String(word)) else { return found }
             let range = (text as NSString).range(of: String(word), options: .backwards,
@@ -72,10 +81,11 @@ struct ClassList {
         var isPlaceLike: Bool { CourseText.isPlaceLike(bare) }
 
         /// A code before the days and times names the class; one after them is usually the room.
-        var leadingCode: CourseText.Code? {
+        var leadingCodes: [CourseText.Code] {
             let cut = ([spans.first?.range.location, days.ranges.first?.location].compactMap { $0 }).min() ?? Int.max
-            return codes.first { $0.range.location < cut }
+            return codes.filter { $0.range.location < cut }
         }
+        var leadingCode: CourseText.Code? { leadingCodes.first }
 
         /// Words before the days and times that say more than "Lab" or "LEC 001".
         var leadingTitle: String? {
@@ -99,12 +109,17 @@ struct ClassList {
     private let usesCodes: Bool
     /// The name is on the row with the time, so a row with only "SCI 101" is a room.
     private let namesInline: Bool
+    /// "MWF" or "TTh" is somewhere in the list, so a single "F" is a day too.
+    private let usesDayCodes: Bool
 
     init(_ pieces: [TextPiece], style: ClockStyle) {
         rows = Self.joiningStackedTimes(pieces).inRows().map(Row.init)
         self.style = style
         let codes = rows.contains { !$0.codes.isEmpty }
         usesCodes = codes
+        usesDayCodes = rows.contains { row in
+            row.days.ranges.contains { (DayText.decode(row.bare.slice($0))?.count ?? 0) > 1 }
+        }
         namesInline = rows.contains { row in
             !row.spans.isEmpty && (codes ? row.leadingCode != nil || row.codes.first.map { row.isAfterTime($0) } == true : !row.titles.isEmpty)
         } && !rows.contains { row in
@@ -163,16 +178,18 @@ struct ClassList {
         var classes: [ImportedClass] = []
         var heading: Int?
         var group: [Row] = []
-        let votes = CodeVotes(blocks: rows.filter { $0.spans.isEmpty }.map(\.pieces))
+        let judge = CodeJudge(blocks: rows.filter { $0.spans.isEmpty }.map(\.pieces))
         func finish() {
             guard let top = group.first, let span = top.spans.first else { group = []; return }
             let lines = group.flatMap(\.pieces)
-            let bare = group.map { row in row.bare.blanking(row.days.ranges) }
-            var c = BlockReader.describe(lines, bare, votes, .infinity)
+            // `bare` has no "cancelled" any more, but the class needs to know.
+            let bare = group.map { row in row.bare.blanking(row.days.ranges) + (row.isCancelled ? " cancelled" : "") }
+            var c = BlockReader.describe(lines, bare, judge, .infinity)
             BlockReader.apply(span.resolved(style: style), span, to: &c)
-            let days = top.days.days.isEmpty ? heading.map { [$0] } ?? [] : top.days.days
-            if !c.name.isEmpty || !days.isEmpty {
-                if top.days.unsure { c.notes.append(.checkDays) }
+            let ownDays = top.days.days.isEmpty || (top.isDayLetter && heading != nil) ? nil : top.days.days
+            let days = ownDays ?? heading.map { [$0] } ?? []
+            if !c.name.isEmpty || !c.choices.isEmpty || !days.isEmpty {
+                if ownDays != nil, top.days.unsure || (top.isDayLetter && !usesDayCodes) { c.notes.append(.checkDays) }
                 classes.append(c.imported(days: Set(days)))
             }
             group = []
@@ -189,7 +206,7 @@ struct ClassList {
             }
         }
         finish()
-        return result(classes, unplaced: [])
+        return ScreenshotTimetable.result(classes)
     }
 
     // MARK: Name above or beside the time
@@ -198,26 +215,48 @@ struct ClassList {
         var classes: [ReadClass] = []
         var days: [[Int]] = []                 // of each class
         var section: (day: Int, sure: Bool)?   // the last day heading
+        var weekSection: ImportNote?           // "Week A" above several classes
         var name: (text: String, component: String?, isCode: Bool)?
+        /// The codes to choose from when it isn't clear which one is the class.
+        var choices: [String] = []
+        let groups = self.groups
+        let judge = CodeJudge(groups)
+        /// The first class has one code above its time: what comes after a time is its room.
+        let roomsTrail = Set((groups.first ?? []).map(\.name)).count == 1
         /// Course codes and other lines since the last class.
         var pendingCodes: [(code: CourseText.Code, component: String?)] = []
         var pendingTitles: [String] = []
-        var pendingEveryOther = false
+        var pendingWeeks: ImportNote?
+        var pendingCancelled = false
         /// Days that wait for their time.
         var waiting: (found: DayText.Found, row: Row)?
         var unplaced: [CourseText.Code] = []
+        var aside: [ImportedClass] = []
         var lastTime: (row: Int, box: TextBox)?
+        /// A code beside the name of the coming class that is its room.
+        var roomAbove: CourseText.Code?
 
         func takeName(from row: Row) -> Bool {
             let component = CourseText.component(in: row.bare)
-            if let code = row.leadingCode ?? (namesTrail || name == nil && pendingCodes.isEmpty ? row.codes.first : nil) {
-                name = (code.name, component ?? pendingCodes.last(where: { $0.code.name == code.name })?.component, true)
-                giveRoom(from: pendingCodes.map(\.code), to: code)
+            choices = []
+            let lead = row.leadingCodes
+            let own = lead.isEmpty && (namesTrail || name == nil && pendingCodes.isEmpty) ? row.codes : lead
+            let candidates = pendingCodes.map(\.code) + own
+            if !candidates.isEmpty {
+                var code = own.first ?? candidates[candidates.count - 1]
+                switch judge.pick(candidates) {
+                case .none: break
+                case .one(let course, _, _): code = course
+                case .several(let courses): code = own.first ?? courses[courses.count - 1]
+                case .ask(let codes):
+                    if own.count > 1 || (own.isEmpty && !roomsTrail) { choices = codes.map(\.name) }
+                }
+                let others = candidates.filter { $0.name != code.name && !choices.contains($0.name) }
+                name = (choices.isEmpty ? code.name : "", component ?? pendingCodes.last(where: { $0.code.name == code.name })?.component, true)
+                roomAbove = nil
+                giveRoom(others, to: code, before: row, judge)
             } else if !usesCodes, let title = row.titles.first {
                 name = (title, component, false)
-            } else if let last = pendingCodes.last {
-                name = (last.code.name, component ?? last.component, true)
-                giveRoom(from: pendingCodes.dropLast().map(\.code), to: last.code)
             } else if !usesCodes, let title = pendingTitles.first {
                 name = (title, component, false)
                 pendingCodes = []
@@ -236,13 +275,19 @@ struct ClassList {
             return true
         }
 
-        /// A code left over between two classes is the room of the class above.
-        func giveRoom(from codes: [CourseText.Code], to next: CourseText.Code) {
-            guard let first = codes.first, first.prefix != next.prefix else { return }
-            if let i = classes.indices.last, classes[i].room == nil {
-                classes[i].room = first.name
+        /// Another code near a class is a room: of the class above when it's closer to that one, else of the
+        /// one that follows. A course that never got a time is listed instead.
+        func giveRoom(_ codes: [CourseText.Code], to next: CourseText.Code, before row: Row, _ judge: CodeJudge) {
+            guard let first = codes.first else { return }
+            for code in codes where judge.isKnownCourse(code.prefix) || code.prefix == next.prefix { unplaced.append(code) }
+            guard !judge.isKnownCourse(first.prefix), first.prefix != next.prefix else { return }
+            let at = rows.first { r in r.box.minY <= row.box.minY && r.codes.contains { $0.name == first.name } && (classes.last.map { r.box.minY >= $0.box.minY } ?? true) }
+            let nextAt = rows.last { r in r.box.minY <= row.box.minY && r.codes.contains { $0.name == next.name } }
+            if let i = classes.indices.last, let at, at.box.minY <= (nextAt?.box.minY ?? 0),
+               at.box.minY - classes[i].box.maxY <= (nextAt?.box.minY ?? row.box.minY) - at.box.maxY + 1 {
+                if classes[i].room == nil { classes[i].room = first.name } else { unplaced.append(first) }
             } else {
-                unplaced.append(first)
+                roomAbove = first
             }
         }
 
@@ -250,24 +295,34 @@ struct ClassList {
             var c = ReadClass(box: row.box)
             if let name {
                 c.name = name.text
-                if let component = name.component, CourseText.component(in: name.text) == nil { c.name += " " + component }
+                if choices.isEmpty, let component = name.component, CourseText.component(in: name.text) == nil { c.name += " " + component }
                 c.hasCode = name.isCode
+                c.choices = choices
             }
             if !sureName { c.notes.append(.checkName) }
             if row.hardToRead { c.notes.append(.hardToRead) }
-            if found.unsure { c.notes.append(.checkDays) }
-            c.everyOtherWeek = pendingEveryOther || CourseText.isEveryOtherWeek(row.bare)
-            pendingEveryOther = false
+            if row.isCancelled || pendingCancelled { c.notes.append(.cancelled) }
+            if CourseText.hasDates(row.text) { c.notes.append(.ownDates) }
+            c.weeks = CourseText.weekNote(row.bare) ?? pendingWeeks ?? weekSection
+            pendingWeeks = nil
+            pendingCancelled = false
             c.room = row.room ?? row.codes.dropFirst().first.map(\.name)
             if row.room == nil, let other = row.codes.first, name?.isCode == true, other.name != name?.text { c.room = other.name }
-            if let room = c.room, c.name.hasPrefix(room) { c.room = nil }
+            if let room = c.room, c.name.hasPrefix(room) || c.choices.contains(room) { c.room = nil }
+            if let above = roomAbove, c.room == nil {
+                c.room = above.name
+                if !judge.isRoom(above.prefix) || !judge.isKnownRoom(above.prefix) { c.notes.append(.tookAsRoom(above.name)) }
+            }
             BlockReader.apply(span?.resolved(style: style), span, to: &c)
             var d = found.days
-            if d.isEmpty, let section {
+            // Under "Monday", the "F" in "BIO 201 F 9:00" is a section.
+            if d.isEmpty || (found.isOneLetter && section?.sure == true), let section {
                 d = [section.day]
                 if !section.sure { c.notes.append(.checkDays) }
+            } else if found.unsure || (found.isOneLetter && !usesDayCodes) {
+                c.notes.append(.checkDays)
             }
-            guard !c.name.isEmpty || !d.isEmpty else { return }
+            guard !c.name.isEmpty || !c.choices.isEmpty || !d.isEmpty else { return }
             classes.append(c)
             days.append(d)
         }
@@ -277,6 +332,19 @@ struct ClassList {
             guard let w = waiting else { return }
             waiting = nil
             add(w.found, nil, w.row, sureName: true)
+        }
+
+        /// An exam or office hours: left out, with the name of the course it's about.
+        func leaveOut(_ activity: String, _ row: Row) {
+            guard let span = row.spans.first else { return }
+            var c = ReadClass(box: row.box)
+            let course = row.leadingCode?.name ?? pendingCodes.last?.code.name ?? (usesCodes ? name?.text : nil)
+            c.name = course.map { $0 + " " + activity } ?? row.titles.first ?? activity
+            c.hasCode = true
+            c.notes = [.notAClass]
+            c.room = row.room
+            BlockReader.apply(span.resolved(style: style), span, to: &c)
+            aside.append(c.imported(days: Set(row.days.days.isEmpty ? section.map { [$0.day] } ?? [] : row.days.days)))
         }
 
         for (index, row) in rows.enumerated() {
@@ -298,7 +366,18 @@ struct ClassList {
                 lastTime = nil
                 continue
             }
+            if let activity = row.activity {
+                // "Final exam: Dec 14" without a time says nothing about the class.
+                leaveOut(activity, row)
+                continue
+            }
             guard row.isMeeting else {
+                let isNext = classes.last.map { row.box.minY - $0.box.maxY < row.box.height * 1.5 } ?? false
+                let hasPending = !pendingCodes.isEmpty || !pendingTitles.isEmpty || !row.codes.isEmpty
+                if row.isCancelled, !CourseText.isStatusList(row.text) {
+                    if hasPending { pendingCancelled = true } else if isNext, let i = classes.indices.last { classes[i].notes.append(.cancelled) }
+                }
+                if CourseText.hasDates(row.text), isNext, !hasPending, let i = classes.indices.last { classes[i].notes.append(.ownDates) }
                 if namesInline, waiting == nil, let i = classes.indices.last, row.isOnlyCode || !usesCodes || row.isPlaceLike,
                    row.box.minY - classes[i].box.maxY < row.box.height * 1.5 {
                     classes[i].room = classes[i].room ?? row.room ?? row.codes.first?.name ?? row.bare.tidied
@@ -312,9 +391,15 @@ struct ClassList {
                 } else if !usesCodes, let title = row.titles.first, waiting == nil {
                     pendingTitles.append(title)
                 }
-                if CourseText.isEveryOtherWeek(row.bare) {
-                    if pendingCodes.isEmpty, pendingTitles.isEmpty, let i = classes.indices.last { classes[i].everyOtherWeek = true }
-                    else { pendingEveryOther = true }
+                if let weeks = CourseText.weekNote(row.bare) {
+                    if hasPending {
+                        pendingWeeks = weeks
+                    } else if isNext, let i = classes.indices.last {
+                        classes[i].weeks = weeks
+                    } else if weeks == .everyOtherWeek {
+                        // A heading for what follows. "Week 3" on its own only says where we are in the term.
+                        weekSection = weeks
+                    }
                 }
                 continue
             }
@@ -380,24 +465,32 @@ struct ClassList {
             unplaced += pendingCodes.map(\.code)
         }
         let imported = zip(classes, days).compactMap { c, d -> ImportedClass? in
-            // Any text with a time ("See you at 5:00 PM") isn't a class.
-            guard c.hasCode || !d.isEmpty else { return nil }
+            // Any text with a time ("See you at 5:00 PM") isn't a class. With a start and an end it may well be.
+            guard c.hasCode || !d.isEmpty || (c.start != nil && c.end != nil) else { return nil }
             return c.imported(days: Set(d))
         }
-        return result(imported, unplaced: unplaced.map(\.name))
+        return ScreenshotTimetable.result(imported + aside, unplaced: unplaced.map(\.name))
+    }
+
+    /// The codes that stand together above or beside each time.
+    private var groups: [[CourseText.Code]] {
+        var out: [[CourseText.Code]] = [], pending: [CourseText.Code] = []
+        for row in rows where row.activity == nil {
+            if row.isMeeting {
+                let lead = row.leadingCodes
+                let group = pending + (lead.isEmpty && namesTrail ? row.codes : lead)
+                if !group.isEmpty { out.append(group) }
+                pending = []
+            } else {
+                pending += row.codes
+            }
+        }
+        return out
     }
 
     private func leadsWithDay(_ row: Row) -> Bool {
         guard let range = row.days.ranges.first else { return false }
         return row.text.slice(NSRange(location: 0, length: range.location)).allSatisfy(\.isWhitespace)
             && row.days.ranges.count == 1 && range.length > 2
-    }
-
-    private func result(_ classes: [ImportedClass], unplaced: [String]) -> TimetableImportResult {
-        let merged = TimetableImport.merged(classes)
-        let used = Set((merged.map(\.name) + merged.compactMap(\.room)).flatMap { CourseText.codes(in: $0) }.map(\.name))
-        var left: [String] = []
-        for name in unplaced where !used.contains(name) && !left.contains(name) { left.append(name) }
-        return TimetableImportResult(classes: merged, unplaced: left)
     }
 }

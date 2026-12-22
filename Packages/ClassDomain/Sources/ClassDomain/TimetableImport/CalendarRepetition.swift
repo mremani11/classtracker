@@ -1,88 +1,123 @@
 import Foundation
 
-/// One event from the phone's calendars, as a plain value.
-public struct CalendarEvent: Sendable, Hashable {
-    /// How the event repeats, when the calendar says so.
-    public enum Rule: Sendable, Hashable {
-        /// Every `n` weeks. A daily event is `.weekly(1)` on each of its days.
-        case weekly(Int)
-        case other
-    }
-
-    public var title: String
-    public var location: String?
-    public var start: Date
-    public var end: Date
-    public var isAllDay: Bool
-    public var isCancelled: Bool
-    /// This one was changed apart from its series (moved to another time).
-    public var isDetached: Bool
-    /// Nil = the calendar has no rule for it: a single event, or a school calendar that lists each class.
-    public var rule: Rule?
-    /// Last day of the series, when it has one.
-    public var seriesEnd: Date?
-    /// The series ends after a number of times: we don't know the day.
-    public var endsAfterCount: Bool
-
-    public init(title: String, location: String? = nil, start: Date, end: Date, isAllDay: Bool = false,
-                isCancelled: Bool = false, isDetached: Bool = false, rule: Rule? = nil, seriesEnd: Date? = nil,
-                endsAfterCount: Bool = false) {
-        self.title = title
-        self.location = location
-        self.start = start
-        self.end = end
-        self.isAllDay = isAllDay
-        self.isCancelled = isCancelled
-        self.isDetached = isDetached
-        self.rule = rule
-        self.seriesEnd = seriesEnd
-        self.endsAfterCount = endsAfterCount
-    }
-}
-
 /// Events with one name, for "Pick which events are classes".
 public struct CalendarCandidate: Sendable, Hashable, Identifiable {
     public var id: String
     public var name: String
     /// One per time of day.
     public var classes: [ImportedClass]
-    /// Ticked at first: it repeats, or its name says it's a class.
+    /// Ticked at first: only events with a course code. Class names go to the Crews, so a weekly "Therapy"
+    /// must be ticked by hand, and so must exams, office hours and courses that are cancelled.
     public var looksLikeClass: Bool
+    /// Every event of it is cancelled.
+    public var isCancelled: Bool
 }
 
-/// Finds classes among calendar events: which events are the same class, and whether it is every week,
-/// every two weeks or on certain days. It uses the calendar's own rule when there is one, else the days
-/// it saw. What the chosen dates can't tell (an event seen once) is asked, not guessed.
+/// Finds classes among calendar events: which events are the same class, whether it is every week, every
+/// two weeks or on certain days, and from when to when. It uses the calendar's own rule when there is one,
+/// else the days it saw. What the chosen dates can't tell (an event seen once) is asked, not guessed.
 public enum CalendarRepetition {
     public static func candidates(_ events: [CalendarEvent], in range: DateInterval, calendar: Calendar) -> [CalendarCandidate] {
+        func isInside(_ date: Date) -> Bool { date >= range.start && date < range.end }
         let usable = events.filter {
-            !$0.isAllDay && $0.start >= range.start && $0.start < range.end
-                && !$0.title.trimmingCharacters(in: .whitespaces).isEmpty
-                && ClockText.plausibleMinutes.contains(Int($0.end.timeIntervalSince($0.start) / 60))
+            !$0.isAllDay && !$0.title.trimmingCharacters(in: .whitespaces).isEmpty
+                // One that was moved out of these dates still says that it isn't on in them.
+                && (isInside($0.start) || ($0.isDetached && $0.originalStart.map(isInside) == true))
+                && ClockText.plausibleMinutes.contains($0.minutes)
         }
-        let byName = Dictionary(grouping: usable) { TimetableImport.nameKey(name(of: $0.title)) }
         var out: [CalendarCandidate] = []
-        for (key, events) in byName where !key.isEmpty {
-            guard let first = events.min(by: { $0.start < $1.start }) else { continue }
-            let classes = TimetableImport.ordered(classes(name(of: first.title), events, range, calendar))
+        for group in groups(usable, calendar) {
+            let classes = TimetableImport.ordered(classes(group.name, group.events, range, calendar))
             guard !classes.isEmpty else { continue }
-            let titled = events.contains { e in
-                !CourseText.codes(in: e.title).isEmpty || CourseText.component(in: e.title) != nil || CourseText.isLecture(e.title)
-            }
+            let isCancelled = classes.allSatisfy { $0.seenDays.isEmpty && $0.moves.isEmpty }
             let repeats = classes.contains { $0.recurrence != nil && $0.recurrence?.isExactDates == false }
-            out.append(CalendarCandidate(id: key, name: classes[0].name, classes: classes, looksLikeClass: titled || repeats))
+            let isClass = group.isCourse && !group.isActivity && !(group.mayBeActivity && !repeats)
+            out.append(CalendarCandidate(id: group.id, name: group.name, classes: classes, looksLikeClass: isClass && !isCancelled,
+                                         isCancelled: isCancelled))
         }
         return out.sorted { a, b in
             a.looksLikeClass != b.looksLikeClass ? a.looksLikeClass : a.name.lowercased() < b.name.lowercased()
         }
     }
 
-    /// "BIO 201 - Introduction to Biology (Lab)" → "BIO 201 lab"; a title without a code stays as it is.
-    static func name(of title: String) -> String {
-        guard let code = CourseText.codes(in: title).first else {
-            return title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    // MARK: Which events are the same class
+
+    private struct Group {
+        var id: String
+        var name: String
+        var isCourse: Bool
+        var isActivity = false
+        var mayBeActivity = false
+        var events: [CalendarEvent]
+    }
+
+    /// By name. Within a course, events that say something else ("BIO 201 Office hours") are apart, unless
+    /// they are in the course's own slot (a topic, or its full title in another calendar).
+    private static func groups(_ events: [CalendarEvent], _ calendar: Calendar) -> [Group] {
+        struct Titled { var title: EventTitle; var event: CalendarEvent }
+        let titled = events.map { e -> Titled in
+            let title = EventTitle(e.title)
+            var event = e
+            event.isCancelled = e.isCancelled || title.isCancelled
+            // Moved and then cancelled: it's off on the day it was meant for.
+            if event.isCancelled, let original = e.originalStart {
+                event.start = original
+                event.end = original.addingTimeInterval(e.end.timeIntervalSince(e.start))
+            }
+            return Titled(title: title, event: event)
         }
-        return code.name + (CourseText.component(in: title).map { " " + $0 } ?? "")
+        var out: [Group] = []
+        for (key, all) in Dictionary(grouping: titled, by: { TimetableImport.nameKey($0.title.name) }) where !key.isEmpty {
+            guard let first = all.min(by: { $0.event.start < $1.event.start }) else { continue }
+            guard first.title.course != nil else {
+                out.append(Group(id: key, name: first.title.name, isCourse: false, isActivity: first.title.isActivity, events: all.map(\.event)))
+                continue
+            }
+            func slot(_ e: CalendarEvent) -> [Int] {
+                let at = e.isDetached ? e.originalStart ?? e.start : e.start
+                let c = calendar.dateComponents([.weekday, .hour, .minute], from: at)
+                return [c.weekday ?? 0, c.hour ?? 0, c.minute ?? 0]
+            }
+            // What the events say besides the code, the most common first; nothing at all is the plain class.
+            let byRest = Dictionary(grouping: all) { TimetableImport.nameKey($0.title.rest) }
+                .map { (key: $0.key, events: $0.value.sorted { $0.event.start < $1.event.start }) }
+                .sorted { a, b in
+                    let (x, y) = (a.events[0].title.isActivity ? 1 : 0, b.events[0].title.isActivity ? 1 : 0)
+                    if x != y { return x < y }
+                    if a.key.isEmpty != b.key.isEmpty { return a.key.isEmpty }
+                    return (-a.events.count, a.key) < (-b.events.count, b.key)
+                }
+            var main = byRest[0].events
+            var others = Array(byRest.dropFirst())
+            if !main[0].title.isActivity {
+                var slots = Set(main.map { slot($0.event) })
+                var grew = true
+                while grew {
+                    grew = false
+                    // Every event with a topic of its own ("BIO 201: Cells"): then a topic on another weekday, at
+                    // the same time, is this class too.
+                    let hasTopics = Set(main.map(\.title.rest)).count > 1 && main.allSatisfy { !$0.title.rest.isEmpty }
+                    let times = Set(slots.map { Array($0.dropFirst()) })
+                    for (i, other) in others.enumerated() where !other.events[0].title.isActivity
+                        && other.events.contains(where: { slots.contains(slot($0.event)) || (hasTopics && times.contains(Array(slot($0.event).dropFirst()))) }) {
+                        main += other.events
+                        slots.formUnion(other.events.map { slot($0.event) })
+                        others.remove(at: i)
+                        grew = true
+                        break
+                    }
+                }
+            }
+            let title = first.title.name
+            let isActivity = main[0].title.isActivity
+            out.append(Group(id: key, name: isActivity ? main[0].title.full : title, isCourse: true, isActivity: isActivity,
+                             mayBeActivity: main.contains { $0.title.mayBeActivity }, events: main.map(\.event)))
+            for other in others {
+                out.append(Group(id: key + "|" + other.key, name: other.events[0].title.full, isCourse: false,
+                                 isActivity: true, events: other.events.map(\.event)))
+            }
+        }
+        return out
     }
 
     // MARK: One name
@@ -91,68 +126,110 @@ public enum CalendarRepetition {
         var weekday: Int
         var start: Int
         var length: Int
+
+        init(_ start: Date, minutes: Int, _ calendar: Calendar) {
+            // Clock time, not seconds: 9:00 stays 9:00 when the clocks change.
+            let c = calendar.dateComponents([.weekday, .hour, .minute], from: start)
+            weekday = c.weekday ?? 1
+            self.start = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            length = minutes
+        }
+
+        var end: Int? { start + length < 24 * 60 ? start + length : nil }
     }
 
-    private static func classes(_ name: String, _ events: [CalendarEvent], _ range: DateInterval,
-                                _ calendar: Calendar) -> [ImportedClass] {
-        let slots = Dictionary(grouping: events) { e -> Slot in
-            // Clock time, not seconds: 9:00 stays 9:00 when the clocks change.
-            let c = calendar.dateComponents([.weekday, .hour, .minute], from: e.start)
-            return Slot(weekday: c.weekday ?? 1, start: (c.hour ?? 0) * 60 + (c.minute ?? 0),
-                        length: Int(e.end.timeIntervalSince(e.start) / 60))
+    private static func classes(_ name: String, _ all: [CalendarEvent], _ range: DateInterval, _ calendar: Calendar) -> [ImportedClass] {
+        // Changed apart from its series and at another time now.
+        let usual = Set(all.filter { !$0.isDetached }.map { Slot($0.start, minutes: $0.minutes, calendar) })
+        func isMoved(_ e: CalendarEvent) -> Bool {
+            guard e.isDetached, !e.isCancelled else { return false }
+            return e.originalStart.map { $0 != e.start } ?? (!usual.isEmpty && !usual.contains(Slot(e.start, minutes: e.minutes, calendar)))
         }
-        let sorted = slots.sorted { ($0.key.start, $0.key.weekday) < ($1.key.start, $1.key.weekday) }
-        // The same time on several days is one class when the rhythm is the same.
+        let moved = all.filter(isMoved)
+        let slots = Dictionary(grouping: all.filter { !isMoved($0) }) { Slot($0.start, minutes: $0.minutes, calendar) }
+            .sorted { ($0.key.start, $0.key.weekday) < ($1.key.start, $1.key.weekday) }
+        let movedFrom = Set(moved.compactMap { e in e.originalStart.map { CalendarDay($0, calendar: calendar) } })
+
+        // The same time on several days is one class when the rhythm and the dates are the same.
         var out: [ImportedClass] = []
-        for (slot, events) in sorted {
-            let moved = events.allSatisfy(\.isDetached) && slots.count > 1
-            guard let c = one(name, slot, events, moved: moved, range, calendar) else { continue }
+        for (slot, events) in slots {
+            guard let c = one(name, slot, events, movedFrom: movedFrom, range, calendar) else { continue }
             guard let i = out.firstIndex(where: { sameClass($0, c, calendar) }) else {
                 out.append(c)
                 continue
             }
             out[i].weekdays.formUnion(c.weekdays)
-            out[i].daysOff = Array(Set(out[i].daysOff + c.daysOff)).sorted()
+            out[i].daysOff = union(out[i].daysOff, c.daysOff)
+            out[i].cancelledDays = union(out[i].cancelledDays, c.cancelledDays)
+            out[i].seenDays = union(out[i].seenDays, c.seenDays)
             out[i].room = out[i].room ?? c.room
+            out[i].firstDay = [out[i].firstDay, c.firstDay].compactMap { $0 }.min()
             out[i].lastDay = [out[i].lastDay, c.lastDay].compactMap { $0 }.max()
-            out[i].seenOn = [out[i].seenOn, c.seenOn].compactMap { $0 }.min()
             if case .dates(let a)? = out[i].recurrence, case .dates(let b)? = c.recurrence { out[i].recurrence = .exactDates(a + b) }
             for note in c.notes { out[i].add(note) }
         }
+
+        // A moved class belongs to its series; on its own, it's a class on that day only.
+        for e in moved.sorted(by: { $0.start < $1.start }) {
+            let from = e.originalStart.map { CalendarDay($0, calendar: calendar) }, to = CalendarDay(e.start, calendar: calendar)
+            let old = e.originalStart.map { Slot($0, minutes: e.minutes, calendar) }, new = Slot(e.start, minutes: e.minutes, calendar)
+            if let from, let old, let i = out.firstIndex(where: { $0.weekdays.contains(old.weekday) && $0.startMinute == old.start && $0.seenDays != [to] && !$0.notes.contains(.movedOnce) }) {
+                let move = ImportedMove(from: from, to: to, startMinute: new.start, endMinute: new.end, room: room(e.location))
+                if !out[i].moves.contains(move) { out[i].moves.append(move) }
+            } else if e.start >= range.start && e.start < range.end {
+                var c = ImportedClass(name: name, weekdays: [new.weekday], startMinute: new.start, endMinute: new.end, room: room(e.location),
+                                      recurrence: .exactDates([to]), notes: [.movedOnce])
+                c.replaces = from
+                c.seenDays = [to]
+                out.append(c)
+            }
+        }
         return out
     }
+
+    private static func union(_ a: [CalendarDay], _ b: [CalendarDay]) -> [CalendarDay] { Array(Set(a + b)).sorted() }
 
     private static func sameClass(_ a: ImportedClass, _ b: ImportedClass, _ calendar: Calendar) -> Bool {
         guard a.startMinute == b.startMinute, a.endMinute == b.endMinute else { return false }
         guard let ra = a.recurrence, let rb = b.recurrence else {
             // One question for both, if they were seen in the same week.
-            guard a.recurrence == nil, b.recurrence == nil, a.notes == b.notes,
-                  let x = a.seenOn?.date(in: calendar), let y = b.seenOn?.date(in: calendar) else { return false }
+            guard a.recurrence == nil, b.recurrence == nil, a.notes == b.notes, a.lastDay == b.lastDay,
+                  let x = a.firstDay?.date(in: calendar), let y = b.firstDay?.date(in: calendar) else { return false }
             return Scoring.weekInterval(containing: x, calendar: calendar) == Scoring.weekInterval(containing: y, calendar: calendar)
         }
         switch (ra, rb) {
-        case (.weekly, .weekly), (.dates, .dates): return true
-        case (.everyTwoWeeks(let x), .everyTwoWeeks): return x.date(in: calendar).map { rb.includes($0, calendar: calendar) } ?? false
+        case (.dates, .dates): return true
+        case (.weekly, .weekly): break
+        case (.everyTwoWeeks(let x), .everyTwoWeeks):
+            guard x.date(in: calendar).map({ rb.includes($0, calendar: calendar) }) == true else { return false }
         default: return false
         }
+        // Together they'd run from the first day of the one to the last day of the other: neither may get
+        // days that way that it doesn't have.
+        guard a.asksLastDay == b.asksLastDay, (a.lastDay == nil) == (b.lastDay == nil),
+              let firstA = a.firstDay, let firstB = b.firstDay else { return false }
+        func gains(_ c: ImportedClass, _ rhythm: MeetingRecurrence, _ from: CalendarDay, _ to: CalendarDay, _ isGain: (CalendarDay) -> Bool) -> Bool {
+            ClassDays.all(weekdays: c.weekdays, recurrence: rhythm, from: from, to: to, calendar: calendar).contains(where: isGain)
+        }
+        if gains(b, rb, firstA, firstB, { $0 < firstB }) || gains(a, ra, firstB, firstA, { $0 < firstA }) { return false }
+        guard let lastA = a.lastDay, let lastB = b.lastDay else { return true }
+        return !gains(b, rb, lastB, lastA, { $0 > lastB }) && !gains(a, ra, lastA, lastB, { $0 > lastA })
     }
 
     /// The class at one weekday and time.
-    private static func one(_ name: String, _ slot: Slot, _ all: [CalendarEvent], moved: Bool, _ range: DateInterval,
+    private static func one(_ name: String, _ slot: Slot, _ all: [CalendarEvent], movedFrom: Set<CalendarDay>, _ range: DateInterval,
                             _ calendar: Calendar) -> ImportedClass? {
-        let events = all.filter { !$0.isCancelled }
-        let days = Array(Set(events.map { CalendarDay($0.start, calendar: calendar) })).sorted()
-        guard let first = days.first, let last = days.last, let firstDate = first.date(in: calendar) else { return nil }
-        let end = slot.start + slot.length
-        var c = ImportedClass(name: name, weekdays: [slot.weekday], startMinute: slot.start, endMinute: end < 24 * 60 ? end : nil,
-                              room: events.compactMap { room($0.location) }.first)
-        c.seenOn = first
-        if moved {
-            // A class moved once is on that day only.
-            c.recurrence = .exactDates(days)
-            c.notes = [.movedOnce]
-            return c
-        }
+        func days(_ events: [CalendarEvent]) -> Set<CalendarDay> { Set(events.map { CalendarDay($0.start, calendar: calendar) }) }
+        let seen = days(all.filter { !$0.isCancelled })
+        // In two calendars, on in one of them: it's on.
+        let cancelled = days(all.filter(\.isCancelled)).subtracting(seen)
+        let known = seen.union(cancelled)
+        guard let first = known.min(), let firstDate = first.date(in: calendar) else { return nil }
+        var c = ImportedClass(name: name, weekdays: [slot.weekday], startMinute: slot.start, endMinute: slot.end,
+                              room: all.compactMap { room($0.location) }.first)
+        c.firstDay = first
+        c.seenDays = seen.sorted()
+        c.cancelledDays = cancelled.sorted()
 
         // This weekday in the chosen dates, from the first class on.
         var weeks: [CalendarDay] = []
@@ -163,42 +240,68 @@ public enum CalendarRepetition {
             day = next
         }
         let everyOther = weeks.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
-        let seen = Set(days)
+        /// Days it should be on and isn't, without a word about why. A moved class has its own question.
+        func missing(_ expected: [CalendarDay], until: CalendarDay) -> [CalendarDay] {
+            expected.filter { !known.contains($0) && !movedFrom.contains($0) && $0 <= until }
+        }
 
-        if let rule = events.compactMap(\.rule).first {
-            c.lastDay = events.compactMap(\.seriesEnd).max().map { CalendarDay($0, calendar: calendar) }
-            // Missing days are days off up to the end of the series (or the last class seen, if we don't know it).
-            let until = c.lastDay ?? (events.contains(where: \.endsAfterCount) ? last : weeks.last ?? last)
+        let rules = Set(all.compactMap(\.rule))
+        if rules.count == 1, let rule = rules.first,
+           // Two series that take turns aren't every two weeks together.
+           rule != .weekly(2) || known.isSubset(of: everyOther) {
+            var until = weeks.last ?? first
+            let ends = Set(all.filter { $0.rule != nil }.map { $0.lastDay(calendar: calendar) })
+            if ends.contains(.never) {
+                c.lastDay = nil
+            } else if ends.contains(.unknown) {
+                c.asksLastDay = true
+                until = known.max() ?? first
+            } else {
+                c.lastDay = (ends.compactMap { if case .on(let day) = $0 { return day } else { return nil } } + known).max()
+                until = min(until, c.lastDay ?? until)
+            }
             switch rule {
             case .weekly(1):
-                c.daysOff = weeks.filter { !seen.contains($0) && $0 <= until }
+                c.daysOff = missing(weeks, until: until)
             case .weekly(2):
                 c.recurrence = .everyTwoWeeks(anchor: first)
-                c.daysOff = everyOther.filter { !seen.contains($0) && $0 <= until }
+                c.daysOff = missing(everyOther, until: until)
             default:
-                c.recurrence = .exactDates(days)
+                c.recurrence = .exactDates(known.sorted())
                 c.notes = [.onlyChosenDates]
+                c.lastDay = nil
+                c.asksLastDay = false
             }
             return c
         }
 
-        // No rule: only the days themselves.
-        let steps = days.compactMap { weeks.firstIndex(of: $0) }
+        // No rule, or several: only the days themselves.
+        let present = known.union(movedFrom.intersection(weeks)).sorted()
+        let last = present.last ?? first
+        let steps = present.compactMap { weeks.firstIndex(of: $0) }
         let gaps = zip(steps, steps.dropFirst()).map { $1 - $0 }
         let inside = weeks.filter { $0 <= last }
-        if days.count == 1 {
+        /// Its rhythm goes on, but the calendar has no more of them: the last one, or a break.
+        func stops(_ expected: [CalendarDay]) {
+            guard expected.contains(where: { $0 > last }) else { return }
+            c.asksLastDay = true
+            c.add(.stopsAfter(last))
+        }
+        if present.count == 1 {
             c.recurrence = nil
             c.notes = [.seenOnce]
         } else if gaps == [2] {
             c.recurrence = nil
             c.notes = [.twoWeeksApart]
-        } else if days.count >= 3, gaps.contains(2), gaps.allSatisfy({ $0 % 2 == 0 }) {
+        } else if present.count >= 3, gaps.contains(2), gaps.allSatisfy({ $0 % 2 == 0 }) {
             c.recurrence = .everyTwoWeeks(anchor: first)
-            c.daysOff = everyOther.filter { !seen.contains($0) && $0 <= last }
-        } else if Double(days.count) / Double(inside.count) > 0.6 {
-            c.daysOff = inside.filter { !seen.contains($0) }
+            c.daysOff = missing(everyOther, until: last)
+            stops(everyOther)
+        } else if Double(present.count) / Double(inside.count) > 0.6 {
+            c.daysOff = missing(inside, until: last)
+            stops(weeks)
         } else {
-            c.recurrence = .exactDates(days)
+            c.recurrence = .exactDates(known.sorted())
             c.notes = [.irregular]
         }
         return c
