@@ -146,7 +146,7 @@ enum TimeLeft {
     }
 }
 
-// MARK: - Feed copy
+// MARK: - Stable picks
 
 /// Stable across launches and devices (unlike `hashValue`): FNV-1a over the UTF-8 bytes.
 enum StableHash {
@@ -164,76 +164,40 @@ enum StableHash {
     }
 }
 
-/// The cheeky lines. Picked by item id, so every phone shows the same line for the same post.
-enum FeedCopy {
-    /// The line under a post's comment preview.
-    static func commentPill(count: Int, composer: CommentComposer) -> String {
-        if count > 2 { return "View all \(count) comments" }
-        switch composer {
-        case .write: return count == 0 ? "Add a comment…" : "Add yours…"
-        case .commented, .deleted: return count == 0 ? "Comments" : "View comments"
-        }
-    }
-
-    /// "Mon 14 – Sun 20 Dec" style header for the feed week.
-    static func weekTitle(_ week: DateInterval) -> String {
-        let last = week.end.addingTimeInterval(-1)
-        return "\(week.start.formatted(.dateTime.weekday(.abbreviated).day())) – \(last.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))"
-    }
-}
-
 // MARK: - Cancellations
 
+/// Where a posted cancellation stands, in words. A vote shows how many voted, never which way.
 struct CancellationPresentation: Equatable {
-    enum Action: Hashable { case challenge, voteKeep, voteOverturn }
     enum Tone: Hashable { case open, voting, stands, overturned }
 
     var tone: Tone
     var statusTitle: String
-    /// Time left, the challenge or the outcome, in one line.
+    /// Time left, how many voted or the outcome, in one line.
     var statusDetail: String
-    var tally: VoteTally?
-    /// My current vote: true = keep, false = overturn, nil = none.
-    var myVote: Bool?
-    var actions: [Action]
     var isMine: Bool
 
-    init(_ c: Cancellation, status: CancellationStatus, me: String?, memberIDs: [String],
-         names: [String: String], now: Date) {
+    init(_ c: Cancellation, status: CancellationStatus, me: String?, names: [String: String], now: Date) {
         let poster = names[c.posterID] ?? c.posterID
-        let mine = c.posterID == me
-        isMine = mine
-        myVote = c.challenge?.votes.last { $0.memberID == me }?.keepCancellation
-        let challenger = c.challenge.map { names[$0.challengerID] ?? $0.challengerID }
+        isMine = c.posterID == me
         switch status {
         case .challengeable(let deadline):
             tone = .open
-            tally = nil
-            statusTitle = "Unchallenged"
-            statusDetail = mine
-                ? "Friends can challenge it for \(TimeLeft.text(until: deadline, now: now).replacingOccurrences(of: " left", with: ""))."
-                : "Smell a rat? \(TimeLeft.text(until: deadline, now: now)) to challenge."
-            actions = mine || me == nil ? [] : [.challenge]
+            statusTitle = "Nobody doubts it"
+            statusDetail = "Anyone in the Crew can still ask for a vote, \(TimeLeft.text(until: deadline, now: now))."
         case .voting(let t):
             tone = .voting
-            tally = t
-            statusTitle = "Challenged by \(challenger ?? "someone") · vote open"
-            statusDetail = "\(t.overturn) overturn · \(t.keep) keep · \(t.overturnNeeded) needed to overturn · \(TimeLeft.text(until: t.deadline, now: now))"
-            actions = mine || me == nil ? [] : [.voteKeep, .voteOverturn]
+            statusTitle = "The Crew is voting"
+            statusDetail = "\(t.keep + t.overturn) of \(t.eligible) voted · \(TimeLeft.text(until: t.deadline, now: now))"
         case .stands:
             tone = .stands
-            tally = Cancellations.tally(of: c, memberIDs: memberIDs)
-            statusTitle = "Cancellation stands"
+            statusTitle = "It stands"
             statusDetail = c.challenge == nil
-                ? "Nobody challenged it. The class doesn't count for \(poster)."
+                ? "Nobody doubted it. The class doesn't count for \(poster)."
                 : "The vote kept it (ties keep it). The class doesn't count for \(poster)."
-            actions = []
         case .overturned:
             tone = .overturned
-            tally = Cancellations.tally(of: c, memberIDs: memberIDs)
-            statusTitle = "Overturned 🧢"
-            statusDetail = "The Crew voted it down. The class counts for \(poster) again."
-            actions = []
+            statusTitle = "Voted down"
+            statusDetail = "The class counts for \(poster) again."
         }
     }
 }

@@ -1,0 +1,255 @@
+import SwiftUI
+import ClassDomain
+import ClassSync
+
+/// The top of Home in each of its states (`HomeTop`).
+struct HomeHeader: View {
+    var top: HomeTop
+    var crews: [CrewLook]
+    /// The Crew picked by name; nil: All.
+    var picked: CrewLook?
+    var now: Date
+    var openRecap: (Recap) -> Void
+    var join: () -> Void
+
+    /// Which unseen photo is up (swiping goes through them).
+    @State private var index = 0
+
+    private var router: TabRouter { TabRouter.shared }
+
+    var body: some View {
+        switch top {
+        case .loading:
+            HomeTopCard(kicker: "", title: "Getting your Crews…", sub: "") { plain }
+        case .noCrew:
+            HomeTopCard(kicker: "", title: "You’re not in a Crew yet",
+                        sub: "Your friends’ photos and the board live there.") { plain }
+                .overlay {
+                    Button("Join or start a Crew", action: join)
+                        .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                }
+        case .quiet:
+            HomeTopCard(kicker: picked?.name ?? "This week", title: "No photos yet this week",
+                        sub: "The first one from class shows up here.") { plain }
+                .accessibilityElement(children: .combine)
+        case .recap(let recap, let crewID):
+            recapCard(recap, crewID: crewID)
+        case .passed(let overtake, let crew):
+            passedCard(overtake, crew: crew)
+        case .unseen(let photos):
+            unseenCard(photos)
+        case .caughtUp(let photo, let isToday):
+            caughtUpCard(photo, isToday: isToday)
+        }
+    }
+
+    private var plain: some View { Color(uiColor: UIColor(hex: 0x2A2019)) }
+
+    private func watch(_ photo: StoryPhoto) {
+        router.openStories(crewID: router.homeCrewID, start: .photo(photo.id))
+    }
+
+    // MARK: Unseen photos
+
+    private struct PhotoText {
+        var kicker: String
+        var trailing: String?
+        var title: String
+        var sub: String
+    }
+
+    private func unseenCard(_ photos: [StoryPhoto]) -> some View {
+        let i = min(index, photos.count - 1)
+        let photo = photos[i]
+        let text = unseenText(photo, position: i, count: photos.count)
+        let position = photos.count > 1 ? "photo \(i + 1) of \(photos.count) you haven’t seen" : "new photo"
+        return PhotoTop(photo: photo, kicker: text.kicker, trailing: text.trailing, title: text.title, sub: text.sub)
+            .id(photo.id)
+            .transition(.opacity)
+            .onTapGesture { watch(photo) }
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                let dx = drag.translation.width
+                guard abs(dx) > 50, abs(dx) > 1.5 * abs(drag.translation.height) else { return }
+                step(dx < 0 ? 1 : -1, count: photos.count)
+            })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken(photo, extra: position))
+            .accessibilityHint("Opens Stories")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { watch(photo) }
+            .accessibilityAdjustableAction { direction in
+                step(direction == .increment ? 1 : -1, count: photos.count)
+            }
+            .onChange(of: router.homeCrewID) { _, _ in index = 0 }
+    }
+
+    private func step(_ by: Int, count: Int) {
+        withAnimation(.easeInOut(duration: 0.2)) { index = min(max(0, min(index, count - 1) + by), count - 1) }
+    }
+
+    /// As drawn: short with "All" and a Crew or two, with the counts for one Crew or many.
+    private func unseenText(_ photo: StoryPhoto, position: Int, count: Int) -> PhotoText {
+        let who = CrewScreens.name(photo.memberID), course = CrewScreens.className(photo)
+        let verified = CrewScreens.isVerified(photo)
+        let title = photo.caption.map(CrewCopy.quoted) ?? "\(who) in \(course)"
+        let place = photo.caption == nil ? "● New" : "\(who) in \(course)"
+        if picked == nil && crews.count <= 2 {
+            return PhotoText(kicker: place, trailing: count > 1 ? "\(position + 1) of \(count)" : nil, title: title,
+                             sub: CrewCopy.ago(photo.createdAt, now: now, style: .long) + (verified ? ", verified ✓" : ""))
+        }
+        let more = count - position - 1
+        let next = more > 0 ? "\(more) more unseen · swipe for next" : "tap to watch"
+        return PhotoText(kicker: picked == nil ? place : "● New · \(CrewCopy.ago(photo.createdAt, now: now, style: .medium))",
+                         trailing: count > 1 ? "Photo \(position + 1) of \(count) unseen" : "1 unseen photo", title: title,
+                         sub: (verified ? "✓ Verified · " : "") + next)
+    }
+
+    private func spoken(_ photo: StoryPhoto, extra: String) -> String {
+        var parts = ["\(CrewScreens.name(photo.memberID)) in \(CrewScreens.className(photo))"]
+        if let caption = photo.caption { parts.append(caption) }
+        parts.append(CrewCopy.ago(photo.createdAt, now: now, style: .long))
+        if CrewScreens.isVerified(photo) { parts.append("verified") }
+        parts.append(extra)
+        return parts.joined(separator: ", ")
+    }
+
+    // MARK: All caught up
+
+    private func caughtUpCard(_ photo: StoryPhoto, isToday: Bool) -> some View {
+        let place = "\(CrewScreens.name(photo.memberID)) in \(CrewScreens.className(photo))"
+        let reactions = (CrewScreens.entry(photo)?.reactions ?? []).sorted { $0.count > $1.count }
+        let kicker = reactions.isEmpty ? "✓ All caught up" : "✓ All caught up · most reacted \(isToday ? "today" : "this week")"
+        var parts = reactions.prefix(3).map { "\($0.emoji) \($0.count)" }
+        if parts.isEmpty {
+            parts = [photo.caption == nil ? CrewCopy.ago(photo.createdAt, now: now, style: .long) : place]
+        }
+        parts.append("from \(CrewScreens.crewName(photo.crewID))")
+        let sub = parts.joined(separator: " · ")
+        return PhotoTop(photo: photo, kicker: kicker, trailing: nil, title: photo.caption.map(CrewCopy.quoted) ?? place, sub: sub)
+            .onTapGesture { watch(photo) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("All caught up. " + spoken(photo, extra: sub))
+            .accessibilityHint("Opens Stories")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { watch(photo) }
+    }
+
+    // MARK: Someone passes you
+
+    private func openBoard(_ o: Overtake, crew: CrewLook) {
+        if o.id != HomeTop.previewID { SeenPhotosStore.shared.mark(o.id) }
+        router.openBoard(crewID: crew.id)
+    }
+
+    private func passedCard(_ o: Overtake, crew: CrewLook) -> some View {
+        let name = crew.memberName(o.memberID)
+        let classes = o.classesAhead == 1 ? "one class" : "\(CrewCopy.spelled(o.classesAhead).lowercased()) classes"
+        var tie = ""
+        if o.classesAhead == 1, let next = CrewScreens.upcoming(now: now).first {
+            tie = "\(next.classLabel) \(CrewCopy.when(next.scheduledStart, now: now, calendar: .current)) ties it back up · "
+        }
+        let counts = crew.standing?.countsClasses ?? false
+        let theirs = counts ? "\(o.theirs.attendedCount)" : CrewCopy.percent(o.theirs)
+        let mine = counts ? "\(o.mine.attendedCount)" : CrewCopy.percent(o.mine)
+        return HomeTopCard(kicker: "⚡ Just happened", trailing: picked == nil && crews.count > 1 ? crew.name : nil,
+                           title: "\(name) just went \(classes) ahead of you", sub: tie + "tap for the board") {
+            plain.overlay(alignment: .top) {
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    number(theirs, name: name, tint: .white)
+                    number(mine, name: "You", tint: Theme.accent)
+                }
+                .padding(.top, 122)
+            }
+        }
+        .onTapGesture { openBoard(o, crew: crew) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Just happened in \(crew.name): \(name) just went \(classes) ahead of you. \(tie)")
+        .accessibilityHint("Opens the board")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { openBoard(o, crew: crew) }
+    }
+
+    private func number(_ text: String, name: String, tint: Color) -> some View {
+        VStack(spacing: 0) {
+            Text(text).titleFont(size: text.count > 2 ? 60 : 84, relativeTo: .largeTitle).foregroundStyle(tint)
+            Text(name).font(.figtree(.subheadline)).foregroundStyle(.white)
+        }
+    }
+
+    // MARK: Sunday recap
+
+    private func recapCard(_ recap: Recap, crewID: String) -> some View {
+        let crew = crews.first { $0.id == crewID }
+        let names = Dictionary((crew?.snapshot?.members ?? []).map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
+        let me = CrewScreens.myID
+        let title = CrewCopy.recapTitle(recap, names: names, me: me)
+        let sub = CrewCopy.recapSub(recap, me: me)
+        return HomeTopCard(kicker: "▶ Last week · your recap is ready",
+                           trailing: crews.count > 1 && picked == nil ? crew?.name : nil, title: title, sub: sub) {
+            LastWeekMosaic(crewID: crewID, week: recap.interval)
+        }
+        .onTapGesture { openRecap(recap) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Last week’s recap is ready. \(title). \(sub)")
+        .accessibilityHint("Plays the recap")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { openRecap(recap) }
+    }
+}
+
+/// A photo at the top of Home, with its selfie and its badge.
+private struct PhotoTop: View {
+    var photo: StoryPhoto
+    var kicker: String
+    var trailing: String?
+    var title: String
+    var sub: String
+
+    @State private var hasSelfie = false
+
+    var body: some View {
+        HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub) {
+            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: photo.crewID, crop: .home)
+        }
+        .overlay { PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 66) }
+        .overlay(alignment: .topTrailing) {
+            SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 66, onLoad: { hasSelfie = $0 })
+                .padding(.top, 108)
+                .padding(.trailing, 16)
+        }
+    }
+}
+
+/// Up to nine photos of last week, three by three as drawn (fewer: two by two, or one).
+private struct LastWeekMosaic: View {
+    var crewID: String
+    var week: DateInterval
+
+    private var lastWeek: [StoryPhoto] {
+        (SocialModel.shared.crewSnapshots[crewID]?.posts ?? [])
+            .filter { week.start <= $0.createdAt && $0.createdAt < week.end }
+            .compactMap { StoryPhoto(crewID: crewID, item: $0) }
+    }
+
+    var body: some View {
+        let photos = lastWeek
+        let side = photos.count >= 9 ? 3 : (photos.count >= 4 ? 2 : min(1, photos.count))
+        if side == 0 {
+            Color(uiColor: UIColor(hex: 0x2A2019))
+        } else {
+            VStack(spacing: 3) {
+                ForEach(0..<side, id: \.self) { row in
+                    HStack(spacing: 3) {
+                        ForEach(0..<side, id: \.self) { column in
+                            tile(photos[row * side + column], crop: side == 1 ? .home : .tile)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func tile(_ photo: StoryPhoto, crop: StandInArt.Crop) -> some View {
+        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: crewID, crop: crop)
+    }
+}

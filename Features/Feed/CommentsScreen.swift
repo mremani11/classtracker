@@ -1,0 +1,457 @@
+import SwiftUI
+import ClassDomain
+import ClassSync
+
+/// The comments of one photo (`docs/design/screens/02-comments*.jpg`): the photo on top, who reacted, then
+/// one comment per person (10 words, emoji free, no links). The photographer can answer each comment
+/// once. After you comment, the field becomes "You've commented · Edit".
+struct CommentsScreen: View {
+    let photo: StoryPhoto
+
+    /// What the text field is for right now.
+    private enum Mode: Equatable {
+        case comment
+        case reply(to: Comment)
+        case edit(Comment)
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var draft = CommentDraft()
+    @State private var mode: Mode = .comment
+    /// Under the field: the server refused what I sent.
+    @State private var fieldError: String?
+    /// Under the list: a reaction, delete or report didn't go through.
+    @State private var listError: String?
+    @State private var sending = false
+    @State private var choosingEmoji = false
+    @FocusState private var focused: Bool
+
+    private var social: SocialModel { SocialModel.shared }
+    private var itemID: String { photo.item.id }
+    private var entry: FeedEntry? { CrewScreens.entry(photo) }
+    private var isLoaded: Bool { CrewScreens.conversationsLoaded(photo.crewID) }
+    private var composer: CommentComposer {
+        CommentComposer.state(itemID: itemID, me: CrewScreens.myID, comments: social.crewSnapshots[photo.crewID]?.comments ?? [])
+    }
+
+    /// Where the sheet starts, from the top of the screen; less while typing, so the comments stay in view.
+    private var sheetTop: CGFloat { focused ? 124 : 270 }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Theme.card
+            photoTop
+            VStack(spacing: 0) {
+                Color.clear.frame(height: sheetTop).accessibilityHidden(true)
+                sheet
+            }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Theme.card.ignoresSafeArea())
+        .calmAnimation(focused, reduceMotion: reduceMotion)
+        .task(id: photo.crewID) { await social.followConversations(in: photo.crewID) }
+    }
+
+    // MARK: The photo
+
+    private var photoTop: some View {
+        let name = CrewScreens.name(photo.memberID)
+        return SharedPhotoView(photoID: photo.photoID, label: CrewScreens.className(photo), crewID: photo.crewID, crop: .home)
+            .frame(height: 330)
+            .overlay {
+                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .clear, location: 0.45)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .top) {
+                HStack(spacing: 10) {
+                    MemberAvatar(memberID: photo.memberID, name: name, size: 40)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(name).font(.figtree(size: 16, .bold, relativeTo: .callout))
+                        Text("\(CrewScreens.className(photo)), \(CrewCopy.time(photo.createdAt))").font(.figtree(.footnote))
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    Button { dismiss() } label: {
+                        SVGIcon.close.stroked(size: 20, lineWidth: 2.4)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                .foregroundStyle(.white)
+                .padding(.leading, 20)
+                .padding(.trailing, 10)
+                .padding(.top, 54)
+            }
+    }
+
+    // MARK: The sheet
+
+    private var sheet: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let caption = photo.caption {
+                    Text(CrewCopy.quoted(caption))
+                        .titleFont(size: 23, relativeTo: .title2)
+                        .foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 14)
+                }
+                if let entry, isLoaded {
+                    reactions(entry)
+                    comments(entry)
+                } else if isLoaded {
+                    Text("That photo is gone: photos clear every Sunday night.")
+                        .foregroundStyle(Theme.inkMute)
+                } else {
+                    ProgressView("Loading the comments…")
+                        .tint(Theme.inkMute)
+                        .foregroundStyle(Theme.inkMute)
+                }
+                InlineError(message: listError).padding(.top, 12)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 20)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .background(Theme.card)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 34, topTrailingRadius: 34, style: .continuous))
+    }
+
+    // MARK: Reactions
+
+    private func reactions(_ entry: FeedEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(entry.reactions) { count in chip(count, entry: entry) }
+                    Button { choosingEmoji.toggle() } label: {
+                        SVGIcon.plus.stroked(size: 20, lineWidth: 2.2)
+                            .rotationEffect(.degrees(choosingEmoji ? 45 : 0))
+                            .foregroundStyle(Theme.ink)
+                            .frame(width: 44, height: 40)
+                            .background(Theme.raised, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(choosingEmoji ? "Close reactions" : "Add a reaction")
+                }
+            }
+            if choosingEmoji {
+                HStack(spacing: 0) {
+                    ForEach(ReactionBarModel.quick, id: \.self) { emoji in
+                        Button {
+                            react(emoji, entry: entry)
+                            choosingEmoji = false
+                        } label: {
+                            Text(emoji).font(.system(size: 24)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .background(Theme.raised, in: Capsule())
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: choosingEmoji)
+    }
+
+    /// The emoji and the faces of who picked it. Tap to add or take back mine.
+    private func chip(_ count: ReactionCount, entry: FeedEntry) -> some View {
+        let isMine = CrewScreens.myID.map { count.includes($0) } ?? false
+        let names = count.memberIDs.map { CrewScreens.name($0) }.joined(separator: ", ")
+        return Button { react(count.emoji, entry: entry) } label: {
+            HStack(spacing: 8) {
+                Text(count.emoji).font(.system(size: 19))
+                HStack(spacing: -6) {
+                    ForEach(count.memberIDs.prefix(4), id: \.self) { id in
+                        MemberAvatar(memberID: id, name: "", size: 20)
+                            .padding(2)
+                            .background(Theme.raised, in: Circle())
+                    }
+                }
+                if count.count > 4 {
+                    Text("+\(count.count - 4)").font(.figtree(.caption, .semibold)).foregroundStyle(Theme.ink)
+                }
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 12)
+            .frame(height: 40)
+            .background(Theme.raised, in: Capsule())
+            .overlay(Capsule().strokeBorder(isMine ? Theme.accentLine : .clear, lineWidth: 1.5))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { Text("\(count.emoji) \(names)") }
+        .accessibilityLabel("\(count.emoji), \(names)")
+        .accessibilityHint(isMine ? "Takes yours back" : "Adds yours")
+        .accessibilityAddTraits(isMine ? .isSelected : [])
+    }
+
+    private func react(_ emoji: String, entry: FeedEntry) {
+        Haptics.tap()
+        run { await social.toggleReaction(emoji, on: entry, in: photo.crewID) }
+    }
+
+    // MARK: Comments
+
+    private func comments(_ entry: FeedEntry) -> some View {
+        VStack(alignment: .leading, spacing: 17) {
+            if entry.threads.isEmpty {
+                Text("No comments yet. One each, ten words.")
+                    .font(.figtree(.body))
+                    .foregroundStyle(Theme.inkMute)
+            }
+            ForEach(entry.threads) { thread in
+                let canReply = CommentComposer.canReply(to: thread, me: CrewScreens.myID, postAuthorID: photo.memberID)
+                row(thread.comment, isReply: false, reply: canReply ? { startReply(to: thread.comment) } : nil)
+                if let reply = thread.reply {
+                    row(reply, isReply: true, reply: nil).padding(.leading, 50)
+                }
+            }
+        }
+        .padding(.top, 24)
+    }
+
+    private func row(_ comment: Comment, isReply: Bool, reply: (() -> Void)?) -> some View {
+        let isMine = comment.authorID == CrewScreens.myID
+        let name = CrewScreens.name(comment.authorID)
+        let reported = CrewScreens.myID.map { comment.isReported(by: $0) } ?? false
+        return HStack(alignment: .top, spacing: 12) {
+            MemberAvatar(memberID: comment.authorID, name: name, size: isReply ? 30 : 38)
+            VStack(alignment: .leading, spacing: 2) {
+                (Text(name).font(.figtree(.footnote, .bold)).foregroundStyle(Theme.ink)
+                    + Text(" \(CrewCopy.ago(comment.createdAt, now: .now, style: .short))\(comment.isEdited ? ", edited" : "")")
+                        .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute))
+                Text(comment.text)
+                    .font(.figtree(.body))
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if reported {
+                    Text("You reported this").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
+                }
+                if let reply {
+                    Button(action: reply) {
+                        Text("Reply")
+                            .font(.figtree(.footnote, .bold))
+                            .foregroundStyle(Theme.accentLine)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Reply to \(name)")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            if isMine {
+                Button { startEdit(comment) } label: { Label("Edit", systemImage: "pencil") }
+                Button(role: .destructive) { delete(comment) } label: { Label("Delete", systemImage: "trash") }
+            } else if !reported {
+                Button { report(comment) } label: { Label("Report", systemImage: "flag") }
+            }
+        }
+        .accessibilityElement(children: reply == nil ? .combine : .contain)
+        .accessibilityActions {
+            if isMine {
+                Button("Edit") { startEdit(comment) }
+                Button("Delete") { delete(comment) }
+            } else if !reported {
+                Button("Report") { report(comment) }
+            }
+        }
+    }
+
+    // MARK: The field
+
+    private var bottomBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch (mode, composer) {
+            case (.comment, .commented(let mine)):
+                HStack {
+                    Text("You’ve commented").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
+                    Spacer()
+                    textButton("Edit") { startEdit(mine) }
+                }
+                .frame(minHeight: 56)
+                .padding(.horizontal, 4)
+            case (.comment, .deleted):
+                Text("You deleted your comment. It’s one per photo.")
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkMute)
+                    .frame(minHeight: 56)
+                    .padding(.horizontal, 4)
+            default:
+                modeLine
+                field
+                InlineError(message: fieldError ?? draft.inlineMessage)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .background(Theme.card)
+        .onChange(of: draft.text) { _, _ in fieldError = nil }
+    }
+
+    /// While replying or editing: what this is, and the way out.
+    @ViewBuilder
+    private var modeLine: some View {
+        switch mode {
+        case .comment:
+            EmptyView()
+        case .reply(let comment):
+            HStack {
+                Text("Replying to \(CrewScreens.name(comment.authorID))").font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                Spacer()
+                textButton("Cancel", action: stopEditing)
+            }
+        case .edit(let comment):
+            HStack {
+                textButton("Delete") { delete(comment) }
+                Spacer()
+                textButton("Cancel", action: stopEditing)
+            }
+        }
+    }
+
+    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.figtree(size: 16, .bold, relativeTo: .callout))
+                .foregroundStyle(Theme.accentLine)
+                .padding(.horizontal, 6)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $draft.text, prompt: Text(prompt).foregroundStyle(Theme.inkMute), axis: .vertical)
+                .font(.figtree(size: 16, relativeTo: .callout))
+                .foregroundStyle(Theme.ink)
+                .tint(Theme.accentLine)
+                .lineLimit(1...3)
+                .focused($focused)
+                .submitLabel(.send)
+                .onChange(of: draft.text) { _, text in
+                    // Return sends: a comment is one line.
+                    guard text.contains("\n") else { return }
+                    draft.text = text.replacingOccurrences(of: "\n", with: "")
+                    if draft.canSend { send() }
+                }
+                .accessibilityLabel(prompt)
+                .accessibilityHint("At most \(draft.limit) words")
+            if draft.text.isEmpty {
+                Text("\(draft.limit) words max")
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Theme.inkMute)
+                    .padding(.trailing, 14)
+                    .accessibilityHidden(true)
+            } else {
+                Text(draft.counterText)
+                    .font(.figtree(.footnote, draft.isOverLimit ? .bold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(draft.isOverLimit ? Theme.accentLine : Theme.inkMute)
+                    .accessibilityLabel("\(draft.wordCount) of \(draft.limit) words")
+                Button(action: send) {
+                    SVGIcon.arrowUp.stroked(size: 22, lineWidth: 2.2)
+                        .foregroundStyle(Theme.onAccent)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.accent, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!draft.canSend || sending)
+                .opacity(draft.canSend && !sending ? 1 : 0.45)
+                .accessibilityLabel(mode == .comment ? "Send" : "Save")
+            }
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 6)
+        .frame(minHeight: 56)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+        .disabled(entry == nil || !isLoaded)
+    }
+
+    private var prompt: String {
+        switch mode {
+        case .comment: return "Add a comment"
+        case .reply: return "Your one reply"
+        case .edit: return "Edit your comment"
+        }
+    }
+
+    // MARK: Actions
+
+    private func startReply(to comment: Comment) {
+        mode = .reply(to: comment)
+        draft.text = ""
+        focused = true
+    }
+
+    private func startEdit(_ comment: Comment) {
+        mode = .edit(comment)
+        draft.text = comment.text
+        focused = true
+    }
+
+    private func stopEditing() {
+        mode = .comment
+        draft.text = ""
+        focused = false
+    }
+
+    private func delete(_ comment: Comment) {
+        if case .edit(let c) = mode, c.id == comment.id { stopEditing() }
+        run { await social.deleteComment(comment.id, in: photo.crewID) }
+    }
+
+    private func report(_ comment: Comment) {
+        run { await social.reportComment(comment.id, in: photo.crewID) }
+    }
+
+    private func run(_ action: @escaping () async -> String?) {
+        Task {
+            let message = await action()
+            withAnimation(.easeInOut(duration: 0.2)) { listError = message }
+            if message != nil { Haptics.warning() }
+        }
+    }
+
+    private func send() {
+        guard draft.canSend, !sending else { return }
+        let text = draft.text, mode = self.mode, crewID = photo.crewID
+        sending = true
+        Task {
+            let message: String?
+            switch mode {
+            case .comment: message = await social.comment(text, on: itemID, in: crewID)
+            case .reply(let parent): message = await social.reply(text, to: parent.id, in: crewID)
+            case .edit(let c): message = await social.editComment(c.id, text: text, in: crewID)
+            }
+            sending = false
+            if let message {
+                withAnimation(.easeInOut(duration: 0.2)) { fieldError = message }
+                Haptics.warning()
+            } else {
+                stopEditing()
+                Haptics.success()
+            }
+        }
+    }
+}

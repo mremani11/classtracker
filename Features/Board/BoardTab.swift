@@ -1,0 +1,319 @@
+import SwiftUI
+import ClassDomain
+import ClassSync
+
+/// The Board (`docs/design/screens/03-board.jpg`): me against the person next to me as two photos, then
+/// everyone this week, then the bet as a strip of paper. The order is always by attendance %.
+struct BoardTab: View {
+    @State private var path = NavigationPath()
+    @State private var showCrewList = false
+    @State private var joining = false
+
+    private var social: SocialModel { SocialModel.shared }
+
+    /// The bet, opened from its strip of paper.
+    private struct BetRoute: Hashable {}
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                content(now: context.date)
+            }
+            .background(Theme.background)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
+            .navigationDestination(for: BetRoute.self) { _ in AgreementView() }
+            .navigationDestination(isPresented: $joining) { CircleView() }
+        }
+    }
+
+    @ViewBuilder
+    private func content(now: Date) -> some View {
+        let crews = CrewScreens.crews(now: now)
+        if let crew = crews.first(where: { $0.id == social.selectedCrewID }) ?? crews.first {
+            ScrollView {
+                VStack(spacing: 14) {
+                    DuelHeader(crew: crew, now: now)
+                        .overlay(alignment: .top) {
+                            if crews.count > 1 {
+                                CrewStrip(items: crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name) }, selected: crew.id,
+                                          pick: { pick($0) }, openList: { showCrewList = true })
+                                    .padding(.top, 48)
+                            }
+                        }
+                    VStack(spacing: 14) {
+                        HStack {
+                            Text("This week").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.ink)
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Text("Ends Sunday night").font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, -4)
+                        rows(crew, now: now)
+                        BetStrip(crew: crew, now: now) { path.append(BetRoute()) }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+            .refreshable { AppDataModel.shared.reload() }
+            .sheet(isPresented: $showCrewList) {
+                CrewListSheet(crews: crews, showsAll: false, selected: crew.id, pick: { pick($0) })
+            }
+        } else {
+            VStack(spacing: 20) {
+                Text("You’re not in a Crew yet. The board is where you and your friends compare weeks.")
+                    .font(.figtree(.body))
+                    .foregroundStyle(Theme.inkSoft)
+                    .multilineTextAlignment(.center)
+                Button("Join or start a Crew") { joining = true }
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func pick(_ id: String?) {
+        guard let id, id != social.selectedCrewID else { return }
+        social.selectCrew(id)
+    }
+
+    // MARK: The list
+
+    private func rows(_ crew: CrewLook, now: Date) -> some View {
+        let inTheBet = Set(crew.snapshot?.inTheBet(at: now) ?? [])
+        return VStack(spacing: 6) {
+            if crew.snapshot == nil {
+                ProgressView().padding(24)
+            }
+            ForEach(crew.board, id: \.memberID) { entry in
+                let isMe = entry.memberID == CrewScreens.myID
+                Button {
+                    if isMe {
+                        TabRouter.shared.select(.me)
+                    } else {
+                        path.append(FriendRoute(memberID: entry.memberID, crewID: crew.id))
+                    }
+                } label: {
+                    BoardRow(entry: entry, name: crew.memberName(entry.memberID), isMe: isMe,
+                             sub: sub(entry, crew: crew, inTheBet: inTheBet, now: now))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(isMe ? "Opens your week" : "Opens their week")
+            }
+        }
+    }
+
+    private func sub(_ entry: LeaderboardEntry, crew: CrewLook, inTheBet: Set<String>, now: Date) -> String {
+        let id = entry.memberID
+        let week = Scoring.weekInterval(containing: now, calendar: social.calendar)
+        let photos = crew.sessions.filter {
+            $0.memberID == id && week.start <= $0.scheduledStart && $0.scheduledStart < week.end
+                && $0.hasClassPhoto && $0.scoringState(at: now).isAttended
+        }.count
+        let streak = Streaks.classStreaks(for: id, sessions: crew.sessions, at: now).values.map(\.current).max() ?? 0
+        return CrewCopy.boardRow(attended: entry.score.attendedCount, counted: entry.score.countedCount, photos: photos,
+                                 streak: streak, notInBet: !inTheBet.isEmpty && !inTheBet.contains(id))
+    }
+}
+
+/// One person: rank, picture, "8 of 9, 5 photos", a small bar and their %.
+private struct BoardRow: View {
+    var entry: LeaderboardEntry
+    var name: String
+    var isMe: Bool
+    var sub: String
+
+    private var percent: Double { entry.score.attendancePercent ?? 0 }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("\(entry.rank)")
+                .titleFont(size: 17, relativeTo: .headline)
+                .foregroundStyle(entry.rank == 1 ? Theme.accentLine : Theme.inkMute)
+                .frame(minWidth: 20)
+            MemberAvatar(memberID: entry.memberID, name: name, size: 44)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
+                Text(sub).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Capsule().fill(Theme.raised)
+                .frame(width: 64, height: 6)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(isMe ? Theme.accentLine : Theme.inkSoft).frame(width: 64 * percent / 100, height: 6)
+                }
+            Text(CrewCopy.percent(entry.score))
+                .titleFont(size: 20, relativeTo: .title3)
+                .foregroundStyle(Theme.ink)
+                .frame(minWidth: 52, alignment: .trailing)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .padding(.vertical, 5)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            if isMe {
+                RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(Theme.accentLine, lineWidth: 2).padding(-2)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Number \(entry.rank), \(name)\(isMe ? ", you" : ""), \(CrewCopy.percent(entry.score)), \(sub)")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+// MARK: - The head to head
+
+/// Me and the person next to me, half and half, with our numbers: classes when we've had the same
+/// number of them, otherwise %.
+private struct DuelHeader: View {
+    var crew: CrewLook
+    var now: Date
+
+    var body: some View {
+        let standing = crew.standing
+        let neighbor = standing?.neighbor
+        let counts = standing?.countsClasses ?? false
+        VStack {
+            Color.clear.frame(height: 100)
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 8) {
+                side(standing.map { text($0.mine, counts: counts) } ?? "–", name: "You", tint: Theme.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(note)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 150)
+                    .padding(.bottom, 4)
+                    .layoutPriority(1)
+                Group {
+                    if let neighbor {
+                        side(text(neighbor, counts: counts), name: crew.memberName(neighbor.memberID), tint: .white, alignment: .trailing)
+                    } else {
+                        Text("Nobody else yet").font(.figtree(.footnote, .semibold))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, minHeight: 262)
+        .background {
+            HStack(spacing: 3) {
+                portrait(CrewScreens.myID)
+                portrait(neighbor?.memberID)
+            }
+            .background(Theme.background)
+            .overlay {
+                LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .black.opacity(0.05), location: 0.4),
+                                       .init(color: Color(uiColor: UIColor(hex: 0x141110)).opacity(0.92), location: 0.88)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private func text(_ line: ScoreLine, counts: Bool) -> String {
+        counts ? "\(line.attendedCount)" : CrewCopy.percent(line)
+    }
+
+    private func side(_ number: String, name: String, tint: Color, alignment: HorizontalAlignment = .leading) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(number)
+                .titleFont(size: 52, relativeTo: .largeTitle)
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(name).font(.figtree(.footnote, .semibold)).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func portrait(_ id: String?) -> some View {
+        if let id {
+            MemberPortrait(memberID: id).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Color(uiColor: UIColor(hex: 0x2A2019)).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var note: String {
+        guard let standing = crew.standing else { return "" }
+        let upcoming = CrewScreens.upcoming(now: now)
+        let next = upcoming.first.map {
+            (label: ClassLabel.short($0.classLabel), when: CrewCopy.when($0.scheduledStart, now: now, calendar: .current))
+        }
+        return CrewCopy.duelNote(standing, nextClass: next, left: upcoming.count)
+    }
+
+    private var spoken: String {
+        guard let standing = crew.standing, let neighbor = standing.neighbor else { return "You’re the only one on this board" }
+        let counts = standing.countsClasses
+        return "You \(text(standing.mine, counts: counts)), \(crew.memberName(neighbor.memberID)) \(text(neighbor, counts: counts)). \(note)"
+    }
+}
+
+// MARK: - The bet
+
+/// The bet as a strip of paper with its text in handwriting; tapping opens it.
+private struct BetStrip: View {
+    var crew: CrewLook
+    var now: Date
+    var open: () -> Void
+
+    var body: some View {
+        if let snapshot = crew.snapshot, snapshot.loaded.contains(.bet) {
+            let settings = snapshot.settings(at: now)
+            let text = Self.text(settings)
+            VStack(spacing: 10) {
+                Button(action: open) {
+                    Text(text ?? "no bet yet. make one?")
+                        .font(.handwriting(size: 31, relativeTo: .title))
+                        .foregroundStyle(Theme.Bet.pen)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color(uiColor: UIColor(hex: 0xF6EEDF)), in: RoundedRectangle(cornerRadius: 3))
+                        .shadow(color: .black.opacity(0.28), radius: 6, x: 0, y: 5)
+                        .rotationEffect(.degrees(-1.2))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 10)
+                .accessibilityLabel(text.map { "The bet: \($0)" } ?? "No bet yet")
+                .accessibilityHint("Opens the bet")
+                if let note = waiting(snapshot, settings) {
+                    Text(note).font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.accentLine).padding(.top, 4)
+                }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    /// The text in force, or the one that starts on Monday.
+    private static func text(_ settings: GroupSettings) -> String? {
+        if !settings.agreement.text.isEmpty { return settings.agreement.text }
+        for p in settings.upcoming.reversed() {
+            if case .agreement(let text) = p.change { return text }
+        }
+        return nil
+    }
+
+    private func waiting(_ snapshot: GroupSnapshot, _ settings: GroupSettings) -> String? {
+        guard let me = CrewScreens.myID else { return nil }
+        let mine = settings.open.filter { snapshot.voters(for: $0).contains(me) && !$0.acceptedBy.contains(me) }
+        return mine.isEmpty ? nil : "A change is waiting for your OK"
+    }
+}

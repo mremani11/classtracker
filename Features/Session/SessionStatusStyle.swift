@@ -47,8 +47,11 @@ enum SessionCapsule: Equatable {
     case needsProof
     case missed
     case cancelled
+    /// Marked "Not on this week": it doesn't count, and nothing is asked.
+    case off
 
     static func of(_ s: SessionSummary, at now: Date) -> SessionCapsule {
+        if s.notOnThisWeek { return .off }
         if s.isCancelled { return .cancelled }
         // Test classes don't score, but their capsule reads as if they did.
         var scored = s
@@ -72,6 +75,7 @@ enum SessionCapsule: Equatable {
         case .needsProof: return "Unsure"
         case .missed: return "Missed"
         case .cancelled: return "Cancelled"
+        case .off: return "Off"
         }
     }
 
@@ -83,6 +87,7 @@ enum SessionCapsule: Equatable {
         case .needsProof: return "questionmark.circle.fill"
         case .missed: return "xmark.circle.fill"
         case .cancelled: return "calendar.badge.minus"
+        case .off: return "moon.zzz.fill"
         }
     }
 
@@ -93,7 +98,7 @@ enum SessionCapsule: Equatable {
         case .verifiedSeal, .attended, .lateCheckIn: return Theme.accent
         case .needsProof: return .clear
         case .missed: return Theme.missed
-        case .cancelled: return Theme.raised
+        case .cancelled, .off: return Theme.raised
         }
     }
 
@@ -102,7 +107,7 @@ enum SessionCapsule: Equatable {
         case .verifiedSeal, .attended, .lateCheckIn: return Theme.onAccent
         case .needsProof: return Theme.accentLine
         case .missed: return Theme.onMissed
-        case .cancelled: return Theme.inkMute
+        case .cancelled, .off: return Theme.inkMute
         }
     }
 
@@ -132,6 +137,9 @@ enum SessionExplanation {
     /// An honest explanation of what the app knows about this session at `now`. Location never
     /// leaves the phone: friends only ever see the capsule.
     static func text(for s: SessionSummary, at now: Date) -> String {
+        if s.notOnThisWeek {
+            return "You said this class wasn't on this week. It doesn't count for or against you, and your Crews can see you changed it."
+        }
         if s.isCancelled {
             return "This class was cancelled. It doesn't count for or against anyone."
         }

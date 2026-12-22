@@ -15,7 +15,7 @@ enum CalendarSquareState {
     case unsure
     /// Upcoming: thin outline, class name.
     case upcoming
-    /// Not on this week: faint, "Off".
+    /// Not on this week: faint, the name struck out, "Off".
     case notOnThisWeek
     /// On a field trip: the trip photo; gold outline for today.
     case fieldTrip(photo: UIImage?, isToday: Bool)
@@ -29,7 +29,7 @@ struct CalendarSquare: View {
     var className: String
     var minHeight: CGFloat = 108
 
-    static let cornerRadius: CGFloat = 18
+    static let cornerRadius: CGFloat = 20
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
@@ -39,7 +39,7 @@ struct CalendarSquare: View {
         VStack(spacing: 6) {
             Spacer(minLength: 8)
             symbol
-            Spacer(minLength: 4)
+            if !isOff { Spacer(minLength: 4) }
             Text(caption)
                 .font(.figtree(size: 13, .semibold, relativeTo: .caption))
                 .multilineTextAlignment(.center)
@@ -48,12 +48,12 @@ struct CalendarSquare: View {
                 .foregroundStyle(textColor)
                 .padding(.horizontal, 4)
                 .padding(.bottom, 9)
+            if isOff { Spacer(minLength: 0) }
         }
         .frame(maxWidth: .infinity, minHeight: minHeight)
         .background { fill }
         .clipShape(shape)
         .overlay { outline }
-        .opacity(isOff ? 0.55 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(className), \(accessibilityState)")
     }
@@ -66,6 +66,7 @@ struct CalendarSquare: View {
     private var caption: String {
         switch state {
         case .friendConfirmed: return "\(className) ✓"
+        case .notOnThisWeek: return "Off"
         default: return className
         }
     }
@@ -84,7 +85,15 @@ struct CalendarSquare: View {
         case .unsure:
             Text("?").titleFont(size: 24, relativeTo: .title2).foregroundStyle(Theme.accentLine)
         case .notOnThisWeek:
-            Text("Off").font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.inkMute)
+            // As drawn (04-class-not-on-done): the name struck out, then "Off".
+            Text(className)
+                .strikethrough()
+                .font(.figtree(size: 13, .semibold, relativeTo: .caption))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(Theme.inkMute)
+                .padding(.horizontal, 4)
         case .wentWithPhoto, .upcoming, .fieldTrip:
             EmptyView()
         }
@@ -103,9 +112,7 @@ struct CalendarSquare: View {
             Theme.raised
         case .missed:
             Theme.missed
-        case .notOnThisWeek:
-            Theme.raised.opacity(0.5)
-        case .unsure, .upcoming:
+        case .unsure, .upcoming, .notOnThisWeek:
             Color.clear
         }
     }
@@ -115,7 +122,7 @@ struct CalendarSquare: View {
         switch state {
         case .unsure:
             shape.strokeBorder(Theme.accentLine, lineWidth: 2)
-        case .upcoming:
+        case .upcoming, .notOnThisWeek:
             shape.strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
         case .fieldTrip(_, let isToday):
             if isToday { shape.strokeBorder(Theme.gold, lineWidth: 2) }

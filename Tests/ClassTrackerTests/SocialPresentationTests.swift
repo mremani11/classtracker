@@ -82,31 +82,29 @@ final class SocialPresentationTests: XCTestCase {
     private let members = ["alex", "sam", "jordan", "riley", "casey"]
     private let names = ["alex": "Alex", "sam": "Sam", "jordan": "Jordan", "riley": "Riley", "casey": "Casey"]
 
-    func testUnchallengedCancellationOffersAChallengeToOthersOnly() {
-        let c = cancellation(postedAt: now.addingTimeInterval(-3600))
-        let status = Cancellations.status(of: c, memberIDs: members, at: now)
-        let other = CancellationPresentation(c, status: status, me: "alex", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(other.tone, .open)
-        XCTAssertEqual(other.actions, [.challenge])
-        XCTAssertTrue(other.statusDetail.contains("1 d 23 h left"), other.statusDetail)
-        let poster = CancellationPresentation(c, status: status, me: "casey", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(poster.actions, [])
-        XCTAssertTrue(poster.isMine)
+    private func presentation(_ c: Cancellation, me: String) -> CancellationPresentation {
+        CancellationPresentation(c, status: Cancellations.status(of: c, memberIDs: members, at: now), me: me, names: names, now: now)
     }
 
-    func testVotingShowsTallyMyVoteAndBothButtons() throws {
+    func testUnchallengedCancellationSaysHowLongAVoteIsPossible() {
+        let c = cancellation(postedAt: now.addingTimeInterval(-3600))
+        let p = presentation(c, me: "casey")
+        XCTAssertEqual(p.tone, .open)
+        XCTAssertTrue(p.isMine)
+        XCTAssertTrue(p.statusDetail.contains("1 d 23 h left"), p.statusDetail)
+        XCTAssertFalse(presentation(c, me: "alex").isMine)
+    }
+
+    func testVotingShowsHowManyVotedNeverWhichWay() throws {
         var c = cancellation(postedAt: now.addingTimeInterval(-3600))
         c = try Cancellations.challenge(c, reason: nil, by: "sam", memberIDs: members, at: now.addingTimeInterval(-1800))
         c = try Cancellations.vote(on: c, keepCancellation: true, by: "alex", memberIDs: members, at: now.addingTimeInterval(-60))
-        let status = Cancellations.status(of: c, memberIDs: members, at: now)
-        let p = CancellationPresentation(c, status: status, me: "alex", memberIDs: members, names: names, now: now)
+        let p = presentation(c, me: "casey")
         XCTAssertEqual(p.tone, .voting)
-        XCTAssertEqual(p.actions, [.voteKeep, .voteOverturn])
-        XCTAssertEqual(p.myVote, true)
-        XCTAssertEqual(p.tally?.overturn, 1)
-        XCTAssertEqual(p.tally?.keep, 1)
-        XCTAssertEqual(p.tally?.overturnNeeded, 3)
-        XCTAssertTrue(p.statusTitle.contains("Sam"))
+        XCTAssertTrue(p.statusDetail.hasPrefix("2 of 4 voted"), p.statusDetail)
+        for word in ["Sam", "keep", "overturn"] {
+            XCTAssertFalse((p.statusTitle + p.statusDetail).contains(word), word)
+        }
     }
 
     func testOverturnedAndStandingOutcomes() throws {
@@ -115,16 +113,8 @@ final class SocialPresentationTests: XCTestCase {
         for voter in ["alex", "riley"] {
             c = try Cancellations.vote(on: c, keepCancellation: false, by: voter, memberIDs: members, at: now.addingTimeInterval(-60))
         }
-        let overturned = CancellationPresentation(c, status: Cancellations.status(of: c, memberIDs: members, at: now),
-                                                  me: "jordan", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(overturned.tone, .overturned)
-        XCTAssertEqual(overturned.actions, [])
-
-        let late = cancellation(postedAt: now.addingTimeInterval(-49 * 3600))
-        let stands = CancellationPresentation(late, status: Cancellations.status(of: late, memberIDs: members, at: now),
-                                              me: "alex", memberIDs: members, names: names, now: now)
-        XCTAssertEqual(stands.tone, .stands)
-        XCTAssertEqual(stands.actions, [])
+        XCTAssertEqual(presentation(c, me: "jordan").tone, .overturned)
+        XCTAssertEqual(presentation(cancellation(postedAt: now.addingTimeInterval(-49 * 3600)), me: "alex").tone, .stands)
     }
 
     func testCancellationCandidatesRespectTheWindowAndSkipPosted() {

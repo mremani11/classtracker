@@ -40,9 +40,20 @@ final class CountingAndCommentsPresentationTests: XCTestCase {
                        .verifiedSeal, "test classes read as if they scored")
     }
 
+    func testAClassThatIsOffAsksNothingAndNeverCounts() {
+        var off = session(present: 0, status: .unverified)
+        off.notOnThisWeek = true
+        for time in [start, end, later] {
+            XCTAssertEqual(SessionCapsule.of(off, at: time), .off)
+            let text = SessionExplanation.text(for: off, at: time)
+            XCTAssertFalse(text.contains("Were you there?"), text)
+            XCTAssertFalse(text.contains("Missed"), text)
+        }
+    }
+
     func testEveryCapsuleHasAWordAndASymbol() {
         let all: [SessionCapsule] = [.verifiedSeal, .attended(photo: true), .attended(photo: false), .lateCheckIn,
-                                     .needsProof, .missed, .cancelled]
+                                     .needsProof, .missed, .cancelled, .off]
         XCTAssertEqual(Set(all.map(\.symbol)).count, all.count, "never colour alone")
         XCTAssertTrue(all.allSatisfy { !$0.title.isEmpty })
         XCTAssertEqual(SessionCapsule.needsProof.title, "Unsure")
@@ -94,13 +105,6 @@ final class CountingAndCommentsPresentationTests: XCTestCase {
                                                 postAuthorID: "sam"), "not to myself")
         let answered = CommentThread(comment: comment("c1", by: "alex"), reply: comment("r", by: "sam", replyTo: "c1"))
         XCTAssertFalse(CommentComposer.canReply(to: answered, me: "sam", postAuthorID: "sam"))
-    }
-
-    func testCommentPill() {
-        XCTAssertEqual(FeedCopy.commentPill(count: 0, composer: .write), "Add a comment…")
-        XCTAssertEqual(FeedCopy.commentPill(count: 1, composer: .write), "Add yours…")
-        XCTAssertEqual(FeedCopy.commentPill(count: 1, composer: .commented(comment("c", by: "alex"))), "View comments")
-        XCTAssertEqual(FeedCopy.commentPill(count: 5, composer: .deleted), "View all 5 comments")
     }
 
     func testCounterTurnsOrangeAtNineAndRedAtTen() {
