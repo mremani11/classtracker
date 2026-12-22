@@ -209,6 +209,15 @@ private struct DuelHeader: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: max(100, namesBottom + 8))
             Spacer(minLength: 0)
+            // On each picture, at the outer edge: the faces are in the middle.
+            HStack {
+                WornBadgesRow(badges: worn(CrewScreens.myID))
+                Spacer(minLength: 0)
+                WornBadgesRow(badges: worn(neighbor?.memberID))
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 2)
+            .zIndex(1)   // above the film behind the numbers
             HStack(alignment: .bottom, spacing: 8) {
                 side(standing.map { text($0.mine, counts: counts) } ?? "–", name: "You", tint: Theme.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -250,6 +259,8 @@ private struct DuelHeader: View {
         .accessibilityLabel(spoken)
     }
 
+    private func worn(_ id: String?) -> [BadgeKind] { id.map { SocialModel.shared.wornBadges($0) } ?? [] }
+
     private func text(_ line: ScoreLine, counts: Bool) -> String {
         counts ? "\(line.attendedCount)" : CrewCopy.percent(line)
     }
@@ -287,7 +298,12 @@ private struct DuelHeader: View {
         guard crew.snapshot != nil else { return "\(crew.name) is loading" }
         guard let standing = crew.standing, let neighbor = standing.neighbor else { return "You’re the only one on this board" }
         let counts = standing.countsClasses
-        return "You \(text(standing.mine, counts: counts)), \(crew.memberName(neighbor.memberID)) \(text(neighbor, counts: counts)). \(note)"
+        func wearing(_ id: String?) -> String {
+            let badges = worn(id)
+            return badges.isEmpty ? "" : ", wearing \(CancellationPosting.list(badges.map(BadgeWords.title)))"
+        }
+        return "You \(text(standing.mine, counts: counts))\(wearing(CrewScreens.myID)), \(crew.memberName(neighbor.memberID)) "
+            + "\(text(neighbor, counts: counts))\(wearing(neighbor.memberID)). \(note)"
     }
 }
 

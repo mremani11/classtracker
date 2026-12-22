@@ -53,9 +53,9 @@ struct FriendPageView: View {
             .filter { $0.mark != .unsure && $0.mark != .upcoming }
         let score = ClassCalendar.score(classes)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 18) {
                 back
-                MemberAvatar(memberID: member.id, name: member.displayName, size: 52)
+                WornBadgesAvatar(memberID: member.id, name: member.displayName, size: 64)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(member.displayName).titleFont(.title2).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
                     let courses = CrewCopy.courses(classes)

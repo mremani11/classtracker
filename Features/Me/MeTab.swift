@@ -98,8 +98,9 @@ struct MeTab: View {
         let courses = CrewCopy.courses(classes)
         return HStack(spacing: 12) {
             Button { route = .profile } label: {
-                HStack(spacing: 12) {
-                    MyAvatar(size: 52)
+                HStack(spacing: 18) {
+                    // Drawn at 52; a little bigger so the badges on it can be told apart.
+                    WornBadgesAvatar(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, name: name, size: 64)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name.isEmpty ? "You" : name).titleFont(.title2).foregroundStyle(Theme.ink)
                         if !courses.isEmpty {
@@ -118,8 +119,8 @@ struct MeTab: View {
                 .accessibilityLabel("Settings and timetable")
                 .accessibilityIdentifier("me.settings")
         }
-        .padding(.leading, 4)
-        .padding(.bottom, 20)
+        .padding(.leading, 6)
+        .padding(.bottom, 18)
     }
 
     private func title(_ text: String) -> some View {
