@@ -72,7 +72,9 @@ struct CommentsSheet: View {
             .navigationTitle("Comments")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("comments.done")
+                }
             }
         }
         .presentationDetents([.medium, .large])
@@ -148,6 +150,7 @@ struct CommentsSheet: View {
     private var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(placeholder, text: $draft.text, axis: .vertical)
+                .accessibilityIdentifier("comments.field")
                 .lineLimit(1...4)
                 .focused($focused)
                 .padding(.horizontal, 12)
@@ -165,6 +168,7 @@ struct CommentsSheet: View {
             }
             .disabled(!draft.canSend || sending || entry == nil)
             .accessibilityLabel(sendLabel)
+            .accessibilityIdentifier("comments.send")
         }
     }
 
@@ -292,6 +296,7 @@ private struct CommentRow: View {
                     }
                 }
                 Text(comment.text).font(.figtree(isReply ? .callout : .body))
+                    .accessibilityIdentifier("comments.text")
                 if let me, comment.isReported(by: me) {
                     Text("You reported this.").font(.figtree(.caption)).foregroundStyle(Theme.accentLine)
                 }

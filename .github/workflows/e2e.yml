@@ -1,0 +1,218 @@
+name: End-to-end (two phones)
+
+# The real app on two iOS simulators, as two students (Ana and Ben), syncing through the Firebase
+# Local Emulator Suite (Auth + Firestore with firebase/firestore.rules). No secret, no real Firebase
+# project (demo-tendance is an offline demo project id), nothing billed.
+# Scenario: Tests/ClassTrackerUITests/E2EScenarioTests.swift, run phase by phase by
+# scripts/e2e/run-scenario.sh. Screenshots are uploaded as the "e2e-screenshots" artifact.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'App/**'
+      - 'Data/**'
+      - 'Debug/**'
+      - 'Features/**'
+      - 'Photos/**'
+      - 'Sync/**'
+      - 'Tracking/**'
+      - 'Tests/ClassTrackerUITests/**'
+      - 'Packages/**'
+      - 'project.yml'
+      - 'firebase/**'
+      - 'scripts/e2e/**'
+      - '.github/workflows/e2e.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'   # nightly, away from midnight (the test class is minutes of one day)
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+
+jobs:
+  e2e:
+    name: Two phones on the Firebase emulator
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      OUT: build/e2e
+      DERIVED_DATA: build/DerivedData
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=/Applications/Xcode.app; fi
+          echo "Selecting $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      # A config for the offline demo project, written at build time and never committed
+      # (.gitignore). The app only ever talks to the emulators in this job (-uitest launch argument,
+      # Debug/UITestHooks.swift); the key is a placeholder the emulators don't check.
+      - name: Write emulator-only Firebase config
+        run: |
+          cat > App/GoogleService-Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>API_KEY</key><string>e2e-emulator-placeholder-key</string>
+            <key>GCM_SENDER_ID</key><string>123456789012</string>
+            <key>PLIST_VERSION</key><string>1</string>
+            <key>BUNDLE_ID</key><string>com.classtracker.app</string>
+            <key>PROJECT_ID</key><string>demo-tendance</string>
+            <key>STORAGE_BUCKET</key><string>demo-tendance.appspot.com</string>
+            <key>IS_ADS_ENABLED</key><false/>
+            <key>IS_ANALYTICS_ENABLED</key><false/>
+            <key>IS_APPINVITE_ENABLED</key><false/>
+            <key>IS_GCM_ENABLED</key><false/>
+            <key>IS_SIGNIN_ENABLED</key><true/>
+            <key>GOOGLE_APP_ID</key><string>1:123456789012:ios:0123456789abcdef</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint App/GoogleService-Info.plist
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/ClassDomain/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Create two simulators
+        id: sims
+        run: |
+          # Newest iOS runtime and the first iPhone model available on it (as in build.yml), then
+          # two fresh phones of that model: A (Ana) and B (Ben).
+          read -r RUNTIME DEVTYPE < <(xcrun simctl list devices available -j | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | sort_by(.key | capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a|tonumber), (.b|tonumber)])
+            | reverse
+            | map(.key as $rt | .value[] | select(.name | startswith("iPhone")) | "\($rt) \(.deviceTypeIdentifier)")
+            | first // empty')
+          if [ -z "$RUNTIME" ] || [ -z "$DEVTYPE" ]; then echo "No iPhone simulator available"; xcrun simctl list devices available; exit 1; fi
+          echo "Runtime $RUNTIME, device type $DEVTYPE"
+          # Software keyboard on, so typing goes through the on-screen keyboard like on a phone.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          A=$(xcrun simctl create "E2E Phone A" "$DEVTYPE" "$RUNTIME")
+          B=$(xcrun simctl create "E2E Phone B" "$DEVTYPE" "$RUNTIME")
+          for udid in "$A" "$B"; do
+            xcrun simctl boot "$udid"
+            xcrun simctl bootstatus "$udid" -b
+          done
+          echo "a=$A" >> "$GITHUB_OUTPUT"
+          echo "b=$B" >> "$GITHUB_OUTPUT"
+
+      - name: Build app and UI tests
+        run: |
+          set -o pipefail
+          mkdir -p "$OUT"
+          # Ad-hoc signed ("-", no team) rather than unsigned, so the simulator keychain works and
+          # Firebase Auth keeps each phone's anonymous user between phases.
+          xcodebuild build-for-testing \
+            -project ClassTracker.xcodeproj \
+            -scheme ClassTrackerE2E \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sims.outputs.a }}" \
+            -derivedDataPath "$DERIVED_DATA" \
+            -clonedSourcePackagesDirPath SourcePackages \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+            2>&1 | tee "$OUT/build.log" | xcbeautify --renderer github-actions
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache Firebase emulators
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-firebase-tools-14
+
+      - name: Start Firebase emulators (Auth + Firestore)
+        run: |
+          npm install -g firebase-tools@14
+          firebase --version
+          mkdir -p "$OUT/logs"
+          cd firebase
+          nohup firebase emulators:start --only auth,firestore --project demo-tendance \
+            > "../$OUT/logs/emulators.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8080/ >/dev/null && curl -sf http://127.0.0.1:9099/ >/dev/null; then
+              echo "Emulators up after $((i * 2)) s"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The emulators didn't start"; cat "../$OUT/logs/emulators.log"; exit 1
+
+      - name: Run the scenario
+        env:
+          SIM_A: ${{ steps.sims.outputs.a }}
+          SIM_B: ${{ steps.sims.outputs.b }}
+        run: bash scripts/e2e/run-scenario.sh
+
+      - name: Export screenshots from the result bundles if none were written
+        if: always()
+        run: |
+          mkdir -p "$OUT/screenshots"
+          if ls "$OUT"/screenshots/*.png >/dev/null 2>&1; then exit 0; fi
+          for r in "$OUT"/results/*.xcresult; do
+            [ -d "$r" ] || continue
+            xcrun xcresulttool export attachments --path "$r" --output-path "$OUT/screenshots/$(basename "$r" .xcresult)" || true
+          done
+
+      - name: Dump the emulator's data
+        if: always()
+        run: |
+          mkdir -p "$OUT/logs"
+          curl -sfg -H "Authorization: Bearer owner" \
+            "http://127.0.0.1:8080/v1/projects/demo-tendance/databases/(default)/documents/groups?pageSize=100" \
+            > "$OUT/logs/groups.json" || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: build/e2e/screenshots
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-logs
+          path: |
+            build/e2e/logs
+            build/e2e/build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-xcresult
+          path: build/e2e/results
+          if-no-files-found: ignore
+          retention-days: 7

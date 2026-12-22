@@ -33,6 +33,14 @@ final class CameraController: NSObject, ObservableObject {
 
     /// Asks at first use (the system prompt shows NSCameraUsageDescription), then starts the session.
     func requestAccessAndStart() {
+        #if DEBUG
+        // End-to-end test mode: no capture session, no permission prompt (Debug/UITestHooks.swift).
+        if UITestHooks.isActive {
+            permission = .granted
+            isRunning = true
+            return
+        }
+        #endif
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             permission = .granted
@@ -82,6 +90,12 @@ final class CameraController: NSObject, ObservableObject {
 
     /// Takes one photo; `done` runs on the main queue with the image (orientation applied by UIImage).
     func capture(_ done: @escaping (UIImage?) -> Void) {
+        #if DEBUG
+        if UITestHooks.isActive {
+            DispatchQueue.main.async { done(UITestHooks.generatedPhoto()) }
+            return
+        }
+        #endif
         queue.async {
             guard self.session.isRunning else {
                 DispatchQueue.main.async { done(nil) }

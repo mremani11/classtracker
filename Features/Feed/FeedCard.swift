@@ -23,6 +23,7 @@ struct FeedCard: View {
                         .padding(.horizontal, 14)
                         .padding(.top, 12)
                         .accessibilityLabel("Caption: \(caption)")
+                        .accessibilityIdentifier("feed.caption")
                 }
             default:
                 header.padding([.horizontal, .top], 14)
@@ -245,6 +246,7 @@ struct ReactionBar: View {
                             }
                         }
                         .accessibilityLabel("\(chip.emoji), \(chip.count)\(chip.isMine ? ", including you" : "")")
+                        .accessibilityIdentifier("feed.reactionChip")
                     }
                     Button {
                         withAnimation(.snappy) { showPalette.toggle() }
@@ -257,6 +259,7 @@ struct ReactionBar: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.inkMute)
                     .accessibilityLabel(showPalette ? "Close reactions" : "Add a reaction")
+                    .accessibilityIdentifier("feed.addReaction")
                 }
             }
             if showPalette {
@@ -269,6 +272,7 @@ struct ReactionBar: View {
                             Text(emoji).font(.figtree(.title2)).frame(maxWidth: .infinity, minHeight: 40)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("feed.react.\(emoji)")
                     }
                 }
                 .padding(.vertical, 2)
@@ -303,6 +307,7 @@ private struct CommentPreview: View {
                 (Text(social.name(thread.comment.authorID)).font(.figtree(.subheadline, .semibold)) + Text(" ") + Text(thread.comment.text))
                     .font(.figtree(.subheadline))
                     .lineLimit(2)
+                    .accessibilityIdentifier("feed.commentPreview")
                 if let reply = thread.reply {
                     (Text("↳ ") + Text(social.name(reply.authorID)).font(.figtree(.subheadline, .semibold)) + Text(" ") + Text(reply.text))
                         .font(.figtree(.subheadline))
@@ -317,6 +322,7 @@ private struct CommentPreview: View {
                     .foregroundStyle(Theme.inkMute)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("feed.comments")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

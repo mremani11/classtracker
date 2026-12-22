@@ -548,10 +548,12 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(session.classLabel).font(.figtree(.headline))
+                    .accessibilityIdentifier("session.class")
                 if session.isTest { Text("test").font(.figtree(.caption2)).foregroundStyle(Theme.inkMute) }
                 if session.isCancelled { Text("cancelled").font(.figtree(.caption2)).foregroundStyle(Theme.inkMute) }
                 Spacer()
                 StatusChip(session: session, at: now)
+                    .accessibilityIdentifier("session.status")
             }
             Text(detail)
                 .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)

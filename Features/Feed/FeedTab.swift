@@ -103,6 +103,7 @@ struct FeedTab: View {
                 AgreementBanner(now: now)
                 if let occ = gate.occurrence {
                     CheckInPrompt(className: occ.meeting.className) { showCamera = true }
+                        .accessibilityIdentifier("feed.checkIn")
                 }
                 if entries.isEmpty {
                     QuietWeekCard()
@@ -214,6 +215,7 @@ private struct QuietWeekCard: View {
         VStack(spacing: 8) {
             Text("🦗").font(.system(size: 44))
             Text("Quiet week so far").font(.figtree(.headline))
+                .accessibilityIdentifier("feed.quietWeek")
             Text("Photos, misses and cancellations show up here as the week goes on.")
                 .font(.figtree(.subheadline))
                 .foregroundStyle(Theme.inkMute)

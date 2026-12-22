@@ -44,6 +44,7 @@ struct HomeView: View {
                     } label: {
                         LabeledContent("Your Crews", value: SyncProvider.shared.statusText)
                     }
+                    .accessibilityIdentifier("settings.crews")
                 } header: {
                     Text("Crews")
                 }

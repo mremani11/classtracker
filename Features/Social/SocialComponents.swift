@@ -54,6 +54,7 @@ struct CrewSwitcher: View {
                     .font(.figtree(.title3))
             }
             .accessibilityLabel("Switch Crew")
+            .accessibilityIdentifier("crews.switcher")
         }
     }
 }

@@ -147,6 +147,7 @@ struct CameraCheckInView: View {
                 }
                 .disabled(!camera.isRunning)
                 .accessibilityLabel("Take photo")
+                .accessibilityIdentifier("camera.shutter")
                 Spacer()
                 Button { camera.flip() } label: {
                     Image(systemName: "arrow.triangle.2.circlepath.camera")
@@ -201,6 +202,7 @@ struct CameraCheckInView: View {
             Label("Saved to your archive", systemImage: "checkmark.circle.fill")
                 .font(.figtree(.headline))
                 .foregroundStyle(.white)
+                .accessibilityIdentifier("camera.saved")
             let social = SocialModel.shared
             if social.inGroup {
                 VStack(alignment: .leading, spacing: 8) {
@@ -222,6 +224,7 @@ struct CameraCheckInView: View {
             }
             if let postError {
                 Text(postError).font(.figtree(.footnote)).foregroundStyle(Theme.accent).padding(.horizontal, 24)
+                    .accessibilityIdentifier("camera.postError")
             }
             Button {
                 finish(record)
@@ -229,6 +232,7 @@ struct CameraCheckInView: View {
                 if posting { ProgressView() } else { Text(willPost ? "Post" : "Done") }
             }
             .buttonStyle(PrimaryButtonStyle())
+            .accessibilityIdentifier("camera.post")
             .padding(.horizontal, 24)
             .disabled(posting || (willPost && !caption.isValid))
             Spacer()
@@ -304,6 +308,7 @@ struct CameraCheckInView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("camera.crew.\(title)")
     }
 
     /// One line, ≤ 10 words (emoji free), no links: the same counter and rules as comments.
@@ -311,6 +316,7 @@ struct CameraCheckInView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 TextField("Add a caption (optional)", text: $caption.text)
+                    .accessibilityIdentifier("camera.caption")
                     .textInputAutocapitalization(.sentences)
                     .submitLabel(.done)
                     .padding(.horizontal, 12)

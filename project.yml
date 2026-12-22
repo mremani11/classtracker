@@ -108,6 +108,22 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.classtracker.app.tests
         GENERATE_INFOPLIST_FILE: YES
 
+  # End-to-end UI tests: two simulated phones on the Firebase emulator (.github/workflows/e2e.yml,
+  # scripts/e2e/run-scenario.sh). Only in the ClassTrackerE2E scheme, so the Build workflow's
+  # archive and unit tests never build or run them.
+  ClassTrackerUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/ClassTrackerUITests
+    dependencies:
+      - target: ClassTracker
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.classtracker.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ClassTracker
+
 schemes:
   ClassTracker:
     build:
@@ -121,3 +137,14 @@ schemes:
         - ClassTrackerTests
     archive:
       config: Release
+
+  ClassTrackerE2E:
+    build:
+      targets:
+        ClassTracker: all
+        ClassTrackerUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - ClassTrackerUITests

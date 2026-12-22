@@ -17,6 +17,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Friends-week sync: only when this build carries GoogleService-Info.plist (CI secret).
         FirebaseBootstrap.configureIfAvailable()
 
+        #if DEBUG
+        // End-to-end test mode only (launched with -uitest, CI): see Debug/UITestHooks.swift.
+        UITestHooks.applyLaunchState()
+        #endif
+
         UNUserNotificationCenter.current().delegate = self
         ClassReminders.registerCategories()
         ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)

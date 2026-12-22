@@ -48,6 +48,7 @@ struct RecapScreen: View {
                     .background(.white.opacity(0.15), in: Circle())
             }
             .accessibilityLabel("Close recap")
+            .accessibilityIdentifier("recap.close")
             .padding(.trailing, 16)
             .padding(.top, 8)
         }

@@ -46,6 +46,7 @@ struct CircleView: View {
             if let errorText {
                 Section {
                     Label(errorText, systemImage: "exclamationmark.triangle")
+                    .accessibilityIdentifier("crews.error")
                         .foregroundStyle(Theme.accentLine)
                 }
                 .cardRows()
@@ -86,12 +87,14 @@ struct CircleView: View {
     private var nameSection: some View {
         Section {
             TextField("Your name", text: $nameDraft)
+                .accessibilityIdentifier("crews.name")
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .onSubmit(saveName)
             if nameDraft != provider.displayName {
                 Button("Save name", action: saveName)
+                    .accessibilityIdentifier("crews.saveName")
                     .disabled(CircleNames.displayName(nameDraft) == nil)
             }
         } header: {
@@ -105,10 +108,12 @@ struct CircleView: View {
     private var createSection: some View {
         Section {
             TextField("Crew name, e.g. Flat 4", text: $groupNameDraft)
+                .accessibilityIdentifier("crews.newCrewName")
                 .textInputAutocapitalization(.words)
             Button("Create Crew") {
                 run { try await provider.create(groupName: groupNameDraft) }
             }
+            .accessibilityIdentifier("crews.create")
             .disabled(CircleNames.groupName(groupNameDraft) == nil)
         } header: {
             Text(provider.membership == nil ? "Start a Crew" : "Start another Crew")
@@ -121,12 +126,14 @@ struct CircleView: View {
     private var joinSection: some View {
         Section {
             TextField("Code, e.g. ABC-DEF", text: $codeDraft)
+                .accessibilityIdentifier("crews.joinCode")
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .font(.body.monospaced())
             Button("Join Crew") {
                 run { try await provider.join(code: codeDraft) }
             }
+            .accessibilityIdentifier("crews.join")
             .disabled(InviteCode.normalize(codeDraft) == nil)
         } header: {
             Text("Join a friend's Crew")
@@ -137,12 +144,14 @@ struct CircleView: View {
     private func circleSection(_ m: CircleMembership) -> some View {
         Section {
             LabeledContent("Crew", value: m.groupName)
+                .accessibilityIdentifier("crews.shown")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Invite code").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                 Text(InviteCode.display(m.inviteCode))
                     .font(.system(.largeTitle, design: .monospaced).weight(.bold))
                     .foregroundStyle(Theme.ink)
                     .textSelection(.enabled)
+                    .accessibilityIdentifier("crews.inviteCode")
             }
             .padding(.vertical, 4)
             ShareLink(item: "Join my Tendance Crew \"\(m.groupName)\": open Settings → Your Crews and enter \(InviteCode.display(m.inviteCode))") {
