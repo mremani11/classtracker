@@ -133,6 +133,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// middle of: a write it was settling can't come back and go out after I rejoin (that gets a new
     /// instance). The caller then clears what was saved (`SyncProvider.leave`).
     func markLeft() { lock.withLock { hasLeft = true } }
+    func clearSaved(uid: String) async { lock.withLock { store.clearLedger(groupID: groupID, memberID: uid); store.savePending(PendingWrites(), groupID: groupID, memberID: uid) } }
 
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
