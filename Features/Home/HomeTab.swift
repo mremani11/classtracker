@@ -60,7 +60,6 @@ struct HomeTab: View {
                 HomeHeader(top: top, crews: crews, picked: picked, now: now,
                            openRecap: { recap = ShownRecap(recap: $0) }, join: { joining = true })
                     .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
-                    .photoUnderClock(.home)
                     .overlay(alignment: .top) {
                         if crews.count > 1 {
                             CrewStrip(items: stripItems(crews), selected: router.homeCrewID, pick: { router.pickOnHome($0) },

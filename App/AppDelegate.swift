@@ -1,11 +1,10 @@
 import UIKit
 import UserNotifications
 
-/// Where the app starts, and launch wiring. The window is `SceneDelegate`'s.
+/// Launch wiring. `ClassTrackerApp` attaches this with `@UIApplicationDelegateAdaptor`.
 ///
 /// UIKit always calls these delegate methods on the main thread, so the class is `@MainActor`
 /// and calls the (main-actor) tracking engine directly.
-@main
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
@@ -32,13 +31,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Tendance look for the UIKit bars SwiftUI doesn't style (navigation titles).
         ThemeAppearance.apply()
         return true
-    }
-
-    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
-                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
-        configuration.delegateClass = SceneDelegate.self
-        return configuration
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

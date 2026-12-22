@@ -1,5 +1,18 @@
 import SwiftUI
 
+@main
+struct ClassTrackerApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .cameraRouting()   // class-start reminder tap → camera for that class, full screen
+                .tendanceTheme()
+        }
+    }
+}
+
 /// Setup first; once it is finished the tab shell.
 ///
 /// Each time the app comes to the foreground: every class that ended since the last run gets a
