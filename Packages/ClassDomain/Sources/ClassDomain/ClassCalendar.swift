@@ -11,7 +11,7 @@ public enum ClassMark: String, Sendable, Hashable, CaseIterable {
     case upcoming
     /// Not on this week, or cancelled.
     case off
-    /// Over, and nothing is known about it: from before it was in my timetable. It never counts.
+    /// Over, and from before it was in my timetable: it never gets a result and never counts.
     case noResult
 }
 
@@ -104,15 +104,23 @@ public enum ClassCalendar {
     /// My classes starting in `interval`, in order: the ones with a result, the ones still coming
     /// (`planned`), and photos whose class is no longer in the timetable (nothing saved disappears).
     ///
-    /// - Parameter cancelled: ids of classes I said are cancelled. One that's still coming has no session
-    ///   yet to say so.
+    /// A class gets its result when its photo window closes, 5 minutes after the end. Until then it's still
+    /// "coming up": a photo counts it. After that it asks "Were you there?", also while the tracker is
+    /// still finishing its record.
+    ///
+    /// - Parameters:
+    ///   - cancelled: ids of classes I said are cancelled. One that's still coming has no session yet to
+    ///     say so.
+    ///   - predating: ids of planned classes that started before they were in my timetable. They never get
+    ///     a result.
     public static func classes(sessions: [SessionSummary], planned: [PlannedClass], photos: [CalendarPhoto] = [],
-                               cancelled: Set<String> = [], in interval: DateInterval, at now: Date) -> [CalendarClass] {
+                               cancelled: Set<String> = [], predating: Set<String> = [], in interval: DateInterval, at now: Date) -> [CalendarClass] {
         func inside(_ d: Date) -> Bool { interval.start <= d && d < interval.end }
         var byID: [String: CalendarClass] = [:]
         for p in planned where inside(p.scheduledStart) && !p.isTest {
             let isCancelled = cancelled.contains(p.id) && !p.notOnThisWeek
-            let open: ClassMark = p.scheduledEnd > now ? .upcoming : .noResult
+            let isOpen = now <= Attendance.photoWindow(scheduledStart: p.scheduledStart, scheduledEnd: p.scheduledEnd).end
+            let open: ClassMark = isOpen ? .upcoming : (predating.contains(p.id) ? .noResult : .unsure)
             byID[p.id] = CalendarClass(id: p.id, classID: p.classID, label: p.classLabel, start: p.scheduledStart,
                                        end: p.scheduledEnd, mark: p.notOnThisWeek || isCancelled ? .off : open,
                                        isCancelled: isCancelled)
@@ -125,11 +133,13 @@ public enum ClassCalendar {
                                        note: mark == .went && s.proof.contains(.note)
                                            ? s.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines) : nil)
         }
+        let withResult = Set(sessions.map(\.id))
         for p in photos.sorted(by: { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }) {
             if var c = byID[p.sessionID] {
                 if !c.photoIDs.contains(p.id) { c.photoIDs.append(p.id) }
                 // Taken in a class without a result yet (it's still on): the photo shows at once.
-                if c.photoID == nil, c.mark == .upcoming || c.mark == .noResult {
+                let isOpen = c.mark == .upcoming || c.mark == .noResult || (c.mark == .unsure && !withResult.contains(c.id))
+                if c.photoID == nil, isOpen {
                     c.mark = .photo
                     c.photoID = p.id
                 }

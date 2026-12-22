@@ -39,6 +39,16 @@ enum ResultBackfill {
         return start < added
     }
 
+    /// The classes among these that started before they were in the timetable: they never get a result.
+    static func predating(_ classes: [PlannedClass]) -> Set<String> {
+        let added = addedAt()
+        return Set(classes.filter { c in
+            // The id is `meetingID:yyyyMMdd` (`ClassOccurrence.id`).
+            guard let colon = c.id.lastIndex(of: ":"), let since = added[String(c.id[..<colon])] else { return false }
+            return c.scheduledStart < since
+        }.map(\.id))
+    }
+
     /// Fills every gap since the last run. Returns how many classes got a result.
     @discardableResult
     static func run(now: Date = .now, calendar: Calendar = .current) -> Int {

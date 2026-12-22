@@ -69,7 +69,7 @@ private struct ChoicesCard: View {
                             .disabled(busy)
                     }
                     if PostCancellationView.canPost(item.cancellation, now: now) {
-                        Button("The class is cancelled") { postingCancellation = true }
+                        Button("The class \(item.end > now ? "is" : "was") cancelled") { postingCancellation = true }
                             .buttonStyle(PillButtonStyle(fill: .clear, text: InverseCard.text, height: 44))
                             .padding(.bottom, -8)
                     }
@@ -315,6 +315,8 @@ private struct UnsureCard: View {
 
     private func save() {
         ResolutionStore.shared.resolve(item.id, note: trimmed)
+        // Just over, and its result isn't made yet: the note needs one to settle.
+        if AppDataModel.shared.session(id: item.id) == nil { ResultBackfill.run() }
         TrackingLog.write("session.resolve", ["id": item.id])
         AppDataModel.shared.reload()
         Haptics.success()

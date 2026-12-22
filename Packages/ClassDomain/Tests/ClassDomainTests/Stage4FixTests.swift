@@ -97,17 +97,48 @@ final class Stage4FixTests: XCTestCase {
 
     // MARK: The calendar
 
-    func testAPastClassWithoutAResultIsNeutralAndNotLeft() {
+    func testAClassFromBeforeTheTimetableIsNeutralAndNotLeft() {
         let monday = at(2026, 1, 12, 9), today = at(2026, 1, 15, 11, 30), friday = at(2026, 1, 16, 9)
         let list = ClassCalendar.classes(sessions: [], planned: [planned("mon", monday), planned("now", today), planned("fri", friday)],
-                                         in: week, at: now)
+                                         predating: ["mon"], in: week, at: now)
         XCTAssertEqual(list.map(\.mark), [.noResult, .upcoming, .upcoming])
         XCTAssertEqual(ClassCalendar.left(list), 2)
         XCTAssertEqual(ClassCalendar.score(list).counted, 0)
         XCTAssertEqual(ClassCalendar.day(monday, classes: [list[0]]).mark, .noResult)
         let missed = ClassCalendar.classes(sessions: [result("m", monday.adding(hours: 2), status: .missed)], planned: [planned("mon", monday)],
-                                           in: week, at: now)
+                                           predating: ["mon"], in: week, at: now)
         XCTAssertEqual(ClassCalendar.day(monday, classes: missed).mark, .missed, "the one that counts decides the day")
+    }
+
+    /// The result comes when the camera closes, 5 minutes after class: until then nothing is said about it.
+    func testTheMinutesAfterAClass() {
+        let start = at(2026, 1, 15, 9)   // until 9:50
+        func mark(_ minutes: Double, predating: Set<String> = [], sessions: [SessionSummary] = []) -> ClassMark? {
+            ClassCalendar.classes(sessions: sessions, planned: [planned("bio", start)], predating: predating, in: week,
+                                  at: start.adding(minutes: minutes)).first?.mark
+        }
+        XCTAssertEqual(mark(30), .upcoming)
+        XCTAssertEqual(mark(51), .upcoming, "the camera is still open")
+        XCTAssertEqual(mark(55), .upcoming, "a photo at that very moment still counts")
+        XCTAssertEqual(mark(56), .unsure)
+        // Location is still finishing its record: nothing is published yet, and it's no reason to say it doesn't count.
+        XCTAssertEqual(mark(180), .unsure)
+        XCTAssertEqual(mark(180, sessions: [result("bio", start)]), .went, "it finished")
+        // Added to the timetable during the class: a photo counts it until the camera closes.
+        XCTAssertEqual(mark(51, predating: ["bio"]), .upcoming)
+        XCTAssertEqual(mark(56, predating: ["bio"]), .noResult)
+    }
+
+    func testOverlappingClassesEachHaveTheirOwnMinutes() {
+        let first = at(2026, 1, 15, 9), second = at(2026, 1, 15, 9, 30)   // until 9:50 and 10:20
+        func marks(_ minutes: Double, sessions: [SessionSummary] = []) -> [ClassMark] {
+            ClassCalendar.classes(sessions: sessions, planned: [planned("a", first), planned("b", second)], in: week,
+                                  at: first.adding(minutes: minutes)).map(\.mark)
+        }
+        XCTAssertEqual(marks(52), [.upcoming, .upcoming])
+        XCTAssertEqual(marks(60), [.unsure, .upcoming], "the camera is open for the other one")
+        XCTAssertEqual(marks(60, sessions: [result("a", first, photo: "p")]), [.photo, .upcoming])
+        XCTAssertEqual(marks(90), [.unsure, .unsure])
     }
 
     func testEveryPhotoOfAClassCanBeReached() {

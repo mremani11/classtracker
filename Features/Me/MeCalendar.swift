@@ -12,9 +12,11 @@ enum MeCalendar {
         let photos = PhotoStore.shared.library.photos.map {
             CalendarPhoto(id: $0.id, sessionID: $0.occurrenceID, label: $0.className, takenAt: $0.takenAt)
         }
-        let list = ClassCalendar.classes(sessions: Array(model.mySessions.values),
-                                         planned: NotOnThisWeekStore.classes(in: interval, now: now), photos: photos,
-                                         cancelled: CrewScreens.myCancelledClasses, in: interval, at: now)
+        let planned = NotOnThisWeekStore.classes(in: interval, now: now)
+        let list = ClassCalendar.classes(sessions: Array(model.mySessions.values), planned: planned, photos: photos,
+                                         cancelled: CrewScreens.myCancelledClasses,
+                                         predating: DataFlags.useFakeData ? [] : ResultBackfill.predating(planned),
+                                         in: interval, at: now)
         return withPreviews(list, now: now)
     }
 
