@@ -82,7 +82,15 @@ final class CameraController: ObservableObject {
     func stop() {
         guard isStarted else { return }
         isStarted = false
+        state.isRunning = false   // at once, so it can be started again right away
         source.stop()
+    }
+
+    /// Call it every few seconds while the camera is on screen: turns it on again after it went off by
+    /// itself. Also between the photo and the selfie, when it may not be stopped (`isBusy`).
+    func keepRunning() {
+        guard isStarted, !state.isRunning, !isTaking, state.failure == nil else { return }
+        source.start(liveSide)
     }
 
     /// Back to an empty camera (a new photo, or a second try).

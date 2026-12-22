@@ -15,6 +15,8 @@ final class CameraControllerTests: XCTestCase {
         var answer: [CameraSide: UIImage] = [:]
         /// Holds the answer back until `reply()`.
         var waits = false
+        /// Doesn't say that it stopped (the phone's cameras say so a moment later).
+        var silent = false
         private var pending: (() -> Void)?
         private var state = CameraSourceState()
 
@@ -32,8 +34,16 @@ final class CameraControllerTests: XCTestCase {
             onChange?(state)
         }
 
+        /// It went off by itself.
+        func drop(failure: String? = nil) {
+            state.isRunning = false
+            state.failure = failure
+            onChange?(state)
+        }
+
         func stop() {
             stops += 1
+            guard !silent else { return }
             state.isRunning = false
             onChange?(state)
         }
@@ -183,6 +193,42 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertTrue(single.isBusy, "the selfie is still to come")
         single.reset()
         XCTAssertFalse(single.isBusy)
+    }
+
+    func testTheSelfieCameraComesBackByItself() {
+        let (camera, source) = make(both: false)
+        XCTAssertEqual(shoot(camera), "selfie next")
+        camera.keepRunning()
+        XCTAssertEqual(source.started, [.back, .front], "it is on")
+        source.drop()
+        XCTAssertFalse(camera.canTake)
+        camera.keepRunning()
+        XCTAssertEqual(source.started, [.back, .front, .front], "the front one again, not the back")
+        XCTAssertTrue(camera.canTake)
+        XCTAssertNotNil(camera.firstShot)
+        XCTAssertEqual(source.stops, 0)
+
+        source.drop(failure: "broken")
+        camera.keepRunning()
+        XCTAssertEqual(source.started.count, 3, "it can't be used")
+        source.drop()
+        camera.stop()
+        camera.keepRunning()
+        XCTAssertEqual(source.started.count, 3, "I turned it off")
+    }
+
+    /// The photo couldn't be saved while the selfie camera was on: "Take a new photo".
+    func testStartingOverFromTheSelfieTurnsTheBackCameraOn() {
+        let (camera, source) = make(both: false)
+        XCTAssertEqual(shoot(camera), "selfie next")
+        source.silent = true
+        camera.stop()
+        camera.reset()
+        XCTAssertEqual(source.stops, 1)
+        XCTAssertFalse(camera.isRunning, "known at once, so the screen starts it again")
+        camera.requestAccessAndStart()
+        XCTAssertEqual(source.started, [.back, .front, .back])
+        XCTAssertNotNil(camera.mainPreview)
     }
 
     func testPermissionDeniedNeverStarts() {

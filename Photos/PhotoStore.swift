@@ -57,9 +57,13 @@ final class PhotoStore: ObservableObject {
     let directory: URL
     private var indexURL: URL { directory.appendingPathComponent("photos.json") }
     private let thumbnails = NSCache<NSString, UIImage>()
+    private let write: (Data, URL) throws -> Void
 
-    init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true)) {
+    /// `write`: replaceable for tests.
+    init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true),
+         write: @escaping (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) {
         self.directory = directory
+        self.write = write
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let index = directory.appendingPathComponent("photos.json")
         if let data = try? Data(contentsOf: index),
@@ -134,10 +138,14 @@ final class PhotoStore: ObservableObject {
                                  archiveBytes: photo.archive.count, shareBytes: photo.share.count,
                                  sharedCrewPhotoIDs: [:], selfieBytes: keptSelfie?.count)
         do {
-            try photo.archive.write(to: fileURL(for: record, variant: .archive), options: .atomic)
-            try photo.share.write(to: fileURL(for: record, variant: .share), options: .atomic)
-            if let keptSelfie { try keptSelfie.write(to: selfieURL(for: record), options: .atomic) }
+            try write(photo.archive, fileURL(for: record, variant: .archive))
+            try write(photo.share, fileURL(for: record, variant: .share))
+            if let keptSelfie { try write(keptSelfie, selfieURL(for: record)) }
         } catch {
+            // Nothing refers to the files that did get written (the id is new), and space may be short.
+            for url in [fileURL(for: record, variant: .archive), fileURL(for: record, variant: .share), selfieURL(for: record)] {
+                try? FileManager.default.removeItem(at: url)
+            }
             TrackingLog.write("photo.save_failed", ["err": "\(error)"])
             throw StoreError.writeFailed
         }

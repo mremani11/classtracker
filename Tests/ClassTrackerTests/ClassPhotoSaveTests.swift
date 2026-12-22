@@ -113,6 +113,31 @@ final class ClassPhotoSaveTests: XCTestCase {
         XCTAssertEqual(saved, [out.record.id])
     }
 
+    /// No room for the second or third file: the ones before it don't stay behind.
+    func testAFailedSaveLeavesNoFilesBehind() throws {
+        struct Full: Error {}
+        let photo = ProcessedPhoto(archive: Data([1]), share: Data([2]))
+        for ending in ["-share.jpg", "-selfie.jpg"] {
+            var written = 0
+            let store = PhotoStore(directory: directory) { data, url in
+                if url.lastPathComponent.hasSuffix(ending) { throw Full() }
+                try data.write(to: url, options: .atomic)
+                written += 1
+            }
+            XCTAssertThrowsError(try store.add(photo, occurrence: occurrence, selfie: Data([3])))
+            XCTAssertGreaterThan(written, 0)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [], ending)
+            XCTAssertTrue(store.photos.isEmpty)
+        }
+        // A photo that is in stays when the next one fails.
+        let kept = try PhotoStore(directory: directory).add(photo, occurrence: occurrence, selfie: Data([3]))
+        let full = PhotoStore(directory: directory) { _, _ in throw Full() }
+        XCTAssertThrowsError(try full.add(photo, occurrence: occurrence))
+        XCTAssertEqual(full.data(for: kept, variant: .archive), Data([1]))
+        XCTAssertEqual(full.data(for: kept, variant: .share), Data([2]))
+        XCTAssertEqual(full.selfieData(for: kept), Data([3]))
+    }
+
     /// The pictures were written but the list wasn't: trying again must not keep the photo twice.
     func testAFailedListIsWrittenAgainWithoutADuplicate() async throws {
         let store = PhotoStore(directory: directory)
