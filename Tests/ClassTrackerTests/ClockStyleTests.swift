@@ -20,13 +20,16 @@ final class ClockStyleTests: XCTestCase {
         let window = try XCTUnwrap(scene?.windows.first { $0.rootViewController is ClockHostingController<AppRoot> }, "the app's own window")
         DataFlags.useFakeData = true
         AppDataModel.shared.reload()
+        // Or a new badge opens over the tabs after a moment (stage 8).
+        let badges = AppDataModel.shared.stats?.badges.map(\.id) ?? []
+        UserDefaults.standard.set(badges, forKey: BadgeCenter.key(fake: true))
         UserDefaults.standard.set(true, forKey: SetupView.doneKey)
         window.overrideUserInterfaceStyle = .light
         window.makeKeyAndVisible()
         defer {
             window.overrideUserInterfaceStyle = .unspecified
             TabRouter.shared.select(.home)
-            for key in [SetupView.doneKey, DataFlags.useFakeDataKey] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in [SetupView.doneKey, DataFlags.useFakeDataKey, BadgeCenter.key(fake: true)] { UserDefaults.standard.removeObject(forKey: key) }
         }
         TabRouter.shared.select(.home)
         try await until(clockIsWhite, "white on Home's photo in light mode")

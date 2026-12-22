@@ -188,8 +188,12 @@ final class Stage4FixTests: XCTestCase {
     }
 
     func testTheReminderOpensTheCameraOverStories() async throws {
+        // Or a new badge opens over the tabs after a moment (stage 8).
+        let badges = AppDataModel.shared.stats?.badges.map(\.id) ?? []
+        UserDefaults.standard.set(badges, forKey: BadgeCenter.key(fake: true))
         let window = try show(MainTabView().cameraRouting().tendanceTheme())
         defer {
+            UserDefaults.standard.removeObject(forKey: BadgeCenter.key(fake: true))
             window.isHidden = true
             window.rootViewController = nil
         }
