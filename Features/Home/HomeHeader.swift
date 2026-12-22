@@ -208,6 +208,7 @@ private struct PhotoTop: View {
     var sub: String
 
     @State private var hasSelfie = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub) {
@@ -215,9 +216,11 @@ private struct PhotoTop: View {
         }
         .overlay { PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 66) }
         .overlay(alignment: .topTrailing) {
-            PhotoSelfie(photoID: photo.photoID, crewID: photo.crewID, width: 70, onLoad: { hasSelfie = $0 })
-                .padding(.top, 108)
-                .padding(.trailing, 16)
+            if !textSize.isAccessibilitySize {   // the words need the room; Stories shows it
+                PhotoSelfie(photoID: photo.photoID, crewID: photo.crewID, width: 70, onLoad: { hasSelfie = $0 })
+                    .padding(.top, 108)
+                    .padding(.trailing, 16)
+            }
         }
     }
 }

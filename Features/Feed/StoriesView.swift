@@ -21,6 +21,9 @@ struct StoriesView: View {
     /// Photos in several Crews: the Crew picked under Comments, by photo. The bar here goes with it.
     @State private var pickedCrews: [String: String] = [:]
     @State private var conversations = ConversationHolder()
+    /// Where the name and class on the photo end; the selfie and the tapping start below.
+    @State private var headerBottom: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var textSize
 
     init(request: TabRouter.StoriesRequest) {
         self.request = request
@@ -112,11 +115,6 @@ struct StoriesView: View {
                     .id(photo.id)
                     .transition(.opacity)
                 PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 112)
-                PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, width: 80, onLoad: { hasSelfie = $0 })
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.top, 146)
-                    .padding(.trailing, 16)
-                    .allowsHitTesting(false)
                 tapZones
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
@@ -127,12 +125,18 @@ struct StoriesView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 4)
+                    .onHeight { headerBottom = $0 }
                     .photoScrim(.top, fade: 72, atEdge: 0.62)
                     Spacer(minLength: 0)
                     caption(photo)
                         .padding(.horizontal, 14)
                         .photoScrim(.bottom, fade: 160)
                 }
+                PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, width: 80, onLoad: { hasSelfie = $0 })
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.top, max(146, headerBottom + 8))
+                    .padding(.trailing, 16)
+                    .allowsHitTesting(false)
             }
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
             bar(photo)
@@ -153,7 +157,7 @@ struct StoriesView: View {
             }
         }
         .buttonStyle(.plain)
-        .padding(.top, 146)
+        .padding(.top, max(146, headerBottom))
     }
 
     private func header(_ photo: StoryPhoto) -> some View {
@@ -165,7 +169,7 @@ struct StoriesView: View {
                 Text("\(CrewScreens.label(photo)) at \(CrewCopy.time(photo.createdAt)) · \(CrewScreens.crewName(photo.crewID))")
                     .font(.figtree(.caption))
                     .foregroundStyle(PhotoText.soft)
-                    .lineLimit(2)
+                    .lineLimit(textSize.isAccessibilitySize ? 4 : 2)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
@@ -237,6 +241,7 @@ struct StoriesView: View {
                         .font(.figtree(.subheadline))
                         .foregroundStyle(Theme.inkSoft)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .padding(.horizontal, 18)
                         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                         .background(Theme.bar, in: Capsule())

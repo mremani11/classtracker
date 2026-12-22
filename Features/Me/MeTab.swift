@@ -276,7 +276,7 @@ struct MeTab: View {
                 Text("Only you see this").font(.figtree(.footnote))
             }
             .foregroundStyle(Theme.inkMute)
-            .padding(.trailing, 4)
+            .padding(.trailing, 12)
             .accessibilityElement(children: .combine)
         }
         .padding(.horizontal, -8)

@@ -275,9 +275,9 @@ final class Stage4FixTests: XCTestCase {
             XCTAssertEqual(PhotoScrim.alpha(at: 0, fade: share), 0, "it fades out")
         }
         // The big apricot number on the Board: large text needs 3:1. Apricot's brightness is 0.47.
-        let film = PhotoScrim.alpha(at: 0.5, fade: 0.5, strength: 0.68, atEdge: 0.92)
-        let ground = pow((0.32 + 0.055) / 1.055, 2.4)
-        XCTAssertGreaterThanOrEqual(film, 0.68)
+        let film = PhotoScrim.alpha(at: 0.5, fade: 0.5, strength: 0.62, atEdge: 0.92)
+        let ground = pow((0.38 + 0.055) / 1.055, 2.4)
+        XCTAssertGreaterThanOrEqual(film, 0.62 - 0.0001)
         XCTAssertGreaterThanOrEqual((0.47 + 0.05) / (ground + 0.05), 3)
     }
 

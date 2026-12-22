@@ -57,8 +57,12 @@ struct CommentsScreen: View {
         CommentComposer.state(itemID: itemID, me: CrewScreens.myID, comments: social.crewSnapshots[photo.crewID]?.comments ?? [])
     }
 
+    /// Where the name and class on the photo end.
+    @State private var headerBottom: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var textSize
+
     /// Where the sheet starts, from the top of the screen; less while typing, so the comments stay in view.
-    private var sheetTop: CGFloat { focused ? 124 : 270 }
+    private var sheetTop: CGFloat { max(focused ? 124 : 270, headerBottom + 8) }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -91,7 +95,10 @@ struct CommentsScreen: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(.figtree(size: 16, .bold, relativeTo: .callout))
                         // With several Crews the picked name below says which one.
-                        Text(crews.count > 1 ? place : "\(place) · \(CrewScreens.crewName(crewID))").font(.figtree(.footnote))
+                        Text(crews.count > 1 ? place : "\(place) · \(CrewScreens.crewName(crewID))")
+                            .font(.figtree(.footnote))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.6)
                     }
                     .accessibilityElement(children: .combine)
                     Spacer(minLength: 0)
@@ -109,6 +116,7 @@ struct CommentsScreen: View {
                 .padding(.trailing, 10)
                 .padding(.top, 54)
                 .padding(.bottom, 4)
+                .onHeight { headerBottom = $0 }
                 .photoScrim(.top, fade: 64, atEdge: 0.62)
             }
     }
@@ -439,11 +447,14 @@ struct CommentsScreen: View {
                 .accessibilityIdentifier("comments.field")
                 .accessibilityHint("At most \(draft.limit) words")
             if draft.text.isEmpty {
-                Text("\(draft.limit) words max")
-                    .font(.figtree(.footnote))
-                    .foregroundStyle(Theme.inkMute)
-                    .padding(.trailing, 14)
-                    .accessibilityHidden(true)
+                // With the largest text it would leave no room to type; the counter comes with the first word.
+                if !textSize.isAccessibilitySize {
+                    Text("\(draft.limit) words max")
+                        .font(.figtree(.footnote))
+                        .foregroundStyle(Theme.inkMute)
+                        .padding(.trailing, 14)
+                        .accessibilityHidden(true)
+                }
             } else {
                 Text(draft.counterText)
                     .font(.figtree(.footnote, draft.isOverLimit ? .bold : .regular))

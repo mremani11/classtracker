@@ -148,14 +148,22 @@ struct SettingsRow: View {
     var value = ""
     var opens = true
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
+        // Side by side, or with very large text one under the other, so no word is cut in two.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
         HStack(spacing: 6) {
-            Text(title).font(.figtree(.body)).foregroundStyle(Theme.ink)
-            Spacer(minLength: 12)
-            Text(value)
-                .font(.figtree(size: 16, relativeTo: .callout))
-                .foregroundStyle(Theme.inkMute)
-                .multilineTextAlignment(.trailing)
+            layout {
+                Text(title).font(.figtree(.body)).foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.figtree(size: 16, relativeTo: .callout))
+                        .foregroundStyle(Theme.inkMute)
+                        .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                }
+            }
             if opens {
                 SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute)
             }

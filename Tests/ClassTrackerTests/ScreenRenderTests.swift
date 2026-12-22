@@ -75,7 +75,7 @@ final class ScreenRenderTests: XCTestCase {
         let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
         try shoot("comments") { CommentsScreen(photo: photo) }
         try shoot("stories-done", dark: true, light: false) {
-            StoriesDone(crewID: "circle-1", isEmpty: false, close: {}, watch: { _ in }, playRecap: { _ in }).background(Color.black)
+            StoriesDone(crewID: "circle-1", isEmpty: false, close: {}, back: {}, watch: { _ in }, playRecap: { _ in }).background(Color.black)
         }
         try shoot("stories-empty", dark: true, light: false) { StoriesView(request: .init(crewID: "nobody's")) }
     }
@@ -234,6 +234,9 @@ final class ScreenRenderTests: XCTestCase {
             try shoot("largest-\(tab)", dark: true, light: false) { MainTabView().dynamicTypeSize(.accessibility5) }
             try assertClearsTheBar("largest-bottom-\(tab)") { MainTabView().dynamicTypeSize(.accessibility5) }
         }
+        preview(.newPhoto)
+        router.select(.home)
+        try shoot("largest-home-photo", dark: true, light: false) { MainTabView().dynamicTypeSize(.accessibility5) }
         try shoot("largest-stories", dark: true, light: false) { StoriesView(request: .init()).dynamicTypeSize(.accessibility5) }
         let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
         try shoot("largest-comments", dark: true, light: false) { CommentsScreen(photo: photo).dynamicTypeSize(.accessibility5) }

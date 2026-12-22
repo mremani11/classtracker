@@ -232,7 +232,7 @@ private struct DuelHeader: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
             // Darker than behind white text: my number is apricot.
-            .photoScrim(.bottom, fade: 84, strength: 0.68, atEdge: 0.92, color: Color(uiColor: UIColor(hex: 0x141110)))
+            .photoScrim(.bottom, fade: 60, strength: 0.62, atEdge: 0.92, color: Color(uiColor: UIColor(hex: 0x141110)))
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, minHeight: 262)
@@ -243,7 +243,7 @@ private struct DuelHeader: View {
             }
             .background(Theme.background)
             .overlay(alignment: .top) {
-                PhotoScrim(edge: .top, fade: 48, atEdge: 0.62).frame(height: max(56, namesBottom) + 48)
+                PhotoScrim(edge: .top, fade: 36, atEdge: 0.62).frame(height: max(56, namesBottom) + 36)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))

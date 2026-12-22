@@ -322,7 +322,7 @@ private struct CrewCard: View {
         } else if !people.isEmpty {
             MemberPortrait(memberID: people[(i - crew.photos.count) % people.count])
         } else {
-            Theme.raised
+            Color(uiColor: UIColor(hex: 0x2A2019))   // white text goes on it, in light mode too
         }
     }
 }
