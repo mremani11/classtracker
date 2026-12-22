@@ -113,10 +113,9 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           A=$(xcrun simctl create "E2E Phone A" "$DEVTYPE" "$RUNTIME")
           B=$(xcrun simctl create "E2E Phone B" "$DEVTYPE" "$RUNTIME")
-          for udid in "$A" "$B"; do
-            xcrun simctl boot "$udid"
-            xcrun simctl bootstatus "$udid" -b
-          done
+          # Booting a fresh simulator takes minutes (data migration): boot both now, in the
+          # background, and wait for them after the build.
+          for udid in "$A" "$B"; do xcrun simctl boot "$udid"; done
           echo "a=$A" >> "$GITHUB_OUTPUT"
           echo "b=$B" >> "$GITHUB_OUTPUT"
 
@@ -130,11 +129,18 @@ jobs:
             -project ClassTracker.xcodeproj \
             -scheme ClassTrackerE2E \
             -configuration Debug \
-            -destination "platform=iOS Simulator,id=${{ steps.sims.outputs.a }}" \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED_DATA" \
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
             2>&1 | tee "$OUT/build.log" | xcbeautify --renderer github-actions
+
+      - name: Wait for both simulators to finish booting
+        run: |
+          for udid in "${{ steps.sims.outputs.a }}" "${{ steps.sims.outputs.b }}"; do
+            xcrun simctl bootstatus "$udid" -b | tail -2
+          done
+          xcrun simctl list devices booted
 
       - uses: actions/setup-java@v4
         with:
