@@ -31,7 +31,7 @@ enum ClassReminders {
     /// Which classes get a reminder (pure): those starting after `now` with no photo yet, soonest
     /// first, at most `limit`.
     static func plan(_ occurrences: [ClassOccurrence], now: Date, photographed: Set<String>,
-                     limit: Int = limit) -> [ClassOccurrence] {
+                     limit: Int = ClassReminders.limit) -> [ClassOccurrence] {
         let upcoming = occurrences
             .filter { $0.start > now && !photographed.contains($0.id) }
             .sorted { ($0.start, $0.id) < ($1.start, $1.id) }
