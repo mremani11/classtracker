@@ -132,23 +132,39 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
-    /// So does a screen pushed inside a tab, with and without the Snap button.
-    func testPushedScreensScrollClearOfTheTabBar() throws {
-        for snap in [false, true] {
-            let room = MainTabView.clearance(inset: 34, snapShown: snap)
-            try assertClearsTheBar("bottom-pushed-\(snap)", above: FloatingTabBar.contentClearance + (snap ? 66 : 0)) {
-                NavigationStack(path: .constant([1])) {
-                    Text("Root").clearsTabBar().navigationDestination(for: Int.self) { _ in DebugView() }
-                }
-                .environment(\.tabBarClearance, room)
+    /// A tab that shows its root, pushes a list, and then has a class start (the Snap button comes up).
+    private struct PushingTab: View {
+        var snapStarts: Bool
+        @State private var path: [Int] = []
+        @State private var snap = false
+
+        var body: some View {
+            NavigationStack(path: $path) {
+                ScrollView { Text("Root") }
+                    .clearsTabBar()
+                    .navigationDestination(for: Int.self) { _ in DebugView() }
+            }
+            .environment(\.tabBarClearance, MainTabView.clearance(inset: 34, snapShown: snap))
+            .task {
+                try? await Task.sleep(for: .milliseconds(150))
+                path = [1]
+                try? await Task.sleep(for: .milliseconds(700))
+                snap = snapStarts
             }
         }
     }
 
+    /// So does a screen pushed inside a tab, also when the Snap button comes up while it's open.
+    func testPushedScreensScrollClearOfTheTabBar() throws {
+        try assertClearsTheBar("bottom-pushed", wait: 1.6) { PushingTab(snapStarts: false) }
+        try assertClearsTheBar("bottom-pushed-snap", above: FloatingTabBar.contentClearance + SnapButton.height + SnapButton.gap,
+                               wait: 1.6) { PushingTab(snapStarts: true) }
+    }
+
     private func assertClearsTheBar<Screen: View>(_ name: String, above: CGFloat = FloatingTabBar.contentClearance,
-                                                  @ViewBuilder _ screen: () -> Screen) throws {
+                                                  wait: TimeInterval = 0.7, @ViewBuilder _ screen: () -> Screen) throws {
         var bottomInset: CGFloat?
-        let image = draw(screen(), style: .dark) { window in
+        let image = draw(screen(), style: .dark, wait: wait) { window in
             // The page itself: the tallest scroll view on screen.
             guard let page = Self.scrollViews(in: window).filter({ $0.window != nil && $0.frame.height > 500 })
                 .max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
@@ -219,7 +235,8 @@ final class ScreenRenderTests: XCTestCase {
     }
 
     /// `act`: something to do once it's on screen, before the picture.
-    private func draw<Screen: View>(_ screen: Screen, style: UIUserInterfaceStyle, act: ((UIWindow) -> Void)? = nil) -> UIImage {
+    private func draw<Screen: View>(_ screen: Screen, style: UIUserInterfaceStyle, wait: TimeInterval = 0.7,
+                                    act: ((UIWindow) -> Void)? = nil) -> UIImage {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         window.frame = CGRect(origin: .zero, size: Self.size)
@@ -228,7 +245,7 @@ final class ScreenRenderTests: XCTestCase {
         window.isHidden = false
         window.layoutIfNeeded()
         // Pictures and lists fill in on the main queue.
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
         if let act {
             act(window)
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
