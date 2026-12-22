@@ -1,0 +1,155 @@
+import Foundation
+import ClassDomain
+
+// Several Crews per person (stage 3). A Crew is one group (`FriendGroup`, one `SyncService`
+// each). Rules here are pure so the app and `FakeSync` share them:
+// - `CrewList`: which Crews this phone is in and which one the screens show.
+// - `CrewFanout`: my attendance goes to every Crew; a photo only to the Crews I picked.
+// - `PhotoCrewChoice`: the "which Crews get this photo" selection (default: all; the last
+//   choice is remembered).
+
+/// One Crew this phone has joined. Same fields (and JSON) as the app's old single
+/// `CircleMembership`, so the stored circle decodes as a Crew.
+public struct CrewMembership: Codable, Sendable, Hashable, Identifiable {
+    public var groupID: String
+    public var groupName: String
+    public var inviteCode: String
+
+    public var id: String { groupID }
+
+    public init(groupID: String, groupName: String, inviteCode: String) {
+        self.groupID = groupID
+        self.groupName = groupName
+        self.inviteCode = inviteCode
+    }
+}
+
+public enum CrewError: Error, Sendable, Hashable {
+    /// Already in `limit` Crews: leave one first.
+    case limitReached(Int)
+
+    public var message: String {
+        switch self {
+        case .limitReached(let limit): return "You're in \(limit) Crews, the most there can be. Leave one first."
+        }
+    }
+}
+
+/// The Crews this phone is in, in joining order, and the one the screens show.
+public struct CrewList: Codable, Sendable, Hashable {
+    /// Most Crews per person.
+    public static let maxCrews = 10
+
+    public private(set) var crews: [CrewMembership]
+    /// The Crew Home, the feed and the bet show. Nil only when there are no Crews.
+    public private(set) var selectedID: String?
+
+    public init(crews: [CrewMembership] = [], selectedID: String? = nil) {
+        self.crews = crews
+        self.selectedID = selectedID.flatMap { id in crews.contains { $0.groupID == id } ? id : nil }
+            ?? crews.first?.groupID
+    }
+
+    /// The list for a phone that was in one circle before several Crews existed: that circle,
+    /// shown. Nil (never joined) gives an empty list.
+    public static func migrating(legacy: CrewMembership?) -> CrewList {
+        guard let legacy else { return CrewList() }
+        return CrewList(crews: [legacy], selectedID: legacy.groupID)
+    }
+
+    public var selected: CrewMembership? { crews.first { $0.groupID == selectedID } }
+    public var isFull: Bool { crews.count >= Self.maxCrews }
+    public var groupIDs: [String] { crews.map(\.groupID) }
+
+    public func crew(_ groupID: String) -> CrewMembership? { crews.first { $0.groupID == groupID } }
+
+    /// Adds a Crew (or updates one I'm already in) and shows it.
+    public mutating func add(_ crew: CrewMembership) throws {
+        if let i = crews.firstIndex(where: { $0.groupID == crew.groupID }) {
+            crews[i] = crew
+        } else {
+            guard !isFull else { throw CrewError.limitReached(Self.maxCrews) }
+            crews.append(crew)
+        }
+        selectedID = crew.groupID
+    }
+
+    /// Forgets a Crew. If it was shown, the first remaining one is shown instead.
+    public mutating func remove(_ groupID: String) {
+        crews.removeAll { $0.groupID == groupID }
+        if selectedID == groupID || selected == nil { selectedID = crews.first?.groupID }
+    }
+
+    /// Shows another Crew. Unknown ids are ignored.
+    public mutating func select(_ groupID: String) {
+        guard crews.contains(where: { $0.groupID == groupID }) else { return }
+        selectedID = groupID
+    }
+
+    public mutating func rename(_ groupID: String, to name: String) {
+        guard let i = crews.firstIndex(where: { $0.groupID == groupID }) else { return }
+        crews[i].groupName = name
+    }
+}
+
+/// What each Crew gets of my sessions.
+public enum CrewFanout {
+    /// One of my summaries as a Crew sees it. `photoVisible`: the class photo was sent to this
+    /// Crew. Otherwise the Crew gets no photo id at all, only the fact that there is a photo
+    /// (`classPhotoTaken`), which counts the same (attended, Verified).
+    ///
+    /// The result is canonical: `photoID` and `classPhotoTaken` are never both set, so the
+    /// Firestore mapping writes `hasClassPhoto` only where there is no photo id (docs/firebase.md).
+    public static func summary(_ s: SessionSummary, photoVisible: Bool) -> SessionSummary {
+        var out = s
+        if photoVisible, s.photoID != nil {
+            out.classPhotoTaken = false
+        } else if s.hasClassPhoto {
+            out.photoID = nil
+            out.classPhotoTaken = true
+        }
+        return out
+    }
+
+    /// My summaries for one Crew. `photoCrews`: local photo id → the Crews it was sent to. A photo
+    /// id missing from it was sent nowhere this phone knows of, so no Crew gets the id.
+    public static func summaries(_ mine: [SessionSummary], forCrew groupID: String,
+                                 photoCrews: [String: Set<String>]) -> [SessionSummary] {
+        mine.map { s in
+            summary(s, photoVisible: s.photoID.map { photoCrews[$0]?.contains(groupID) ?? false } ?? false)
+        }
+    }
+}
+
+/// Which of my Crews get a photo: a tick per Crew plus "All crews" (default). The stage 5
+/// chooser reuses it. `remembered` is what to store for next time: nil = all Crews (so a Crew
+/// joined later is included too).
+public struct PhotoCrewChoice: Sendable, Hashable {
+    public private(set) var crewIDs: [String]
+    private var picked: Set<String>
+
+    /// - Parameter remembered: the last choice (`remembered` of a previous choice). Crews no
+    ///   longer in `crewIDs` are dropped; if nothing is left, all Crews are picked.
+    public init(crewIDs: [String], remembered: [String]?) {
+        self.crewIDs = crewIDs
+        let kept = Set(remembered ?? crewIDs).intersection(crewIDs)
+        picked = kept.isEmpty ? Set(crewIDs) : kept
+    }
+
+    /// The picked Crews, in `crewIDs` order.
+    public var chosen: [String] { crewIDs.filter(picked.contains) }
+    public var isAll: Bool { !crewIDs.isEmpty && picked.isSuperset(of: crewIDs) }
+    public var canPost: Bool { !picked.isEmpty }
+    public var remembered: [String]? { isAll ? nil : chosen }
+
+    public func isPicked(_ groupID: String) -> Bool { picked.contains(groupID) }
+
+    public mutating func toggle(_ groupID: String) {
+        guard crewIDs.contains(groupID) else { return }
+        if picked.contains(groupID) { picked.remove(groupID) } else { picked.insert(groupID) }
+    }
+
+    public mutating func setAll(_ on: Bool) {
+        picked = on ? Set(crewIDs) : []
+    }
+}

@@ -140,8 +140,10 @@ public struct AttendanceProof: OptionSet, Sendable, Hashable {
 extension SessionSummary {
     /// An in-app photo was taken during this class's photo window. `photoID` is only ever set
     /// from the in-app camera, which works only inside that window (the app checks the time
-    /// before attaching it), so its presence is the proof.
-    public var hasClassPhoto: Bool { photoID != nil }
+    /// before attaching it), so its presence is the proof. In a Crew that didn't get the photo,
+    /// `classPhotoTaken` says the same without a photo id (summaries written before several
+    /// Crews only have the id).
+    public var hasClassPhoto: Bool { classPhotoTaken || photoID != nil }
 
     /// Whether a non-empty resolution note is attached.
     public var hasResolutionNote: Bool {

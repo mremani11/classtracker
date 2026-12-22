@@ -172,6 +172,18 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
+    public func setProfilePicture(_ jpeg: Data?) async throws {
+        _ = try state.setProfilePicture(jpeg, for: meID)
+        broadcast()
+    }
+
+    /// Leaves this Crew quietly (as the app's leave does: my member entry goes, nothing is posted).
+    /// Other `FakeSync` Crews are separate instances and don't change.
+    public func leave() {
+        state.removeMember(meID)
+        broadcast()
+    }
+
     // MARK: - Fake-only helpers (debug screens, tests)
 
     /// The state as observers see it.

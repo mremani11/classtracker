@@ -46,6 +46,10 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     /// after end). Its presence counts the session as attended and earns the Verified ✓ seal,
     /// with or without location (see `AttendanceProof`).
     public var photoID: String?
+    /// An in-class photo exists, but this Crew didn't get it, so there is no `photoID` here
+    /// (several Crews: the photo goes only to the Crews its taker picks). Counts exactly like a
+    /// `photoID` (see `hasClassPhoto`). False on everything written before this existed.
+    public var classPhotoTaken: Bool
     /// Free-text note the user gave to resolve an Unverified session.
     public var resolutionNote: String?
 
@@ -61,7 +65,8 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
         isTest: Bool = false,
         isCancelled: Bool = false,
         photoID: String? = nil,
-        resolutionNote: String? = nil
+        resolutionNote: String? = nil,
+        classPhotoTaken: Bool = false
     ) {
         self.id = id
         self.memberID = memberID
@@ -75,6 +80,30 @@ public struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
         self.isCancelled = isCancelled
         self.photoID = photoID
         self.resolutionNote = resolutionNote
+        self.classPhotoTaken = classPhotoTaken
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, memberID, classID, classLabel, scheduledStart, scheduledEnd, minutesPresent, status
+        case isTest, isCancelled, photoID, classPhotoTaken, resolutionNote
+    }
+
+    /// Tolerates summaries encoded before `classPhotoTaken` existed (e.g. a stored publish ledger).
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        memberID = try c.decode(String.self, forKey: .memberID)
+        classID = try c.decode(String.self, forKey: .classID)
+        classLabel = try c.decode(String.self, forKey: .classLabel)
+        scheduledStart = try c.decode(Date.self, forKey: .scheduledStart)
+        scheduledEnd = try c.decode(Date.self, forKey: .scheduledEnd)
+        minutesPresent = try c.decode(Int.self, forKey: .minutesPresent)
+        status = try c.decode(SessionStatus.self, forKey: .status)
+        isTest = try c.decode(Bool.self, forKey: .isTest)
+        isCancelled = try c.decode(Bool.self, forKey: .isCancelled)
+        photoID = try c.decodeIfPresent(String.self, forKey: .photoID)
+        classPhotoTaken = try c.decodeIfPresent(Bool.self, forKey: .classPhotoTaken) ?? false
+        resolutionNote = try c.decodeIfPresent(String.self, forKey: .resolutionNote)
     }
 
     /// Scheduled length in whole minutes (rounded, to absorb floating-point noise).
@@ -91,23 +120,28 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
     public var displayName: String
     /// Photos pinned to the member's profile (see `ProfilePins`), newest pin first.
     public var pinnedPhotos: [PinnedPhoto]
+    /// Profile picture: a small square JPEG (about 160 px, ≤ 20 KB), shared with every Crew the
+    /// member is in. Nil = none (screens draw the silhouette, never initials).
+    public var profilePicture: Data?
 
-    public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = []) {
+    public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = [], profilePicture: Data? = nil) {
         self.id = id
         self.displayName = displayName
         self.pinnedPhotos = pinnedPhotos
+        self.profilePicture = profilePicture
     }
 
     /// `optedOutOfMissedPosts` is gone (missed classes are no longer posted). Documents that
     /// still carry it decode fine: unknown keys are ignored.
-    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos }
+    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture }
 
-    /// Tolerates documents written before pins existed (missing key = no pins).
+    /// Tolerates documents written before pins or pictures existed (missing key = none).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         displayName = try c.decode(String.self, forKey: .displayName)
         pinnedPhotos = try c.decodeIfPresent([PinnedPhoto].self, forKey: .pinnedPhotos) ?? []
+        profilePicture = try c.decodeIfPresent(Data.self, forKey: .profilePicture)
     }
 }
 

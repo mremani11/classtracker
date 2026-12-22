@@ -309,6 +309,25 @@ extension GroupSnapshot {
         return members[i]
     }
 
+    /// Replaces (nil: removes) a member's profile picture.
+    public mutating func setProfilePicture(_ jpeg: Data?, for memberID: String) throws -> Member {
+        try requireMember(memberID)
+        guard let i = members.firstIndex(where: { $0.id == memberID }) else { throw SocialError.notAMember(memberID) }
+        members[i].profilePicture = jpeg
+        return members[i]
+    }
+
+    /// Leaving, quietly: the member is gone, and so are their sessions and photo posts from what
+    /// this Crew shows (backends keep the stored docs, like Firestore; snapshots show current
+    /// members only). No feed item marks it.
+    public mutating func removeMember(_ memberID: String) {
+        members.removeAll { $0.id == memberID }
+        group.memberIDs.removeAll { $0 == memberID }
+        summaries.removeAll { $0.memberID == memberID }
+        posts.removeAll { $0.memberID == memberID }
+        normalise()
+    }
+
     // MARK: Helpers
 
     func requireMember(_ id: String) throws {

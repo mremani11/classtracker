@@ -171,11 +171,16 @@ public protocol SyncService: Sendable {
 
     /// Replaces my profile pins (`Member.pinnedPhotos`). The phone enforces the weekly pin cap.
     func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws
+
+    /// Replaces my profile picture in this Crew (`Member.profilePicture`); nil removes it. The
+    /// phone makes it small (a square JPEG of about 160 px, ≤ 20 KB) and sends it to each Crew.
+    func setProfilePicture(_ jpeg: Data?) async throws
 }
 
 /// Defaults so an implementation can adopt the photo/profile calls later. Screens treat a nil
-/// photo as "not available" and draw a placeholder; pins simply don't reach the circle.
+/// photo as "not available" and draw a placeholder; pins and pictures simply don't reach the Crew.
 extension SyncService {
     public func photoData(_ photoID: String) async throws -> Data? { nil }
     public func setPinnedPhotos(_ pins: [PinnedPhoto]) async throws {}
+    public func setProfilePicture(_ jpeg: Data?) async throws {}
 }
