@@ -4,15 +4,23 @@ You are starting the build of a native Swift iPhone app. Read this whole file be
 Full spec (source of truth for product detail): https://claude.ai/artifact/4AmXL4LKuhU4QhjLsnUtgZ
 Existing tracking code: `tracking-module/` (copy it into the repo; see "Starting code").
 
-## 0. Direction update (21 Dec 2026), read first
+## 0. What changed (21 Dec 2026), read first
 
-`docs/PRODUCT.md` is now the product direction and overrides this file where they differ. In short:
-school only (gym mode cut, Step 4 dropped); groups are "Crews"; location counts a class automatically,
-an in-app photo during the class window also counts on its own, and photo + location earns a "Verified" seal;
-missed classes are no longer auto-posted (so the missed-post opt-out goes away); photos get a one-line caption;
-comments are one per person per post (10 words) plus one reply from the post author per comment; the Agreement is
-optional and members who sign it are "in the bet"; weekly, monthly and season recaps are the hero feature, with top
-posts picked by engagement only inside the recap; comeback badges and "gap to the person above" framing.
+This file describes the first version of the app. It is still right about constraints, CI, sideloading, the
+architecture and how the tracking engine works. **For what to build now, read these instead:**
+
+1. `docs/PRODUCT.md`: the product and its rules. It overrides this file.
+2. `docs/design/README.md`: how every screen looks.
+3. `docs/BUILD-PLAN.md`: what to change in the code, in order.
+
+What no longer applies below:
+
+- The app is called **Tendance**. "Circles" are **Crews**, and a person can be in several.
+- **Location is optional, off by default and not part of setup.** An in-class photo is how a class counts, and a
+  photo alone is "Verified". Section 2's "Tracking (top priority)" only matters for people who turn location on.
+- Gym mode is cut (Step 4 dropped).
+- Missed classes are never posted.
+- The build order in section 5 is done or replaced by `docs/BUILD-PLAN.md`.
 
 ## 1. The product in one paragraph
 

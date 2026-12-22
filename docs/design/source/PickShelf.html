@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Badge shelf</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..600&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#F2A27A}a:hover{color:#F2A27A}
+.bg{font-family:'Bricolage Grotesque',sans-serif;letter-spacing:-0.02em}
+button,input{font-family:Figtree,system-ui,sans-serif}
+input::placeholder{color:#B3A99D}
+</style>
+</helmet>
+<div style="width: 402px; height: 874px; position: relative; overflow: hidden; background: #141110; color: #F2ECE4; font-family: Figtree, system-ui, sans-serif">
+<a href="PickMe.html" aria-label="Back" style="position: absolute; left: 10px; top: 48px; width: 44px; height: 44px; color: #F2ECE4; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M15 5l-7 7 7 7"></path></svg></a><div style="position: absolute; left: 126px; top: 78px; width: 150px; height: 150px"><span role="img" aria-label="Maya" style="display: block; width: 150px; height: 150px; border-radius: 50%; box-sizing: border-box; flex: none; background: radial-gradient(circle at 50% 40%, rgba(255,255,255,0.32) 0 21%, transparent 22%), radial-gradient(ellipse 60% 46% at 50% 104%, rgba(255,255,255,0.32) 0 98%, transparent 100%), #A87AA1; "></span><sc-for list="{{worn}}" as="w"><span style="position: absolute; left: {{w.x}}; top: {{w.y}}; transform: rotate({{w.r}})"><span style="width: 54px; height: 54px; border-radius: 18px; background: {{w.bg}}; color: #1A120C; display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; border: {{w.bd}}"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{w.d}}"></path></svg></span></span></sc-for></div><div style="position: absolute; left: 20px; right: 20px; top: 256px; text-align: center"><h1 class="bg" style="margin: 0; font-size: 30px; line-height: 1.08; font-weight: 600; text-wrap: balance; ">Your badges</h1><p aria-live="polite" style="margin: 5px 0 0; font-size: 15px; color: #B3A99D">{{line}}</p></div>
+<div style="position: absolute; left: 12px; right: 12px; top: 338px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px"><sc-for list="{{b}}" as="x"><button onClick="{{x.flip}}" aria-pressed="{{x.on}}" style="border: 0; padding: 0; background: transparent; color: #F2ECE4; display: flex; flex-direction: column; align-items: center; gap: 9px; cursor: pointer; position: relative"><span style="width: 76px; height: 76px; border-radius: 25px; background: {{x.bg}}; color: #1A120C; display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; border: {{x.bd}}"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{x.d}}"></path></svg></span><sc-if value="{{x.sel}}"><span style="position: absolute; right: 4px; top: 54px; width: 28px; height: 28px; border-radius: 50%; border: 3px solid #141110; background: #F2ECE4; color: #141110; display: flex; align-items: center; justify-content: center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span></sc-if><span style="font-size: 14px; font-weight: 600; white-space: nowrap">{{x.n}}</span><span style="font-size: 13px; color: #B3A99D; margin-top: -6px">{{x.t}}</span></button></sc-for></div>
+<div style="position: absolute; left: 20px; right: 20px; top: 520px"><div class="bg" style="font-size: 22px; font-weight: 600; margin-bottom: 8px">Still to get</div><div style="display: flex; align-items: center; gap: 14px; padding: 9px 0"><span style="width: 54px; height: 54px; border-radius: 18px; background: transparent; color: #B3A99D; transform: rotate(0deg); display: flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; border: 2px dashed #5A4E44"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M5 4h14v16H5zM5 9h14"></path></svg></span><div><div style="font-size: 17px; font-weight: 600">Full month</div><div style="font-size: 14px; color: #B3A99D">12 of 16 days</div></div></div><div style="display: flex; align-items: center; gap: 14px; padding: 9px 0"><span style="width: 54px; height: 54px; border-radius: 18px; background: transparent; color: #B3A99D; transform: rotate(0deg); display: flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; border: 2px dashed #5A4E44"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4zM12 10.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6"></path></svg></span><div><div style="font-size: 17px; font-weight: 600">Photo streak</div><div style="font-size: 14px; color: #B3A99D">4 of 10 days</div></div></div><div style="display: flex; align-items: center; gap: 14px; padding: 9px 0"><span style="width: 54px; height: 54px; border-radius: 18px; background: transparent; color: #B3A99D; transform: rotate(0deg); display: flex; align-items: center; justify-content: center; box-sizing: border-box; flex: none; border: 2px dashed #5A4E44"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; "><path d="M9 5.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M15 14.5c2.6 0 4.6 1.5 5.4 4.5"></path></svg></span><div><div style="font-size: 17px; font-weight: 600">Full house</div><div style="font-size: 14px; color: #B3A99D">Whole crew in class at once</div></div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start": {"editor": "enum", "options": ["0"], "default": "0"}, "$preview": {"width": 402, "height": 874}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p0 = this.props.start ?? '0';
+    const S = { w: [1, 0], ...this.state };
+    const go = (o) => () => this.setState(o);
+    const B = [["Perfect week", "3 times", "M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z", "#E3B567"], ["Early bird", "New today", "M3 18h18M6 18a6 6 0 0 1 12 0M12 5v3M4.5 9.5l2 1.5M19.5 9.5l-2 1.5", "#A9BAC2"], ["Comeback", "2 times", "M9 7L4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2", "#F2A27A"], ["Getting better", "Once", "M3 17l6-6 4 4 8-8M15 7h6v6", "#C5CDA6"]];
+    const spot = [['112px', '92px', '9deg'], ['-18px', '88px', '-10deg'], ['108px', '-8px', '12deg']];
+    return { line: S.w.length === 3 ? 'That’s all 3. Take one off to swap.' : 'Pick up to 3 to wear on your picture', worn: S.w.map((i, k) => ({ d: B[i][2], bg: B[i][3], bd: '4px solid #141110', x: spot[k][0], y: spot[k][1], r: spot[k][2] })),
+      b: B.map(([n, t, d, bg], i) => { const sel = S.w.includes(i); return { n, t, d, bg, sel, on: sel ? 'true' : 'false', bd: sel ? '4px solid #F2ECE4' : '4px solid ' + bg, flip: go({ w: sel ? S.w.filter((z) => z !== i) : S.w.length < 3 ? [...S.w, i] : S.w }) }; }) };
+  }
+}
+</script>
+</body>
+</html>
