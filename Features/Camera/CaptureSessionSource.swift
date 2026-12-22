@@ -16,10 +16,13 @@ final class CaptureSessionSource: NSObject, CameraSource {
 
     // Made once, on the main queue, with their preview layers.
     private let both: AVCaptureMultiCamSession?
-    private let bothLayers: [CameraSide: AVCaptureVideoPreviewLayer]
+    private let bothLayers: [CameraSide: LivePreviewLayer]
     private let single = AVCaptureSession()
-    private let singleLayer: AVCaptureVideoPreviewLayer
+    private let singleLayer: LivePreviewLayer
     private var observers: [NSObjectProtocol] = []
+
+    /// Main queue: what keeps each camera that is on upright.
+    private var rotations: [CameraSide: CameraRotation] = [:]
 
     // Queue.
     private enum Mode { case undecided, both, single, unusable }
@@ -29,22 +32,24 @@ final class CaptureSessionSource: NSObject, CameraSource {
     private var singleSide: CameraSide?
     private var wantsRunning = false
     private var outputs: [CameraSide: AVCapturePhotoOutput] = [:]
+    /// How far to turn each camera's photo, as iOS last said (`CameraRotation`).
+    private var captureAngles: [CameraSide: Double] = [:]
     private var state = CameraSourceState()
     private var batch: ShotBatch?
 
     override init() {
         let both = AVCaptureMultiCamSession.isMultiCamSupported ? AVCaptureMultiCamSession() : nil
         self.both = both
-        var layers: [CameraSide: AVCaptureVideoPreviewLayer] = [:]
+        var layers: [CameraSide: LivePreviewLayer] = [:]
         if let both {
             for side in CameraSide.allCases {
-                let layer = AVCaptureVideoPreviewLayer(sessionWithNoConnection: both)
+                let layer = LivePreviewLayer(sessionWithNoConnection: both)
                 layer.videoGravity = .resizeAspectFill
                 layers[side] = layer
             }
         }
         bothLayers = layers
-        singleLayer = AVCaptureVideoPreviewLayer(session: single)
+        singleLayer = LivePreviewLayer(session: single)
         singleLayer.videoGravity = .resizeAspectFill
         super.init()
         observe(single)
@@ -160,7 +165,10 @@ final class CaptureSessionSource: NSObject, CameraSource {
             _ = Self.use(maxWidth: size.front, on: front)
         }
         let cost = both.hardwareCost
-        TrackingLog.write("camera.both", ["ok": cost <= 1, "hardwareCost": Double(cost)])
+        // Over 1.0 the pressure cost means: works, but not for long.
+        TrackingLog.write("camera.both", ["ok": cost <= 1, "hardwareCost": Double(cost),
+                                          "systemPressureCost": Double(both.systemPressureCost),
+                                          "back": Self.sizeName(back), "front": Self.sizeName(front)])
         guard cost <= 1 else {
             dropBoth()
             return false
@@ -168,6 +176,8 @@ final class CaptureSessionSource: NSObject, CameraSource {
         state.takesBoth = true
         state.previews = bothLayers
         state.hasFlash = outputs[.back]?.supportedFlashModes.contains(.on) ?? false
+        outputs.values.forEach(Self.useSensorOrientation)
+        followRotation([.back: back, .front: front], layers: bothLayers)
         return true
     }
 
@@ -188,13 +198,13 @@ final class CaptureSessionSource: NSObject, CameraSource {
         let toOutput = AVCaptureConnection(inputPorts: [port], output: output)
         guard session.canAddConnection(toOutput) else { return false }
         session.addConnection(toOutput)
-        Self.orient(toOutput, side)
+        Self.mirror(toOutput, side)
         outputs[side] = output
 
         let toLayer = AVCaptureConnection(inputPort: port, videoPreviewLayer: layer)
         guard session.canAddConnection(toLayer) else { return false }
         session.addConnection(toLayer)
-        Self.orient(toLayer, side)
+        Self.mirror(toLayer, side)
         return true
     }
 
@@ -208,6 +218,7 @@ final class CaptureSessionSource: NSObject, CameraSource {
         for input in both.inputs { both.removeInput(input) }
         both.commitConfiguration()
         outputs = [:]
+        followRotation([:], layers: [:])
         state.takesBoth = false
         state.previews = [:]
         state.hasFlash = false
@@ -266,8 +277,11 @@ final class CaptureSessionSource: NSObject, CameraSource {
             single.addOutput(output)
         }
         single.commitConfiguration()
-        if let connection = output.connection(with: .video) { Self.orient(connection, side) }
-        if let connection = singleLayer.connection { Self.orient(connection, side) }
+        if let connection = output.connection(with: .video) { Self.mirror(connection, side) }
+        if let connection = singleLayer.connection { Self.mirror(connection, side) }
+        Self.useSensorOrientation(output)
+        followRotation([side: device], layers: [side: singleLayer])
+        TrackingLog.write("camera.single", ["side": side.logName, "size": Self.sizeName(device)])
         singleSide = side
         outputs = [side: output]
         state.takesBoth = false
@@ -288,12 +302,41 @@ final class CaptureSessionSource: NSObject, CameraSource {
         }
     }
 
-    /// Upright (the app is portrait-only), and the front camera mirrored, in the photo as in the preview:
-    /// what you saw is what you get.
-    private static func orient(_ connection: AVCaptureConnection, _ side: CameraSide) {
-        if connection.isVideoRotationAngleSupported(90), connection.videoRotationAngle != 90 {
-            connection.videoRotationAngle = 90
+    private static func sizeName(_ device: AVCaptureDevice) -> String {
+        let size = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+        return "\(device.deviceType.rawValue) \(size.width)x\(size.height)"
+    }
+
+    /// Queue. Lets iOS say how to turn these cameras (and no others) from now on. This gets to the main
+    /// queue before the state that puts their live pictures on screen.
+    private func followRotation(_ devices: [CameraSide: AVCaptureDevice], layers: [CameraSide: LivePreviewLayer]) {
+        captureAngles = [:]
+        DispatchQueue.main.async {
+            // The old ones first: the plain session's cameras share a layer.
+            self.rotations.values.forEach { $0.stop() }
+            self.rotations = [:]
+            for (side, device) in devices {
+                guard let layer = layers[side] else { continue }
+                self.rotations[side] = CameraRotation(side: side, device: device, layer: layer) { [weak self] angle in
+                    guard let self else { return }
+                    self.queue.async { self.captureAngles[side] = angle }
+                }
+            }
         }
+    }
+
+    /// Queue. The front sensor of the iPhone 17 and Air is built in upright. By default iOS then turns
+    /// photos back to how older iPhones deliver them, for apps with a fixed angle. The angles used here
+    /// are for the sensor as it is, so that has to be off (Apple, "Build a great camera experience for
+    /// iPhone Duo": "after adopting the rotation coordinator, disable ... compensation").
+    private static func useSensorOrientation(_ output: AVCapturePhotoOutput) {
+        guard #available(iOS 26.0, *), output.isCameraSensorOrientationCompensationSupported,
+              output.isCameraSensorOrientationCompensationEnabled else { return }
+        output.isCameraSensorOrientationCompensationEnabled = false
+    }
+
+    /// The front camera is mirrored, in the photo as in the preview: what you saw is what you get.
+    private static func mirror(_ connection: AVCaptureConnection, _ side: CameraSide) {
         guard connection.isVideoMirroringSupported else { return }
         if connection.automaticallyAdjustsVideoMirroring { connection.automaticallyAdjustsVideoMirroring = false }
         let mirrored = side == .front
@@ -318,39 +361,59 @@ final class CaptureSessionSource: NSObject, CameraSource {
                 DispatchQueue.main.async { done([:]) }
                 return
             }
-            let batch = ShotBatch(waitingFor: Set(ready.keys))
+            let batch = ShotBatch(waitingFor: Set(ready.keys)) { images in
+                DispatchQueue.main.async { done(images) }
+            }
             self.batch = batch
             for side in CameraSide.allCases {
                 guard let output = ready[side] else { continue }
+                self.turn(output, side)
                 let settings = AVCapturePhotoSettings()
                 if output.supportedFlashModes.contains(.on), output.supportedFlashModes.contains(.off) {
                     settings.flashMode = flash && side == .back ? .on : .off
                 }
-                let shot = Shot { image in
-                    self.queue.async { self.arrived(image, side, in: batch, done) }
+                let delegate = ShotDelegate { [weak self, weak batch] image in
+                    guard let self, let batch else { return }
+                    self.queue.async { self.arrived(image, side, in: batch) }
                 }
-                batch.shots.append(shot)   // the output doesn't keep it
-                output.capturePhoto(with: settings, delegate: shot)
+                batch.keep(delegate)   // the output doesn't
+                output.capturePhoto(with: settings, delegate: delegate)
             }
-            self.queue.asyncAfter(deadline: .now() + Self.patience) { self.finish(batch, done) }
+            self.queue.asyncAfter(deadline: .now() + Self.patience) { [weak self, weak batch] in
+                guard let self, let batch, !batch.isFinished else { return }
+                TrackingLog.write("camera.capture_failed", ["err": "timed out"])
+                batch.finish()
+                self.forget(batch)
+            }
         }
     }
 
-    /// Queue.
-    private func arrived(_ image: UIImage?, _ side: CameraSide, in batch: ShotBatch,
-                         _ done: @escaping ([CameraSide: UIImage]) -> Void) {
-        batch.images[side] = image
-        batch.waitingFor.remove(side)
-        if batch.waitingFor.isEmpty { finish(batch, done) }
+    /// Queue. Turns the photo that is about to be taken.
+    private func turn(_ output: AVCapturePhotoOutput, _ side: CameraSide) {
+        guard let connection = output.connection(with: .video) else { return }
+        Self.useSensorOrientation(output)
+        connection.turn(to: captureAngles[side])
+        TrackingLog.write("camera.shot", ["mode": mode == .both ? "both" : "single", "side": side.logName,
+                                          "systemAngle": captureAngles[side] ?? -1,   // -1: iOS hasn't said
+                                          "angle": Double(connection.videoRotationAngle),
+                                          "mirrored": connection.isVideoMirrored])
     }
 
-    /// Queue. Once per batch.
-    private func finish(_ batch: ShotBatch, _ done: @escaping ([CameraSide: UIImage]) -> Void) {
-        guard self.batch === batch else { return }
-        self.batch = nil
-        if !batch.waitingFor.isEmpty { TrackingLog.write("camera.capture_failed", ["err": "timed out"]) }
-        let images = batch.images
-        DispatchQueue.main.async { done(images) }
+    /// Queue.
+    private func arrived(_ image: UIImage?, _ side: CameraSide, in batch: ShotBatch) {
+        if let image {
+            // Upright and held upright: taller than wide.
+            TrackingLog.write("camera.picture", ["side": side.logName, "width": Double(image.size.width),
+                                                 "height": Double(image.size.height),
+                                                 "orientation": image.imageOrientation.rawValue])
+        }
+        batch.arrived(image, from: side)
+        forget(batch)
+    }
+
+    /// Queue. Ready for the next tap once the batch is finished.
+    private func forget(_ batch: ShotBatch) {
+        if batch.isFinished, self.batch === batch { self.batch = nil }
     }
 
     // MARK: Interruptions
@@ -414,32 +477,5 @@ final class CaptureSessionSource: NSObject, CameraSource {
         } else {
             publish()
         }
-    }
-}
-
-/// The pictures of one tap on the shutter. Only touched on the session queue.
-private final class ShotBatch {
-    var waitingFor: Set<CameraSide>
-    var images: [CameraSide: UIImage] = [:]
-    var shots: [Shot] = []
-
-    init(waitingFor: Set<CameraSide>) { self.waitingFor = waitingFor }
-}
-
-/// One camera's picture. `didFinishCaptureFor` always comes last, also after an error.
-private final class Shot: NSObject, AVCapturePhotoCaptureDelegate {
-    private let done: (UIImage?) -> Void
-    private var image: UIImage?
-
-    init(done: @escaping (UIImage?) -> Void) { self.done = done }
-
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        if error == nil { image = photo.fileDataRepresentation().flatMap(UIImage.init(data:)) }
-    }
-
-    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
-                     error: Error?) {
-        if let error { TrackingLog.write("camera.capture_failed", ["err": "\(error)"]) }
-        done(image)
     }
 }

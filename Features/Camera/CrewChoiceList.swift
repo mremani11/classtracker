@@ -4,11 +4,10 @@ import ClassDomain
 import ClassSync
 
 /// "Who sees this photo?" for three Crews or more (docs/design/screens/05-camera-choose-crews.jpg): a tick
-/// per Crew. Nothing ticked means every Crew, and the button at the bottom says so.
+/// per Crew. Nothing ticked means every Crew, and the button at the bottom says so. Once some Crews have the
+/// photo, they are fixed and only the ticks on the others count (`PhotoAudience`).
 struct CrewChoiceList: View {
     var audience: PhotoAudience
-    /// Crews that already have the photo: they can't be changed any more.
-    var posted: Set<String>
     var toggle: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -48,7 +47,7 @@ struct CrewChoiceList: View {
     }
 
     private func row(_ crew: PhotoAudience.Crew) -> some View {
-        let isPosted = posted.contains(crew.id)
+        let isPosted = audience.isPosted(crew.id)
         let isTicked = audience.isTicked(crew.id)
         let members = SocialModel.shared.crewSnapshots[crew.id]?.members ?? []
         return Button {

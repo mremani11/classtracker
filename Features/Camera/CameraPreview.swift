@@ -29,6 +29,18 @@ struct CameraPreview: UIViewRepresentable {
                 }
                 shown = next
             }
+            tellShown()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            tellShown()
+        }
+
+        /// The camera can only be turned upright once its picture is on screen (`CameraRotation`).
+        private func tellShown() {
+            guard window != nil, let shown, shown.superlayer === layer else { return }
+            (shown as? LivePreviewLayer)?.onShown?()
         }
 
         override func layoutSubviews() {

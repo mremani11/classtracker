@@ -12,8 +12,9 @@
 //       The camera screen itself, if you present it yourself (fullScreenCover). It re-checks the gate
 //       every few seconds and again at the shutter, and asks for camera permission at first use. One tap
 //       takes the photo and a selfie (`CameraController`: both at once, or one after the other). Both
-//       are compressed (`PhotoProcessing`) and saved to `PhotoStore.shared` at once, so the class counts
-//       from then on. Then `PhotoPostView`: caption, which Crews, "Post photo" (through `SocialModel`).
+//       are compressed and saved to `PhotoStore.shared` at once (`ClassPhotoSave`; one after the other:
+//       the photo at the first tap, the selfie added later), so the class counts from then on. Then
+//       `PhotoPostView`: caption, which Crews, "Post photo" (through `SocialModel`).
 //       "Back" there takes another photo; the first stays in the private archive.
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
@@ -37,8 +38,13 @@ struct CameraCheckInView: View {
     private enum Phase {
         case live
         case saving(CapturedPhoto)
-        case post(PhotoRecord, UIImage?, UIImage?)
-        case failed(String)
+        case post(ClassPhotoSave.Saved)
+        case failed(Problem)
+    }
+
+    private enum Problem: Equatable {
+        case noPicture
+        case save(ClassPhotoSave.Failure)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -48,6 +54,8 @@ struct CameraCheckInView: View {
     @State private var requestedFix = Date.distantPast
     /// The class and the moment of the big photo (the selfie may come a little later).
     @State private var shot: (occurrence: ClassOccurrence, takenAt: Date)?
+    /// The photo being saved. It keeps the pictures when that fails.
+    @State private var save: ClassPhotoSave?
 
     private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
@@ -63,12 +71,12 @@ struct CameraCheckInView: View {
             }
             .onDisappear { camera.stop() }
             .onReceive(tick) { _ in
-                // Not while the selfie is still to come: the class may end in between.
-                if case .live = phase, camera.firstShot == nil { refreshGate() }
+                // Not during a shot: the class may end in between.
+                if case .live = phase, !camera.isBusy { refreshGate() }
             }
             .onChange(of: camera.failure) { _, failure in
                 // The other camera didn't open for the selfie: keep the photo without one.
-                if failure != nil, let photo = camera.skipSelfie() { save(photo) }
+                if failure != nil, let photo = camera.skipSelfie() { finish(photo) }
             }
     }
 
@@ -86,13 +94,12 @@ struct CameraCheckInView: View {
                 ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 82)
             }
             .accessibilityElement(children: .combine)
-        case .post(let record, let photo, let selfie):
-            PhotoPostView(record: record, photo: photo, selfie: selfie, retake: retake, close: { dismiss() })
-                .id(record.id)
-        case .failed(let message):
-            CameraMessage(title: "Couldn't save the photo", detail: message, close: { dismiss() }) {
-                Button("Try again", action: retake).buttonStyle(PrimaryButtonStyle())
-            }
+        case .post(let saved):
+            PhotoPostView(record: saved.record, photo: saved.photo, selfie: saved.selfie, retake: retake,
+                          close: { dismiss() })
+                .id(saved.record.id)
+        case .failed(let problem):
+            failedScreen(problem)
         case .live:
             if let refusal = gate.refusal {
                 CameraMessage(title: refusal.message, detail: refusal.detail, close: { dismiss() }) {
@@ -112,6 +119,47 @@ struct CameraCheckInView: View {
                 }
             } else {
                 liveScreen
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func failedScreen(_ problem: Problem) -> some View {
+        switch problem {
+        case .noPicture:
+            CameraMessage(title: "Couldn't take the photo", detail: "The camera didn't return a photo.",
+                          close: { dismiss() }) {
+                Button("Try again", action: retake).buttonStyle(PrimaryButtonStyle())
+            }
+        case .save(.tooBig):
+            CameraMessage(title: "Couldn't save the photo", detail: "It couldn't be made small enough to keep. Take a new one.",
+                          close: { dismiss() }) {
+                Button("Take a new photo", action: retake).buttonStyle(PrimaryButtonStyle())
+            }
+        case .save(.photo):
+            CameraMessage(title: "Couldn't save the photo",
+                          detail: "There may be no space left on this iPhone. Make some room and try again: your photo is kept as long as this screen is open.",
+                          close: { dismiss() }) {
+                Button("Try again", action: trySavingAgain).buttonStyle(PrimaryButtonStyle())
+            }
+        case .save(.selfie):
+            CameraMessage(title: "Couldn't save the selfie",
+                          detail: "Your photo is saved and counts. There may be no space left on this iPhone for the selfie.",
+                          close: { dismiss() }) {
+                VStack(spacing: 8) {
+                    Button("Try again", action: trySavingAgain).buttonStyle(PrimaryButtonStyle())
+                    Button {
+                        save?.complete(selfie: nil)
+                        trySavingAgain()
+                    } label: {
+                        Text("Go on without the selfie")
+                            .font(.figtree(.body, .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
@@ -214,7 +262,7 @@ struct CameraCheckInView: View {
     /// Only with one camera at a time: the photo is in, the selfie isn't.
     private var skipButton: some View {
         Button {
-            if let photo = camera.skipSelfie() { save(photo) }
+            if let photo = camera.skipSelfie() { finish(photo) }
         } label: {
             Text("Skip")
                 .font(.figtree(.subheadline, .semibold))
@@ -288,12 +336,14 @@ struct CameraCheckInView: View {
         camera.take { result in
             switch result {
             case .taken(let photo):
-                save(photo)
+                finish(photo)
             case .nowTheSelfie:
+                // Saved now, so the class counts even if I stop here.
+                if let photo = camera.firstShot { run(makeSave(photo, waitsForSelfie: true)) }
                 UIAccessibility.post(notification: .announcement, argument: "Photo taken. Now your selfie.")
             case .failed:
                 camera.stop()
-                phase = .failed("The camera didn't return a photo.")
+                phase = .failed(.noPicture)
             }
         }
     }
@@ -302,38 +352,58 @@ struct CameraCheckInView: View {
     private func retake() {
         camera.reset()
         shot = nil
+        save = nil
         phase = .live
         refreshGate()
         // It couldn't open the other camera last time: another try.
         if gate.isOpen, camera.failure != nil { camera.requestAccessAndStart() }
     }
 
-    /// Compresses and saves both pictures right away, so the class counts whatever happens next.
-    private func save(_ photo: CapturedPhoto) {
-        guard let shot else { return }
+    /// Every picture there will be is in: saves what isn't saved yet, then on to the caption.
+    private func finish(_ photo: CapturedPhoto) {
         camera.stop()
         phase = .saving(photo)
+        let save = self.save ?? makeSave(photo.main, waitsForSelfie: false)
+        save?.complete(selfie: photo.selfie)
+        run(save)
+    }
+
+    private func trySavingAgain() {
+        guard let save else { return }
+        phase = .saving(CapturedPhoto(main: save.main, selfie: nil))
+        run(save)
+    }
+
+    private func makeSave(_ photo: UIImage, waitsForSelfie: Bool) -> ClassPhotoSave? {
+        guard let shot else { return nil }
+        let location = gate.location?.rawValue ?? "-", onSaved = self.onSaved
+        let save = ClassPhotoSave(main: photo, waitsForSelfie: waitsForSelfie, occurrence: shot.occurrence,
+                                  takenAt: shot.takenAt) { record in
+            TrackingLog.write("camera.saved", ["occurrence": record.occurrenceID, "location": location,
+                                               "selfieBytes": record.selfieBytes ?? 0, "selfieToCome": waitsForSelfie])
+            onSaved?(record)
+            // The photo counts this class as attended once it's over (SessionAdapter).
+            AppDataModel.shared.reload()
+        }
+        self.save = save
+        return save
+    }
+
+    /// Saves in the background; closing the camera doesn't stop it.
+    private func run(_ save: ClassPhotoSave?) {
+        guard let save else { return }
+        let isFirstShotOnly = save.waitsForSelfie
         Task { @MainActor in
-            let (processed, selfie) = await Task.detached(priority: .userInitiated) {
-                (PhotoProcessing.process(photo.main), photo.selfie.flatMap(PhotoProcessing.selfie))
-            }.value
-            guard let processed else {
-                phase = .failed("The photo couldn't be made small enough to keep.")
-                return
-            }
             do {
-                let record = try PhotoStore.shared.add(processed, occurrence: shot.occurrence, takenAt: shot.takenAt,
-                                                       selfie: selfie)
-                phase = .post(record, UIImage(data: processed.archive), selfie.flatMap(UIImage.init(data:)))
-                TrackingLog.write("camera.saved", ["occurrence": shot.occurrence.id,
-                                                   "location": gate.location?.rawValue ?? "-",
-                                                   "selfieBytes": record.selfieBytes ?? 0])
-                onSaved?(record)
-                // The photo counts this class as attended once it's over (SessionAdapter).
-                AppDataModel.shared.reload()
+                let saved = try await save.save()
+                // A later save (with the selfie), or another photo, has taken over the screen.
+                guard self.save === save, save.waitsForSelfie == isFirstShotOnly else { return }
+                phase = isFirstShotOnly ? .live : .post(saved)
             } catch {
-                phase = .failed("There may be no space left on this iPhone.")
-                TrackingLog.write("camera.save_failed", ["err": "\(error)"])
+                // With the selfie being taken right now, the save that follows tries this one again.
+                guard self.save === save, save.waitsForSelfie == isFirstShotOnly,
+                      !(isFirstShotOnly && camera.isTaking) else { return }
+                phase = .failed(.save(error as? ClassPhotoSave.Failure ?? .photo))
             }
         }
     }

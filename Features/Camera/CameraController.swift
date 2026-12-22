@@ -50,6 +50,9 @@ final class CameraController: ObservableObject {
     /// The live small picture: always with two cameras on, else only while it's the selfie's turn.
     var selfiePreview: CALayer? { state.takesBoth || firstShot != nil ? state.previews[mainSide.other] : nil }
 
+    /// A picture is being taken, or the photo is in and the selfie is still to come. The end of the camera
+    /// window must not stop the camera then: the photo was started in time.
+    var isBusy: Bool { isTaking || firstShot != nil }
     var canTake: Bool { state.isRunning && !isTaking }
     var canFlip: Bool { firstShot == nil && !isTaking && state.sides.count > 1 }
 

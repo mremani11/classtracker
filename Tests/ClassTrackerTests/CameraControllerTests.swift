@@ -168,6 +168,23 @@ final class CameraControllerTests: XCTestCase {
         XCTAssertTrue(camera.canTake)
     }
 
+    /// The camera window can end during a shot; the camera isn't stopped then (`CameraCheckInView`).
+    func testBusyFromTheTapUntilThePicturesAreIn() {
+        let (camera, source) = make(both: true)
+        source.waits = true
+        XCTAssertFalse(camera.isBusy)
+        XCTAssertNil(shoot(camera))
+        XCTAssertTrue(camera.isBusy, "the pictures are still coming")
+        source.reply()
+        XCTAssertFalse(camera.isBusy)
+
+        let (single, _) = make(both: false)
+        XCTAssertEqual(shoot(single), "selfie next")
+        XCTAssertTrue(single.isBusy, "the selfie is still to come")
+        single.reset()
+        XCTAssertFalse(single.isBusy)
+    }
+
     func testPermissionDeniedNeverStarts() {
         let source = FakeSource(both: true)
         source.permission = .denied

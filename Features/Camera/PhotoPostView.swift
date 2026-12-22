@@ -15,9 +15,9 @@ struct PhotoPostView: View {
     var close: () -> Void
 
     @State private var caption = CaptionDraft()
-    /// The Crews picked here (empty = every Crew); nil until changed: the remembered choice.
+    /// The Crews picked here (`PhotoAudience.picked`); nil until changed: the remembered choice.
     @State private var picked: [String]?
-    /// Crews this photo already went to (a post to several where some failed): never sent twice.
+    /// Crews this photo already went to (a post to several where some failed).
     @State private var posted: Set<String> = []
     @State private var posting = false
     @State private var failure: String?
@@ -45,7 +45,7 @@ struct PhotoPostView: View {
         }
         .background(Theme.background.ignoresSafeArea())
         .sheet(isPresented: $showsList) {
-            CrewChoiceList(audience: audience, posted: posted) { id in change { $0.toggle(id) } }
+            CrewChoiceList(audience: audience) { id in change { $0.toggle(id) } }
         }
     }
 
@@ -160,16 +160,11 @@ struct PhotoPostView: View {
 
     private var crewButtonList: some View {
         ForEach(audience.buttons) { button in
-            CrewButton(button: button, isPosted: isPosted(button)) {
+            CrewButton(button: button) {
                 Haptics.tap()
                 if button.opensList { showsList = true } else { change { $0.press(button) } }
             }
         }
-    }
-
-    private func isPosted(_ button: PhotoAudience.Button) -> Bool {
-        if case .crew(let id) = button.kind { return posted.contains(id) }
-        return false
     }
 
     /// Who will see it, or what went wrong.
@@ -185,7 +180,7 @@ struct PhotoPostView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("camera.postError")
             } else {
-                Text(willPost ? audience.hint : "Already posted there").foregroundStyle(Theme.inkMute)
+                Text(audience.hint).foregroundStyle(Theme.inkMute)
             }
         }
         .font(.figtree(.footnote))
@@ -196,7 +191,7 @@ struct PhotoPostView: View {
 
     private var audience: PhotoAudience {
         let crews = social.crewChoices.map { PhotoAudience.Crew(id: $0.groupID, name: $0.groupName) }
-        if let picked { return PhotoAudience(crews: crews, picked: picked) }
+        if let picked { return PhotoAudience(crews: crews, picked: picked, posted: posted) }
         let last = social.photoCrewChoice()
         return PhotoAudience(crews: crews, picked: last.isAll ? [] : last.chosen)
     }
@@ -208,11 +203,8 @@ struct PhotoPostView: View {
         failure = nil
     }
 
-    /// The picked Crews that haven't got the photo yet.
-    private var targets: [String] { audience.remaining(posted: posted) }
-
     /// Post (rather than just close) on the button.
-    private var willPost: Bool { social.inGroup && !targets.isEmpty }
+    private var willPost: Bool { social.inGroup && !audience.chosen.isEmpty }
 
     private var buttonTitle: String {
         if !willPost { return "Done" }
@@ -221,25 +213,27 @@ struct PhotoPostView: View {
 
     // MARK: Posting
 
-    /// Posts to the picked Crews, then closes. When some fail the screen stays, says which, and the
-    /// button tries only those again.
+    /// Posts to the chosen Crews, then closes. When some fail the screen stays, says which, and leaves
+    /// those ticked: the button tries them again, or closes once they are unticked.
     private func finish() {
         guard willPost else {
             close()
             return
         }
-        let targets = self.targets
+        let audience = self.audience
         if posted.isEmpty {
-            let audience = self.audience
             social.rememberPhotoCrewChoice(PhotoCrewChoice(crewIDs: audience.crews.map(\.id),
                                                            remembered: audience.isEveryone ? nil : audience.picked))
         }
         posting = true
         failure = nil
         Task {
-            let result = await social.publishPhoto(record, caption: caption.caption, to: targets)
+            let result = await social.publishPhoto(record, caption: caption.caption, to: audience.chosen)
             posting = false
-            posted.formUnion(result.posted)
+            var next = audience
+            next.markPosted(result.posted)
+            picked = next.picked
+            posted = next.posted
             if !result.posted.isEmpty, !social.isFake { ClassPhotoChoice.posted(record) }
             if let message = result.failure {
                 failure = message
@@ -276,8 +270,9 @@ enum ClassPhotoChoice {
 /// "All crews", a Crew, or "Choose crews": a 44 pt pill, filled with ink when selected.
 private struct CrewButton: View {
     var button: PhotoAudience.Button
-    var isPosted: Bool
     var action: () -> Void
+
+    private var isPosted: Bool { button.isPosted }
 
     var body: some View {
         Button(action: action) {
