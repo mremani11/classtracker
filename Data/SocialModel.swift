@@ -87,6 +87,7 @@ final class SocialModel {
             if fake?.day != day || fake?.count != count {
                 let calendar = self.calendar
                 let seeds = SeedData.crews(now: now, calendar: calendar, count: count)
+                    .map { $0.withPhotosForTheReel(now: now, calendar: calendar) }
                 var syncs: [String: FakeSync] = [:]
                 for seed in seeds {
                     syncs[seed.group.id] = FakeSync(seed: seed, calendar: calendar, now: { Date() })

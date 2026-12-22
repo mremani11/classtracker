@@ -285,6 +285,21 @@ final class Stage8FakeDataTests: XCTestCase {
         XCTAssertNil(center.takeover, "once")
     }
 
+    func testTheFakeReelRunsFromMondayToFriday() throws {
+        let lastWeek = Recaps.lastFinishedWeek(before: .now, calendar: .current)
+        let recap = try XCTUnwrap(SocialModel.shared.recap(.week, containing: lastWeek.start))
+        let story = RecapStory(recap: recap, snapshot: SocialModel.shared.snapshot, me: "alex")
+        XCTAssertGreaterThanOrEqual(story.clips.count, 4, "every weekday somebody went")
+        XCTAssertEqual(Set(story.clips.map(\.day)).count, story.clips.count)
+    }
+
+    func testABadgeMomentCanBeShownAgain() {
+        BadgeCenter.shared.showNewestAgain()
+        XCTAssertEqual(BadgeCenter.shared.showing.count, 1)
+        BadgeCenter.shared.finish()
+        XCTAssertTrue(BadgeCenter.shared.showing.isEmpty)
+    }
+
     func testSigningKeepsTheDrawing() async throws {
         let social = SocialModel.shared
         let me = try XCTUnwrap(social.me?.id)
@@ -374,6 +389,8 @@ final class Stage8FakeDataTests: XCTestCase {
         let social = SocialModel.shared
         let lastWeek = Recaps.lastFinishedWeek(before: .now, calendar: .current)
         let fake = try XCTUnwrap(social.recap(.week, containing: lastWeek.start))
+        try await show("reel-long", recap(LabRats.story(LabRats.snapshot(posts: [LabRats.photo("jo", 0, "CHEM 110",
+            caption: "the prof brought donuts so I forgive the eight am")])), at: 0).dynamicTypeSize(.accessibility3))
         try await show("reel-fake", RecapScreen(recap: fake, onClose: {}, onSeeBoard: {}))
         let page = try XCTUnwrap(story.page)
         XCTAssertNotNil(shareableImage(WeekPageSheet(page: page).frame(width: 402).background(Printed.page)))

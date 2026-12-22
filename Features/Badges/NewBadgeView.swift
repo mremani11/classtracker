@@ -154,7 +154,10 @@ struct NewBadgeView: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 60)
                     BadgeSquare(kind: badge.kind, size: 230, fill: Printed.hex(0xF7F1E6), icon: ink, border: .white, borderWidth: 10)
-                        .shadow(color: Printed.hex(0x14202A).opacity(0.28), radius: 15, x: 0, y: 18)
+                        .background {
+                            RoundedRectangle(cornerRadius: 230 * BadgeSquare.cornerRatio).fill(.white)
+                                .shadow(color: Printed.hex(0x14202A).opacity(0.28), radius: 15, x: 0, y: 18)
+                        }
                         .rotationEffect(.degrees(shown || reduceMotion ? -9 : -40))
                         .scaleEffect(shown || reduceMotion ? 1 : 0.3)
                         .opacity(shown ? 1 : 0)

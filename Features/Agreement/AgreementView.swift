@@ -80,7 +80,7 @@ struct AgreementView: View {
                 HStack {
                     PlainIconButton(icon: .back, label: "Back", color: .white) { dismiss() }
                     Spacer()
-                    CrewSwitcher().tint(.white).frame(minWidth: 44, minHeight: 44)
+                    CrewSwitcher().labelStyle(.iconOnly).tint(.white).frame(minWidth: 44, minHeight: 44)
                 }
                 .padding(.horizontal, 10)
                 if !social.inGroup {

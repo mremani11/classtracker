@@ -17,6 +17,7 @@ struct RecapScreen: View {
     var onSeeBoard: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var story: RecapStory
     @State private var step: Int
     @State private var showsPage = false
@@ -114,7 +115,7 @@ struct RecapScreen: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 96)
-            .padding(.bottom, isWinner ? 90 : 0)
+            .padding(.bottom, isWinner ? (typeSize.isAccessibilitySize ? 190 : 90) : 0)
         }
     }
 
@@ -135,7 +136,7 @@ struct RecapScreen: View {
             .padding(.trailing, 10)
         }
         .padding(.top, 2)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     /// One part per photo and one for the winner. They only show where you are: nothing counts down.
@@ -161,7 +162,9 @@ struct RecapScreen: View {
     // MARK: Bottom
 
     private var winnerButtons: some View {
-        HStack(spacing: 10) {
+        // Side by side, or under each other with very large text.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             if let winnerImage {
                 ShareLink(item: winnerImage, preview: SharePreview(ReelCopy.winner(story), image: winnerImage)) {
                     Text("Share recap")
@@ -176,7 +179,16 @@ struct RecapScreen: View {
             }
         }
         .padding(.horizontal, 20)
+        .padding(.top, 30)
         .padding(.bottom, 6)
+        .background {
+            // Long text scrolls away under the buttons.
+            LinearGradient(stops: [.init(color: Printed.dark(.background).opacity(0), location: 0),
+                                   .init(color: Printed.dark(.background), location: 0.25)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     // MARK: Photos
@@ -321,6 +333,7 @@ struct WinnerView: View {
     var isStill = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var shown = false
 
     var body: some View {
@@ -334,7 +347,7 @@ struct WinnerView: View {
                         content
                             .frame(maxWidth: .infinity)
                             .padding(.top, geo.size.height * 238 / 874)
-                            .padding(.bottom, 130)
+                            .padding(.bottom, typeSize.isAccessibilitySize ? 260 : 130)
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 }

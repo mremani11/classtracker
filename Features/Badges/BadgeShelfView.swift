@@ -41,6 +41,7 @@ struct BadgeShelfView: View {
                     .font(.figtree(.subheadline))
                     .foregroundStyle(Theme.inkMute)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
                     .padding(.top, 5)
                 if let error {
                     InlineError(message: error).padding(.top, 8)

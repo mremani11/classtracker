@@ -146,6 +146,7 @@ struct WrittenName: View {
             .foregroundStyle(Theme.Bet.pen)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
+            .unclippedHandwriting()
             .rotationEffect(.degrees(tilt), anchor: .leading)
     }
 }

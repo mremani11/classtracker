@@ -186,8 +186,7 @@ private struct Polaroid: View {
         .padding([.top, .horizontal], 10)
         .padding(.bottom, 10)
         .frame(width: 300)
-        .background(Printed.polaroid)
-        .shadow(color: Printed.pageInk.opacity(0.22), radius: 9, x: 0, y: 8)
+        .background { Printed.polaroid.shadow(color: Printed.pageInk.opacity(0.22), radius: 9, x: 0, y: 8) }
         .rotationEffect(.degrees(-2.5))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(page.photo.map { "Photo of the week by \($0.name): \($0.caption ?? $0.classLabel ?? "")" }
@@ -204,6 +203,7 @@ private struct Polaroid: View {
                 Text(text).font(.handwriting(size: 22)).lineLimit(3)
             }
             .foregroundStyle(Theme.Bet.pen)
+            .unclippedHandwriting()
             // The winner's picture covers this corner.
             .padding(.trailing, 62)
         }

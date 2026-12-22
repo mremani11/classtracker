@@ -39,6 +39,20 @@ final class BadgeCenter {
         remember(showing.isEmpty ? badges : badges.filter { !showing.contains($0) })
     }
 
+    /// Debug: my newest badge's moment, seen before or not; one with a photo of mine to put it on, if any.
+    func showNewestAgain() {
+        guard showing.isEmpty, let badges = AppDataModel.shared.stats?.badges.filter({ !$0.kind.isTeasing }) else { return }
+        let social = SocialModel.shared
+        let newest = badges.sorted { ($0.earnedAt, $0.id) > ($1.earnedAt, $1.id) }
+        let withPhoto = newest.first { badge in
+            guard let snapshot = social.snapshot, let me = social.me else { return false }
+            return BadgeShelf.photo(for: badge, by: me.id, posts: snapshot.posts, sessions: snapshot.summaries,
+                                    calendar: social.calendar) != nil
+        }
+        shownKey = Self.key(fake: AppDataModel.shared.isFake)
+        showing = (withPhoto ?? newest.first).map { [$0] } ?? []
+    }
+
     /// The moment was closed.
     func finish() {
         remember(showing)
