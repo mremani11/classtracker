@@ -42,10 +42,10 @@ struct HomeView: View {
                     NavigationLink {
                         CircleView()
                     } label: {
-                        LabeledContent("Your circle", value: SyncProvider.shared.statusText)
+                        LabeledContent("Your Crews", value: SyncProvider.shared.statusText)
                     }
                 } header: {
-                    Text("Circle")
+                    Text("Crews")
                 }
                 .cardRows()
 

@@ -8,7 +8,7 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 | --- | --- |
 | `ClassDomain` | `SessionSummary`, `SessionStatus`, `Member`, `FriendGroup`, `TermRange`, `Season`, `PresenceInterval`; `Attendance`, `Scoring`, `Streaks`, `Badges` |
 | `ClassDomain` (social, `Sources/ClassDomain/Social/`) | `FeedItem`, `Reaction`, `Comment`, `SettingProposal` (= `AgreementProposal`), `Agreement`, `Cancellation`; rules in `Comments`, `Reactions`, `Proposals`, `Cancellations`, `Feed`; errors `SocialError`, `CommentValidationError` |
-| `ClassSync` | `SyncService` protocol, `GroupSnapshot` (one stream with everything) and its shared command reducer (`GroupSnapshot+Social.swift`), `FakeSync` (in-memory actor), `SeedData` (deterministic fake history with a social week) |
+| `ClassSync` | `SyncService` protocol (one instance per Crew), `GroupSnapshot` (one stream with everything) and its shared command reducer (`GroupSnapshot+Social.swift`), `FakeSync` (in-memory actor), `SeedData` (deterministic fake history with a social week; `SeedData.crews` gives two Crews); several Crews in `Crews.swift`: `CrewList` (my Crews, the one shown, at most 10), `CrewFanout` (what each Crew gets of my sessions), `PhotoCrewChoice` (which Crews get a photo) |
 
 ## Social rules in one place
 
@@ -37,6 +37,8 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
   to 5 min after end) counts it as attended even with no location, and alone earns the
   **Verified ✓ seal** (`hasVerifiedSeal`). Late check-in and the 24 h Unverified rule are
   unchanged. Hours come only from measured location minutes, so a photo-only class adds 0 hours.
+  With several Crews the photo goes only to the Crews its taker picks; the others get the fact
+  (`classPhotoTaken`, no photo id), which counts exactly the same (`hasClassPhoto`).
 - **A result for every past class** (`Backfill`): each app open walks the timetable from the
   last run to now and gives every finished class with no result an Unsure (`unverified`) one,
   never for classes from before the class was added, and nothing on the first run.

@@ -1,0 +1,85 @@
+import UIKit
+import Observation
+
+/// Profile pictures: from the camera or the photo library (the "in-app camera only" rule is for
+/// class photos), made small and square, kept on this phone and sent to my member doc in every
+/// Crew (`SyncService.setProfilePicture`). Shown by `MemberAvatar` wherever a person appears.
+enum ProfilePicture {
+    /// Side of the square, in pixels.
+    static let side: CGFloat = 160
+    /// Most bytes the phone sends (the rules allow `FirestoreLayout.maxProfilePictureBytes`).
+    static let maxBytes = 20_000
+
+    /// A centred square crop, at most `side` pixels, as a JPEG of at most `maxBytes`. Nil if the
+    /// image can't be read.
+    static func make(from image: UIImage) -> Data? {
+        let square = squareCrop(image)
+        return PhotoProcessing.compress(square, targetBytes: maxBytes, maxDimension: side)
+    }
+
+    /// Bytes another phone may show (non-empty and within the cap the rules allow).
+    static func isAcceptable(_ data: Data) -> Bool {
+        !data.isEmpty && data.count <= FirestoreLayout.maxProfilePictureBytes
+    }
+
+    /// The largest centred square, drawn upright (EXIF orientation applied), at scale 1.
+    static func squareCrop(_ image: UIImage) -> UIImage {
+        let size = PhotoProcessing.pixelSize(image)
+        let edge = max(1, min(size.width, size.height).rounded(.down))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let origin = CGPoint(x: -((size.width - edge) / 2).rounded(), y: -((size.height - edge) / 2).rounded())
+        return UIGraphicsImageRenderer(size: CGSize(width: edge, height: edge), format: format).image { _ in
+            image.draw(in: CGRect(origin: origin, size: size))
+        }
+    }
+}
+
+/// My profile picture on this phone (Application Support, not the App Group: nothing else reads it),
+/// so it can be sent again to a Crew I join later.
+@MainActor
+@Observable
+final class ProfilePictureStore {
+    static let shared = ProfilePictureStore()
+
+    private(set) var data: Data?
+    private let url: URL
+
+    init(directory: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Profile", isDirectory: true)) {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        url = directory.appendingPathComponent("picture.jpg")
+        data = try? Data(contentsOf: url)
+    }
+
+    /// Saves (nil: removes) my picture.
+    func set(_ jpeg: Data?) {
+        if let jpeg {
+            do {
+                try jpeg.write(to: url, options: .atomic)
+            } catch {
+                TrackingLog.write("profile.picture_save_failed", ["err": "\(error)"])
+            }
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
+        data = jpeg
+    }
+}
+
+/// Decoded pictures, one per member, re-decoded only when the bytes change.
+@MainActor
+final class ProfilePictureCache {
+    static let shared = ProfilePictureCache()
+
+    private var entries: [String: (data: Data, image: UIImage)] = [:]
+
+    func image(for memberID: String, data: Data?) -> UIImage? {
+        guard let data, ProfilePicture.isAcceptable(data) else { return nil }
+        if let entry = entries[memberID], entry.data == data { return entry.image }
+        guard let image = UIImage(data: data) else { return nil }
+        entries[memberID] = (data, image)
+        return image
+    }
+}

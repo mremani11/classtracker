@@ -115,7 +115,7 @@ struct FeedCard: View {
         case .agreementChanged(let id):
             if let p = social.snapshot?.proposal(id), let text = Self.agreementText(p) {
                 VStack(alignment: .leading, spacing: 10) {
-                    EventBlock(symbol: "📜", tint: Theme.raised, title: "New Agreement, everyone signed",
+                    EventBlock(symbol: "📜", tint: Theme.raised, title: "New bet, everyone signed",
                                subtitle: effective(p))
                     QuoteBlock(text: text, tint: Theme.accentLine)
                 }

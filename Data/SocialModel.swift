@@ -4,7 +4,8 @@ import UIKit
 import ClassDomain
 import ClassSync
 
-/// The circle's social state for every social screen (Feed, Agreement, Profile, cancellations).
+/// The social state of the Crew on screen for every social screen (Feed, the bet, Profile,
+/// cancellations).
 ///
 /// Screens read one `GroupSnapshot` (from `SyncService.observeGroup()`) and derive what they show
 /// through its helpers (`feed(at:calendar:)`, `settings(at:)`, `cancellationStatus(_:at:)`).
@@ -12,17 +13,21 @@ import ClassSync
 /// implementation, and comes back as the user-facing message of the rule it broke (or nil).
 ///
 /// Which service:
-/// - "Use fake data" on: a `FakeSync` seeded with the social week (`SeedData`), on the real
-///   clock, signed in as the seed's first member. Re-seeded when the day changes.
-/// - Off: `SocialModel.liveSync()`, the joined circle's `FirebaseSync` (the same instance Home
-///   observes, so the circle has one set of Firestore listeners), or nil when Firebase isn't in the
-///   build or this phone hasn't joined a circle: the screens then say how to join one.
+/// - "Use fake data" on: one `FakeSync` per fake Crew (`SeedData.crews`), on the real clock, signed
+///   in as the seed's first member; the one on screen is `SyncProvider.fakeCrewID`. Re-seeded when
+///   the day changes.
+/// - Off: `SocialModel.liveSync()`, the `FirebaseSync` of the Crew on screen (the same instance Home
+///   observes, so the Crew has one set of Firestore listeners), or nil when Firebase isn't in the
+///   build or this phone is in no Crew: the screens then say how to join one.
+///
+/// Several Crews: `crewChoices` / `selectCrew` switch the Crew on screen; a photo goes to the Crews
+/// picked on the post screen (`publishPhoto(_:caption:to:)`); my profile picture goes to all.
 @MainActor
 @Observable
 final class SocialModel {
     static let shared = SocialModel()
 
-    /// The live circle's service, or nil when not in one. `SyncProvider` caches one `FirebaseSync`
+    /// The live service of the Crew on screen, or nil when in no Crew. `SyncProvider` caches one `FirebaseSync`
     /// per circle and AppDataModel observes that same instance, so both share its listeners
     /// (`SnapshotHub`). Replaceable for tests.
     static var liveSync: @MainActor () -> (any SyncService)? = { SyncProvider.shared.firebaseSync }
@@ -35,7 +40,7 @@ final class SocialModel {
     private(set) var revision = 0
 
     @ObservationIgnored private var sync: (any SyncService)?
-    @ObservationIgnored private var fake: (sync: FakeSync, day: Date)?
+    @ObservationIgnored private var fake: (syncs: [String: FakeSync], crews: [CrewMembership], day: Date)?
     @ObservationIgnored private var observeTask: Task<Void, Never>?
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
@@ -43,7 +48,7 @@ final class SocialModel {
 
     var calendar: Calendar { .current }
 
-    /// True when I'm a member of a circle whose state has arrived.
+    /// True when I'm a member of a Crew whose state has arrived.
     var inGroup: Bool {
         guard let snapshot, let me else { return false }
         return snapshot.group.memberIDs.contains(me.id)
@@ -69,10 +74,16 @@ final class SocialModel {
             let day = calendar.startOfDay(for: now)
             if fake?.day != day {
                 let calendar = self.calendar
-                let seed = SeedData.generate(now: now, calendar: calendar)
-                fake = (FakeSync(seed: seed, calendar: calendar, now: { Date() }), day)
+                let seeds = SeedData.crews(now: now, calendar: calendar)
+                var syncs: [String: FakeSync] = [:]
+                for seed in seeds {
+                    syncs[seed.group.id] = FakeSync(seed: seed, calendar: calendar, now: { Date() })
+                }
+                let crews = seeds.map { CrewMembership(groupID: $0.group.id, groupName: $0.group.name, inviteCode: "FAKE00") }
+                fake = (syncs, crews, day)
             }
-            next = fake?.sync
+            let shownID = SyncProvider.shared.fakeCrewID ?? fake?.crews.first?.groupID
+            next = shownID.flatMap { fake?.syncs[$0] }
         } else {
             fake = nil
             next = Self.liveSync()
@@ -124,13 +135,75 @@ final class SocialModel {
             pushedPins = true
             Task { await syncPins() }
         }
+        // My picture in this Crew, sent again if an earlier write didn't land (once per run).
+        if !isFake, let snapshot {
+            SyncProvider.shared.resendPictureIfNeeded(groupID: snapshot.group.id, snapshot: snapshot)
+        }
         RecapCenter.shared.check()
     }
 
-    /// For Home: the overlay when the circle Home shows is the one I'm social in.
+    /// For Home: the overlay when the Crew Home shows is the one on the social screens.
     func homeOverlay(groupID: String, at now: Date) -> HomeSocialOverlay? {
         guard let snapshot, snapshot.group.id == groupID else { return nil }
         return HomeSocialOverlay(snapshot: snapshot, at: now)
+    }
+
+    // MARK: - My Crews
+
+    /// The Crews I can switch between (fake ones in fake data mode), in joining order.
+    var crewChoices: [CrewMembership] {
+        isFake ? (fake?.crews ?? []) : SyncProvider.shared.crews.crews
+    }
+
+    /// The Crew on screen.
+    var selectedCrewID: String? {
+        isFake ? (SyncProvider.shared.fakeCrewID ?? fake?.crews.first?.groupID) : SyncProvider.shared.crews.selectedID
+    }
+
+    /// Shows another of my Crews on Home, the feed and the bet.
+    func selectCrew(_ groupID: String) {
+        if isFake { SyncProvider.shared.selectFake(groupID) } else { SyncProvider.shared.select(groupID) }
+    }
+
+    /// The service of one of my Crews (posting a photo to several).
+    private func service(for groupID: String) -> (any SyncService)? {
+        if isFake { return fake?.syncs[groupID] }
+        return SyncProvider.shared.sync(for: groupID)
+    }
+
+    /// The post screen's Crew choice: the last one used (default all Crews).
+    func photoCrewChoice() -> PhotoCrewChoice {
+        PhotoCrewChoice(crewIDs: crewChoices.map(\.groupID), remembered: CircleStore().lastPhotoCrews)
+    }
+
+    func rememberPhotoCrewChoice(_ choice: PhotoCrewChoice) {
+        CircleStore().lastPhotoCrews = choice.remembered
+    }
+
+    // MARK: - Profile pictures
+
+    /// A member's picture: mine from this phone, others' from the Crew on screen (or another of my
+    /// Crews they're in). Nil = the silhouette.
+    func profilePicture(_ memberID: String) -> Data? {
+        if memberID == me?.id, let mine = ProfilePictureStore.shared.data { return mine }
+        if let data = snapshot?.member(memberID)?.profilePicture { return data }
+        for snap in SyncProvider.shared.otherCrewSnapshots.values {
+            if let data = snap.member(memberID)?.profilePicture { return data }
+        }
+        return nil
+    }
+
+    /// Saves my picture (nil: removes it) and sends it to every Crew I'm in.
+    func setProfilePicture(_ jpeg: Data?) {
+        ProfilePictureStore.shared.set(jpeg)
+        if isFake {
+            let syncs: [FakeSync] = fake.map { Array($0.syncs.values) } ?? []
+            for sync in syncs {
+                Task { try? await sync.setProfilePicture(jpeg) }
+            }
+        } else {
+            SyncProvider.shared.pushProfilePicture(jpeg)
+        }
     }
 
     // MARK: - Reading
@@ -248,25 +321,55 @@ final class SocialModel {
 
     // MARK: - Photos
 
-    /// Posts a photo's ~60 KB share variant to the circle feed, with an optional one-line caption.
-    func publishPhoto(_ record: PhotoRecord, caption: String? = nil) async -> String? {
-        guard let sync, inGroup else { return SocialErrorText.notInCircle }
+    /// What posting a photo to several Crews did.
+    struct PhotoPostResult {
+        /// The Crews that got it.
+        var posted: [String] = []
+        /// Nil when every Crew got it; else what to show (partial when some did).
+        var failure: String?
+    }
+
+    /// Posts a photo's ~60 KB share variant, with an optional one-line caption, to the feed of each
+    /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`).
+    func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
+        guard sync != nil, inGroup else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
         guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
-            return "The photo file is missing."
+            return PhotoPostResult(failure: "The photo file is missing.")
         }
-        do {
-            var metadata = record.syncMetadata
-            metadata.caption = caption
-            let id = try await sync.publishPhoto(data, metadata: metadata)
-            // Fake ids are in-memory only; remember real ones (for profile pins).
-            if !isFake { PhotoStore.shared.markShared(record.id, photoID: id) }
-            if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }
-            TrackingLog.write("social.photo_posted", ["photo": id, "bytes": data.count])
-            return nil
-        } catch {
-            TrackingLog.write("social.photo_post_failed", ["err": "\(error)"])
-            return SocialErrorText.message(for: error)
+        var metadata = record.syncMetadata
+        metadata.caption = caption
+        var result = PhotoPostResult()
+        var failed: [(groupID: String, reason: String)] = []
+        for groupID in groupIDs {
+            guard let service = service(for: groupID) else {
+                failed.append((groupID: groupID, reason: SocialErrorText.notInCircle))
+                continue
+            }
+            do {
+                let id = try await service.publishPhoto(data, metadata: metadata)
+                result.posted.append(groupID)
+                // Fake ids are in-memory only; remember real ones (for summaries and profile pins).
+                if !isFake { PhotoStore.shared.markShared(record.id, photoID: id, groupID: groupID) }
+                if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }
+                TrackingLog.write("social.photo_posted", ["photo": id, "group": groupID, "bytes": data.count])
+            } catch {
+                TrackingLog.write("social.photo_post_failed", ["group": groupID, "err": "\(error)"])
+                failed.append((groupID: groupID, reason: SocialErrorText.message(for: error)))
+            }
         }
+        if let first = failed.first {
+            if groupIDs.count == 1 {
+                result.failure = "Not posted: \(first.reason)"
+            } else {
+                let names = failed.map { f in crewChoices.first { $0.groupID == f.groupID }?.groupName ?? "a Crew" }
+                let postedNames = result.posted.compactMap { id in crewChoices.first { $0.groupID == id }?.groupName }
+                let notTo = "Not posted to \(names.joined(separator: ", ")): \(first.reason)"
+                result.failure = postedNames.isEmpty ? notTo : "Posted to \(postedNames.joined(separator: ", ")). \(notTo)"
+            }
+        }
+        // My summaries now carry the photo id in the Crews that got it.
+        if !result.posted.isEmpty { AppDataModel.shared.reload() }
+        return result
     }
 
     func cachedImage(_ photoID: String) -> UIImage? { images.object(forKey: photoID as NSString) }
@@ -284,20 +387,21 @@ final class SocialModel {
         return image
     }
 
-    /// Sends my archive pins (shared photos only) to my circle profile. Not in fake mode: the
-    /// fake circle's ids don't survive a relaunch.
+    /// Sends my archive pins (photos posted to this Crew only) to my profile in the Crew on screen.
+    /// Not in fake mode: the fake Crews' ids don't survive a relaunch.
     func syncPins() async {
-        guard !isFake, inGroup, let me else { return }
-        let pins = PinSync.pins(from: PhotoStore.shared.library.photos)
+        guard !isFake, inGroup, let me, let groupID = snapshot?.group.id else { return }
+        let pins = PinSync.pins(from: PhotoStore.shared.library.photos, groupID: groupID,
+                                legacyGroupID: SyncProvider.shared.legacyGroupID)
         guard pins != ProfilePins.normalised(me.pinnedPhotos) else { return }
         await run { try await $0.setPinnedPhotos(pins) }
     }
 
-    // MARK: - Fake circle helpers (fake data mode only)
+    // MARK: - Fake Crew helpers (fake data mode only)
 
     /// Fake data: every fake friend in the bet accepts a proposal, so the whole flow can be tried alone.
     func fakeFriendsAccept(_ proposalID: String) async {
-        guard isFake, let fake = fake?.sync, let me, let proposal = snapshot?.proposal(proposalID) else { return }
+        guard isFake, let fake = sync as? FakeSync, let me, let proposal = snapshot?.proposal(proposalID) else { return }
         let others = voters(for: proposal).filter { $0 != me.id }
         let calendar = self.calendar
         await fake.simulateRemote { snap in

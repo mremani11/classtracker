@@ -19,16 +19,19 @@ enum FirebaseIdentity {
 
 enum FirebaseSyncError: Error, LocalizedError {
     case photoTooLarge(Int)
+    case pictureTooLarge(Int)
 
     var errorDescription: String? {
         switch self {
         case .photoTooLarge(let bytes): return "Photo is \(bytes / 1000) KB; the limit is \(FirestoreLayout.maxPhotoBytes / 1000) KB."
+        case .pictureTooLarge(let bytes):
+            return "Picture is \(bytes / 1000) KB; the limit is \(FirestoreLayout.maxProfilePictureBytes / 1000) KB."
         }
     }
 }
 
 
-/// `SyncService` on Firestore for the friends test week. One instance per joined circle.
+/// `SyncService` on Firestore for the friends test week. One instance per Crew I'm in.
 ///
 /// Writes are offline-first: they land in Firestore's on-device cache at once and reach the server
 /// whenever the phone is online, even after a relaunch. Methods therefore return without waiting for
@@ -41,7 +44,8 @@ enum FirebaseSyncError: Error, LocalizedError {
 /// what they can't check.
 ///
 /// One listener pipeline per instance (`SnapshotHub`), started by the first `observeGroup()` or
-/// command, shared by every observer, removed when the instance goes away.
+/// command, shared by every observer, removed when the instance goes away. How much it listens to
+/// is its `listenerSet` (`CrewListenerPlan`): full for the Crew on screen, light for the others.
 final class FirebaseSync: SyncService, @unchecked Sendable {
     let groupID: String
     private let db: Firestore
@@ -53,6 +57,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private let lock = NSLock()
     private let hub = SnapshotHub()
     private let photoCache: SharedPhotoCache
+    private var listenerSetValue: ListenerSet = .full
 
     /// How long a command waits for the first snapshot (from the cache it is near-instant; only a
     /// phone that never synced this circle and is offline runs into it).
@@ -73,10 +78,35 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     deinit { hub.stop() }
 
-    /// True once this circle's listeners are attached (they are, at most, once per instance).
+    /// True once this Crew's listeners are attached (one set at a time).
     var isListening: Bool { hub.isStarted }
     /// How many `observeGroup()` streams are open (Home and the social screens: two).
     var observerCount: Int { hub.observerCount }
+
+    /// Full (the Crew on screen) or light (every other Crew), see `CrewListenerPlan`.
+    var listenerSet: ListenerSet { lock.withLock { listenerSetValue } }
+
+    /// Switches the listener set. If listeners are attached, the old set is removed and the new
+    /// one attached; observers stay subscribed and get the new set's snapshots.
+    func useListenerSet(_ set: ListenerSet) {
+        let changed: Bool = lock.withLock {
+            guard listenerSetValue != set else { return false }
+            listenerSetValue = set
+            return true
+        }
+        guard changed, hub.isStarted else { return }
+        TrackingLog.write("sync.listener_set", ["group": groupID, "set": set.rawValue])
+        hub.detachListeners()
+        startListening()
+    }
+
+    /// Removes the listeners (observers stay subscribed, without updates). For a Crew no longer
+    /// watched: the next `observeGroup()` or command attaches them again.
+    func stopListening() {
+        guard hub.isStarted else { return }
+        TrackingLog.write("sync.listeners_released", ["group": groupID])
+        hub.detachListeners()
+    }
 
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
@@ -182,6 +212,21 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         guard r.result.0 != r.result.1.pinnedPhotos else { return }
         update(collection(FirestoreLayout.members).document(r.me),
                FirestoreLayout.pinnedPhotosUpdate(r.result.1.pinnedPhotos), what: "pins")
+    }
+
+    /// Replaces (nil: removes) my picture on my member doc in this Crew. Offline-first like the
+    /// other writes, and it needs no snapshot: only I write my doc. Before the owner pastes the
+    /// rules that allow it, the write is refused and logged (`sync.write_failed`); nothing else breaks.
+    func setProfilePicture(_ jpeg: Data?) async throws {
+        if let jpeg, jpeg.count > FirestoreLayout.maxProfilePictureBytes {
+            throw FirebaseSyncError.pictureTooLarge(jpeg.count)
+        }
+        let uid = try await FirebaseIdentity.uid()
+        _ = try? hub.apply { try $0.setProfilePicture(jpeg, for: uid) }
+        let value: Any
+        if let jpeg { value = jpeg } else { value = FieldValue.delete() }
+        update(collection(FirestoreLayout.members).document(uid),
+               [FirestoreLayout.profilePictureField: value], what: "profilePicture")
     }
 
     // MARK: - SyncService: social commands
@@ -375,68 +420,91 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     // MARK: - Listeners
 
-    /// Nine listeners feeding one `SnapshotAssembler`, started once:
+    /// The listeners of the current `listenerSet` (`CrewListenerPlan`) feeding one `SnapshotAssembler`:
     ///
-    /// | listener | reads |
-    /// | --- | --- |
-    /// | group doc, members | all (one doc per person) |
-    /// | summaries | all (scoring needs the whole term) |
-    /// | cancellations, proposals, signatures | all (scoring, the settings in force and the bet need the history; a few docs) |
-    /// | feed, reactions, comments | `createdAt` ≥ last week's Monday − 2 days (the feed shows this week; the recap ranks last week's) |
+    /// | listener | full set (the Crew on screen) | light set (every other Crew) |
+    /// | --- | --- | --- |
+    /// | group doc, members | all (one doc per person) | same |
+    /// | summaries | all (scoring needs the whole term) | `scheduledStart` ≥ this Monday − 2 days |
+    /// | cancellations, proposals, signatures | all (scoring, the settings in force and the bet need the history; a few docs) | none |
+    /// | feed | `createdAt` ≥ last week's Monday − 2 days (the feed shows this week; the recap ranks last week's) | `createdAt` ≥ this Monday − 2 days |
+    /// | reactions, comments | as the feed | none |
     ///
     /// Each listener reads its docs once when attached, then only changes, so keep this one pipeline
     /// alive (AppDataModel's observer) rather than re-creating it: the free tier allows 50 000 reads a
     /// day. A social listener that fails (e.g. the owner hasn't pasted the new rules yet) counts as
     /// empty, so sessions keep syncing.
     private func startListening() {
-        guard hub.claimStart() else { return }
-        let assembler = SnapshotAssembler(groupID: groupID, calendar: calendar)
+        guard let attachment = hub.claimAttachment() else { return }
+        let set = listenerSet
+        let assembler = SnapshotAssembler(groupID: groupID, calendar: calendar, set: set)
         let hub = self.hub
-        let deliver: (GroupSnapshot?) -> Void = { if let s = $0 { hub.receive(s) } }
-        let since = Timestamp(date: FirestoreLayout.socialWindowStart(now: clock(), calendar: calendar))
+        let deliver: (GroupSnapshot?) -> Void = { if let s = $0 { hub.receive(s, attachment: attachment) } }
 
         var regs: [ListenerRegistration] = []
-        regs.append(groupRef.addSnapshotListener { snap, error in
-            if let error { TrackingLog.write("sync.listen_failed", ["what": "group", "err": "\(error)"]); return }
-            guard let fields = snap?.data() else { return }
-            deliver(assembler.update(groupFields: Self.plain(fields)))
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.members), "members", required: true, deliver: deliver) {
-            assembler.update(members: $0.map { FirestoreLayout.member(id: $0.id, fields: $0.fields) })
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.summaries), "summaries", required: true, deliver: deliver) {
-            assembler.update(summaries: $0.compactMap { FirestoreLayout.summary(fields: $0.fields) })
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.cancellations), "cancellations", deliver: deliver) {
-            assembler.update(cancellations: $0.compactMap { FirestoreLayout.cancellation(id: $0.id, fields: $0.fields) })
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.proposals), "proposals", deliver: deliver) { docs in
-            var acceptedAt: [String: Date] = [:]
-            let proposals = docs.compactMap { d -> SettingProposal? in
-                guard let p = FirestoreLayout.proposal(id: d.id, fields: d.fields) else { return nil }
-                acceptedAt[p.id] = FirestoreLayout.lastAcceptance(fields: d.fields)
-                return p
-            }
-            return assembler.update(proposals: proposals, acceptedAt: acceptedAt)
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.signatures), "signatures", deliver: deliver) {
-            assembler.update(signatures: $0.compactMap { FirestoreLayout.signature(id: $0.id, fields: $0.fields) })
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.feed).whereField("createdAt", isGreaterThanOrEqualTo: since),
-                                "feed", deliver: deliver) {
-            assembler.update(posts: $0.compactMap { FirestoreLayout.post(id: $0.id, fields: $0.fields) })
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.reactions).whereField("createdAt", isGreaterThanOrEqualTo: since),
-                                "reactions", deliver: deliver) {
-            assembler.update(reactions: $0.compactMap { FirestoreLayout.reaction(fields: $0.fields) })
-        })
-        regs.append(Self.listen(collection(FirestoreLayout.comments).whereField("createdAt", isGreaterThanOrEqualTo: since),
-                                "comments", deliver: deliver) {
-            assembler.update(comments: $0.compactMap { FirestoreLayout.comment(id: $0.id, fields: $0.fields) })
-        })
-        TrackingLog.write("sync.observe", ["group": groupID])
+        for q in CrewListenerPlan.queries(set, now: clock(), calendar: calendar) {
+            regs.append(register(q, assembler: assembler, deliver: deliver))
+        }
+        TrackingLog.write("sync.observe", ["group": groupID, "set": set.rawValue])
         let all = regs
-        hub.onStop { all.forEach { $0.remove() } }
+        hub.onStop({ all.forEach { $0.remove() } }, attachment: attachment)
+    }
+
+    /// `name`, narrowed to `q`'s window when it has one.
+    private func query(_ name: String, _ q: ListenerQuery) -> Query {
+        let all: Query = collection(name)
+        guard let field = q.field, let since = q.since else { return all }
+        return all.whereField(field, isGreaterThanOrEqualTo: Timestamp(date: since))
+    }
+
+    private func register(_ q: ListenerQuery, assembler: SnapshotAssembler,
+                          deliver: @escaping (GroupSnapshot?) -> Void) -> ListenerRegistration {
+        switch q.listener {
+        case .group:
+            return groupRef.addSnapshotListener { snap, error in
+                if let error { TrackingLog.write("sync.listen_failed", ["what": "group", "err": "\(error)"]); return }
+                guard let fields = snap?.data() else { return }
+                deliver(assembler.update(groupFields: Self.plain(fields)))
+            }
+        case .members:
+            return Self.listen(query(FirestoreLayout.members, q), "members", required: true, deliver: deliver) {
+                assembler.update(members: $0.map { FirestoreLayout.member(id: $0.id, fields: $0.fields) })
+            }
+        case .summaries:
+            return Self.listen(query(FirestoreLayout.summaries, q), "summaries", required: true, deliver: deliver) {
+                assembler.update(summaries: $0.compactMap { FirestoreLayout.summary(fields: $0.fields) })
+            }
+        case .cancellations:
+            return Self.listen(query(FirestoreLayout.cancellations, q), "cancellations", deliver: deliver) {
+                assembler.update(cancellations: $0.compactMap { FirestoreLayout.cancellation(id: $0.id, fields: $0.fields) })
+            }
+        case .proposals:
+            return Self.listen(query(FirestoreLayout.proposals, q), "proposals", deliver: deliver) { docs in
+                var acceptedAt: [String: Date] = [:]
+                let proposals = docs.compactMap { d -> SettingProposal? in
+                    guard let p = FirestoreLayout.proposal(id: d.id, fields: d.fields) else { return nil }
+                    acceptedAt[p.id] = FirestoreLayout.lastAcceptance(fields: d.fields)
+                    return p
+                }
+                return assembler.update(proposals: proposals, acceptedAt: acceptedAt)
+            }
+        case .signatures:
+            return Self.listen(query(FirestoreLayout.signatures, q), "signatures", deliver: deliver) {
+                assembler.update(signatures: $0.compactMap { FirestoreLayout.signature(id: $0.id, fields: $0.fields) })
+            }
+        case .feed:
+            return Self.listen(query(FirestoreLayout.feed, q), "feed", deliver: deliver) {
+                assembler.update(posts: $0.compactMap { FirestoreLayout.post(id: $0.id, fields: $0.fields) })
+            }
+        case .reactions:
+            return Self.listen(query(FirestoreLayout.reactions, q), "reactions", deliver: deliver) {
+                assembler.update(reactions: $0.compactMap { FirestoreLayout.reaction(fields: $0.fields) })
+            }
+        case .comments:
+            return Self.listen(query(FirestoreLayout.comments, q), "comments", deliver: deliver) {
+                assembler.update(comments: $0.compactMap { FirestoreLayout.comment(id: $0.id, fields: $0.fields) })
+            }
+        }
     }
 
     private static func listen(_ query: Query, _ what: String, required: Bool = false,

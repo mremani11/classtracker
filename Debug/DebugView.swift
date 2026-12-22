@@ -18,7 +18,7 @@ struct DebugView: View {
             } header: {
                 Text("Home data")
             } footer: {
-                Text("Fake data: Home shows a seeded six-week history (you are Alex), plus a sample season tagged FAKE DATA when you haven't set one. Off: your real tracked classes, with your real circle if you joined one (Settings → Your circle), otherwise next to fake friends. Count test classes: a home/library test class shows up in your stats (turn off for real bets).")
+                Text("Fake data: Home shows a seeded six-week history (you are Alex), plus a sample season tagged FAKE DATA when you haven't set one. Off: your real tracked classes, with your real Crews if you joined one (Settings → Your Crews), otherwise next to fake friends. Count test classes: a home/library test class shows up in your stats (turn off for real bets).")
             }
             .cardRows()
 

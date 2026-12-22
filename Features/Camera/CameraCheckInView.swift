@@ -13,9 +13,10 @@
 //       the gate every few seconds and again at the shutter, shows what location says (only with the
 //       Location setting on), asks for camera permission at first use, stamps class + date/time,
 //       compresses (~200 KB archive + ~60 KB share variant) and saves to `PhotoStore.shared`. After the
-//       shot: a one-line caption (≤ 10 words, no links) and "Post to <circle>" (on by default, shown when
-//       in a circle), which publishes the ~60 KB share variant through `SyncService.publishPhoto` (via
-//       `SocialModel`) on Post.
+//       shot: a one-line caption (≤ 10 words, no links) and "Post to <Crew>" (on by default, shown when
+//       in a Crew; with several Crews, a tick per Crew plus "All crews", default all, the last choice
+//       remembered), which publishes the ~60 KB share variant through `SyncService.publishPhoto` (via
+//       `SocialModel`) to the picked Crews on Post.
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
 //   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
@@ -24,6 +25,7 @@
 
 import SwiftUI
 import UIKit
+import ClassSync
 
 struct CameraCheckInView: View {
     let occurrenceID: String?
@@ -46,8 +48,12 @@ struct CameraCheckInView: View {
     @State private var gate: CheckInGate.Result = .refused(.noClassNow)
     @State private var phase: Phase = .live
     @State private var requestedFix = Date.distantPast
-    /// Share the photo to the circle feed on Done (default on).
+    /// Share the photo to the Crew's feed on Done (default on). One Crew only.
     @State private var postToCircle = true
+    /// Several Crews: which ones get the photo (nil until changed: the remembered choice).
+    @State private var crewChoice: PhotoCrewChoice?
+    /// Crews this photo already went to (a post to several where some failed): never sent twice.
+    @State private var postedCrews: Set<String> = []
     @State private var caption = CaptionDraft()
     @State private var posting = false
     @State private var postError: String?
@@ -198,13 +204,16 @@ struct CameraCheckInView: View {
             let social = SocialModel.shared
             if social.inGroup {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Post to \(social.circleName ?? "your circle")", isOn: $postToCircle)
-                        .tint(Theme.accent)
-                    if postToCircle {
+                    if hasSeveralCrews {
+                        crewTicks
+                    } else {
+                        Toggle("Post to \(social.circleName ?? "your Crew")", isOn: $postToCircle)
+                            .tint(Theme.accent)
+                    }
+                    if willPost {
                         captionField
                     }
-                    Text(postToCircle ? "Visible to your circle until Sunday · kept in your archive"
-                                      : "Only you will see it, in your archive.")
+                    Text(postFootnote)
                         .font(.figtree(.footnote))
                         .foregroundStyle(.white.opacity(0.7))
                 }
@@ -217,13 +226,84 @@ struct CameraCheckInView: View {
             Button {
                 finish(record)
             } label: {
-                if posting { ProgressView() } else { Text(social.inGroup && postToCircle ? "Post" : "Done") }
+                if posting { ProgressView() } else { Text(willPost ? "Post" : "Done") }
             }
             .buttonStyle(PrimaryButtonStyle())
             .padding(.horizontal, 24)
-            .disabled(posting || (postToCircle && social.inGroup && !caption.isValid))
+            .disabled(posting || (willPost && !caption.isValid))
             Spacer()
         }
+    }
+
+    // MARK: Which Crews get the photo
+
+    private var hasSeveralCrews: Bool { SocialModel.shared.crewChoices.count > 1 }
+
+    private var choice: PhotoCrewChoice { crewChoice ?? SocialModel.shared.photoCrewChoice() }
+
+    /// The picked Crews that haven't got the photo yet.
+    private var targets: [String] {
+        let social = SocialModel.shared
+        let picked = hasSeveralCrews ? choice.chosen : (postToCircle ? social.crewChoices.map(\.groupID) : [])
+        return picked.filter { !postedCrews.contains($0) }
+    }
+
+    /// Post (rather than just close) on the button.
+    private var willPost: Bool {
+        SocialModel.shared.inGroup && !targets.isEmpty
+    }
+
+    private var postFootnote: String {
+        if !willPost {
+            return postedCrews.isEmpty ? "Only you will see it, in your archive."
+                                       : "Posted where it's ticked as posted · kept in your archive"
+        }
+        if hasSeveralCrews && !choice.isAll {
+            return "Visible to the Crews you ticked until Sunday · your other Crews only see that you went · kept in your archive"
+        }
+        return hasSeveralCrews ? "Visible to your Crews until Sunday · kept in your archive"
+                               : "Visible to your Crew until Sunday · kept in your archive"
+    }
+
+    /// "All crews", then a plain tick per Crew.
+    private var crewTicks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            tickRow("All crews", isOn: choice.isAll) {
+                var c = choice
+                c.setAll(!c.isAll)
+                crewChoice = c
+            }
+            ForEach(SocialModel.shared.crewChoices) { crew in
+                if postedCrews.contains(crew.groupID) {
+                    Label("\(crew.groupName): posted", systemImage: "checkmark.circle.fill")
+                        .font(.figtree(.body))
+                        .foregroundStyle(.white.opacity(0.7))
+                } else {
+                    tickRow(crew.groupName, isOn: choice.isPicked(crew.groupID)) {
+                        var c = choice
+                        c.toggle(crew.groupID)
+                        crewChoice = c
+                    }
+                }
+            }
+        }
+    }
+
+    private func tickRow(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(isOn ? Theme.accent : .white.opacity(0.7))
+                Text(title).font(.figtree(.body))
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// One line, ≤ 10 words (emoji free), no links: the same counter and rules as comments.
@@ -266,21 +346,26 @@ struct CameraCheckInView: View {
 
     // MARK: Actions
 
-    /// Done: post the share variant when asked (and in a circle), then close. A failed post keeps
+    /// Done: post the share variant to the picked Crews when asked, then close. A failed post keeps
     /// the screen open with the reason; the photo is in the archive either way.
     private func finish(_ record: PhotoRecord) {
-        guard postToCircle, SocialModel.shared.inGroup else {
+        guard willPost else {
             dismiss()
             return
         }
+        let social = SocialModel.shared
+        let targets = self.targets
+        if hasSeveralCrews && postedCrews.isEmpty { social.rememberPhotoCrewChoice(choice) }
         posting = true
         postError = nil
         Task {
-            let message = await SocialModel.shared.publishPhoto(record, caption: caption.caption)
+            let result = await social.publishPhoto(record, caption: caption.caption, to: targets)
             posting = false
-            if let message {
-                postError = "Not posted: \(message)"
-                postToCircle = false
+            postedCrews.formUnion(result.posted)
+            if let message = result.failure {
+                // The Crews that failed stay picked, so Post tries them again; the X closes.
+                postError = message
+                if !hasSeveralCrews { postToCircle = false }
             } else {
                 dismiss()
             }

@@ -53,12 +53,12 @@ struct SeasonEditorView: View {
 
             Section {
                 if proposes {
-                    Label("This is a circle setting. Saving sends a proposal: it applies only when everyone in \(social.circleName ?? "your circle") accepts, from the Monday after.",
+                    Label("This is a Crew setting. Saving sends a proposal: it applies only when everyone in \(social.circleName ?? "your Crew") accepts, from the Monday after.",
                           systemImage: "person.3.fill")
                         .font(.figtree(.footnote))
                         .foregroundStyle(Theme.inkMute)
                 } else {
-                    Text("No circle yet, so the season is saved on this phone only. Once you're in a circle, the season becomes a circle setting everyone agrees on, like the Agreement.")
+                    Text("No Crew yet, so the season is saved on this phone only. Once you're in a Crew, the season becomes a Crew setting everyone agrees on, like the bet.")
                         .font(.figtree(.footnote))
                         .foregroundStyle(Theme.inkMute)
                 }

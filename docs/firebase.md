@@ -57,6 +57,13 @@ Whenever a pull request changes `firebase/firestore.rules`, repeat this step aft
 If you forget, sessions still sync, but the feed, reactions, comments, proposals and cancellations
 stay empty and every social action fails (the log shows `sync.listen_failed` / `sync.write_failed`).
 
+Several Crews (stage 3) added two fields the old rules refuse: `hasClassPhoto` on summaries and
+`profilePicture` on member docs. Until the new rules are pasted, the new app still works: profile
+pictures stay on the phone that set them, and a session whose photo went to another Crew only (so it
+carries `hasClassPhoto` instead of a photo id) isn't sent to this Crew yet; the app retries it on the
+next reload and it goes through once the rules are pasted. Older app builds keep working before and
+after the paste (they never write the new fields, and the new rules accept everything they write).
+
 ### 6. Turn the plist into one line of text (PowerShell)
 
 1. Press **Start**, type `PowerShell`, open **Windows PowerShell**.
@@ -84,7 +91,7 @@ stay empty and every social action fails (the log shows `sync.listen_failed` / `
    **Add Firebase config if the secret exists** should print `Firebase project: classtracker-friends`
    (your project name), and **Package ClassTracker.ipa** should print `Firebase config: included`.
 3. Download `ClassTracker-ipa`, install it as usual (SideStore or Sideloadly).
-4. On the phone: **Settings** tab → **Your circle**. It should ask for your name, not say "Sync not set up".
+4. On the phone: **Settings** tab → **Your Crews**. It should ask for your name, not say "Sync not set up".
 
 If the build fails at "does not decode to a valid plist", redo steps 6 and 7 (the secret can be overwritten:
 click the secret's pencil icon, paste again, **Update secret**).
@@ -123,10 +130,12 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
 
 - A phone only re-sends sessions that changed (it remembers what it already sent), so a normal day is a few
   writes per person. Each reaction, comment, vote or proposal is one write.
-- Opening the app keeps one live connection; the first time it reads every session in the circle once
-  (a few hundred reads for 5 friends over a term), then only changes. Feed posts, reactions and comments
-  are read for this week and last week only (last week's for the weekly recap); cancellations, proposals
-  and signatures (a handful) are read whole.
+- Opening the app keeps one live connection; the first time it reads every session in the Crew on
+  screen once (a few hundred reads for 5 friends over a term), then only changes. Feed posts, reactions
+  and comments are read for this week and last week only (last week's for the weekly recap);
+  cancellations, proposals and signatures (a handful) are read whole. Each other Crew costs about a
+  hundred reads (this week only). Part B, "Reads", has the numbers for 1 and 10 Crews.
+- Attendance goes to every Crew I'm in, so its writes scale with my Crews: about 3 a day per Crew.
 - A photo is ~60 KB, so 1 GiB holds roughly 15 000 photos. A friend's photo is downloaded once (one read)
   when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
@@ -142,6 +151,8 @@ the next day (midnight Pacific time) and the app keeps working offline.
 - **The invite code is the only key.** Anyone with it can join. Share it only in the group chat.
 - **Nobody can kick someone out yet.** The owner can delete a member in the console:
   Firestore Database → Data → `groups` → the group → `members` → the person → delete document.
+- **Up to 10 Crews per person.** Leaving one is quiet (nothing is posted) and leaves the others as
+  they were.
 
 ---
 
@@ -153,24 +164,39 @@ the next day (midnight Pacific time) and the app keeps working offline.
 It configures Firebase only if `GoogleService-Info.plist` is in the bundle; offline persistence is on
 (`PersistentCacheSettings`, 100 MB). `SyncProvider` then picks the data source for `AppDataModel`:
 
-| Debug "Use fake data" | Firebase in build | Joined a circle | Home shows |
+| Debug "Use fake data" | Firebase in build | In a Crew | Home shows |
 | --- | --- | --- | --- |
-| on | any | any | seeded fake history (`SeedData`) |
+| on | any | any | seeded fake history (`SeedData.crews`: two fake Crews) |
 | off | no | – | my tracked sessions + fake friends (`FakeSync`) |
 | off | yes | no | my tracked sessions + fake friends (`FakeSync`) |
-| off | yes | yes | my tracked sessions + the real circle (`FirebaseSync`) |
+| off | yes | yes | my tracked sessions + the real Crew on screen (`FirebaseSync`) |
 
-The social screens (Feed, Agreement, comments, cancellations, profiles) follow the same switch through
-`SocialModel`: fake data on → a seeded `FakeSync`; off → `SocialModel.liveSync`, which is
-`SyncProvider.shared.firebaseSync` (nil, "No circle yet", when not set up or not joined).
+The social screens (Feed, the bet, comments, cancellations, profiles) follow the same switch through
+`SocialModel`: fake data on → a seeded `FakeSync` per fake Crew; off → `SocialModel.liveSync`, which is
+`SyncProvider.shared.firebaseSync` (nil, "No Crew yet", when not set up or not joined).
 
-**One listener set per circle.** `SyncProvider` caches one `FirebaseSync` per circle. Home
-(`AppDataModel`) and `SocialModel` both observe that same instance, so its nine Firestore listeners
-(`SnapshotHub`) are attached once and feed both. Joining or creating a circle, or leaving, calls
-`AppDataModel.reload()`, which re-points `SocialModel` too, so Home and the Feed switch without a relaunch;
-the old instance removes its listeners when both have let go of it.
+**Several Crews.** A person is in up to 10 Crews (`CrewList` in ClassSync). The list and the Crew on
+screen are saved under the `crews.list` key; on first launch it is built from the old single-circle
+key `circle.membership`, which is never rewritten or deleted (an older build still finds its circle).
+Home, the Feed and the bet show one Crew at a time; the Crew switcher (shown only with 2+ Crews)
+changes it. Attendance summaries go to every Crew; a class photo and its feed post go only to the
+Crews ticked on the post screen (default: all; the last choice is remembered under
+`crews.lastPhotoChoice`). In the other Crews the summary carries `hasClassPhoto: true` and no photo id
+(`CrewFanout`), which scores the same (attended, Verified). Which Crews got a photo is kept on the
+phone (`PhotoRecord.sharedCrewPhotoIDs`; photos shared before several Crews count as posted to the
+first circle, `CrewPhotoSharing`).
 
-Creating or joining a circle switches "Use fake data" off. CI: the archive job decodes the
+**Listener sets.** `SyncProvider` caches one `FirebaseSync` per Crew. The Crew on screen gets the full
+listener set; every other Crew a light one (`CrewListenerPlan`, table under "Reads" below). Home
+(`AppDataModel`) and `SocialModel` both observe the selected Crew's instance, so its listeners
+(`SnapshotHub`) are attached once and feed both. Switching Crews attaches the new Crew's full set
+(`useListenerSet`); the Crew it replaces keeps its full set for the rest of the run (at most the 2
+most recently shown, `SyncProvider.keptFullSets`), so switching back and forth reads only changes.
+Older ones drop back to light. Observers stay subscribed. In fake data mode every Crew's listeners
+are removed. Joining, creating or leaving a Crew calls `AppDataModel.reload()`, which re-points
+`SocialModel` too, so Home and the Feed switch without a relaunch.
+
+Creating or joining a Crew switches "Use fake data" off. CI: the archive job decodes the
 `GOOGLE_SERVICE_INFO_PLIST_B64` secret into `App/` before `xcodegen generate` (any file in `App/` becomes a
 bundle resource); the test job never has it. `.gitignore` excludes `GoogleService-Info*.plist`.
 
@@ -184,11 +210,14 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/SnapshotHub.swift` | Pure: `SnapshotAssembler` (joins the listeners) and `SnapshotHub` (latest snapshot, observers, commands) |
 | `Sync/FirestoreSocialLayout.swift` | Pure: social doc ids, field mapping, minimal updates |
 | `Sync/CircleService.swift` | Create / join / leave / rename; members listener |
-| `Sync/SyncProvider.swift` | Which sync to use; circle state for the UI |
-| `Sync/FirestoreLayout.swift` | Pure: collection names, doc ids, field mapping, publish ledger, `CircleStore` |
+| `Sync/SyncProvider.swift` | Which sync to use; one `FirebaseSync` per Crew; Crew state for the UI |
+| `Sync/CrewListenerPlan.swift` | Pure: full vs light listener sets and their time bounds |
+| `Sync/FirestoreLayout.swift` | Pure: collection names, doc ids, field mapping, publish ledger, `CircleStore` (Crew list) |
+| `Data/CrewPhotoSharing.swift` | Pure: which Crews got each class photo (from `PhotoStore`) |
+| `Photos/ProfilePicture.swift` | Profile picture: square crop + JPEG ≤ 20 KB, kept in Application Support/Profile |
 | `Sync/CircleNames.swift` | Pure: invite codes, name rules |
 | `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trips (sessions, photos, social), run by the unit tests |
-| `Features/Circle/CircleView.swift` | Settings → Your circle |
+| `Features/Circle/CircleView.swift` | Settings → Your Crews |
 | `firebase/firestore.rules` | Security rules (pasted by hand, Part A step 5) |
 
 Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
@@ -202,9 +231,9 @@ The server enforces nothing but the security rules, so every social command in `
 through the same reducer as `FakeSync` (`GroupSnapshot+Social.swift` in ClassSync, which calls the
 pure rules in ClassDomain):
 
-1. Sign in, and wait for the first snapshot of the circle (from the cache this is instant; only a phone
-   that never synced the circle and is offline waits, up to 15 s, then gets "The circle hasn't loaded
-   yet").
+1. Sign in, and wait for the first snapshot of the Crew (from the cache this is instant; only a phone
+   that never synced the Crew and is offline waits, up to 15 s, then gets "This Crew hasn't loaded
+   yet"). Social commands run on the Crew on screen, whose snapshot comes from the full set.
 2. Apply the command to the latest snapshot (`SnapshotHub.apply`, under a lock), as me, at the phone's
    clock and calendar. A broken rule throws `SocialError` and nothing is written.
 3. Write only the objects the reducer returned, as the smallest change: a new doc, a delete, or an
@@ -222,6 +251,12 @@ reach Firestore.
 
 **Profile pins.** `setPinnedPhotos` runs the reducer's `setPinnedPhotos` and replaces `pinnedPhotos` on my
 own member doc (newest first, one per photo, at most 200). The weekly pin cap (3) is the app's `PinPolicy`.
+Pins are per Crew: only photos posted to that Crew.
+
+**Profile pictures.** Taken with the camera or picked from the library, cropped square, 160 px, JPEG
+≤ 20 KB (`ProfilePicture`). Kept on the phone and written as `profilePicture` (Bytes) on my member doc
+in every Crew I'm in (and in a Crew I join later). Removing it deletes the field. Shown wherever an
+avatar is; a member without one keeps the plain placeholder.
 
 **Concurrent acceptances.** If the last two voters accept a proposal at the same moment, each phone
 sees the other missing and neither closes it. Phones read such a proposal (open, but accepted by
@@ -266,6 +301,7 @@ groups/{groupId}/members/{uid}           membership = this doc exists
   displayName: string (1–24)
   joinCode: string                       the code used to join; the rules check it
   joinedAt: timestamp
+  profilePicture?: bytes                 square JPEG, app ≤ 20 KB, rules ≤ 30 000 bytes
 
 groups/{groupId}/summaries/{uid}_{occurrenceId}
   memberId: uid
@@ -274,7 +310,9 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
   minutesPresent: int
   status: "verified" | "estimated" | "lateCheckIn" | "unverified" | "missed"
   isTest, isCancelled: bool
-  photoId?: string                       a photos/{id} in this group
+  photoId?: string                       a photos/{id} in this group (the photo was posted here)
+  hasClassPhoto?: true                   a class photo was taken but posted to other Crews only;
+                                         only written when there is no photoId. Absent = false
   resolutionNote?: string
   updatedAt: server timestamp
   schemaVersion: 1
@@ -357,20 +395,59 @@ Comments written before 21 Dec 2026 have `{uid}_{uuid}` ids and still load. Memb
 carry a retired `optedOutOfMissedPosts` field (missed classes are no longer posted): the app ignores
 it, and the rules no longer let anyone change it.
 
-Reads (`observeGroup`): nine listeners feeding one assembler, attached once per circle.
+### Reads
 
-| Listener | Reads | Why |
-| --- | --- | --- |
-| group doc, members | all | small |
-| summaries | all | scoring covers the whole term |
-| cancellations | all | a cancellation excludes its session from scoring forever, not just for 48 h |
-| proposals | all | the settings in force are the baseline plus every agreed proposal |
-| signatures | all | who is in the bet (one small doc per signer) |
-| feed, reactions, comments | `createdAt` ≥ last Monday 00:00 − 2 days | the feed shows only this week (reacting and commenting need the item in this week's feed); the weekly recap ranks last week's posts |
+`observeGroup` runs one listener set per Crew (`CrewListenerPlan`), feeding one assembler: the full
+set for the Crew on screen, the light set for each other Crew. Switching Crews swaps them.
+
+| Listener | Full set (Crew on screen) | Light set (other Crews) | Why |
+| --- | --- | --- | --- |
+| group doc, members | all | all | small |
+| summaries | all | `scheduledStart` ≥ this Monday 00:00 − 2 days | scoring covers the whole term; other Crews only show this week |
+| cancellations | all | none | a cancellation excludes its session from scoring forever, not just for 48 h |
+| proposals | all | none | the settings in force are the baseline plus every agreed proposal |
+| signatures | all | none | who is in the bet (one small doc per signer) |
+| feed | `createdAt` ≥ last Monday 00:00 − 2 days | `createdAt` ≥ this Monday 00:00 − 2 days | the feed shows only this week; the weekly recap ranks last week's posts |
+| reactions, comments | as the feed | none | only the Crew on screen shows them |
 
 The two-day slack covers friends a time zone or two away. A listener started last week keeps its
 older start, which only means a few extra docs. If a social listener fails (rules not re-pasted), it
 counts as empty so sessions still sync.
+
+**Read estimate per app open.** Firestore bills one read per doc a listener returns when it is
+attached, then one per changed doc. While the app runs (and after a short trip to the background:
+the same query resumed within 30 minutes) only changes are read. A cold start, or coming back after
+more than 30 minutes away, is billed like a brand-new query: every doc in each listener's result
+again, even though the docs are in the phone's cache. That is the "cold open" below.
+Assumptions: a Crew of 5, 12 classes a week each, week 8 of a term, ~6 photos a week each, a typical
+amount of reactions and comments.
+
+| Listener | Full set | Light set |
+| --- | --- | --- |
+| group doc + members | 1 + 5 | 1 + 5 |
+| summaries | ~480 (5 × 12 × 8) | ~70 (this week, plus slack) |
+| cancellations + proposals + signatures | ~15 | – |
+| feed | ~60 (two weeks) | ~30 |
+| reactions + comments | ~140 | – |
+| **one Crew** | **~700** | **~105** |
+
+| My Crews | Reads per cold open | Same with full sets everywhere |
+| --- | --- | --- |
+| 1 | ~700 | ~700 |
+| 10 (the most) | ~700 + 9 × 105 ≈ 1 650 | ~7 000 |
+
+Switching Crews: the first switch to a Crew in a run costs its full set, about 700 reads (its light
+set's docs are billed again: the full set's queries are different ones). Switching back to one of
+the last 2 shown costs only changes, because their full sets stay attached.
+
+**The limit, plainly.** Spark allows 50 000 reads a day for the whole project, shared by everyone.
+That is about 70 cold opens a day with 1 Crew each, or about 30 with 10 Crews each (plus ~700 per
+first switch). 10 friends opening cold 3 times a day use ~21 000 with 1 Crew each, and ~50 000,
+the whole allowance, with 10 Crews each. Past it, sync pauses until midnight Pacific time; the app
+keeps working offline and catches up the next day. The friends test (a handful of people, one or two
+Crews each) is far below it; a large web of Crews would need the paid plan or a leaner design. Writes:
+attendance goes to every Crew, so ~3 summary writes a day per person per Crew, 10 Crews ≈ 30 a day
+per person, far below 20 000.
 
 ### What the rules enforce, and what they can't
 
@@ -381,9 +458,10 @@ Enforced:
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name and profile pins), summaries and photos (doc id starts
-  with your uid, `memberId` is you). Summary fields are type- and range-checked; photos are capped at
-  150 000 bytes.
+- You write only your own member doc (name, profile pins and profile picture), summaries and photos
+  (doc id starts with your uid, `memberId` is you). Summary fields are type- and range-checked
+  (`hasClassPhoto` must be a bool); photos are capped at 150 000 bytes, profile pictures at 30 000
+  bytes (and must be Bytes); removing the picture is allowed.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
   feed posts and reactions. A feed post must point at your own photo, written in the same batch.
@@ -437,6 +515,11 @@ modified app could break them):
 - **Display names** aren't unique and aren't verified.
 - **Pins.** Rules only check that `pinnedPhotos` is a list of at most 200; they can't look inside each
   entry or enforce 3 new pins a week (the app does both).
+- **Profile pictures** are only size- and type-checked: rules can't see that the bytes are a JPEG,
+  or that it's square.
+- **The class-photo fact.** `hasClassPhoto` is as honest as the phone that sent it, like the rest of
+  a summary. Rules can't check it was sent only where there is no `photoId`.
+- **The Crew limit (10)** is the app's: rules can't count one person's member docs across groups.
 - **Brute-forcing a code** by `get` is possible in principle (887 million codes, each try a billed read);
   the quota makes it impractical, not impossible.
 - **Rule lookups** are capped at 10 per request (20 per batch); each write here uses at most 3

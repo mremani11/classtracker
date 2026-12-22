@@ -230,7 +230,7 @@ struct PostCancellationView: View {
                     Section {
                         TextField("Note (optional): “Prof emailed”", text: $note)
                     } footer: {
-                        Text("While it stands, this class doesn't count for or against you. Anyone in your circle can challenge it for 48 h; then everyone but you votes, a majority overturns it, ties keep it.")
+                        Text("While it stands, this class doesn't count for or against you. Anyone in your Crew can challenge it for 48 h; then everyone but you votes, a majority overturns it, ties keep it.")
                     }
                     .cardRows()
                     Section {

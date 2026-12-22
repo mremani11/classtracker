@@ -21,7 +21,7 @@ enum SocialErrorText {
         return "That didn't go through. Check your connection and try again."
     }
 
-    static let notInCircle = "Join a circle first (or turn on fake data in Settings → Debug)."
+    static let notInCircle = "Join a Crew first (or turn on fake data in Settings → Debug)."
 }
 
 // MARK: - Comments
@@ -231,7 +231,7 @@ struct CancellationPresentation: Equatable {
             tone = .overturned
             tally = Cancellations.tally(of: c, memberIDs: memberIDs)
             statusTitle = "Overturned 🧢"
-            statusDetail = "The circle voted it down. The class counts for \(poster) again."
+            statusDetail = "The Crew voted it down. The class counts for \(poster) again."
             actions = []
         }
     }
@@ -382,10 +382,12 @@ struct HomeSocialOverlay {
 // MARK: - Profile pins
 
 enum PinSync {
-    /// My archive pins that the circle can see: only photos I shared (they have a shared id).
-    static func pins(from records: [PhotoRecord]) -> [PinnedPhoto] {
+    /// My archive pins that one Crew can see: only photos posted to that Crew, by their id there
+    /// (`CrewPhotoSharing.sharedID`).
+    static func pins(from records: [PhotoRecord], groupID: String, legacyGroupID: String?) -> [PinnedPhoto] {
         ProfilePins.normalised(records.compactMap { r in
-            guard r.pinned, let id = r.sharedPhotoID else { return nil }
+            guard r.pinned, let id = CrewPhotoSharing.sharedID(of: r, in: groupID, legacyGroupID: legacyGroupID)
+            else { return nil }
             return PinnedPhoto(photoID: id, classLabel: r.className, takenAt: r.takenAt, pinnedAt: r.pinnedAt ?? r.takenAt)
         })
     }

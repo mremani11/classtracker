@@ -37,6 +37,7 @@ struct HomeTab: View {
             .themedList()
             .navigationTitle("Home")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { CrewSwitcher() }
                 if model.isFake {
                     ToolbarItem(placement: .topBarTrailing) { FakeDataTag() }
                 }
@@ -240,7 +241,7 @@ private struct CircleSection: View {
             Text("Your Crew this week" + (groupName.map { " · \($0)" } ?? ""))
         } footer: {
             if stats.weekly.contains(where: \.inTheBet) {
-                Text("\(Image(systemName: "signature")) = in the bet (signed the Agreement).")
+                Text("\(Image(systemName: "signature")) = in the bet (signed it).")
             }
         }
         .cardRows()
@@ -322,7 +323,7 @@ private struct AgreementSection: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         if settings.agreement.text.isEmpty {
-                            Text(social.hasAgreement(at: .now) ? "An Agreement starts next Monday." : "No Agreement: this Crew plays for fun.")
+                            Text(social.hasAgreement(at: .now) ? "A bet starts next Monday." : "No bet: this Crew plays for fun.")
                                 .font(.figtree(.callout, .medium))
                         } else {
                             Text(settings.agreement.text).font(.figtree(.callout, .medium)).lineLimit(3)
@@ -345,7 +346,7 @@ private struct AgreementSection: View {
                     .padding(.vertical, 4)
                 }
             } header: {
-                Label("The Agreement", systemImage: "signature")
+                Label("The bet", systemImage: "signature")
             }
             .cardRows()
         }
@@ -464,7 +465,7 @@ private struct SeasonSection: View {
                     HStack(spacing: 6) {
                         FakeDataTag()
                         Text(isGroupSetting
-                             ? "Sample season from the fake data. The circle hasn't agreed one yet."
+                             ? "Sample season from the fake data. The Crew hasn't agreed one yet."
                              : "Sample season from the fake data. Set your own to replace it.")
                             .font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     }
@@ -485,7 +486,7 @@ private struct SeasonSection: View {
         } else {
             Section {
                 Text(isGroupSetting
-                     ? "A season is a date range (say a semester) with its own leaderboard and title. It's a circle setting: everyone accepts it, like the Agreement."
+                     ? "A season is a date range (say a semester) with its own leaderboard and title. It's a Crew setting: everyone accepts it, like the bet."
                      : "A season is your own date range (say a semester) with its own leaderboard and title, next to the weekly and monthly winners.")
                     .font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 Button(setTitle, action: edit)

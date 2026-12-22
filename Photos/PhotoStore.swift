@@ -16,9 +16,13 @@ struct PhotoRecord: Codable, Hashable, Identifiable {
     var pinnedAt: Date?
     var archiveBytes: Int
     var shareBytes: Int
-    /// Set once the share variant was posted to the circle (`SyncService.publishPhoto`'s id).
-    /// Only shared photos can show on the circle profile when pinned.
+    /// Set once the share variant was posted to a Crew (`SyncService.publishPhoto`'s id; with
+    /// several Crews, the first post's). Only shared photos can show on a Crew profile when pinned.
     var sharedPhotoID: String?
+    /// Crew (group id) → the photo's id in that Crew, for every Crew it was posted to (empty: none
+    /// yet). Nil only on photos taken before several Crews: those belong to the one circle of the
+    /// time (`CircleStore.legacyGroupID`), see `CrewPhotoSharing`.
+    var sharedCrewPhotoIDs: [String: String]?
 
     /// What `SyncService.publishPhoto` takes, for the friends week.
     var syncMetadata: PhotoMetadata { PhotoMetadata(sessionID: occurrenceID, classID: classID, takenAt: takenAt) }
@@ -108,7 +112,8 @@ final class PhotoStore: ObservableObject {
     func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now) throws -> PhotoRecord {
         let record = PhotoRecord(id: UUID().uuidString, occurrenceID: occurrence.id, classID: occurrence.meeting.id,
                                  className: occurrence.meeting.className, takenAt: takenAt,
-                                 archiveBytes: photo.archive.count, shareBytes: photo.share.count)
+                                 archiveBytes: photo.archive.count, shareBytes: photo.share.count,
+                                 sharedCrewPhotoIDs: [:])
         do {
             try photo.archive.write(to: fileURL(for: record, variant: .archive), options: .atomic)
             try photo.share.write(to: fileURL(for: record, variant: .share), options: .atomic)
@@ -124,15 +129,20 @@ final class PhotoStore: ObservableObject {
         return record
     }
 
-    /// Remembers the circle's id for a photo once it was posted.
-    func markShared(_ id: String, photoID: String) {
+    /// Remembers a photo's id in a Crew once it was posted there.
+    func markShared(_ id: String, photoID: String, groupID: String) {
         guard let index = library.photos.firstIndex(where: { $0.id == id }) else { return }
-        library.photos[index].sharedPhotoID = photoID
+        if library.photos[index].sharedPhotoID == nil { library.photos[index].sharedPhotoID = photoID }
+        var crews = library.photos[index].sharedCrewPhotoIDs ?? [:]
+        crews[groupID] = photoID
+        library.photos[index].sharedCrewPhotoIDs = crews
         try? save()
     }
 
     func record(sharedPhotoID: String) -> PhotoRecord? {
-        library.photos.first { $0.sharedPhotoID == sharedPhotoID }
+        library.photos.first { r in
+            r.sharedPhotoID == sharedPhotoID || (r.sharedCrewPhotoIDs?.values.contains(sharedPhotoID) ?? false)
+        }
     }
 
     // MARK: Pins (3 new per Mon–Sun week, see PinPolicy)
