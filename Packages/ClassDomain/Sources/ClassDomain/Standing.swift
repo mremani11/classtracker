@@ -26,15 +26,7 @@ public struct CrewStanding: Sendable, Hashable {
 
     /// The two big numbers on the Board. The order is always by %; when we've had (nearly) the same
     /// number of classes and the counts say the same as the ranking, they read better than percentages.
-    public var countsClasses: Bool {
-        guard let neighbor, abs(mine.countedCount - neighbor.countedCount) <= 1 else { return false }
-        switch gap {
-        case .behind: return mine.attendedCount < neighbor.attendedCount
-        case .ahead: return mine.attendedCount > neighbor.attendedCount
-        case .level: return mine.attendedCount == neighbor.attendedCount
-        case nil: return true
-        }
-    }
+    public var countsClasses: Bool { neighbor.map { Standings.readsInClasses(mine, $0) } ?? false }
 }
 
 /// A friend who just went past me: their class that ended recently put them above me.
@@ -80,6 +72,40 @@ public enum Standings {
         let moreMissed = max(1, (lower.countedCount - lower.attendedCount) - (upper.countedCount - upper.attendedCount))
         guard let n = Motivation.classesBehind(lower, upper), n > 0, n <= longestCatchUp else { return moreMissed }
         return n
+    }
+
+    /// Whether these two read best as classes ("8" next to "9") or as percentages: see
+    /// `CrewStanding.countsClasses`.
+    public static func readsInClasses(_ mine: ScoreLine, _ theirs: ScoreLine) -> Bool {
+        guard abs(mine.countedCount - theirs.countedCount) <= 1 else { return false }
+        switch gap(mine, theirs) {
+        case .behind: return mine.attendedCount < theirs.attendedCount
+        case .ahead: return mine.attendedCount > theirs.attendedCount
+        case .level: return mine.attendedCount == theirs.attendedCount
+        case nil: return true
+        }
+    }
+
+    /// What going to my next class does, if the other one stays where they are.
+    public enum NextClass: Sendable, Hashable {
+        case ties
+        case passes
+    }
+
+    /// Nil when one class isn't enough (or no number is: 8 of 9 never catches 9 of 9), or I'm not behind.
+    public static func nextClass(for mine: ScoreLine, against theirs: ScoreLine) -> NextClass? {
+        guard Motivation.classesBehind(mine, theirs) == 1 else { return nil }
+        var after = mine
+        after.attendedCount += 1
+        after.countedCount += 1
+        return Scoring.samePercent(after, theirs) ? .ties : .passes
+    }
+
+    /// How long a week's board made from these sessions at `now` stays right without anything new coming
+    /// in: until an unsure class turns into a miss, or the week is over.
+    public static func goodUntil(_ sessions: [SessionSummary], at now: Date, calendar: Calendar) -> Date {
+        let weekEnd = Scoring.weekInterval(containing: now, calendar: calendar).end
+        return sessions.reduce(weekEnd) { $1.isPending(at: now) ? min($0, $1.unverifiedDeadline) : $0 }
     }
 
     /// Nil when `memberID` isn't on the board.

@@ -11,6 +11,8 @@ public enum ClassMark: String, Sendable, Hashable, CaseIterable {
     case upcoming
     /// Not on this week, or cancelled.
     case off
+    /// Over, and nothing is known about it: from before it was in my timetable. It never counts.
+    case noResult
 }
 
 /// One class on the calendar.
@@ -25,9 +27,15 @@ public struct CalendarClass: Sendable, Hashable, Identifiable {
     public var mark: ClassMark
     /// The photo to draw, when there is one.
     public var photoID: String?
+    /// Every photo taken in it, whatever its mark (a class can be cancelled with me sitting in it).
+    public var photoIDs: [String]
+    /// Off because it was cancelled, not because its owner marked it "Not on this week".
+    public var isCancelled: Bool
+    /// The note that settled it ("Phone died, I was there").
+    public var note: String?
 
     public init(id: String, classID: String, label: String, start: Date, end: Date, mark: ClassMark,
-                photoID: String? = nil) {
+                photoID: String? = nil, photoIDs: [String]? = nil, isCancelled: Bool = false, note: String? = nil) {
         self.id = id
         self.classID = classID
         self.label = label
@@ -35,6 +43,9 @@ public struct CalendarClass: Sendable, Hashable, Identifiable {
         self.end = end
         self.mark = mark
         self.photoID = photoID
+        self.photoIDs = photoIDs ?? (photoID.map { [$0] } ?? [])
+        self.isCancelled = isCancelled
+        self.note = note
     }
 
     public var shortLabel: String { ClassLabel.short(label) }
@@ -92,27 +103,38 @@ public enum ClassCalendar {
 
     /// My classes starting in `interval`, in order: the ones with a result, the ones still coming
     /// (`planned`), and photos whose class is no longer in the timetable (nothing saved disappears).
+    ///
+    /// - Parameter cancelled: ids of classes I said are cancelled. One that's still coming has no session
+    ///   yet to say so.
     public static func classes(sessions: [SessionSummary], planned: [PlannedClass], photos: [CalendarPhoto] = [],
-                               in interval: DateInterval, at now: Date) -> [CalendarClass] {
+                               cancelled: Set<String> = [], in interval: DateInterval, at now: Date) -> [CalendarClass] {
         func inside(_ d: Date) -> Bool { interval.start <= d && d < interval.end }
         var byID: [String: CalendarClass] = [:]
         for p in planned where inside(p.scheduledStart) && !p.isTest {
+            let isCancelled = cancelled.contains(p.id) && !p.notOnThisWeek
+            let open: ClassMark = p.scheduledEnd > now ? .upcoming : .noResult
             byID[p.id] = CalendarClass(id: p.id, classID: p.classID, label: p.classLabel, start: p.scheduledStart,
-                                       end: p.scheduledEnd, mark: p.notOnThisWeek ? .off : .upcoming)
+                                       end: p.scheduledEnd, mark: p.notOnThisWeek || isCancelled ? .off : open,
+                                       isCancelled: isCancelled)
         }
         for s in sessions where inside(s.scheduledStart) {
             guard let mark = mark(for: s, at: now) else { continue }
             byID[s.id] = CalendarClass(id: s.id, classID: s.classID, label: s.classLabel, start: s.scheduledStart,
-                                       end: s.scheduledEnd, mark: mark, photoID: mark == .photo ? s.photoID : nil)
+                                       end: s.scheduledEnd, mark: mark, photoID: mark == .photo ? s.photoID : nil,
+                                       photoIDs: s.photoID.map { [$0] } ?? [], isCancelled: s.isCancelled && !s.notOnThisWeek,
+                                       note: mark == .went && s.proof.contains(.note)
+                                           ? s.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines) : nil)
         }
-        for p in photos.sorted(by: { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }) where inside(p.takenAt) {
+        for p in photos.sorted(by: { ($0.takenAt, $0.id) < ($1.takenAt, $1.id) }) {
             if var c = byID[p.sessionID] {
-                // Taken in a class that's still on: the photo shows at once.
-                guard c.photoID == nil, c.mark == .upcoming else { continue }
-                c.mark = .photo
-                c.photoID = p.id
+                if !c.photoIDs.contains(p.id) { c.photoIDs.append(p.id) }
+                // Taken in a class without a result yet (it's still on): the photo shows at once.
+                if c.photoID == nil, c.mark == .upcoming || c.mark == .noResult {
+                    c.mark = .photo
+                    c.photoID = p.id
+                }
                 byID[p.sessionID] = c
-            } else {
+            } else if inside(p.takenAt) {
                 byID[p.sessionID] = CalendarClass(id: p.sessionID, classID: "", label: p.label, start: p.takenAt,
                                                   end: p.takenAt, mark: .photo, photoID: p.id)
             }
@@ -160,7 +182,7 @@ public enum ClassCalendar {
         let missed = classes.filter { $0.mark == .missed }.count
         let marks = Set(classes.map(\.mark))
         // The day shows the first of these it has.
-        let mark = [ClassMark.photo, .went, .unsure, .upcoming, .missed, .off].first { marks.contains($0) }
+        let mark = [ClassMark.photo, .went, .unsure, .upcoming, .missed, .off, .noResult].first { marks.contains($0) }
         return MonthDay(date: date, mark: mark, missed: mark == .missed ? 0 : missed,
                         photoID: classes.first { $0.mark == .photo }?.photoID, classes: classes)
     }

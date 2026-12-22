@@ -1,14 +1,23 @@
 import Foundation
 
 /// One photo in Stories and at the top of Home. The same photo posted to several Crews is one story:
-/// its `id` is built from who took it and when, which is the same in every Crew.
+/// its `id` is built from who took it and when, which is the same in every Crew. Each Crew has its own
+/// post of it, with its own reactions and comments (`copies`).
 public struct StoryPhoto: Sendable, Hashable, Identifiable {
+    /// The photo as one Crew has it.
+    public struct Copy: Sendable, Hashable {
+        public var crewID: String
+        public var item: FeedItem
+    }
+
     /// The Crew this copy is from: its reactions and comments are the ones shown.
     public var crewID: String
     public var item: FeedItem
     public var photoID: String
     public var sessionID: String?
     public var caption: String?
+    /// Every Crew that has it, the one shown first. `shown(in:)` turns to another.
+    public private(set) var copies: [Copy]
 
     /// Nil when `item` isn't a photo post.
     public init?(crewID: String, item: FeedItem) {
@@ -19,6 +28,27 @@ public struct StoryPhoto: Sendable, Hashable, Identifiable {
         self.sessionID = sessionID
         let trimmed = caption?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.caption = trimmed.isEmpty ? nil : trimmed
+        copies = [Copy(crewID: crewID, item: item)]
+    }
+
+    /// The same photo as another Crew has it; nil when that Crew didn't get it.
+    public func shown(in crewID: String) -> StoryPhoto? {
+        guard let copy = copies.first(where: { $0.crewID == crewID }),
+              var photo = StoryPhoto(crewID: crewID, item: copy.item) else { return nil }
+        photo.copies = copies
+        return photo
+    }
+
+    mutating func add(_ other: StoryPhoto) {
+        guard !copies.contains(where: { $0.crewID == other.crewID }) else { return }
+        copies.append(Copy(crewID: other.crewID, item: other.item))
+    }
+
+    /// "Verified ✓". The camera only opens during class, so a photo with a class is verified before that
+    /// class has a result (`session`, nil until the photographer's phone publishes it after class).
+    public func isVerified(session: SessionSummary?) -> Bool {
+        guard let session else { return sessionID != nil }
+        return !session.isCancelled && !session.notOnThisWeek && !session.isTest
     }
 
     public var memberID: String { item.memberID }
@@ -54,14 +84,29 @@ public struct StoryPerson: Sendable, Hashable, Identifiable {
 /// newest comes first.
 public enum Stories {
     /// The photos of these feeds (in the order I joined the Crews), each once, newest first. A photo in
-    /// several Crews is shown from the first feed that has it.
-    public static func photos(_ feeds: [(crewID: String, items: [FeedItem])]) -> [StoryPhoto] {
-        var seen = Set<String>()
+    /// several Crews is shown from the first feed that has it, and knows the others.
+    ///
+    /// - Parameter all: every Crew's feed, when `feeds` is only some of them: their copies of these photos
+    ///   are remembered too.
+    public static func photos(_ feeds: [(crewID: String, items: [FeedItem])],
+                              copiesFrom all: [(crewID: String, items: [FeedItem])] = []) -> [StoryPhoto] {
+        var index: [String: Int] = [:]
         var out: [StoryPhoto] = []
         for feed in feeds {
             for item in feed.items {
-                guard let photo = StoryPhoto(crewID: feed.crewID, item: item), seen.insert(photo.id).inserted else { continue }
-                out.append(photo)
+                guard let photo = StoryPhoto(crewID: feed.crewID, item: item) else { continue }
+                if let i = index[photo.id] {
+                    out[i].add(photo)
+                } else {
+                    index[photo.id] = out.count
+                    out.append(photo)
+                }
+            }
+        }
+        for feed in all {
+            for item in feed.items {
+                guard let photo = StoryPhoto(crewID: feed.crewID, item: item), let i = index[photo.id] else { continue }
+                out[i].add(photo)
             }
         }
         return out.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
