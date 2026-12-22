@@ -21,8 +21,11 @@ struct AgreementView: View {
             content(now: context.date)
         }
         .background(Theme.background)
-        .navigationTitle("The Agreement")
+        .navigationTitle("The bet")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { CrewSwitcher() }
+        }
         .sheet(isPresented: $proposingAgreement) {
             ProposeAgreementView(current: social.settings(at: .now)?.agreement.text ?? "",
                                  isFirst: social.signers.isEmpty)
@@ -48,7 +51,7 @@ struct AgreementView: View {
                     if !settings.agreement.text.isEmpty {
                         agreementHero(text: settings.agreement.text,
                                       since: settings.agreement.effectiveFrom.map { "Since \(AgreementCopy.day($0))" }
-                                        ?? "The Crew's starting agreement",
+                                        ?? "The Crew's starting bet",
                                       now: now)
                         if let p = upcomingAgreement { UpcomingCard(proposal: p) }
                     } else if let p = upcomingAgreement, case .agreement(let text) = p.change {
@@ -62,7 +65,7 @@ struct AgreementView: View {
                         ProposalCard(proposal: p, now: now)
                     }
                     Button { proposingAgreement = true } label: {
-                        Label(social.hasAgreement(at: now) ? "Propose a change" : "Propose an Agreement",
+                        Label(social.hasAgreement(at: now) ? "Propose a change" : "Propose a bet",
                               systemImage: "square.and.pencil").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -99,13 +102,13 @@ struct AgreementView: View {
 
     private var noAgreementCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("No Agreement", systemImage: "face.smiling")
+            Label("No bet", systemImage: "face.smiling")
                 .font(.figtree(.caption, .bold))
                 .textCase(.uppercase)
                 .foregroundStyle(Theme.inkMute)
             Text("This Crew plays for fun.")
                 .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
-            Text("Want stakes? Propose an Agreement (\"lowest % buys coffee\"). It starts next Monday, you sign it first, and anyone who wants in signs too.")
+            Text("Want stakes? Propose a bet (\"lowest % buys coffee\"). It starts next Monday, you sign it first, and anyone who wants in signs too.")
                 .font(.figtree(.subheadline))
                 .foregroundStyle(Theme.inkMute)
                 .fixedSize(horizontal: false, vertical: true)
@@ -122,7 +125,7 @@ struct AgreementView: View {
         let mine = me.flatMap { social.signature($0) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Our Agreement", systemImage: "signature")
+                Label("Our bet", systemImage: "signature")
                     .font(.figtree(.caption, .bold))
                     .textCase(.uppercase)
                     .foregroundStyle(Theme.accentLine)
@@ -412,7 +415,7 @@ struct ProposeAgreementView: View {
                 .cardRows()
             }
             .themedList()
-            .navigationTitle(isFirst ? "Propose an Agreement" : "Propose a change")
+            .navigationTitle(isFirst ? "Propose a bet" : "Propose a change")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

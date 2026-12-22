@@ -47,6 +47,7 @@ struct FeedTab: View {
                 if social.isFake {
                     ToolbarItem(placement: .topBarLeading) { FakeDataTag() }
                 }
+                ToolbarItem(placement: .topBarTrailing) { CrewSwitcher() }
                 if social.inGroup {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -54,7 +55,7 @@ struct FeedTab: View {
                                 Label("My class was cancelled", systemImage: "calendar.badge.minus")
                             }
                             Button { path.append(.agreement) } label: {
-                                Label("The Agreement", systemImage: "signature")
+                                Label("The bet", systemImage: "signature")
                             }
                             if let me = social.me {
                                 Button { path.append(.profile(me.id)) } label: {
@@ -154,7 +155,7 @@ private struct AgreementBanner: View {
             NavigationLink(value: SocialRoute.agreement) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Label("The Agreement", systemImage: "signature")
+                        Label("The bet", systemImage: "signature")
                             .font(.figtree(.caption, .bold))
                             .textCase(.uppercase)
                             .foregroundStyle(Theme.accentLine)
@@ -195,7 +196,7 @@ private struct CheckInPrompt: View {
                 Image(systemName: "camera.fill").font(.figtree(.title2))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("You're in \(className)").font(.figtree(.headline))
-                    Text("Prove it. Snap a photo for the circle.").font(.figtree(.subheadline)).opacity(0.85)
+                    Text("Prove it. Snap a photo for the Crew.").font(.figtree(.subheadline)).opacity(0.85)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")

@@ -92,8 +92,8 @@ public enum SocialError: Error, Sendable, Hashable {
         case .proposalClosed: return "That proposal is already settled."
         case .invalidAgreement(let e): return e.message
         case .invalidSeason: return "A season must end after it starts."
-        case .notInTheBet: return "Only people in the bet vote on its changes. Sign the Agreement first."
-        case .noAgreementToSign: return "There's no Agreement to sign yet. Propose one first."
+        case .notInTheBet: return "Only people in the bet vote on its changes. Sign the bet first."
+        case .noAgreementToSign: return "There's no bet to sign yet. Propose one first."
         case .cancellationNotFound: return "That cancellation is gone."
         case .duplicateCancellation: return "You already posted that cancellation."
         case .cancellationPostWindowClosed:
@@ -115,8 +115,8 @@ public enum AgreementTextError: Error, Sendable, Hashable {
 
     public var message: String {
         switch self {
-        case .empty: return "The agreement can't be empty."
-        case .tooLong(_, let limit): return "Keep the agreement under \(limit) characters."
+        case .empty: return "The bet can't be empty."
+        case .tooLong(_, let limit): return "Keep the bet under \(limit) characters."
         }
     }
 }

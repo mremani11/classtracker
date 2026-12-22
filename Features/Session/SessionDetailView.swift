@@ -112,7 +112,7 @@ struct SessionDetailView: View {
             } header: {
                 Text("Cancelled?")
             } footer: {
-                Text("A cancelled class doesn't count for or against you. Your circle can challenge it for 48 h and vote it down.")
+                Text("A cancelled class doesn't count for or against you. Your Crew can challenge it for 48 h and vote it down.")
             }
             .cardRows()
         }

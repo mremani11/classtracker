@@ -21,7 +21,7 @@ enum SocialErrorText {
         return "That didn't go through. Check your connection and try again."
     }
 
-    static let notInCircle = "Join a circle first (or turn on fake data in Settings → Debug)."
+    static let notInCircle = "Join a Crew first (or turn on fake data in Settings → Debug)."
 }
 
 // MARK: - Comments
@@ -231,7 +231,7 @@ struct CancellationPresentation: Equatable {
             tone = .overturned
             tally = Cancellations.tally(of: c, memberIDs: memberIDs)
             statusTitle = "Overturned 🧢"
-            statusDetail = "The circle voted it down. The class counts for \(poster) again."
+            statusDetail = "The Crew voted it down. The class counts for \(poster) again."
             actions = []
         }
     }

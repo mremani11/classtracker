@@ -1,8 +1,10 @@
 import SwiftUI
 import ClassDomain
+import ClassSync
 
-/// Settings → Your circle: your name, create a circle (shows the invite code to share),
-/// join one with a code, see who's in it, leave.
+/// Settings → Your Crews: the Crews I'm in (tap one to show it), the one on screen's invite code,
+/// members and leave button, my name and profile picture, and creating or joining another Crew
+/// (up to `CrewList.maxCrews`).
 struct CircleView: View {
     private var provider: SyncProvider { SyncProvider.shared }
 
@@ -22,14 +24,23 @@ struct CircleView: View {
             case .notInCircle:
                 nameSection
                 if hasName {
+                    pictureSection
                     createSection
                     joinSection
                 }
             case .inCircle(let membership):
+                if provider.crews.crews.count > 1 { crewsSection }
                 circleSection(membership)
-                nameSection
                 membersSection
                 leaveSection
+                nameSection
+                pictureSection
+                if provider.crews.isFull {
+                    fullSection
+                } else {
+                    createSection
+                    joinSection
+                }
             }
 
             if let errorText {
@@ -41,7 +52,7 @@ struct CircleView: View {
             }
         }
         .themedList()
-        .navigationTitle("Your circle")
+        .navigationTitle("Your Crews")
         .disabled(busy)
         .overlay { if busy { ProgressView() } }
         .onAppear { nameDraft = provider.displayName }
@@ -50,10 +61,11 @@ struct CircleView: View {
             guard let stream = provider.observeMembers() else { return }
             for await list in stream { members = list }
         }
-        .confirmationDialog("Leave this circle?", isPresented: $confirmLeave, titleVisibility: .visible) {
+        .confirmationDialog("Leave \(provider.membership?.groupName ?? "this Crew")?", isPresented: $confirmLeave,
+                            titleVisibility: .visible) {
             Button("Leave", role: .destructive) { run { try await provider.leave() } }
         } message: {
-            Text("Your friends stop seeing your classes. You can join again with the code.")
+            Text("Nothing is posted. This Crew stops seeing your classes; your other Crews don't change. You can join again with the code.")
         }
     }
 
@@ -66,7 +78,7 @@ struct CircleView: View {
             Label("Sync not set up", systemImage: "icloud.slash")
                 .font(.figtree(.headline))
         } footer: {
-            Text("This build has no Firebase settings, so nothing leaves your phone and your circle is made-up friends. Once the owner adds the settings (docs/firebase.md in the project) and installs a new build, you can create or join a circle here.")
+            Text("This build has no Firebase settings, so nothing leaves your phone and your Crew is made-up friends. Once the owner adds the settings (docs/firebase.md in the project) and installs a new build, you can create or join a Crew here.")
         }
         .cardRows()
     }
@@ -85,21 +97,21 @@ struct CircleView: View {
         } header: {
             Text("Your name")
         } footer: {
-            Text(hasName ? "What your friends see next to your classes." : "Pick the name your friends will see, then create or join a circle.")
+            Text(hasName ? "What your friends see next to your classes, in every Crew." : "Pick the name your friends will see, then create or join a Crew.")
         }
         .cardRows()
     }
 
     private var createSection: some View {
         Section {
-            TextField("Circle name, e.g. Flat 4", text: $groupNameDraft)
+            TextField("Crew name, e.g. Flat 4", text: $groupNameDraft)
                 .textInputAutocapitalization(.words)
-            Button("Create circle") {
+            Button("Create Crew") {
                 run { try await provider.create(groupName: groupNameDraft) }
             }
             .disabled(CircleNames.groupName(groupNameDraft) == nil)
         } header: {
-            Text("Start a circle")
+            Text(provider.membership == nil ? "Start a Crew" : "Start another Crew")
         } footer: {
             Text("You get a 6-character code to send to your friends.")
         }
@@ -112,19 +124,19 @@ struct CircleView: View {
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .font(.body.monospaced())
-            Button("Join circle") {
+            Button("Join Crew") {
                 run { try await provider.join(code: codeDraft) }
             }
             .disabled(InviteCode.normalize(codeDraft) == nil)
         } header: {
-            Text("Join a friend's circle")
+            Text("Join a friend's Crew")
         }
         .cardRows()
     }
 
     private func circleSection(_ m: CircleMembership) -> some View {
         Section {
-            LabeledContent("Circle", value: m.groupName)
+            LabeledContent("Crew", value: m.groupName)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Invite code").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                 Text(InviteCode.display(m.inviteCode))
@@ -133,7 +145,7 @@ struct CircleView: View {
                     .textSelection(.enabled)
             }
             .padding(.vertical, 4)
-            ShareLink(item: "Join my Tendance circle \"\(m.groupName)\": open Settings → Your circle and enter \(InviteCode.display(m.inviteCode))") {
+            ShareLink(item: "Join my Tendance Crew \"\(m.groupName)\": open Settings → Your Crews and enter \(InviteCode.display(m.inviteCode))") {
                 Label("Share invite code", systemImage: "square.and.arrow.up")
             }
         } footer: {
@@ -149,6 +161,7 @@ struct CircleView: View {
             }
             ForEach(members) { member in
                 HStack {
+                    MemberAvatar(memberID: member.id, name: member.displayName, size: 28)
                     Text(member.displayName)
                     if member.id == FirebaseIdentity.currentUID {
                         Text("you").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
@@ -161,7 +174,51 @@ struct CircleView: View {
 
     private var leaveSection: some View {
         Section {
-            Button("Leave circle", role: .destructive) { confirmLeave = true }
+            Button("Leave this Crew", role: .destructive) { confirmLeave = true }
+        }
+        .cardRows()
+    }
+
+    /// Every Crew I'm in; tapping one shows it on Home, the Feed and the bet.
+    private var crewsSection: some View {
+        Section {
+            ForEach(provider.crews.crews) { crew in
+                Button {
+                    provider.select(crew.groupID)
+                } label: {
+                    HStack {
+                        Text(crew.groupName).foregroundStyle(Theme.ink)
+                        Spacer()
+                        if crew.groupID == provider.crews.selectedID {
+                            Image(systemName: "checkmark").foregroundStyle(Theme.accentLine)
+                                .accessibilityLabel("Shown")
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Your Crews (\(provider.crews.crews.count))")
+        } footer: {
+            Text("Tap a Crew to show it on Home, the Feed and the bet. Your classes count in every Crew; a photo goes only to the Crews you pick.")
+        }
+        .cardRows()
+    }
+
+    private var pictureSection: some View {
+        Section {
+            ProfilePictureEditor()
+        } header: {
+            Text("Profile picture")
+        } footer: {
+            Text("Shown next to your name in every Crew. Without one, friends see a plain silhouette.")
+        }
+        .cardRows()
+    }
+
+    private var fullSection: some View {
+        Section {
+            Text(CrewError.limitReached(CrewList.maxCrews).message)
+                .foregroundStyle(Theme.inkMute)
         }
         .cardRows()
     }

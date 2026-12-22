@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ClassDomain
+import ClassSync
 
 /// Small pieces every social screen shares: avatars, the circle palette, haptics, the
 /// opt-out badge and inline error text.
@@ -16,16 +17,44 @@ enum CirclePalette {
     static func color(for memberID: String) -> Color { StableHash.pick(colors, for: memberID) }
 }
 
-/// A member's picture. Nobody has one until stage 3 adds profile pictures, so this is the shared
-/// `Avatar` placeholder silhouette (never initials). `memberID` and `name` stay so the picture can
-/// be looked up here later without touching the call sites.
+/// A member's profile picture (`SocialModel.profilePicture`), or the shared `Avatar` placeholder
+/// silhouette when they have none (never initials).
 struct MemberAvatar: View {
     var memberID: String
     var name: String
     var size: CGFloat = 36
 
     var body: some View {
-        Avatar(size: size)
+        let data = SocialModel.shared.profilePicture(memberID)
+        Avatar(image: ProfilePictureCache.shared.image(for: memberID, data: data), size: size)
+    }
+}
+
+/// Picks the Crew on screen (Home, the Feed, the bet): a menu of plain Crew names. Shows nothing
+/// unless I'm in two or more Crews.
+struct CrewSwitcher: View {
+    private var social: SocialModel { SocialModel.shared }
+
+    var body: some View {
+        let crews = social.crewChoices
+        if crews.count > 1 {
+            Menu {
+                Picker("Crew", selection: Binding(
+                    get: { social.selectedCrewID ?? "" },
+                    set: { id in
+                        Haptics.tap()
+                        social.selectCrew(id)
+                    })) {
+                    ForEach(crews) { crew in
+                        Text(crew.groupName).tag(crew.groupID)
+                    }
+                }
+            } label: {
+                Label("Switch Crew", systemImage: "person.2.circle")
+                    .font(.figtree(.title3))
+            }
+            .accessibilityLabel("Switch Crew")
+        }
     }
 }
 
@@ -75,9 +104,9 @@ func relativeTime(_ date: Date, now: Date = .now) -> String {
 struct NoCircleView: View {
     var body: some View {
         ContentUnavailableView {
-            Label("No circle yet", systemImage: "person.3.sequence.fill")
+            Label("No Crew yet", systemImage: "person.3.sequence.fill")
         } description: {
-            Text("The feed, the Agreement and profiles live in your circle. Join or create one in Settings. To look around first, turn on Settings → Debug settings → Use fake data.")
+            Text("The feed, the bet and profiles live in your Crew. Join or create one in Settings. To look around first, turn on Settings → Debug settings → Use fake data.")
         }
     }
 }

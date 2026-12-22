@@ -215,8 +215,8 @@ struct PhotoDetailView: View {
                     .foregroundStyle(.white.opacity(0.5))
             }
             Text(photo.sharedPhotoID == nil
-                 ? "Not posted to your circle: your circle profile can't show it."
-                 : "Posted to your circle: pinned, it shows on your circle profile.")
+                 ? "Not posted to this Crew: your profile there can't show it."
+                 : "Posted to this Crew: pinned, it shows on your profile there.")
                 .font(.figtree(.caption))
                 .foregroundStyle(.white.opacity(0.5))
         }

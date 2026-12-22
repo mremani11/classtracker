@@ -24,6 +24,7 @@ struct ProfileView: View {
                     if let circle = social.circleName {
                         Text(circle).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                     }
+                    if isMe { ProfilePictureEditor(showsAvatar: false) }
                 }
                 .padding(.top, 8)
 
@@ -58,7 +59,7 @@ struct ProfileView: View {
                     }
                 }
                 if isMe && !social.isFake {
-                    Text("Only photos you posted to your circle can show here. Pin them in the Photos tab.")
+                    Text("Only photos you posted to this Crew can show here. Pin them in the Photos tab.")
                         .font(.figtree(.footnote))
                         .foregroundStyle(Theme.inkMute)
                         .multilineTextAlignment(.center)

@@ -1,7 +1,7 @@
 import Foundation
 import ClassDomain
 
-/// How much each Crew listens to (docs/firebase.md, "Listeners with several Crews"). Pure, so the
+/// How much each Crew listens to (docs/firebase.md, "Reads"). Pure, so the
 /// plan is unit-tested; `FirebaseSync` builds its Firestore queries from it.
 ///
 /// - The Crew shown on screen gets the **full** set: everything Home, the feed, the bet and the
