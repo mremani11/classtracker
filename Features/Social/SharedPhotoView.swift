@@ -23,16 +23,18 @@ struct SharedPhotoView: View {
         var position: BadgePosition
         var size: CGFloat
         var selfie: SelfieSpot?
-        /// This much of the photo's lower edge is behind something else.
+        /// What's over the photo's upper and lower edge (`BadgeOnPhoto`).
+        var top: CGFloat
         var bottom: CGFloat
 
         /// Nil: no badge on it. `selfie`: where its selfie is drawn, when it has one.
-        init?(_ item: FeedItem, size: CGFloat, selfie: SelfieSpot? = nil, bottom: CGFloat = 0) {
+        init?(_ item: FeedItem, size: CGFloat, selfie: SelfieSpot? = nil, top: CGFloat = 0, bottom: CGFloat = 0) {
             guard let kind = item.badge else { return nil }
             self.kind = kind
             position = item.shownBadgePosition
             self.size = size
             self.selfie = selfie
+            self.top = top
             self.bottom = bottom
         }
     }
@@ -64,7 +66,7 @@ struct SharedPhotoView: View {
                 if let badge, shown != nil || SocialModel.shared.isFake {
                     GeometryReader { geo in
                         BadgeOnPhoto(kind: badge.kind, position: badge.position, photoSize: shown?.size, size: badge.size,
-                                     clearOf: badge.selfie?.frame(in: geo.size), bottom: badge.bottom)
+                                     clearOf: badge.selfie?.frame(in: geo.size), top: badge.top, bottom: badge.bottom)
                     }
                     .allowsHitTesting(false)
                 }

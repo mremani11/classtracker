@@ -65,6 +65,7 @@ struct FriendPageView: View {
                 }
             }
             .frame(minHeight: 52)
+            .padding(.top, 5)   // the upper badge sticks out
             VStack(alignment: .leading, spacing: 0) {
                 Text(CrewCopy.week(went: score.went, counted: score.counted, left: 0, showsLeft: false))
                     .titleFont(size: 25, relativeTo: .title2)

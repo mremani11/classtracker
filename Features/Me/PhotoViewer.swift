@@ -91,7 +91,8 @@ private struct PhotoPage: View {
                             // The photo reaches past the page's edges, the selfie doesn't.
                             let origin = geo.frame(in: .named(Self.space)).origin
                             BadgeOnPhoto(kind: kind, position: post.shownBadgePosition, photoSize: image?.size,
-                                         clearOf: selfie == nil ? nil : selfieFrame?.offsetBy(dx: -origin.x, dy: -origin.y))
+                                         clearOf: selfie == nil ? nil : selfieFrame?.offsetBy(dx: -origin.x, dy: -origin.y),
+                                         top: 44 - origin.y)   // the day and the ✕
                         }
                         .allowsHitTesting(false)
                     }

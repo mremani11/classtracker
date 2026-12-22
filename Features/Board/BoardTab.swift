@@ -271,7 +271,7 @@ private struct DuelHeader: View {
                 .titleFont(size: 52, relativeTo: .largeTitle)
                 .foregroundStyle(tint)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .minimumScaleFactor(0.3)   // "100%" with the largest text: smaller, never "10…"
             Text(name).font(.figtree(.footnote, .semibold)).lineLimit(1)
         }
     }

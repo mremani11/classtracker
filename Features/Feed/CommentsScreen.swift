@@ -95,7 +95,7 @@ struct CommentsScreen: View {
         let crews = self.crews
         let place = "\(CrewScreens.label(photo)), \(CrewCopy.time(photo.createdAt))"
         return SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments,
-                               badge: SharedPhotoView.Sticker(photo.item, size: 72, bottom: Self.photoHeight - Self.sheetTop))
+                               badge: SharedPhotoView.Sticker(photo.item, size: 72, top: headerBottom, bottom: Self.photoHeight - Self.sheetTop))
             .frame(height: Self.photoHeight)
             .overlay(alignment: .top) {
                 HStack(spacing: 10) {

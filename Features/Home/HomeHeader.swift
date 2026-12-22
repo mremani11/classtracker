@@ -213,6 +213,8 @@ private struct PhotoTop: View {
     @State private var hasSelfie = false
     @Environment(\.dynamicTypeSize) private var textSize
 
+    @Environment(\.crewNamesBottom) private var namesBottom
+
     private static let selfie = SelfieSpot(height: 93, top: 108)
 
     var body: some View {
@@ -220,7 +222,8 @@ private struct PhotoTop: View {
         HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub) {
             // On the photo, so under the film and the words.
             SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home,
-                            badge: SharedPhotoView.Sticker(photo.item, size: 72, selfie: hasSelfie && showsSelfie ? Self.selfie : nil))
+                            badge: SharedPhotoView.Sticker(photo.item, size: 72, selfie: hasSelfie && showsSelfie ? Self.selfie : nil,
+                                                           top: max(56, namesBottom)))
         }
         .overlay(alignment: .topTrailing) {
             if showsSelfie {

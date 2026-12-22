@@ -120,7 +120,7 @@ struct StoriesView: View {
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story,
-                                badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil))
+                                badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil, top: headerBottom))
                     .id(photo.id)
                     .transition(.opacity)
                 tapZones

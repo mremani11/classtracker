@@ -120,7 +120,8 @@ struct MeTab: View {
                 .accessibilityIdentifier("me.settings")
         }
         .padding(.leading, 6)
-        .padding(.bottom, 18)
+        .padding(.top, 5)   // the upper badge sticks out
+        .padding(.bottom, 16)
     }
 
     private func title(_ text: String) -> some View {

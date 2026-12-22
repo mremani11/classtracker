@@ -229,26 +229,32 @@ final class ScreenRenderTests: XCTestCase {
 
     /// A badge without a place goes to the corner, where the selfie is: just below it. And on my own photo.
     func testBadgesOnPhotos() async throws {
-        let photo = try XCTUnwrap(CrewScreens.crew("circle-2", now: .now)?.photos.first { $0.memberID != "alex" })
+        var found: StoryPhoto?
+        for photo in CrewScreens.crew("circle-2", now: .now)?.photos ?? [] where found == nil && photo.memberID != "alex" {
+            if await SocialModel.shared.selfie(photo.photoID, in: "circle-2") != nil { found = photo }
+        }
+        let photo = try XCTUnwrap(found, "a friend's photo with a selfie")
         await SocialModel.shared.changeFakeCrew("circle-2") { crew in
             for i in crew.posts.indices { crew.posts[i].badge = nil }
             guard let i = crew.posts.firstIndex(where: { $0.id == photo.item.id }) else { return }
             crew.posts[i].badge = .earlyBird
             crew.posts[i].badgePosition = nil
         }
+        // The one on top of Home.
+        for other in CrewScreens.crew("circle-2", now: .now)?.photos ?? [] where other.id != photo.id { SeenPhotosStore.shared.mark(other.id) }
         preview(.newPhoto)
         router.pickOnHome("circle-2")
-        try shoot("home-badge") { MainTabView() }
-        try shoot("stories-badge", dark: true, light: false) { StoriesView(request: .init(crewID: "circle-2", start: .photo(photo.id))) }
+        try await shootLoaded("home-badge") { MainTabView() }
+        try await shootLoaded("stories-badge", light: false) { StoriesView(request: .init(crewID: "circle-2", start: .photo(photo.id))) }
         let badged = try XCTUnwrap(CrewScreens.current(photo, in: "circle-2"))
         XCTAssertEqual(badged.item.badge, .earlyBird)
-        try shoot("comments-badge") { CommentsScreen(photo: badged) }
+        try await shootLoaded("comments-badge") { CommentsScreen(photo: badged) }
 
         let mine = MeCalendar.classes(in: Scoring.weekInterval(containing: .now, calendar: .current), now: .now).last { $0.mark == .photo }
         guard let mine, let post = CrewScreens.photos(CrewScreens.crews(now: .now)).first(where: { $0.photoID == mine.photoID }) else { return }
         let problem = await SocialModel.shared.setPostBadge(.perfectWeek, at: BadgePosition(x: 0.3, y: 0.4), on: post.item.id, in: post.crewID)
         XCTAssertNil(problem)
-        try shoot("photo-badge", dark: true, light: false) { PhotoViewer(request: PhotoViewerRequest(classes: [mine])) }
+        try await shootLoaded("photo-badge", light: false) { PhotoViewer(request: PhotoViewerRequest(classes: [mine])) }
     }
 
     /// Cancelled in one Crew, and the other one hasn't got it.
@@ -414,6 +420,19 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// The same in an async test, with the pictures loaded: they arrive on the main queue, which `shoot`
+    /// holds there.
+    private func shootLoaded<Screen: View>(_ name: String, light: Bool = true, @ViewBuilder _ screen: () -> Screen) async throws {
+        for style in [UIUserInterfaceStyle.dark, .light] where style == .dark || light {
+            let window = show(screen(), style: style)
+            try await Task.sleep(for: .seconds(1))
+            let image = picture(of: window)
+            hide(window)
+            XCTAssertGreaterThan(Self.distinctColors(image), 4, "\(name) is blank")
+            try keep(image, as: "\(name)-\(style == .dark ? "dark" : "light")")
+        }
+    }
+
     private func keep(_ image: UIImage, as name: String) throws {
         guard let folder = Self.shotsFolder else { return }
         try image.jpegData(compressionQuality: 0.85)?.write(to: folder.appendingPathComponent("\(name).jpg"))
@@ -422,6 +441,18 @@ final class ScreenRenderTests: XCTestCase {
     /// `act`: something to do once it's on screen, before the picture.
     private func draw<Screen: View>(_ screen: Screen, style: UIUserInterfaceStyle, wait: TimeInterval = 0.7,
                                     act: ((UIWindow) -> Void)? = nil) -> UIImage {
+        let window = show(screen, style: style)
+        // Pictures and lists fill in on the main queue.
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        if let act {
+            act(window)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+        defer { hide(window) }
+        return picture(of: window)
+    }
+
+    private func show(_ screen: some View, style: UIUserInterfaceStyle) -> UIWindow {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
         window.frame = CGRect(origin: .zero, size: Self.size)
@@ -429,20 +460,20 @@ final class ScreenRenderTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: screen.tendanceTheme())
         window.isHidden = false
         window.layoutIfNeeded()
-        // Pictures and lists fill in on the main queue.
-        RunLoop.main.run(until: Date().addingTimeInterval(wait))
-        if let act {
-            act(window)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        let image = UIGraphicsImageRenderer(size: Self.size, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
+        return window
+    }
+
+    private func hide(_ window: UIWindow) {
         window.isHidden = true
         window.rootViewController = nil
-        return image
+    }
+
+    private func picture(of window: UIWindow) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        return UIGraphicsImageRenderer(size: Self.size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
     }
 
     /// Colours in a 40 × 40 reduction of the picture.
