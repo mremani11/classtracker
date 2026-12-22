@@ -206,8 +206,13 @@ struct PublishLedger: Codable, Equatable {
     /// Summary key → the version last written.
     private(set) var written: [String: SessionSummary] = [:]
 
-    func changed(_ summaries: [SessionSummary]) -> [SessionSummary] {
-        summaries.filter { written[$0.key] != $0 }
+    /// `weekStart`: this Monday. Photo ids that older builds sent for classes before it are left as they
+    /// are (`CrewFanout.canStay`), so an update doesn't write a whole term again.
+    func changed(_ summaries: [SessionSummary], weekStart: Date) -> [SessionSummary] {
+        summaries.filter { new in
+            guard let sent = written[new.key] else { return true }
+            return sent != new && !CrewFanout.canStay(sent, insteadOf: new, weekStart: weekStart)
+        }
     }
 
     mutating func record(_ summaries: [SessionSummary]) {

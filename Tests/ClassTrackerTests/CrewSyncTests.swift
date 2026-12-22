@@ -46,12 +46,10 @@ final class CrewLayoutTests: XCTestCase {
 
     func testFanoutSummariesMapToTheirCrews() throws {
         let mine = [summary(photo: "local-1")]
-        let photoCrews = ["local-1": Set(["g1"])]
-        let inG1 = CrewFanout.summaries(mine, forCrew: "g1", photoCrews: photoCrews)
-        let inG2 = CrewFanout.summaries(mine, forCrew: "g2", photoCrews: photoCrews)
-        let f1 = FirestoreLayout.summaryFields(inG1[0])
-        let f2 = FirestoreLayout.summaryFields(inG2[0])
-        XCTAssertEqual(f1["photoId"] as? String, "local-1")
+        let shared = CrewPhoto(archiveID: "local-1", sessionID: mine[0].id, takenAt: start, sharedID: "uidA_1")
+        let f1 = FirestoreLayout.summaryFields(CrewFanout.summaries(mine, photos: [shared])[0])
+        let f2 = FirestoreLayout.summaryFields(CrewFanout.summaries(mine, photos: [])[0])
+        XCTAssertEqual(f1["photoId"] as? String, "uidA_1", "the photo's id in that Crew")
         XCTAssertNil(f1["hasClassPhoto"])
         XCTAssertNil(f2["photoId"], "another Crew never gets the photo's link")
         XCTAssertEqual(f2["hasClassPhoto"] as? Bool, true)
@@ -288,32 +286,46 @@ final class CrewListenerPlanTests: XCTestCase {
 final class CrewPhotoTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_768_478_400)
 
-    private func record(_ id: String, crews: [String: String]?) -> PhotoRecord {
+    private func record(_ id: String, crews: [String: String]?, sharedID: String? = nil) -> PhotoRecord {
         PhotoRecord(id: id, occurrenceID: "o", classID: "c", className: "Bio", takenAt: now,
-                    archiveBytes: 1, shareBytes: 1, sharedPhotoID: crews?.values.first,
+                    archiveBytes: 1, shareBytes: 1, sharedPhotoID: sharedID ?? crews?.values.first,
                     sharedCrewPhotoIDs: crews)
     }
 
     private func summary(photo: String) -> SessionSummary {
-        SessionSummary(id: "o-\(photo)", memberID: "me", classID: "c", classLabel: "Bio",
+        SessionSummary(id: "o", memberID: "me", classID: "c", classLabel: "Bio",
                        scheduledStart: now, scheduledEnd: now.addingTimeInterval(3000),
                        minutesPresent: 0, status: .verified, photoID: photo)
     }
 
-    func testWhichCrewsGotEachPhoto() {
-        let legacy = record("old", crews: nil)
-        let posted = record("new", crews: ["g2": "p2"])
-        let kept = record("mine", crews: [:])
-        let map = CrewPhotoSharing.photoCrews(
-            for: [summary(photo: "old"), summary(photo: "new"), summary(photo: "mine"), summary(photo: "gone")],
-            records: [legacy, posted, kept], legacyGroupID: "g1")
-        XCTAssertEqual(map["old"], ["g1"], "photos from before several Crews stay with the circle of the time")
-        XCTAssertEqual(map["new"], ["g2"])
-        XCTAssertEqual(map["mine"], [], "not posted anywhere: every Crew gets the fact only")
-        XCTAssertEqual(map["gone"], ["g1"])
+    func testWhichPhotosACrewHas() {
+        let records = [record("old", crews: nil, sharedID: "me_0"), record("never", crews: nil),
+                       record("new", crews: ["g2": "me_2", "g3": "me_3"]), record("mine", crews: [:])]
+        func inCrew(_ id: String) -> [String: String] {
+            let photos = CrewPhotoSharing.photos(in: id, records: records, legacyGroupID: "g1")
+            return Dictionary(uniqueKeysWithValues: photos.map { ($0.archiveID, $0.sharedID) })
+        }
+        XCTAssertEqual(inCrew("g1"), ["old": "me_0"], "a photo from before several Crews stays with the circle of the time")
+        XCTAssertEqual(inCrew("g2"), ["new": "me_2"])
+        XCTAssertEqual(inCrew("g3"), ["new": "me_3"])
+        XCTAssertEqual(inCrew("g4"), [:])
+    }
 
-        XCTAssertEqual(CrewPhotoSharing.sharedID(of: posted, in: "g2", legacyGroupID: "g1"), "p2")
-        XCTAssertNil(CrewPhotoSharing.sharedID(of: posted, in: "g1", legacyGroupID: "g1"))
+    /// Photo 1 went to Crew A, photo 2 to Crew B, and a third Crew got none.
+    func testEachCrewGetsTheIDOfThePhotoItHas() {
+        let records = [record("1", crews: ["a": "me_A"]), record("2", crews: ["b": "me_B"])]
+        let mine = [summary(photo: "1")]
+        func inCrew(_ id: String) -> SessionSummary {
+            CrewFanout.summaries(mine, photos: CrewPhotoSharing.photos(in: id, records: records, legacyGroupID: nil))[0]
+        }
+        XCTAssertEqual(inCrew("a").photoID, "me_A")
+        XCTAssertEqual(inCrew("b").photoID, "me_B")
+        XCTAssertNil(inCrew("c").photoID)
+        XCTAssertTrue(inCrew("c").classPhotoTaken)
+        for id in ["a", "b", "c"] {
+            XCTAssertEqual(inCrew(id).scoringState(at: now), mine[0].scoringState(at: now))
+            XCTAssertTrue(inCrew(id).hasVerifiedSeal)
+        }
     }
 }
 

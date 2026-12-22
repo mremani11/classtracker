@@ -190,8 +190,11 @@ key `circle.membership`, which is never rewritten or deleted (an older build sti
 Home, the Feed and the bet show one Crew at a time; the Crew switcher (shown only with 2+ Crews)
 changes it. Attendance summaries go to every Crew; a class photo and its feed post go only to the
 Crews ticked on the post screen (default: all; the last choice is remembered under
-`crews.lastPhotoChoice`). In the other Crews the summary carries `hasClassPhoto: true` and no photo id
-(`CrewFanout`), which scores the same (attended, Verified). Which Crews got a photo is kept on the
+`crews.lastPhotoChoice`). A Crew's summary carries the id of the photo **in that Crew** (`photos/{id}`, the
+one its feed post points at): the class's photo, or if that Crew didn't get that one, the earliest photo
+of the class it did get. In a Crew that got none, the summary carries `hasClassPhoto: true` and no photo id
+(`CrewFanout`), which scores the same (attended, Verified). My own sessions on my phone (Home, my calendar)
+keep the archive's id (`PhotoRecord.id`), which means nothing to anyone else. Which Crews got a photo is kept on the
 phone (`PhotoRecord.sharedCrewPhotoIDs`; photos shared before several Crews count as posted to the
 first circle, `CrewPhotoSharing`).
 
@@ -235,7 +238,12 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 
 Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
 Firestore's local cache at once and are sent when online; the methods don't wait for the server. `PublishLedger` remembers what was
-written so Home's frequent reloads don't rewrite unchanged sessions. Create and join need the network (they
+written so Home's frequent reloads don't rewrite unchanged sessions. Builds before 22 Dec 2026 sent the
+archive's photo id instead of the Crew's. After the update, a Crew gets this week's classes with a photo
+once more, with the right id (at most one write per such class per Crew: 12 for 12 classes with a photo in one
+Crew, 120 in ten). Classes from before this Monday aren't written again only because their photo is said
+differently (`CrewFanout.canStay`): friends' photos are shown for this week only, and both forms count the
+same. Any other change to them still goes out, with the right id. Create and join need the network (they
 check the code with the server first).
 
 ### Social commands: rules run on the phone
@@ -277,8 +285,8 @@ other reloads. When the rules don't let me read the answer, the entry is forgott
 a Crew forgets its entries for good, also one being checked at that moment (`FirebaseSync.markLeft`). A
 photo, signature or bet that isn't there is sent again under the same ids without its selfie or strokes,
 at most twice; a flag is forgotten by the publish ledger, so the next reload sends it again. If a photo is
-still refused, it stops counting as posted to that Crew, and my summary there says `hasClassPhoto` instead of
-pointing at it. The JPEG comes from the phone's archive.
+still refused, it stops counting as posted to that Crew, and my summary there points at another photo of the
+class the Crew has, or says `hasClassPhoto`. The JPEG comes from the phone's archive.
 
 **"Not on this week".** The mark is kept on the phone, inside the tracker's schedule
 (`Schedule.notOn`). My summary for that class is published at once, flagged, to every Crew, also when
@@ -351,7 +359,9 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
   minutesPresent: int
   status: "verified" | "estimated" | "lateCheckIn" | "unverified" | "missed"
   isTest, isCancelled: bool
-  photoId?: string                       a photos/{id} in this group (the photo was posted here)
+  photoId?: string                       a photos/{id} in this group (the photo was posted here). Written by
+                                         a build before 22 Dec 2026: the photographer's own archive id,
+                                         which has no doc. It still means "photo taken"; show it as such
   hasClassPhoto?: true                   a class photo was taken but posted to other Crews only;
                                          only written when there is no photoId. Absent = false
   notOn?: true                           "Not on this week": counts neither way. Written together with
@@ -609,6 +619,7 @@ message to show. They work the same with real and with fake data.
 | `DataFlags.fakeCrewCount = 10`, then `AppDataModel.shared.reload()` | Ten fake Crews, for the long list (`SeedData.crews`) |
 | `NotOnThisWeekStore.classes(in:)` | My classes in a week as `PlannedClass`, upcoming and marked ones too (same ids as the summaries). Read `AppDataModel.shared.lastLoaded` in the same view so it redraws after a change |
 | `NotOnThisWeekStore.set(_:for:)` | "It's not on this week" (`true`) and Undo (`false`), by class id. Offer it while `PlannedClass.canChangeNotOn(at:)` |
+| `SessionSummary.photoID` | In a Crew's snapshot: the same id as in that Crew's feed (`FeedItem` `.photo(photoID:…)`), also for my own classes. In `AppDataModel.mySessions`: my archive's id (`PhotoStore.record(id:)`). A friend on an older build still sends an id that matches nothing: show "went" |
 | `SessionSummary.notOnThisWeek` | The "Off" square, and "changed" on a friend's page. Its `scoringState` is `.cancelled`; check the flag first |
 | `Motivation.entryAbove`, `.classesBehindAbove`, `.classesBehind` | "1 behind Jo" / "2 ahead" |
 | `BadgeTone.of(_:)`, `BadgeCopy` | Drawing a badge |

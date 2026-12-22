@@ -38,12 +38,15 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
   **Verified ✓ seal** (`hasVerifiedSeal`). Late check-in and the 24 h Unverified rule are
   unchanged. Hours come only from measured location minutes, so a photo-only class adds 0 hours.
   With several Crews the photo goes only to the Crews its taker picks; the others get the fact
-  (`classPhotoTaken`, no photo id), which counts exactly the same (`hasClassPhoto`).
+  (`classPhotoTaken`, no photo id), which counts exactly the same (`hasClassPhoto`). Each Crew gets
+  the id its own copy of the photo has (`CrewFanout.summaries(_:photos:)`), never my archive's.
 - **A result for every past class** (`Backfill`): each app open walks the timetable from the
   last run to now and gives every finished class with no result an Unsure (`unverified`) one,
   never for classes from before the class was added, and nothing on the first run.
 - **Which weeks a class meets** (`MeetingRecurrence`): every week, every two weeks from an anchor
   week (counted in calendar weeks, so year ends and clock changes don't shift it), or exact dates.
+- **When a class starts and ends** (`ClassTime`): by the clock, so 9:00 is 9:00 on the day the clocks
+  change too. A time that comes twice is the first; a class at a time that's skipped keeps its length.
 - **"Not on this week"** (`NotOnThisWeek`): one class, marked or undone until it ends. Excluded
   from every score, streak and badge like a cancellation, without a vote; no result, never Missed.
   `SessionSummary.notOnThisWeek` tells the Crew.
