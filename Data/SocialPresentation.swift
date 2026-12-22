@@ -580,10 +580,10 @@ enum RecapCopy {
         case .month: what = "the month"
         case .season: what = recap.isFinal ? "the season" : "the season so far"
         }
-        switch recap.winners.count {
+        switch recap.crowned.count {
         case 0: return "Nobody takes \(what)"
-        case 1: return "\(self.names(recap.winners, names)) takes \(what)"
-        default: return "\(self.names(recap.winners, names)) share \(what)"
+        case 1: return "\(self.names(recap.crowned, names)) takes \(what)"
+        default: return "\(self.names(recap.crowned, names)) share \(what)"
         }
     }
 

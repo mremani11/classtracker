@@ -40,7 +40,8 @@ struct SignatureInk: Shape {
 }
 
 /// Where I sign with a finger. Points come out as parts of the box. It takes the touch at once, so it
-/// also works on a page that scrolls and on tilted paper.
+/// also works on a page that scrolls and on tilted paper. A tap or a smudge leaves nothing behind
+/// (`SignatureStrokes.isSignature`): a signature is for good, so it never happens by accident.
 struct SignatureTouchArea: UIViewRepresentable {
     @Binding var strokes: [[SignatureStrokes.Point]]
 
@@ -76,6 +77,8 @@ struct SignatureTouchArea: UIViewRepresentable {
                 guard !parent.strokes.isEmpty, hypot(here.x - last.x, here.y - last.y) >= 1.5 else { return }
                 parent.strokes[parent.strokes.count - 1].append(point)
                 last = here
+            case .ended, .cancelled, .failed:
+                if !SignatureStrokes.isSignature(parent.strokes) { parent.strokes = [] }
             default:
                 break
             }

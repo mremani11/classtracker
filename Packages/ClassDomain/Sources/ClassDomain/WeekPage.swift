@@ -59,14 +59,37 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
         public var caption: String?
         public var classLabel: String?
         public var takenAt: Date
+        /// The badge its author stuck on it, and where (nil: the default corner). Missing on pages saved
+        /// before these existed.
+        public var badge: BadgeKind?
+        public var badgePosition: BadgePosition?
 
-        public init(photoID: String, memberID: String, name: String, caption: String?, classLabel: String?, takenAt: Date) {
+        /// Where to draw `badge`.
+        public var shownBadgePosition: BadgePosition { badgePosition ?? .defaultCorner }
+
+        public init(photoID: String, memberID: String, name: String, caption: String?, classLabel: String?, takenAt: Date,
+                    badge: BadgeKind? = nil, badgePosition: BadgePosition? = nil) {
             self.photoID = photoID
             self.memberID = memberID
             self.name = name
             self.caption = caption
             self.classLabel = classLabel
             self.takenAt = takenAt
+            self.badge = badge
+            self.badgePosition = badgePosition
+        }
+
+        /// Tolerant: a badge this build doesn't know is left out.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            photoID = try c.decode(String.self, forKey: .photoID)
+            memberID = try c.decode(String.self, forKey: .memberID)
+            name = try c.decode(String.self, forKey: .name)
+            caption = try c.decodeIfPresent(String.self, forKey: .caption)
+            classLabel = try c.decodeIfPresent(String.self, forKey: .classLabel)
+            takenAt = try c.decode(Date.self, forKey: .takenAt)
+            badge = ((try? c.decodeIfPresent(String.self, forKey: .badge)) ?? nil).flatMap(BadgeKind.init(rawValue:))
+            badgePosition = (try? c.decodeIfPresent(BadgePosition.self, forKey: .badgePosition)) ?? nil
         }
     }
 
@@ -95,7 +118,7 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
     public var weekEnd: Date
     /// "Week 15" (`WeekPages.weekNumber`).
     public var weekNumber: Int
-    /// Rank 1, several when tied.
+    /// Rank 1, several when tied. Empty: nobody went to a single class, so nobody won.
     public var winners: [Person]
     public var awards: [WeekAward]
     /// Nil: nobody posted a photo.
@@ -119,6 +142,40 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
     }
 
     public var id: String { "\(crewID)|\(weekID)" }
+
+    /// Everybody named on it.
+    public var memberIDs: Set<String> {
+        Set(winners.map(\.memberID) + awards.map(\.memberID) + (stake?.losers.map(\.memberID) ?? []) + [photo?.memberID].compactMap { $0 })
+    }
+
+    /// Tolerant: awards this build doesn't know (written by a newer one) are skipped, not the page.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decode(Int.self, forKey: .format)
+        crewID = try c.decode(String.self, forKey: .crewID)
+        crewName = try c.decode(String.self, forKey: .crewName)
+        weekID = try c.decode(String.self, forKey: .weekID)
+        weekStart = try c.decode(Date.self, forKey: .weekStart)
+        weekEnd = try c.decode(Date.self, forKey: .weekEnd)
+        weekNumber = try c.decode(Int.self, forKey: .weekNumber)
+        winners = try c.decode([Person].self, forKey: .winners)
+        awards = try c.decode([KnownAward].self, forKey: .awards).compactMap(\.award)
+        photo = try c.decodeIfPresent(Photo.self, forKey: .photo)
+        stake = try c.decodeIfPresent(Stake.self, forKey: .stake)
+    }
+
+    private struct KnownAward: Decodable {
+        var award: WeekAward?
+        init(from decoder: Decoder) throws { award = try? WeekAward(from: decoder) }
+    }
+}
+
+extension Recap {
+    /// The winners to show: nobody wins a period in which nobody went to a class, whatever the ranking
+    /// makes of that.
+    public var crowned: [String] {
+        (leaderboard.first?.score.attendedCount ?? 0) > 0 ? winners : []
+    }
 }
 
 /// Builds weekly pages from a weekly recap.
@@ -150,17 +207,30 @@ public enum WeekPages {
             guard case .photo(let photoID, let sessionID, let caption) = item.kind else { return nil }
             let label = sessions.first { $0.memberID == item.memberID && $0.id == sessionID }?.classLabel
             return .init(photoID: photoID, memberID: item.memberID, name: name(item.memberID),
-                         caption: caption.flatMap { $0.isEmpty ? nil : $0 }, classLabel: label, takenAt: item.createdAt)
+                         caption: caption.flatMap { $0.isEmpty ? nil : $0 }, classLabel: label, takenAt: item.createdAt,
+                         badge: item.badge, badgePosition: item.badge == nil ? nil : item.badgePosition)
         }
         return WeekPage(crewID: crewID, crewName: crewName, weekID: weekID(recap.interval.start, calendar: calendar),
                         weekStart: recap.interval.start, weekEnd: recap.interval.end,
                         weekNumber: weekNumber(of: recap.interval, season: season, sessions: sessions, calendar: calendar),
-                        winners: recap.winners.map(person),
+                        winners: recap.crowned.map(person),
                         awards: awards(recap, posts: posts).map {
                             WeekAward(memberID: $0.memberID, name: name($0.memberID), kind: $0.kind, count: $0.count)
                         },
                         photo: photo,
                         stake: recap.stake.map { .init(text: $0.text, losers: $0.onTheHook.map(person)) })
+    }
+
+    /// May a page that was just made take the place of the `saved` one of the same week? Not when it would
+    /// lose something the feed or the Crew no longer has:
+    /// - someone named on the saved page left the Crew (they'd vanish from their own week);
+    /// - the saved page has a photo and the Crew now has no posts at all for that week, or it has a bet
+    ///   and there's none now: a part that couldn't be loaded counts as empty.
+    public static func mayReplace(_ saved: WeekPage?, with new: WeekPage, memberIDs: [String], hasPosts: Bool) -> Bool {
+        guard let saved else { return true }
+        guard saved.memberIDs.isSubset(of: memberIDs) else { return false }
+        if saved.photo != nil, !hasPosts { return false }
+        return saved.stake == nil || new.stake != nil
     }
 
     /// Up to `maxAwards`, at most one each so more people get one. An award always goes to who really

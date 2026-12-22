@@ -266,6 +266,32 @@ final class PendingWriteTests: XCTestCase {
         } catch { XCTAssertEqual(error as? SocialError, .alreadySigned) }
     }
 
+    func testASignatureUnderAnotherTextIsNeverWritten() async throws {
+        // I was writing a first bet; uidB's came in, agreed and signed.
+        write("proposals/uidB_p", ["proposerId": "uidB", "createdAt": now, "type": "agreement", "text": "Loser buys pizza",
+                                   "acceptances": ["uidB": now], "outcome": "agreed", "closedAt": now,
+                                   "effectiveFrom": now.addingTimeInterval(4 * 86_400)])
+        write("signatures/uidB", ["signedAt": now, "effectiveFrom": now.addingTimeInterval(4 * 86_400)])
+        let sync = launch()
+        _ = try await snapshot(sync) { !$0.signatures.isEmpty && !$0.proposals.isEmpty }
+        for drawn in [strokes, nil] {
+            do {
+                _ = try await sync.proposeAgreement("Loser sings", strokes: drawn, seen: "Loser sings")
+                XCTFail("should throw")
+            } catch { XCTAssertEqual(error as? SocialError, .notTheFirstBet) }
+            do {
+                try await sync.signAgreement(strokes: drawn, seen: "Loser sings")
+                XCTFail("should throw")
+            } catch { XCTAssertEqual(error as? SocialError, .betChanged) }
+        }
+        let refused = await read("signatures/\(me)")
+        XCTAssertNil(refused)
+        XCTAssertTrue(pending.isEmpty, "nor kept to send later")
+        try await sync.signAgreement(strokes: strokes, seen: "Loser buys pizza")
+        let signed = await read("signatures/\(me)")
+        XCTAssertNotNil(signed?["strokes"])
+    }
+
     func testTheAuthorsDrawingAndTheFallbackForTheWholeBet() async throws {
         let proposal = try await launch().proposeAgreement("Loser buys pizza", strokes: strokes)
         let drawn = await read("signatures/\(me)")

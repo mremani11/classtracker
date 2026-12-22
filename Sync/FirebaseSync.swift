@@ -420,8 +420,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// The proposal and, when it signs me in, my signature go in one batch. If that is refused with
     /// strokes (rules from before stage 8), it is written again with a date-only signature, so the bet
     /// itself always goes through.
-    func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal {
-        try await propose(.agreement(text: text), strokes: strokes)
+    /// `seen` is checked by the reducer against what this phone has right now; nothing is written then.
+    func proposeAgreement(_ text: String, strokes: SignatureStrokes?, seen: String?) async throws -> SettingProposal {
+        try await propose(.agreement(text: text), strokes: strokes, seen: seen)
     }
 
     func proposeSeason(_ season: Season?) async throws -> SettingProposal {
@@ -440,11 +441,12 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     /// Writes `signatures/{my uid}` once, with my drawn signature when there is one. Signing twice is
     /// a no-op, or `SocialError.alreadySigned` with strokes. If the write is refused (rules from before
-    /// stage 8), it is written again without the strokes, so I'm still in the bet.
-    func signAgreement(strokes: SignatureStrokes?) async throws {
+    /// stage 8), it is written again without the strokes, so I'm still in the bet. `seen` is checked by
+    /// the reducer against what this phone has right now; nothing is written then.
+    func signAgreement(strokes: SignatureStrokes?, seen: String?) async throws {
         let calendar = self.calendar
         let r = try await run(needs: .bet) { s, me, now in
-            try s.signAgreement(by: me, strokes: strokes, at: now, calendar: calendar)
+            try s.signAgreement(by: me, strokes: strokes, seen: seen, at: now, calendar: calendar)
         }
         guard let signature = r.result else { return }
         let pending = PendingWrite(signature: signature)
@@ -539,12 +541,13 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         return (result, me, now)
     }
 
-    private func propose(_ change: SettingProposal.Change, strokes: SignatureStrokes? = nil) async throws -> SettingProposal {
+    private func propose(_ change: SettingProposal.Change, strokes: SignatureStrokes? = nil,
+                         seen: String? = nil) async throws -> SettingProposal {
         let calendar = self.calendar
         let r = try await run(needs: .bet) { s, me, now in
             (s.signature(me),
              try s.propose(id: FirestoreLayout.newDocID(memberID: me), change: change, by: me, strokes: strokes,
-                           at: now, calendar: calendar), s.signature(me))
+                           seen: seen, at: now, calendar: calendar), s.signature(me))
         }
         let (signedBefore, changed, signedAfter) = r.result
         let proposal = changed[0], superseded = Array(changed.dropFirst())

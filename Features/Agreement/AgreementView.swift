@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ClassDomain
 import ClassSync
 
@@ -9,15 +10,22 @@ import ClassSync
 ///   once with its writer's signature and starts next Monday.
 /// - With one: signing puts you in the bet from next Monday, for good. A change, and the season, need
 ///   everyone in the bet to agree and apply from the next Monday (see `Bet`).
+/// - The paper shows the bet that counts for me (`Bet.paper`): if a change is waiting for Monday, whoever
+///   signs now signs that one. When the text changes, the ink on it is wiped (`BetInk`), and what's sent
+///   is checked against the text I confirmed (`seen:`).
 ///
 /// It hides the navigation bar and brings its own back arrow.
 struct AgreementView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var writing = false
     @State private var proposingSeason = false
-    @State private var strokes: [[SignatureStrokes.Point]] = []
-    @State private var usesName = false
+    /// My signature, tied to the text it was drawn under.
+    @State private var ink = BetInk()
     @State private var confirming = false
+    /// The text I'm asked to confirm.
+    @State private var asked = ""
+    /// The bet changed while I was looking at it.
+    @State private var notice: String?
     @State private var signing = false
     @State private var signError: String?
 
@@ -50,22 +58,12 @@ struct AgreementView: View {
             Button("Sign it") { sign() }
             Button("Not yet", role: .cancel) {}
         } message: {
-            Text(BetCopy.confirm(startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
-        }
-        .onChange(of: social.selectedCrewID) { _, _ in
-            // Another Crew's paper: an unsent signature doesn't move over.
-            strokes = []
-            usesName = false
-            signError = nil
+            Text(BetCopy.confirm(asked, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
         }
     }
 
-    /// The bet in force, else the agreed one that starts Monday.
-    private var currentText: String {
-        guard let settings = social.settings(at: .now) else { return "" }
-        if !settings.agreement.text.isEmpty { return settings.agreement.text }
-        return settings.upcoming.last { $0.subject == .agreement }.flatMap(Self.text) ?? ""
-    }
+    /// The latest bet everyone agreed on: what a change starts from.
+    private var currentText: String { social.settings(at: .now).flatMap(Bet.textToSign) ?? "" }
 
     static func text(_ proposal: SettingProposal) -> String? {
         if case .agreement(let text) = proposal.change { return text }
@@ -74,7 +72,26 @@ struct AgreementView: View {
 
     // MARK: Layout
 
+    /// Which paper is on screen. Another one: my unsent signature is wiped.
+    private struct OnScreen: Equatable {
+        var crewID: String?
+        var text: String?
+        var signed: Bool
+    }
+
     private func content(now: Date) -> some View {
+        var snapshot: GroupSnapshot?
+        if social.inGroup, let latest = social.snapshot, latest.loaded.contains(.bet) { snapshot = latest }
+        let settings: GroupSettings? = snapshot?.settings(at: now)
+        var mine: AgreementSignature?
+        if let me = social.me?.id { mine = snapshot?.signature(me) }
+        var paper: Bet.Paper?
+        if let settings { paper = Bet.paper(for: mine, settings: settings, at: now) }
+        return page(snapshot, settings: settings, paper: paper, mine: mine, now: now)
+    }
+
+    private func page(_ snapshot: GroupSnapshot?, settings: GroupSettings?, paper: Bet.Paper?, mine: AgreementSignature?,
+                      now: Date) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
@@ -86,8 +103,8 @@ struct AgreementView: View {
                 if !social.inGroup {
                     DeskNote(title: "No Crew yet", text: "The bet lives in a Crew. Join or start one in Settings.")
                         .padding(.horizontal, 20)
-                } else if let snapshot = social.snapshot, snapshot.loaded.contains(.bet) {
-                    bet(snapshot, settings: snapshot.settings(at: now), now: now)
+                } else if let snapshot, let settings {
+                    bet(snapshot, settings: settings, paper: paper, mine: mine, now: now)
                 } else {
                     ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 200)
                 }
@@ -95,38 +112,63 @@ struct AgreementView: View {
             .padding(.bottom, 28)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Signed this week: the button turns into "Signed ✓" where it was. Once I'm in the bet that's
+            // an ordinary line under the paper.
+            if let mine {
+                if mine.effectiveFrom > now { bar { signedPill } }
+            } else if let paper {
+                signBar(paper)
+            }
+        }
+        .onChange(of: OnScreen(crewID: snapshot?.group.id, text: paper?.text, signed: mine != nil), initial: true) { old, new in
+            paperChanged(from: old, to: new)
+        }
+        .onChange(of: ink.isReady) { _, ready in
+            if ready { notice = nil }   // signing again: they read it
+        }
+    }
+
+    private func paperChanged(from old: OnScreen, to new: OnScreen) {
+        let changed = ink.put(on: new.text, crewID: new.crewID)
+        if !ink.isReady { confirming = false }
+        if old.crewID != new.crewID || new.signed {
+            notice = nil
+            signError = nil
+        } else if changed {
+            signError = nil
+            withAnimation { notice = BetCopy.changedUnderYou }
+            Haptics.warning()
+            UIAccessibility.post(notification: .announcement, argument: BetCopy.changedUnderYou)
+        }
     }
 
     @ViewBuilder
-    private func bet(_ snapshot: GroupSnapshot, settings: GroupSettings, now: Date) -> some View {
-        let coming = settings.upcoming.last { $0.subject == .agreement }
-        let inForce = settings.agreement.text
-        let text = inForce.isEmpty ? (coming.flatMap(Self.text) ?? "") : inForce
-        let me = social.me?.id
-        let mine = me.flatMap { snapshot.signature($0) }
-
-        if text.isEmpty {
-            noBet
-        } else {
-            BetPaper(text: text, smallPrint: BetCopy.smallPrint(crew: snapshot.group.name, startsMonday: inForce.isEmpty),
-                     signers: others(snapshot, inForce: !inForce.isEmpty, now: now), sittingOut: sittingOut(snapshot)) {
+    private func bet(_ snapshot: GroupSnapshot, settings: GroupSettings, paper: Bet.Paper?, mine: AgreementSignature?,
+                     now: Date) -> some View {
+        if let paper {
+            BetPaper(text: paper.text, smallPrint: BetCopy.smallPrint(crew: snapshot.group.name, startsMonday: paper.isComing),
+                     signers: others(snapshot, inForce: !paper.isComing, now: now), sittingOut: sittingOut(snapshot)) {
                 if let mine {
                     MySignature(signer: BetSigner(id: mine.memberID, name: social.name(mine.memberID), strokes: mine.strokes))
                 } else {
-                    SignHereBox(strokes: $strokes, usesName: $usesName, name: me.map { social.name($0) } ?? "Me")
+                    SignHereBox(strokes: $ink.strokes, usesName: $ink.usesName, name: social.me?.displayName ?? "Me")
                 }
             }
             .padding(.horizontal, 26)
             VStack(alignment: .leading, spacing: 12) {
-                signButton(mine: mine, now: now)
-                if !inForce.isEmpty, let coming, let next = Self.text(coming) {
-                    DeskNote(title: "Changes on \(coming.effectiveFrom.map(AgreementCopy.day) ?? "Monday")", text: next, handwritten: true)
+                underThePaper(mine: mine, now: now)
+                if let other = paper.otherText {
+                    let day = paper.changesOn.map(AgreementCopy.day) ?? "Monday"
+                    DeskNote(title: paper.isComing ? "Still running until \(day)" : "Changes on \(day)", text: other, handwritten: true)
                 }
                 ForEach(settings.open.filter { $0.subject == .agreement }) { ProposalCard(proposal: $0, now: now) }
                 Button("Change the bet") { writing = true }
                     .buttonStyle(WidePillStyle.desk)
             }
             .padding(.horizontal, 20)
+        } else {
+            noBet
         }
         season(settings, now: now)
             .padding(.horizontal, 20)
@@ -169,51 +211,77 @@ struct AgreementView: View {
 
     // MARK: Signing
 
+    /// "Sign it", always at the bottom of the screen (`08-bet-sign.jpg`).
+    private func signBar(_ paper: Bet.Paper) -> some View {
+        bar {
+            InlineError(message: notice ?? signError)
+            Button("Sign it") {
+                asked = paper.text
+                confirming = true
+            }
+            .buttonStyle(WidePillStyle.main)
+            .disabled(!ink.isReady || signing)
+        }
+    }
+
+    /// Stays at the bottom; what scrolls under it fades into the desk.
+    private func bar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 8)
+            .background {
+                LinearGradient(stops: [.init(color: Theme.Bet.desk.opacity(0), location: 0), .init(color: Theme.Bet.desk, location: 0.25)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private var signedPill: some View {
+        Text("Signed ✓")
+            .font(.figtree(size: 16, .bold, relativeTo: .body))
+            .foregroundStyle(Theme.onAccent)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Printed.dark(.ink), in: Capsule())
+            .accessibilityLabel("You signed")
+    }
+
     @ViewBuilder
-    private func signButton(mine: AgreementSignature?, now: Date) -> some View {
+    private func underThePaper(mine: AgreementSignature?, now: Date) -> some View {
         if let mine {
-            Text("Signed ✓")
-                .font(.figtree(size: 16, .bold, relativeTo: .body))
-                .foregroundStyle(Theme.onAccent)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Printed.dark(.ink), in: Capsule())
-                .accessibilityLabel("You signed")
             if mine.effectiveFrom > now {
                 Text(AgreementCopy.myBetStatus(signature: mine, now: now))
                     .font(.figtree(.subheadline))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
+            } else {
+                signedPill
             }
         } else {
-            let isEmpty = strokes.isEmpty && !usesName
-            Button("Sign it") { confirming = true }
-                .buttonStyle(WidePillStyle.main)
-                .disabled(isEmpty || signing)
-            if !isEmpty {
-                ClearSignatureButton {
-                    strokes = []
-                    usesName = false
-                }
-            }
-            InlineError(message: signError)
-            Text("Not signing is fine: you still show on the board.")
+            if !ink.isEmpty { ClearSignatureButton { ink.clear() } }
+            Text(BetCopy.beforeSigning(startingOn: Proposals.effectiveDate(agreedAt: now, calendar: .current)))
                 .font(.figtree(.footnote))
                 .foregroundStyle(.white.opacity(0.85))
-                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func sign() {
+        // The bet changed while the question was open: the ink is gone and the screen says why.
+        guard ink.isReady, ink.text == asked else { return }
         signing = true
-        let drawing = usesName ? nil : SignatureStrokes(strokes: strokes)
+        notice = nil
+        let drawing = ink.usesName ? nil : SignatureStrokes(strokes: ink.strokes)
+        let text = asked
         Task {
-            let message = await social.signAgreement(strokes: drawing)
+            let message = await social.signAgreement(strokes: drawing, seen: text)
             signing = false
             withAnimation { signError = message }
             if message == nil {
                 Haptics.success()
-                strokes = []
-                usesName = false
+                ink.clear()
             } else {
                 Haptics.warning()
             }
@@ -243,7 +311,7 @@ struct AgreementView: View {
 }
 
 /// A short dark note on the desk.
-private struct DeskNote: View {
+struct DeskNote: View {
     var title: String
     var text: String
     var handwritten = false

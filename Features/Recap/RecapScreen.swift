@@ -9,9 +9,13 @@ import ClassSync
 /// Tap the right two thirds for the next photo, the left third to go back; nothing moves by itself.
 /// Nobody is told why a photo was picked. Confetti only for the winner; with Reduce Motion they fade in.
 ///
+/// Until the winner card is on screen it follows the Crew's newest data, so it names the same winner as
+/// the Board and the saved page. After that it stands still: a winner doesn't change before your eyes.
+///
 /// Monthly and season recaps aren't drawn yet, so nothing links here with one; it would show the winner.
 struct RecapScreen: View {
-    let recap: Recap
+    /// Keeps following the Crew on screen (not for a story made by hand).
+    private let isLive: Bool
     var onClose: () -> Void
     /// "See the board" on the weekly page: close and show the Board.
     var onSeeBoard: () -> Void
@@ -21,6 +25,8 @@ struct RecapScreen: View {
     @State private var story: RecapStory
     @State private var step: Int
     @State private var showsPage = false
+    /// The winner has been shown: nothing changes any more.
+    @State private var isFrozen = false
     @State private var photos: [String: UIImage] = [:]
     @State private var selfies: [String: UIImage] = [:]
     @State private var winnerImage: Image?
@@ -31,13 +37,13 @@ struct RecapScreen: View {
     init(recap: Recap, onClose: @escaping () -> Void, onSeeBoard: @escaping () -> Void) {
         let social = SocialModel.shared
         self.init(story: RecapStory(recap: recap, snapshot: social.snapshot, me: social.me?.id, calendar: social.calendar),
-                  onClose: onClose, onSeeBoard: onSeeBoard)
+                  isLive: recap.period == .week, onClose: onClose, onSeeBoard: onSeeBoard)
     }
 
     /// `startAt`: a photo's index, `story.clips.count` for the winner.
-    init(story: RecapStory, startAt: Int = 0, showsPage: Bool = false, onClose: @escaping () -> Void,
+    init(story: RecapStory, startAt: Int = 0, showsPage: Bool = false, isLive: Bool = false, onClose: @escaping () -> Void,
          onSeeBoard: @escaping () -> Void) {
-        recap = story.recap
+        self.isLive = isLive
         self.onClose = onClose
         self.onSeeBoard = onSeeBoard
         _story = State(initialValue: story)
@@ -57,7 +63,23 @@ struct RecapScreen: View {
             }
         }
         .preferredColorScheme(showsPage ? .light : .dark)
-        .task { await loadPhotos() }
+        .onAppear {
+            follow()
+            if isWinner { isFrozen = true }
+        }
+        .onChange(of: social.revision) { _, _ in follow() }
+        .onChange(of: story) { _, _ in renderWinner() }
+        .task(id: photoIDs) { await loadPhotos() }
+    }
+
+    /// Takes over what changed in the Crew since, as long as the winner hasn't been shown.
+    private func follow() {
+        guard isLive, !isFrozen, let snapshot = social.snapshot, snapshot.loaded == .all, snapshot.group.id == story.crewID,
+              let recap = social.recap(.week, containing: story.recap.interval.start), recap.hasActivity else { return }
+        let newest = RecapStory(recap: recap, snapshot: snapshot, me: social.me?.id, calendar: social.calendar)
+        let (next, place) = story.following(newest, step: step)
+        if next != story { story = next }
+        if place != step { step = place }
     }
 
     private var reel: some View {
@@ -73,7 +95,7 @@ struct RecapScreen: View {
                     .id(clip.id)
                     .transition(.opacity)
             }
-            if isWinner, ReelCopy.someoneShowedUp(recap) {
+            if isWinner, ReelCopy.someoneShowedUp(story.recap) {
                 ConfettiLayer().allowsHitTesting(false)
             }
         }
@@ -86,7 +108,9 @@ struct RecapScreen: View {
         .background(Printed.dark(.background).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .onChange(of: isWinner) { _, winner in
-            if winner { Haptics.success() }
+            guard winner else { return }
+            isFrozen = true
+            Haptics.success()
         }
     }
 
@@ -202,13 +226,17 @@ struct RecapScreen: View {
 
     /// The winner's own photo of the week, if they have one in the reel.
     private var winnerPhoto: UIImage? {
-        let clip = story.clips.first { recap.winners.contains($0.item.memberID) }
+        let clip = story.clips.first { story.recap.crowned.contains($0.item.memberID) }
         return clip.flatMap(photoID).flatMap { photos[$0] }
+    }
+
+    private var photoIDs: [String] {
+        story.clips.compactMap(photoID) + [story.page?.photo?.photoID].compactMap { $0 }
     }
 
     private func loadPhotos() async {
         renderWinner()
-        for id in story.clips.compactMap(photoID) + [story.page?.photo?.photoID].compactMap({ $0 }) where photos[id] == nil {
+        for id in photoIDs where photos[id] == nil {
             photos[id] = await social.image(id, in: story.crewID)
             if let selfie = await social.selfie(id, in: story.crewID) { selfies[id] = selfie }
         }
@@ -270,6 +298,10 @@ struct ReelClipView: View {
                         .accessibilityHidden(true)
                 }
                 PhotoShade()
+                if let badge = clip.item.badge {
+                    BadgeOnPhoto(kind: badge, position: clip.item.shownBadgePosition, photoSize: photo?.size,
+                                 clearOf: selfie == nil ? nil : selfieFrame(in: geo.size))
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
                         MemberAvatar(memberID: clip.item.memberID, name: story.names[clip.item.memberID] ?? "", size: 34)
@@ -289,6 +321,13 @@ struct ReelClipView: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+private extension ReelClipView {
+    /// Where the selfie above is drawn.
+    func selfieFrame(in size: CGSize) -> CGRect {
+        CGRect(x: size.width - 16 - 76, y: size.height * 156 / 874, width: 76, height: 100)
     }
 }
 
@@ -414,7 +453,7 @@ struct WinnerView: View {
 
     /// One big picture, or up to three overlapping when they share the week.
     private var pictures: some View {
-        let ids = Array(story.recap.winners.prefix(3))
+        let ids = Array(story.recap.crowned.prefix(3))
         let size: CGFloat = ids.count == 1 ? 148 : (ids.count == 2 ? 128 : 108)
         return HStack(spacing: -size * 0.18) {
             ForEach(ids, id: \.self) { id in
@@ -426,12 +465,16 @@ struct WinnerView: View {
     }
 
     private func payUp(_ pay: (headline: String, detail: String?)) -> some View {
-        let losers = Array((story.recap.stake?.onTheHook ?? []).prefix(3))
+        var losers = Array((story.recap.stake?.onTheHook ?? []).prefix(3))
+        // Everyone tied: nobody to point at.
+        if let stake = story.recap.stake, ReelCopy.everyoneTied(stake) { losers = [] }
         return HStack(spacing: 12) {
-            HStack(spacing: -16) {
-                ForEach(losers, id: \.self) { id in
-                    MemberAvatar(memberID: id, name: story.names[id] ?? "", size: 44)
-                        .overlay(Circle().strokeBorder(Printed.dark(.bar), lineWidth: losers.count > 1 ? 2 : 0))
+            if !losers.isEmpty {
+                HStack(spacing: -16) {
+                    ForEach(losers, id: \.self) { id in
+                        MemberAvatar(memberID: id, name: story.names[id] ?? "", size: 44)
+                            .overlay(Circle().strokeBorder(Printed.dark(.bar), lineWidth: losers.count > 1 ? 2 : 0))
+                    }
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -448,7 +491,7 @@ struct WinnerView: View {
             .multilineTextAlignment(.leading)
         }
         .padding(.vertical, 10)
-        .padding(.leading, 10)
+        .padding(.leading, losers.isEmpty ? 20 : 10)
         .padding(.trailing, 20)
         .background(Printed.dark(.bar), in: RoundedRectangle(cornerRadius: 32))
         .accessibilityElement(children: .combine)

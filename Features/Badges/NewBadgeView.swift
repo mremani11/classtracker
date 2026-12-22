@@ -46,6 +46,8 @@ private struct NewBadgeMoments: ViewModifier {
         guard shouldLook else { return }
         // The weekly recap goes first: give it a moment to open.
         try? await Task.sleep(for: .seconds(1.5))
+        // Or longer, while it's waiting for the newest data.
+        while RecapCenter.shared.isComing, shouldLook, scenePhase == .active { try? await Task.sleep(for: .seconds(0.5)) }
         guard shouldLook, scenePhase == .active, AppDataModel.shared.stats != nil,
               RecapCenter.shared.takeover == nil else { return }
         shouldLook = false
@@ -64,6 +66,7 @@ struct NewBadgeFlow: View {
     @State private var showsShelf = false
     /// The shelf comes at the end when a badge went on my picture, or didn't fit.
     @State private var endsOnShelf = false
+    @State private var error: String?
 
     private var social: SocialModel { SocialModel.shared }
 
@@ -82,7 +85,7 @@ struct NewBadgeFlow: View {
                                    onClose: { self.placing = nil }, onDone: next)
                 } else {
                     NewBadgeView(badge: badge, others: others(badge.kind),
-                                 crewSize: social.snapshot?.members.count ?? 1, hasPhoto: photo(badge) != nil,
+                                 crewSize: social.snapshot?.members.count ?? 1, hasPhoto: photo(badge) != nil, error: error,
                                  onWear: { wear(badge.kind) }, onPhoto: { placing = photo(badge) }, onClose: next)
                         .id(badge.id)
                 }
@@ -95,6 +98,7 @@ struct NewBadgeFlow: View {
 
     private func next() {
         placing = nil
+        error = nil
         if index + 1 < badges.count {
             index += 1
         } else if endsOnShelf {
@@ -108,7 +112,11 @@ struct NewBadgeFlow: View {
         let worn = social.me.map { social.wornBadges($0.id) } ?? []
         // With 3 on already the shelf says to take one off.
         if !worn.contains(kind), worn.count < WornBadges.maxWorn {
-            social.setWornBadges(worn + [kind])
+            if let message = social.setWornBadges(worn + [kind]) {
+                withAnimation { error = message }
+                Haptics.warning()
+                return
+            }
             Haptics.success()
         }
         endsOnShelf = true
@@ -138,6 +146,8 @@ struct NewBadgeView: View {
     var crewSize: Int
     /// There's a photo of mine to put it on.
     var hasPhoto: Bool
+    /// Why it couldn't be put on my profile.
+    var error: String? = nil
     var onWear: () -> Void
     var onPhoto: () -> Void
     var onClose: () -> Void
@@ -181,6 +191,12 @@ struct NewBadgeView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
+                if let error {
+                    // In the badge's own dark colour: the usual error colour can't be read on every badge.
+                    Label(error, systemImage: "exclamationmark.circle.fill")
+                        .font(.figtree(.subheadline, .semibold))
+                        .foregroundStyle(ink)
+                }
                 Button("Stick it on my profile", action: onWear)
                     .buttonStyle(WidePillStyle(fill: ink, text: .white))
                 if hasPhoto {
@@ -227,6 +243,9 @@ struct PlaceBadgeView: View {
     @State private var position: BadgePosition?
     @State private var dragStart: CGPoint?
     @State private var viewSize: CGSize = .zero
+    /// The photo's lower edge and the top of the words and the button on it, on the screen.
+    @State private var viewBottom: CGFloat = 0
+    @State private var footerTop: CGFloat?
     @State private var saving = false
     @State private var error: String?
 
@@ -242,8 +261,10 @@ struct PlaceBadgeView: View {
                 PhotoShade()
                 badge(fill)
             }
-            .onAppear { viewSize = geo.size }
-            .onChange(of: geo.size) { _, size in viewSize = size }
+            .onChange(of: geo.frame(in: .global), initial: true) { _, frame in
+                viewSize = frame.size
+                viewBottom = frame.maxY
+            }
         }
         .ignoresSafeArea()
         .overlay(alignment: .top) { header }
@@ -259,7 +280,12 @@ struct PlaceBadgeView: View {
     private func place(_ fill: PhotoPlacement, in size: CGSize) -> CGPoint {
         let known = position ?? (item.badge == kind ? item.badgePosition : nil)
         let point = known.map { fill.point($0) } ?? CGPoint(x: size.width * 0.776, y: size.height * 0.533)
-        return fill.keepingInside(point, size: Self.room)
+        return keep(point, fill)
+    }
+
+    /// On the photo, and never under the words or the button.
+    private func keep(_ point: CGPoint, _ fill: PhotoPlacement) -> CGPoint {
+        fill.keepingInside(point, size: Self.room, bottom: footerTop.map { Double(viewBottom - $0) } ?? 0)
     }
 
     private func badge(_ fill: PhotoPlacement) -> some View {
@@ -285,7 +311,7 @@ struct PlaceBadgeView: View {
     }
 
     private func move(to point: CGPoint, _ fill: PhotoPlacement) {
-        position = fill.position(fill.keepingInside(point, size: Self.room))
+        position = fill.position(keep(point, fill))
     }
 
     private var header: some View {
@@ -327,6 +353,11 @@ struct PlaceBadgeView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.frame(in: .global).minY, initial: true) { _, top in footerTop = top }
+            }
+        }
     }
 
     private func save() {

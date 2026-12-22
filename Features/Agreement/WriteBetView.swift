@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ClassDomain
 import ClassSync
 
@@ -7,6 +8,10 @@ import ClassSync
 ///
 /// - The Crew's first bet: write, sign, then it's sent, both at once. It starts next Monday.
 /// - A change, with people in the bet: write and send. They all have to agree.
+///
+/// When someone else's first bet comes in while I'm writing or signing mine, mine becomes a change and
+/// my signature is wiped: it would end up on their bet. The sync layer checks the same (`seen:`), so
+/// "Signed ✓" only shows when my signature is on this text.
 struct WriteBetView: View {
     enum Step { case write, sign, signed }
 
@@ -18,25 +23,41 @@ struct WriteBetView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var step: Step
     @State private var text: String
-    @State private var strokes: [[SignatureStrokes.Point]]
-    @State private var usesName = false
+    /// My signature, tied to the text it was drawn under.
+    @State private var ink: BetInk
     @State private var confirming = false
+    /// It was the first bet when I started. Nil: not on screen yet.
+    @State private var startedFirst: Bool?
+    /// Someone else's bet came first.
+    @State private var cameFirst: (title: String, text: String)?
+    /// Who signed, for drawing this screen in a test. Nil: the Crew on screen.
+    private let fixedSigners: [String]?
     @State private var sending = false
     @State private var error: String?
     @FocusState private var typing: Bool
 
     private var social: SocialModel { SocialModel.shared }
 
-    init(crewName: String, current: String, text: String? = nil, step: Step = .write, strokes: [[SignatureStrokes.Point]] = []) {
+    init(crewName: String, current: String, text: String? = nil, step: Step = .write, strokes: [[SignatureStrokes.Point]] = [],
+         signers: [String]? = nil, cameFirst: (title: String, text: String)? = nil) {
         self.crewName = crewName
         self.current = current
-        _text = State(initialValue: text ?? (current.isEmpty ? BetCopy.ideas[0].text : current))
+        fixedSigners = signers
+        let written = text ?? (current.isEmpty ? BetCopy.ideas[0].text : current)
+        var ink = BetInk()
+        _ = ink.put(on: written, crewID: nil)
+        ink.strokes = strokes
+        _text = State(initialValue: written)
         _step = State(initialValue: step)
-        _strokes = State(initialValue: strokes)
+        _ink = State(initialValue: ink)
+        _cameFirst = State(initialValue: cameFirst)
     }
 
+    private var signers: [String] { fixedSigners ?? social.signers }
     /// Nobody is in the bet yet: whoever writes it signs it.
-    private var isFirst: Bool { social.signers.isEmpty }
+    private var isFirst: Bool { signers.isEmpty }
+    /// The text as it's sent and signed.
+    private var bet: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var draft: AgreementDraft { AgreementDraft(text: text, original: current) }
 
     var body: some View {
@@ -55,8 +76,27 @@ struct WriteBetView: View {
             Button("Sign it") { send(signed: true) }
             Button("Not yet", role: .cancel) {}
         } message: {
-            Text(BetCopy.confirm(startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
+            Text(BetCopy.confirm(bet, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
         }
+        .onAppear { if startedFirst == nil { startedFirst = isFirst } }
+        .onChange(of: signers) { _, _ in checkStillFirst() }
+    }
+
+    /// Someone else got in the bet while I was at the first one: say so and wipe my signature. My text
+    /// stays, to put to the Crew as a change.
+    private func checkStillFirst() {
+        guard startedFirst == true, !sending, step != .signed,
+              let other = signers.first(where: { $0 != social.me?.id }) else { return }
+        startedFirst = false
+        confirming = false
+        let theirs = social.settings(at: .now).flatMap(Bet.textToSign) ?? ""
+        let notice = BetCopy.cameFirst(social.name(other), bet: theirs, hadSigned: step == .sign)
+        cameFirst = notice
+        ink.clear()
+        error = nil
+        if step == .sign { show(.write) }
+        Haptics.warning()
+        UIAccessibility.post(notification: .announcement, argument: "\(notice.title). \(notice.text)")
     }
 
     private func show(_ next: Step) {
@@ -76,6 +116,11 @@ struct WriteBetView: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 .padding(.leading, 10)
+                if let cameFirst {
+                    DeskNote(title: cameFirst.title, text: cameFirst.text)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 10)
+                }
                 paper
                     .padding(.horizontal, 26)
                     .padding(.top, 18)
@@ -98,7 +143,13 @@ struct WriteBetView: View {
                 InlineError(message: error ?? (text.isEmpty ? nil : draft.error))
                 Button("Put it to the crew") {
                     typing = false
-                    if isFirst { show(.sign) } else { send(signed: false) }
+                    if isFirst {
+                        // Went back and changed the text: the old ink isn't for these words.
+                        _ = ink.put(on: bet, crewID: nil)
+                        show(.sign)
+                    } else {
+                        send(signed: false)
+                    }
                 }
                 .buttonStyle(WidePillStyle.main)
                 .disabled(!draft.canPropose || sending)
@@ -184,20 +235,18 @@ struct WriteBetView: View {
                 }
                 .disabled(sending)
                 .padding(.leading, 10)
-                BetPaper(text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                BetPaper(text: bet,
                          smallPrint: BetCopy.smallPrint(crew: crewName, startsMonday: true), signers: [], sittingOut: nil) {
                     if step == .signed {
-                        MySignature(signer: BetSigner(id: "me", name: myName, strokes: usesName ? nil : SignatureStrokes(strokes: strokes)))
+                        MySignature(signer: BetSigner(id: "me", name: myName,
+                                                      strokes: ink.usesName ? nil : SignatureStrokes(strokes: ink.strokes)))
                     } else {
-                        SignHereBox(strokes: $strokes, usesName: $usesName, name: myName)
+                        SignHereBox(strokes: $ink.strokes, usesName: $ink.usesName, name: myName)
                     }
                 }
                 .padding(.horizontal, 26)
-                if step == .sign, !strokes.isEmpty || usesName {
-                    ClearSignatureButton {
-                        strokes = []
-                        usesName = false
-                    }
+                if step == .sign, !ink.isEmpty {
+                    ClearSignatureButton { ink.clear() }
                 }
             }
             .padding(.bottom, 24)
@@ -213,7 +262,7 @@ struct WriteBetView: View {
                 } else {
                     Button("Sign it") { confirming = true }
                         .buttonStyle(WidePillStyle.main)
-                        .disabled((strokes.isEmpty && !usesName) || sending)
+                        .disabled(!ink.isReady || sending)
                 }
             }
             .padding(.horizontal, 20)
@@ -223,17 +272,21 @@ struct WriteBetView: View {
 
     private var myName: String { social.me?.displayName ?? "Me" }
 
-    /// `signed`: the first bet, with my signature on it. Both are sent together.
+    /// `signed`: the first bet, with my signature on it. Both are sent together, and only if it still is
+    /// the first.
     private func send(signed: Bool) {
+        let bet = self.bet
+        if signed, !ink.isReady || ink.text != bet { return }   // wiped while the question was open
         sending = true
         error = nil
-        let drawing = signed && !usesName ? SignatureStrokes(strokes: strokes) : nil
+        let drawing = signed && !ink.usesName ? SignatureStrokes(strokes: ink.strokes) : nil
         Task {
-            let message = await social.proposeAgreement(text, strokes: drawing)
+            let message = await social.proposeAgreement(bet, strokes: drawing, seen: signed ? bet : nil)
             sending = false
             if let message {
                 withAnimation { error = message }
                 Haptics.warning()
+                checkStillFirst()   // someone else's bet came in: says what now
             } else {
                 Haptics.success()
                 if signed { show(.signed) } else { dismiss() }

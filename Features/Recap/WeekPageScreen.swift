@@ -118,7 +118,7 @@ struct WeekPageSheet: View {
     }
 
     private var winner: some View {
-        let winners = Array(page.winners.prefix(2))
+        let winners = Array(page.winners.filter { $0.attended > 0 }.prefix(2))
         return VStack(spacing: -14) {
             HStack(spacing: -30) {
                 ForEach(winners, id: \.memberID) { person in
@@ -171,6 +171,9 @@ private struct Polaroid: View {
             ZStack {
                 if let info = page.photo {
                     Color.clear.overlay { RecapPhoto(image: photo, key: FeedItem.photoID(info.photoID)) }.clipped()
+                    if let badge = info.badge {
+                        BadgeOnPhoto(kind: badge, position: info.shownBadgePosition, photoSize: photo?.size, size: 84)
+                    }
                 } else {
                     Printed.pageRule.opacity(0.5)
                     Text("No photos this week")
@@ -189,8 +192,13 @@ private struct Polaroid: View {
         .background { Printed.polaroid.shadow(color: Printed.pageInk.opacity(0.22), radius: 9, x: 0, y: 8) }
         .rotationEffect(.degrees(-2.5))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(page.photo.map { "Photo of the week by \($0.name): \($0.caption ?? $0.classLabel ?? "")" }
-                            ?? "No photos this week")
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        guard let info = page.photo else { return "No photos this week" }
+        let what = "Photo of the week by \(info.name): \(info.caption ?? info.classLabel ?? "")"
+        return info.badge.map { "\(what). With the \(BadgeWords.title($0)) badge" } ?? what
     }
 
     /// On one line when it fits, else smaller on two.

@@ -5,8 +5,8 @@ import Foundation
 public struct BadgeShelf: Sendable, Hashable {
     public struct Earned: Sendable, Hashable, Identifiable {
         public var kind: BadgeKind
-        /// How often: weeks for Perfect week (it's earned per class), otherwise badges. 0: worn, but
-        /// earned in another Crew.
+        /// How often: weeks for Perfect week (it's earned per class), otherwise badges. 0: worn, but not
+        /// earned here (in another Crew, or it doesn't count any more).
         public var times: Int
         public var latest: Badge?
 

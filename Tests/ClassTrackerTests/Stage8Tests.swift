@@ -51,6 +51,20 @@ enum LabRats {
                              posts: shown, reactions: laughs + loves, signatures: signed)
     }
 
+    /// A badge in the default corner, where the selfie is.
+    static var cornerBadge: FeedItem {
+        var item = photo("jo", 0, "CHEM 110", caption: "front row for once")
+        item.badge = .earlyBird
+        return item
+    }
+
+    static func colour(_ colour: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 76, height: 100)).image { context in
+            colour.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 76, height: 100))
+        }
+    }
+
     static func story(_ snapshot: GroupSnapshot = snapshot(), me: String? = "me") -> RecapStory {
         let recap = snapshot.recap(.week, containing: monday, at: now, calendar: calendar)!
         return RecapStory(recap: recap, snapshot: snapshot, me: me, now: now, calendar: calendar)
@@ -99,12 +113,76 @@ final class Stage8CopyTests: XCTestCase {
         XCTAssertEqual(ReelCopy.winner(story), "You and Jo win the week")
         story.recap.winners = ["jo", "sam", "ria", "leo"]
         XCTAssertEqual(ReelCopy.winner(story), "Jo, Sam and 2 more win the week")
+        XCTAssertEqual(RecapCopy.crownLine(story.recap, names: ["jo": "Jo", "sam": "Sam", "ria": "Ria", "leo": "Leo"]),
+                       "Jo, Sam, Ria and Leo share the week")
         story.recap.leaderboard = [LeaderboardEntry(rank: 1, score: ScoreLine(memberID: "jo", attendedCount: 0, countedCount: 3))]
         XCTAssertEqual(ReelCopy.winner(story), "Nobody wins the week")
+        XCTAssertEqual(RecapCopy.crownLine(story.recap, names: [:]), "Nobody takes the week", "and Home says the same")
         XCTAssertEqual(ReelCopy.word(3), "three")
         XCTAssertEqual(ReelCopy.word(14), "14")
         XCTAssertEqual(ReelCopy.place(2), "second")
         XCTAssertEqual(ReelCopy.place(12), "number 12")
+    }
+
+    func testEveryoneTied() throws {
+        var story = LabRats.story()
+        let everyone = LabRats.order
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: everyone, onTheHook: everyone)
+        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Everyone tied")
+        XCTAssertEqual(ReelCopy.payUp(story)?.detail, "buys everyone coffee")
+        // Leo isn't in the bet.
+        let five = everyone.filter { $0 != "leo" }
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: five, onTheHook: five.reversed())
+        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Everyone in the bet tied")
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: five, onTheHook: ["ria", "sam"])
+        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Ria and Sam pay up")
+    }
+
+    func testTheRibbonNamesOrCountsEveryWinner() throws {
+        var page = try XCTUnwrap(LabRats.story().page)
+        func person(_ id: String, _ attended: Int = 9) -> WeekPage.Person {
+            .init(memberID: id, name: LabRats.names[id]!, attended: attended, counted: 9)
+        }
+        page.winners = ["jo", "sam", "ria"].map { person($0) }
+        XCTAssertEqual(ReelCopy.ribbon(page), "Jo, Sam and Ria won, 9 of 9")
+        page.winners.append(person("leo"))
+        XCTAssertEqual(ReelCopy.ribbon(page), "Jo, Sam and 2 more won, 9 of 9")
+        page.winners = []
+        XCTAssertEqual(ReelCopy.ribbon(page), "Nobody won")
+        page.winners = [person("jo", 0)]
+        XCTAssertEqual(ReelCopy.ribbon(page), "Nobody won")
+    }
+
+    /// Friday's data first, then the rest: until the winner is shown the story follows.
+    func testTheStoryFollowsTheNewestData() throws {
+        let monday = LabRats.photo("jo", 0, "CHEM 110"), wednesday = LabRats.photo("sam", 2, "ECON 101")
+        let old = LabRats.story(LabRats.snapshot(posts: [monday, wednesday]))
+        XCTAssertEqual(ReelCopy.winner(old), "Jo wins the week")
+        // Jo's classes turn out to be missed, Ria posted on Tuesday, and Oscar's Wednesday photo beats Sam's.
+        var later = LabRats.snapshot(posts: [monday, LabRats.photo("ria", 1, "PSYC 100"), wednesday, LabRats.photo("oscar", 2, "HIST 140")])
+        later.reactions = [Reaction(itemID: "photo:oscar2", memberID: "me", emoji: "🔥", createdAt: LabRats.day(2, 12))]
+        for i in later.summaries.indices where later.summaries[i].memberID == "jo" {
+            later.summaries[i].status = .missed
+            later.summaries[i].minutesPresent = 0
+        }
+        let new = LabRats.story(later)
+        let (story, step) = old.following(new, step: 1)
+        XCTAssertEqual(ReelCopy.winner(story), "You win the week")
+        XCTAssertEqual(story.recap, new.recap)
+        XCTAssertEqual(story.page, new.page, "the page I'll see is the one that's saved")
+        XCTAssertEqual(story.clips.map(\.id), ["photo:jo0", "photo:ria1", "photo:sam2"], "the photo I'm looking at stays")
+        XCTAssertEqual(step, 2)
+        XCTAssertEqual(story.classLabels["photo:sam2"], "ECON 101")
+        XCTAssertEqual(old.following(new, step: 0).step, 0)
+        XCTAssertEqual(old.following(new, step: 0).story.clips.map(\.id), ["photo:jo0", "photo:ria1", "photo:oscar2"])
+
+        // The feed didn't load: the photos stay, the winner still follows.
+        later.posts = []
+        let (kept, place) = old.following(LabRats.story(later), step: 1)
+        XCTAssertEqual(kept.clips, old.clips)
+        XCTAssertEqual(kept.page?.photo, old.page?.photo)
+        XCTAssertEqual(place, 1)
+        XCTAssertEqual(ReelCopy.winner(kept), "You win the week")
     }
 
     func testThePage() throws {
@@ -127,6 +205,16 @@ final class Stage8CopyTests: XCTestCase {
         XCTAssertEqual(BetCopy.sittingOut(["Leo"]), "Leo is sitting this one out")
         XCTAssertEqual(BetCopy.sittingOut(["Leo", "Kim"]), "Leo and Kim are sitting this one out")
         XCTAssertTrue(BetCopy.ideas.dropLast().allSatisfy { BetWording.finishesTheLine($0.text) })
+        let monday = LabRats.monday
+        XCTAssertEqual(BetCopy.confirm("buys everyone coffee ", startingOn: monday),
+                       "“Whoever goes to class least buys everyone coffee”\nA signature can’t be changed or taken back. "
+                           + "You’re in the bet from \(AgreementCopy.day(monday)).")
+        XCTAssertTrue(BetCopy.confirm("Loser pays", startingOn: monday).hasPrefix("“Loser pays”\n"))
+        XCTAssertTrue(BetCopy.beforeSigning(startingOn: monday).contains(AgreementCopy.day(monday)), "from when")
+        let first = BetCopy.cameFirst("Jo", bet: "sings", hadSigned: true)
+        XCTAssertEqual(first.title, "Jo’s bet came first")
+        XCTAssertTrue(first.text.contains("Whoever goes to class least sings") && first.text.contains("Your signature wasn’t used"))
+        XCTAssertFalse(BetCopy.cameFirst("Jo", bet: "sings", hadSigned: false).text.contains("signature"))
         XCTAssertGreaterThan(BetCopy.size("short", largest: 50), BetCopy.size(String(repeating: "long ", count: 90), largest: 50))
     }
 
@@ -139,6 +227,8 @@ final class Stage8CopyTests: XCTestCase {
         XCTAssertEqual(BadgeWords.times(row(1, now), now: now, calendar: calendar), "New today")
         XCTAssertEqual(BadgeWords.times(row(1, old), now: now, calendar: calendar), "Once")
         XCTAssertEqual(BadgeWords.times(row(3, old), now: now, calendar: calendar), "3 times")
+        XCTAssertEqual(BadgeWords.times(.init(kind: .comeback, times: 0, latest: nil), now: now, calendar: calendar), "Worn now",
+                       "another Crew's, or it doesn't count any more: the phone can't tell")
         XCTAssertEqual(BadgeWords.goal(.init(kind: .photoStreak, progress: .classes(done: 4, of: 10)), now: now, calendar: calendar), "4 of 10 classes")
         XCTAssertEqual(BadgeWords.rarity(others: ["Jo"], crewSize: 6), "Only you and Jo have this one.")
         XCTAssertEqual(BadgeWords.rarity(others: [], crewSize: 6), "Only you have this one.")
@@ -183,14 +273,24 @@ final class Stage8StoreTests: XCTestCase {
         XCTAssertEqual(again.photoData(for: page), Data([1, 2, 3]))
         XCTAssertFalse(again.needsPhoto(page))
 
-        // A late change keeps the picture; another photo of the week drops it.
+        // A late change keeps the picture. So does another photo of the week, until its own is here.
         page.awards = []
         again.save(page)
         XCTAssertEqual(again.photoData(for: page), Data([1, 2, 3]))
+        let before = page
         page.photo?.photoID = "other"
+        page.weekNumber = 4
         again.save(page)
-        XCTAssertNil(again.photoData(for: page))
+        XCTAssertNil(again.photoData(for: page), "never the old picture under the new photo's name")
         XCTAssertTrue(again.needsPhoto(page))
+        let meanwhile = try XCTUnwrap(again.pages(crewID: "lab").first)
+        XCTAssertEqual(meanwhile.weekNumber, 4, "the rest is up to date")
+        XCTAssertEqual(meanwhile.photo, before.photo)
+        XCTAssertEqual(again.photoData(for: meanwhile), Data([1, 2, 3]))
+        again.save(page, photo: Data([4, 5]))
+        XCTAssertEqual(again.photoData(for: page), Data([4, 5]))
+        XCTAssertFalse(again.needsPhoto(page))
+        XCTAssertEqual(again.pages(crewID: "lab"), [page])
         XCTAssertEqual(again.pages(crewID: "lab").count, 1, "the same week, replaced")
 
         // Weeks in order, Crews and fake data apart.
@@ -305,7 +405,14 @@ final class Stage8FakeDataTests: XCTestCase {
         let me = try XCTUnwrap(social.me?.id)
         XCTAssertNil(social.signature(me))
         let drawing = SignatureStrokes(strokes: [(0..<40).map { .init(x: Double($0) / 40, y: 0.5) }])
-        let message = await social.signAgreement(strokes: drawing)
+        let shown = try XCTUnwrap(social.settings(at: .now).flatMap(Bet.textToSign))
+        // Another text than the one I saw: refused, and nothing is signed.
+        let refused = await social.signAgreement(strokes: drawing, seen: "sings karaoke")
+        XCTAssertEqual(refused, SocialError.betChanged.message)
+        let notFirst = await social.proposeAgreement("sings karaoke", strokes: drawing, seen: "sings karaoke")
+        XCTAssertEqual(notFirst, SocialError.notTheFirstBet.message)
+        XCTAssertNil(social.signature(me))
+        let message = await social.signAgreement(strokes: drawing, seen: shown)
         XCTAssertNil(message)
         try await wait { social.signature(me) != nil }
         XCTAssertEqual(social.signature(me)?.strokes, drawing)
@@ -360,8 +467,10 @@ final class Stage8FakeDataTests: XCTestCase {
 
     func testTheBetScreens() async throws {
         try await show("bet-write", WriteBetView(crewName: "Lab Rats", current: ""))
-        try await show("bet-sign-first", WriteBetView(crewName: "Lab Rats", current: "", step: .sign))
-        try await show("bet-signed-first", WriteBetView(crewName: "Lab Rats", current: "", step: .signed, strokes: Self.scribble))
+        try await show("bet-sign-first", WriteBetView(crewName: "Lab Rats", current: "", step: .sign, signers: []))
+        try await show("bet-signed-first", WriteBetView(crewName: "Lab Rats", current: "", step: .signed, strokes: Self.scribble, signers: []))
+        try await show("bet-came-first", WriteBetView(crewName: "Lab Rats", current: "buys everyone coffee", text: "sings one song at karaoke",
+            signers: ["jo"], cameFirst: BetCopy.cameFirst("Jo", bet: "buys everyone coffee", hadSigned: true)))
         let paper = BetPaper(text: "buys everyone coffee", smallPrint: BetCopy.smallPrint(crew: "Lab Rats", startsMonday: true),
                              signers: [BetSigner(id: "jo", name: "Jo Park"), BetSigner(id: "sam", name: "sam!!"), BetSigner(id: "ria", name: "Ria M."),
                                        BetSigner(id: "oscar", name: "Oscar", strokes: SignatureStrokes(strokes: Self.scribble))],
@@ -372,6 +481,21 @@ final class Stage8FakeDataTests: XCTestCase {
         try await show("bet-fake", NavigationStack { AgreementView() })
         try await show("bet-fake-light", light: true, NavigationStack { AgreementView() })
         try await show("bet-fake-large", NavigationStack { AgreementView() }.dynamicTypeSize(.accessibility2))
+
+        // A change everyone agreed on for Monday, while the old bet still runs: I'm shown the new one.
+        let social = SocialModel.shared
+        let me = try XCTUnwrap(social.me?.id)
+        let proposed = await social.proposeAgreement("sings one song at karaoke")
+        XCTAssertNil(proposed)
+        func mine() -> SettingProposal? { social.settings(at: .now)?.open.first { $0.change == .agreement(text: "sings one song at karaoke") } }
+        try await wait { mine() != nil }
+        await social.fakeFriendsAccept(try XCTUnwrap(mine()?.id))
+        try await wait { social.settings(at: .now).flatMap(Bet.textToSign) == "sings one song at karaoke" }
+        try await show("bet-coming", NavigationStack { AgreementView() })
+        let signed = await social.signAgreement(strokes: SignatureStrokes(strokes: Self.scribble), seen: "sings one song at karaoke")
+        XCTAssertNil(signed)
+        try await wait { social.signature(me) != nil }
+        try await show("bet-coming-signed", NavigationStack { AgreementView() })
     }
 
     func testTheRecapScreens() async throws {
@@ -385,6 +509,26 @@ final class Stage8FakeDataTests: XCTestCase {
         try await show("reel-winner-long", recap(LabRats.story(LabRats.snapshot(bet: "Lowest weekly % buys the group coffee on Monday.")), at: 5))
         try await show("reel-winner-large", recap(story, at: 5).dynamicTypeSize(.accessibility3))
         try await show("week-page", recap(story, at: 5, page: true))
+        // A badge on the photo: in the reel and on the page.
+        var stuck = LabRats.photo("jo", 0, "CHEM 110", caption: "front row for once")
+        stuck.badge = .earlyBird
+        stuck.badgePosition = BadgePosition(x: 0.669, y: 0.533)
+        let badged = LabRats.story(LabRats.snapshot(posts: [stuck]))
+        try await show("reel-badge", recap(badged, at: 0))
+        try await show("reel-badge-selfie", ReelClipView(clip: LabRats.story(LabRats.snapshot(posts: [LabRats.cornerBadge])).clips[0],
+                                                         story: badged, selfie: LabRats.colour(.systemTeal)).ignoresSafeArea())
+        try await show("week-page-badge", recap(badged, at: 1, page: true))
+        // Nobody went; and everyone did equally well.
+        var asleep = LabRats.snapshot()
+        for i in asleep.summaries.indices { asleep.summaries[i].status = .missed; asleep.summaries[i].minutesPresent = 0 }
+        try await show("reel-nobody", recap(LabRats.story(asleep), at: 5))
+        try await show("week-page-nobody", recap(LabRats.story(asleep), at: 5, page: true))
+        var tied = LabRats.story()
+        tied.recap.winners = LabRats.order
+        tied.recap.stake = .init(text: "buys everyone coffee", inTheBet: LabRats.order, onTheHook: LabRats.order)
+        tied.page?.winners = LabRats.order.map { .init(memberID: $0, name: LabRats.names[$0]!, attended: 9, counted: 9) }
+        try await show("reel-tied", recap(tied, at: 5))
+        try await show("week-page-tied", recap(tied, at: 5, page: true))
         try await show("week-page-large", recap(story, at: 5, page: true).dynamicTypeSize(.accessibility2))
         let social = SocialModel.shared
         let lastWeek = Recaps.lastFinishedWeek(before: .now, calendar: .current)
@@ -400,10 +544,17 @@ final class Stage8FakeDataTests: XCTestCase {
         let now = Date()
         let badge = ClassDomain.Badge(kind: .earlyBird, classID: "", classLabel: "", earnedAt: now, periodStart: now.addingTimeInterval(-7 * 86_400))
         try await show("badge-new", NewBadgeView(badge: badge, others: ["Jo"], crewSize: 6, hasPhoto: true, onWear: {}, onPhoto: {}, onClose: {}))
+        try await show("badge-new-error", NewBadgeView(badge: badge, others: ["Jo"], crewSize: 6, hasPhoto: true, error: "Wear up to 3 badges.",
+                                                       onWear: {}, onPhoto: {}, onClose: {}))
         try await show("badge-new-large", NewBadgeView(badge: badge, others: ["Jo"], crewSize: 6, hasPhoto: true, onWear: {}, onPhoto: {}, onClose: {})
             .dynamicTypeSize(.accessibility2))
         try await show("badge-on-photo", PlaceBadgeView(kind: .earlyBird, item: LabRats.photo("me", 0, "BIO 201", caption: "first one here, again"),
                                                         crewID: nil, onClose: {}, onDone: {}))
+        // Left at the very bottom before: it moves up above the words.
+        var low = LabRats.photo("me", 0, "BIO 201", caption: "first one here, again and again and again")
+        low.badge = .earlyBird
+        low.badgePosition = BadgePosition(x: 0.5, y: 1)
+        try await show("badge-on-photo-low", PlaceBadgeView(kind: .earlyBird, item: low, crewID: nil, onClose: {}, onDone: {}))
         try await show("badge-shelf", BadgeShelfView())
         try await show("badge-shelf-light", light: true, BadgeShelfView())
         try await show("badge-shelf-large", BadgeShelfView().dynamicTypeSize(.accessibility2))

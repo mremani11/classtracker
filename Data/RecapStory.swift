@@ -2,9 +2,9 @@ import Foundation
 import ClassDomain
 import ClassSync
 
-/// Everything the weekly recap shows, taken once from the Crew's snapshot when it opens, so it doesn't
-/// change under your thumb: the reel's photos, the winner and the page.
-struct RecapStory {
+/// Everything the weekly recap shows, taken from the Crew's snapshot in one go, so its parts agree: the
+/// reel's photos, the winner and the page.
+struct RecapStory: Equatable {
     var recap: Recap
     var crewID: String?
     var crewName: String
@@ -36,6 +36,32 @@ struct RecapStory {
         page = WeekPages.page(from: recap, crewID: snapshot.group.id, crewName: snapshot.group.name, names: names,
                               sessions: snapshot.summaries, posts: snapshot.posts, reactions: snapshot.reactions,
                               comments: snapshot.comments, season: snapshot.settings(at: lastMoment).season, calendar: calendar)
+    }
+
+    /// This story brought up to date with a newer one while photo number `step` is on screen: that photo
+    /// stays under your thumb, the rest follows, the winner and who pays above all. Returns the new story
+    /// and where in it that photo is.
+    func following(_ new: RecapStory, step: Int) -> (story: RecapStory, step: Int) {
+        var next = new
+        next.names.merge(names) { newName, _ in newName }
+        next.classLabels.merge(classLabels) { newLabel, _ in newLabel }
+        if new.clips.isEmpty {
+            // Photos don't go away: the feed didn't load this time.
+            next.clips = clips
+            next.laughedAt = laughedAt
+            if next.page?.photo == nil { next.page?.photo = page?.photo }
+        }
+        guard clips.indices.contains(step) else { return (next, next.clips.count) }
+        let current = clips[step]
+        if let same = next.clips.firstIndex(where: { $0.id == current.id }) { return (next, same) }
+        if laughedAt.contains(current.id) { next.laughedAt.insert(current.id) }
+        if let sameDay = next.clips.firstIndex(where: { $0.day == current.day }) {
+            next.clips[sameDay] = current
+            return (next, sameDay)
+        }
+        let place = next.clips.firstIndex { $0.day > current.day } ?? next.clips.count
+        next.clips.insert(current, at: place)
+        return (next, place)
     }
 }
 
@@ -81,7 +107,7 @@ enum ReelCopy {
         case .season: what = recap.isFinal ? "the season" : "the season so far"
         }
         guard someoneShowedUp(recap) else { return "Nobody wins \(what)" }
-        let ids = meFirst(recap.winners, story)
+        let ids = meFirst(recap.crowned, story)
         let one = ids.count == 1 && ids[0] != story.me
         return "\(people(ids, in: story)) \(one ? "wins" : "win") \(what)"
     }
@@ -99,9 +125,14 @@ enum ReelCopy {
     }
 
     /// Who has to pay up. `detail` is the bet's own words when they don't fit in the line. Never an icon:
-    /// the bet can be anything.
+    /// the bet can be anything. When everybody in the bet did equally well the rule makes all of them
+    /// lowest, the winners too: it then says they tied instead of naming the same people twice.
     static func payUp(_ story: RecapStory) -> (headline: String, detail: String?)? {
         guard let stake = story.recap.stake, !stake.onTheHook.isEmpty else { return nil }
+        if everyoneTied(stake) {
+            let wholeCrew = story.recap.leaderboard.allSatisfy { stake.inTheBet.contains($0.memberID) }
+            return (wholeCrew ? "Everyone tied" : "Everyone in the bet tied", stake.text)
+        }
         let ids = meFirst(stake.onTheHook, story)
         if ids.count == 1, ids[0] != story.me, let ending = BetWording.ending(stake.text) {
             return ("\(name(ids[0], in: story)) \(ending)", nil)
@@ -110,17 +141,18 @@ enum ReelCopy {
         return ("\(people(ids, in: story)) \(one ? "pays" : "pay") up", stake.text)
     }
 
-    static func someoneShowedUp(_ recap: Recap) -> Bool {
-        !recap.winners.isEmpty && (recap.leaderboard.first?.score.attendedCount ?? 0) > 0
+    static func everyoneTied(_ stake: Recap.Stake) -> Bool {
+        stake.onTheHook.count > 1 && Set(stake.onTheHook) == Set(stake.inTheBet)
     }
+
+    static func someoneShowedUp(_ recap: Recap) -> Bool { !recap.crowned.isEmpty }
 
     // MARK: The page
 
-    /// "Jo won, 9 of 9".
+    /// "Jo won, 9 of 9", "Jo, Sam and 2 more won, 9 of 9".
     static func ribbon(_ page: WeekPage) -> String {
         guard let first = page.winners.first, first.attended > 0 else { return "Nobody won" }
-        let who = RecapCopy.names(Array(page.winners.prefix(3)).map(\.memberID),
-                                  Dictionary(page.winners.map { ($0.memberID, $0.name) }, uniquingKeysWith: { a, _ in a }))
+        let who = list(page.winners.map(\.name))
         let same = page.winners.allSatisfy { $0.attended == first.attended && $0.counted == first.counted }
         return same ? "\(who) won, \(first.attended) of \(first.counted)" : "\(who) won"
     }

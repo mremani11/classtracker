@@ -181,7 +181,29 @@ enum BetCopy {
 
     static let confirmTitle = "Sign it for good?"
 
-    static func confirm(startingOn monday: Date) -> String {
-        "A signature can’t be changed or taken back. You’re in the bet from \(AgreementCopy.day(monday))."
+    /// Quotes the bet, so nobody signs something else than they think.
+    static func confirm(_ bet: String, startingOn monday: Date) -> String {
+        "“\(sentence(bet))”\nA signature can’t be changed or taken back. You’re in the bet from \(AgreementCopy.day(monday))."
+    }
+
+    /// The bet as one sentence: "Whoever goes to class least buys everyone coffee".
+    static func sentence(_ bet: String) -> String {
+        let bet = bet.trimmingCharacters(in: .whitespacesAndNewlines)
+        return BetWording.finishesTheLine(bet) ? "\(line) \(bet)" : bet
+    }
+
+    /// Under the paper of someone who hasn't signed.
+    static func beforeSigning(startingOn monday: Date) -> String {
+        "Sign now and you’re in from \(AgreementCopy.day(monday)). Not signing is fine: you still show on the board."
+    }
+
+    /// The text on the paper changed while someone who hasn't signed was looking at it.
+    static let changedUnderYou = "The bet just changed, so the signing box is empty again. Read it before you sign."
+
+    /// I was writing the first bet and someone else's came in. `hadSigned`: I was at the signing step.
+    static func cameFirst(_ name: String, bet: String, hadSigned: Bool) -> (title: String, text: String) {
+        ("\(name)’s bet came first",
+         "“\(sentence(bet))”\n" + (hadSigned ? "Your signature wasn’t used. " : "")
+            + "You can still put yours to the Crew as a change. Everyone who signed has to agree.")
     }
 }

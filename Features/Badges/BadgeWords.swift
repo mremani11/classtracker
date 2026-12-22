@@ -8,9 +8,10 @@ enum BadgeWords {
         kind == .gettingBetter ? "Getting better" : BadgeCopy.title(kind)
     }
 
-    /// Under an earned badge: "New today", "Once", "3 times".
+    /// Under an earned badge: "New today", "Once", "3 times". One I wear that isn't on this Crew's shelf
+    /// can be from another Crew or not count any more; the phone can't tell which, so it doesn't say.
     static func times(_ row: BadgeShelf.Earned, now: Date, calendar: Calendar) -> String {
-        guard let latest = row.latest, row.times > 0 else { return "Other Crew" }
+        guard let latest = row.latest, row.times > 0 else { return "Worn now" }
         if calendar.isDate(latest.earnedAt, inSameDayAs: now) { return "New today" }
         return row.times == 1 ? "Once" : "\(row.times) times"
     }
