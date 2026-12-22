@@ -83,6 +83,12 @@ final class CalendarImportFixTests: XCTestCase {
         XCTAssertEqual(c.daysOff, [jan(11)])
     }
 
+    func testTwoSeriesThatTakeTurnsAreEveryWeek() {
+        let c = find([4, 11, 18, 25].map { event("BIO 201", at(2027, 1, $0), rule: .weekly(2)) }, weeks: 4)[0].classes[0]
+        XCTAssertEqual(c.recurrence, .weekly)
+        XCTAssertEqual(c.daysOff, [])
+    }
+
     func testDaysThatStartLaterAreAClassOfTheirOwn() {
         // Monday from the 4th, Wednesday only from the 20th: together, Wednesday the 6th would count.
         let found = find([4, 11, 18, 25].map { event("BIO 201", at(2027, 1, $0)) } + [20, 27].map { event("BIO 201", at(2027, 1, $0)) }, weeks: 4)
