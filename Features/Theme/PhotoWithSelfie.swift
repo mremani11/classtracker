@@ -17,12 +17,13 @@ struct SelfieInset<Content: View>: View {
     @ViewBuilder var content: Content
 
     static var aspect: CGFloat { 82.0 / 108.0 }
+    static func width(height: CGFloat) -> CGFloat { (height * aspect).rounded() }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: height * 22 / 108, style: .continuous)
         Color.black
             .overlay { content }
-            .frame(width: (height * Self.aspect).rounded(), height: height)
+            .frame(width: Self.width(height: height), height: height)
             .clipShape(shape)
             .overlay { shape.strokeBorder(.white, lineWidth: 2) }
     }

@@ -111,6 +111,7 @@ struct HomeHeader: View {
         if let caption = photo.caption { parts.append(caption) }
         parts.append(CrewCopy.ago(photo.createdAt, now: now, style: .long))
         if CrewScreens.isVerified(photo) { parts.append("verified") }
+        if let badge = photo.item.badge { parts.append("with the \(BadgeWords.title(badge)) badge") }
         parts.append(extra)
         return parts.joined(separator: ", ")
     }
@@ -212,16 +213,20 @@ private struct PhotoTop: View {
     @State private var hasSelfie = false
     @Environment(\.dynamicTypeSize) private var textSize
 
+    private static let selfie = SelfieSpot(height: 93, top: 108)
+
     var body: some View {
+        let showsSelfie = !textSize.isAccessibilitySize   // the words need the room; Stories shows it
         HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub) {
-            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home)
+            // On the photo, so under the film and the words.
+            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home,
+                            badge: SharedPhotoView.Sticker(photo.item, size: 72, selfie: hasSelfie && showsSelfie ? Self.selfie : nil))
         }
-        .overlay { PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 66) }
         .overlay(alignment: .topTrailing) {
-            if !textSize.isAccessibilitySize {   // the words need the room; Stories shows it
-                PhotoSelfie(photoID: photo.photoID, crewID: photo.crewID, width: 70, onLoad: { hasSelfie = $0 })
-                    .padding(.top, 108)
-                    .padding(.trailing, 16)
+            if showsSelfie {
+                PhotoSelfie(photoID: photo.photoID, crewID: photo.crewID, height: Self.selfie.height, onLoad: { hasSelfie = $0 })
+                    .padding(.top, Self.selfie.top)
+                    .padding(.trailing, Self.selfie.trailing)
             }
         }
     }

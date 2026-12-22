@@ -171,6 +171,8 @@ struct BadgeOnPhoto: View {
     var size: CGFloat = 128
     /// Where the selfie is, in this view: a badge that would cover it goes just below.
     var clearOf: CGRect? = nil
+    /// This much of the photo's lower edge is behind something else.
+    var bottom: CGFloat = 0
     /// The room it needs, tilted, as a part of its size: the same as while dragging it (`PlaceBadgeView`).
     private static let room = 144.0 / 128
 
@@ -179,7 +181,7 @@ struct BadgeOnPhoto: View {
             let fill = PhotoPlacement(photo: photoSize, in: geo.size)
             BadgeSquare(kind: kind, size: size, icon: BadgeTone.of(kind)?.icon, border: .white, borderWidth: size * 6 / 128)
                 .rotationEffect(.degrees(10))
-                .position(fill.keepingInside(fill.point(position), size: Double(size) * Self.room, clearOf: clearOf))
+                .position(fill.keepingInside(fill.point(position), size: Double(size) * Self.room, bottom: Double(bottom), clearOf: clearOf))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(BadgeWords.title(kind)) badge")

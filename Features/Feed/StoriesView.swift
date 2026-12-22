@@ -116,12 +116,13 @@ struct StoriesView: View {
     /// it isn't downloaded again for another one.
     private func playing(_ photo: StoryPhoto) -> some View {
         let picture = run.current ?? photo
+        let selfie = SelfieSpot(height: 107, top: max(146, headerBottom + 8))
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story)
+                SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story,
+                                badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil))
                     .id(photo.id)
                     .transition(.opacity)
-                PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 112)
                 tapZones
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
@@ -139,10 +140,10 @@ struct StoriesView: View {
                         .padding(.horizontal, 14)
                         .photoScrim(.bottom, fade: 160)
                 }
-                PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, width: 80, onLoad: { hasSelfie = $0 })
+                PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, height: selfie.height, onLoad: { hasSelfie = $0 })
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.top, max(146, headerBottom + 8))
-                    .padding(.trailing, 16)
+                    .padding(.top, selfie.top)
+                    .padding(.trailing, selfie.trailing)
                     .allowsHitTesting(false)
             }
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))

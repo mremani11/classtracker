@@ -11,15 +11,38 @@ struct SharedPhotoView: View {
     /// The Crew it was posted to; nil: the one on screen.
     var crewID: String?
     var crop: StandInArt.Crop = .story
+    /// The badge its author put on it, drawn on it.
+    var badge: Sticker?
 
     @State private var image: UIImage?
     @State private var loadedID: String?
 
+    /// A photo's badge, and what's drawn around it here.
+    struct Sticker {
+        var kind: BadgeKind
+        var position: BadgePosition
+        var size: CGFloat
+        var selfie: SelfieSpot?
+        /// This much of the photo's lower edge is behind something else.
+        var bottom: CGFloat
+
+        /// Nil: no badge on it. `selfie`: where its selfie is drawn, when it has one.
+        init?(_ item: FeedItem, size: CGFloat, selfie: SelfieSpot? = nil, bottom: CGFloat = 0) {
+            guard let kind = item.badge else { return nil }
+            self.kind = kind
+            position = item.shownBadgePosition
+            self.size = size
+            self.selfie = selfie
+            self.bottom = bottom
+        }
+    }
+
     var body: some View {
+        let shown = image ?? SocialModel.shared.cachedImage(photoID)
         // The picture never decides the size: the frame does.
         Color.clear
             .overlay {
-                if let image = image ?? SocialModel.shared.cachedImage(photoID) {
+                if let image = shown {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else if SocialModel.shared.isFake {
                     Image(uiImage: StandInArt.classroom(label, crop: crop)).resizable().scaledToFill()
@@ -35,6 +58,17 @@ struct SharedPhotoView: View {
                 }
             }
             .clipped()
+            .contentShape(Rectangle())   // clipping only hides what sticks out: it would still catch taps
+            .overlay {
+                // Only once the photo is here: its shape says where the badge goes. (A made-up one has none.)
+                if let badge, shown != nil || SocialModel.shared.isFake {
+                    GeometryReader { geo in
+                        BadgeOnPhoto(kind: badge.kind, position: badge.position, photoSize: shown?.size, size: badge.size,
+                                     clearOf: badge.selfie?.frame(in: geo.size), bottom: badge.bottom)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .task(id: photoID) {
                 image = nil
                 var failed = 0
@@ -94,6 +128,7 @@ struct MyPhotoView: View {
                 }
             }
             .clipped()
+            .contentShape(Rectangle())
             .task(id: photoID) {
                 image = nil
                 image = await MyPhotos.load(photoID)
@@ -101,12 +136,24 @@ struct MyPhotoView: View {
     }
 }
 
-/// The selfie taken with a friend's photo (`SelfieInset`), `width` wide. Nothing while there is none; like the
+/// Where a screen draws a photo's selfie: from the top and the right edge of the photo's view.
+struct SelfieSpot: Equatable {
+    var height: CGFloat
+    var top: CGFloat
+    var trailing: CGFloat = 16
+
+    func frame(in size: CGSize) -> CGRect {
+        let width = SelfieInset<EmptyView>.width(height: height)
+        return CGRect(x: size.width - trailing - width, y: top, width: width, height: height)
+    }
+}
+
+/// The selfie taken with a friend's photo (`SelfieInset`), `height` high. Nothing while there is none; like the
 /// photo, it's asked for again while it couldn't be loaded.
 struct PhotoSelfie: View {
     var photoID: String
     var crewID: String?
-    var width: CGFloat = 66
+    var height: CGFloat
     /// Told when a selfie is there, so a badge can make room.
     var onLoad: (Bool) -> Void = { _ in }
 
@@ -115,7 +162,7 @@ struct PhotoSelfie: View {
     var body: some View {
         ZStack {
             if let selfie {
-                SelfieInset(selfie, height: width * 4 / 3).transition(.opacity)
+                SelfieInset(selfie, height: height).transition(.opacity)
             }
         }
         .task(id: photoID) {
@@ -134,29 +181,5 @@ struct PhotoSelfie: View {
             }
         }
         .accessibilityHidden(true)
-    }
-}
-
-/// The badge its author put on a photo (stage 8 sets it), at its place on the photo.
-struct PhotoBadge: View {
-    var item: FeedItem
-    /// The photo has a selfie inset in the corner where a badge without a place goes.
-    var hasSelfie = false
-    var size: CGFloat = 92
-
-    var body: some View {
-        if let kind = item.badge {
-            GeometryReader { geo in
-                let at = item.shownBadgePosition
-                let y = item.badgePosition == nil && hasSelfie ? 0.45 : at.y
-                BadgeTile(kind: kind, size: size, tilt: 8)
-                    .padding(size * 0.05)
-                    .background(.white, in: RoundedRectangle(cornerRadius: size * 0.4, style: .continuous).rotation(.degrees(8)))
-                    .position(x: min(max(size * 0.6, geo.size.width * at.x), geo.size.width - size * 0.6), y: geo.size.height * y)
-            }
-            .allowsHitTesting(false)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Badge: \(BadgeCopy.title(kind))")
-        }
     }
 }

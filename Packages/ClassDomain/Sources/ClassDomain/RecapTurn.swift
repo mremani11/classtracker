@@ -29,7 +29,7 @@ public struct RecapTurn: Sendable, Hashable {
         /// When it was asked for.
         var since: Date
         /// It's really on screen.
-        var isUp = false
+        public internal(set) var isUp = false
     }
 
     /// On top of Home.

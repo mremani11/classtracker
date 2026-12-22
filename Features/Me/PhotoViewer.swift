@@ -60,6 +60,10 @@ private struct PhotoPage: View {
     @State private var image: UIImage?
     @State private var selfie: UIImage?
     @State private var commenting: StoryPhoto?
+    /// Where the selfie is on the page.
+    @State private var selfieFrame: CGRect?
+
+    private static let space = "photo page"
 
     private var item: CalendarClass { page.item }
     private var record: PhotoRecord? {
@@ -78,10 +82,28 @@ private struct PhotoPage: View {
                     }
                 }
                 .clipped()
-                .ignoresSafeArea()
+                .contentShape(Rectangle())
                 .accessibilityHidden(true)
+                .overlay {
+                    // Known while the photo is in this week's stories.
+                    if let post = story?.item, let kind = post.badge {
+                        GeometryReader { geo in
+                            // The photo reaches past the page's edges, the selfie doesn't.
+                            let origin = geo.frame(in: .named(Self.space)).origin
+                            BadgeOnPhoto(kind: kind, position: post.shownBadgePosition, photoSize: image?.size,
+                                         clearOf: selfie == nil ? nil : selfieFrame?.offsetBy(dx: -origin.x, dy: -origin.y))
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+                .ignoresSafeArea()
             if let selfie {
                 SelfieInset(selfie)
+                    .background {
+                        GeometryReader { geo in
+                            Color.clear.onChange(of: geo.frame(in: .named(Self.space)), initial: true) { _, now in selfieFrame = now }
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 56)
                     .padding(.trailing, 16)
@@ -111,6 +133,7 @@ private struct PhotoPage: View {
             }
             .foregroundStyle(.white)
         }
+        .coordinateSpace(.named(Self.space))
         .task(id: page.photoID) {
             guard let record else { return }
             let store = PhotoStore.shared

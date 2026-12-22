@@ -68,7 +68,9 @@ struct CommentsScreen: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     /// Where the sheet starts, from the top of the screen; less while typing, so the comments stay in view.
-    private var sheetTop: CGFloat { max(focused ? 124 : 270, headerBottom + 8) }
+    private var sheetTop: CGFloat { max(focused ? 124 : Self.sheetTop, headerBottom + 8) }
+    private static let sheetTop: CGFloat = 270
+    private static let photoHeight: CGFloat = 330
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -92,8 +94,9 @@ struct CommentsScreen: View {
         let name = CrewScreens.name(photo.memberID)
         let crews = self.crews
         let place = "\(CrewScreens.label(photo)), \(CrewCopy.time(photo.createdAt))"
-        return SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments)
-            .frame(height: 330)
+        return SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments,
+                               badge: SharedPhotoView.Sticker(photo.item, size: 72, bottom: Self.photoHeight - Self.sheetTop))
+            .frame(height: Self.photoHeight)
             .overlay(alignment: .top) {
                 HStack(spacing: 10) {
                     MemberAvatar(memberID: photo.memberID, name: name, size: 40)
