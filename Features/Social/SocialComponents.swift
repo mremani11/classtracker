@@ -36,8 +36,8 @@ enum Haptics {
     static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
 }
 
-/// The Verified ✓ seal: the class was seen by location **and** has an in-class photo. Shape and
-/// text, never colour alone.
+/// The Verified ✓ seal: the class has an in-class photo (location or not). Shape and text, never
+/// colour alone.
 struct VerifiedSeal: View {
     var body: some View {
         Label("Verified", systemImage: "checkmark.seal.fill")
@@ -47,7 +47,7 @@ struct VerifiedSeal: View {
             .background(Theme.accent, in: Capsule())
             .foregroundStyle(Theme.onAccent)
             .rotationEffect(.degrees(-3))
-            .accessibilityLabel("Verified: location and photo")
+            .accessibilityLabel("Verified: in-class photo")
     }
 }
 

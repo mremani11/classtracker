@@ -101,7 +101,7 @@ extension GroupSnapshot {
         return summaries.first { $0.memberID == item.memberID && $0.id == sessionID }
     }
 
-    /// The Verified ✓ seal on a photo post: its session was also seen by location.
+    /// The Verified ✓ seal on a photo post: its session has an in-class photo.
     public func hasVerifiedSeal(_ item: FeedItem) -> Bool {
         session(for: item)?.hasVerifiedSeal ?? false
     }

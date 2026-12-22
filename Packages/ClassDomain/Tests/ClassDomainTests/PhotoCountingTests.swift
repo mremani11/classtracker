@@ -24,25 +24,26 @@ final class PhotoCountingTests: XCTestCase {
         XCTAssertFalse(s.hasVerifiedSeal)
     }
 
-    func testPhotoAloneCountsAsAttendedWithNoLocation() {
+    func testPhotoAloneCountsAsAttendedAndVerifiedWithNoLocation() {
         // Location denied or off: the tracker saw nothing and, watching, called it Missed.
         let watchedMissed = session(start, present: 0, status: .missed, photoID: "p")
         XCTAssertEqual(watchedMissed.scoringState(at: later), .counted(attended: true))
         XCTAssertEqual(watchedMissed.proof, [.photo])
-        XCTAssertFalse(watchedMissed.hasVerifiedSeal)
+        XCTAssertTrue(watchedMissed.hasVerifiedSeal, "an in-class photo alone earns Verified ✓")
         // The app wasn't watching at all: Unverified, settled by the photo straight away.
         let unwatched = session(start, present: 0, status: .unverified, photoID: "p")
         XCTAssertFalse(unwatched.isPending(at: end))
         XCTAssertEqual(unwatched.scoringState(at: end), .counted(attended: true))
         XCTAssertEqual(unwatched.scoringState(at: later), .counted(attended: true))
-        // Seen for under half the class: the photo still counts it.
+        XCTAssertTrue(unwatched.hasVerifiedSeal)
+        // Seen for under half the class: the photo still counts it, and still earns the seal.
         let briefly = session(start, present: 10, status: .verified, photoID: "p")
         XCTAssertEqual(briefly.scoringState(at: later), .counted(attended: true))
         XCTAssertEqual(briefly.proof, [.photo])
-        XCTAssertFalse(briefly.hasVerifiedSeal, "under half isn't location proof")
+        XCTAssertTrue(briefly.hasVerifiedSeal, "the photo is the proof, not the minutes")
     }
 
-    func testLocationAndPhotoEarnTheVerifiedSeal() {
+    func testLocationAndPhotoStillEarnTheVerifiedSeal() {
         for status in [SessionStatus.verified, .estimated, .lateCheckIn] {
             let s = session(start, present: 40, status: status, photoID: "p")
             XCTAssertEqual(s.proof, [.location, .photo], "\(status)")

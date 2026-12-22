@@ -8,7 +8,8 @@ extension SessionStatus {
         case .verified: return "Verified"
         case .estimated: return "Estimated"
         case .lateCheckIn: return "Late check-in"
-        case .unverified: return "Unverified"
+        // The code keeps `unverified`; on screen it's "Unsure" ("Were you there?").
+        case .unverified: return "Unsure"
         case .missed: return "Missed"
         }
     }
@@ -36,13 +37,13 @@ extension SessionStatus {
 /// What a session's status capsule says, from "How a class counts" (docs/PRODUCT.md). Pure, so
 /// `SessionPresentationTests` covers it. Never colour alone: every case has its own symbol and word.
 enum SessionCapsule: Equatable {
-    /// Location **and** an in-class photo.
+    /// An in-class photo, with or without location.
     case verifiedSeal
-    /// Location alone, a photo alone, or a resolving note.
+    /// Location alone or a resolving note (a photo always gets the seal).
     case attended(photo: Bool)
-    /// "I'm here" tapped on the reminder, and the tracker then saw enough of the class.
+    /// "I'm here" tapped on the old backup reminder, and the tracker then saw enough of the class.
     case lateCheckIn
-    /// Unverified, unresolved, still inside its 24 h.
+    /// Unsure (`unverified`), unresolved, still inside its 24 h: "Were you there?"
     case needsProof
     case missed
     case cancelled
@@ -68,7 +69,7 @@ enum SessionCapsule: Equatable {
         case .verifiedSeal: return "Verified"
         case .attended: return "Attended"
         case .lateCheckIn: return "Late check-in"
-        case .needsProof: return "Needs proof"
+        case .needsProof: return "Unsure"
         case .missed: return "Missed"
         case .cancelled: return "Cancelled"
         }
@@ -134,12 +135,9 @@ enum SessionExplanation {
         if s.isCancelled {
             return "This class was cancelled. It doesn't count for or against anyone."
         }
-        let hours = "Hours only count time location actually measured."
-        if s.hasVerifiedSeal {
-            return "Location saw you there and you took an in-class photo, so your Crew sees it with the Verified ✓ seal."
-        }
         if s.hasClassPhoto {
-            return "You took an in-class photo, so this class counts as attended even though location didn't confirm it. Your Crew sees the photo with \"Attended\". Add location next time for the Verified ✓ seal. \(hours)"
+            // Cancelled sessions returned above; a test class reads as if it scored.
+            return "You took an in-class photo, so this class counts and your Crew sees it with the Verified ✓ seal."
         }
         let deadline = s.unverifiedDeadline.formatted(date: .abbreviated, time: .shortened)
         switch s.status {
@@ -153,16 +151,16 @@ enum SessionExplanation {
                 : "Location saw you arrive but not for long enough to count, and never saw you leave."
         case .lateCheckIn:
             return s.meetsHalfRule
-                ? "The app wasn't running at class time, so you got the reminder and tapped \"I'm here\". Location then saw you for enough of the class, so it counts as a late check-in."
-                : "You tapped \"I'm here\" on the reminder, but location saw you for less than half the class afterwards, so it doesn't count."
+                ? "The app wasn't running at class time, so you checked in from the reminder. Location then saw you for enough of the class, so it counts as a late check-in."
+                : "You checked in from the reminder, but location saw you for less than half the class afterwards, so it doesn't count."
         case .unverified:
             if s.isResolved {
-                return "The app wasn't watching during this class, and you resolved it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). It counts as attended. \(hours)"
+                return "No photo for this class, so you answered it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). It counts as attended."
             }
             if now >= s.unverifiedDeadline {
-                return "The app wasn't watching during this class and nobody resolved it within 24 hours, so it now counts as Missed."
+                return "No photo and no answer within 24 hours, so this class now counts as Missed. Nothing is posted to your Crew: only the board counts it."
             }
-            return "The app knows it wasn't watching during this class (phone off, app swiped away, or iOS didn't wake it). It needs proof: add a note within 24 hours of the end of class (before \(deadline)) and it counts as attended; otherwise it becomes Missed. It is never marked missed silently."
+            return "There's no photo from this class. Were you there? Add a note before \(deadline) and it counts as attended; otherwise it becomes Missed."
         case .missed:
             return "Location was watching and didn't see you there for half the class, and there's no in-class photo. Nothing is posted to your Crew: only the board counts it."
         }

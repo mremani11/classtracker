@@ -21,8 +21,10 @@ final class CountingAndCommentsPresentationTests: XCTestCase {
     func testCapsulesFollowHowAClassCounts() {
         XCTAssertEqual(SessionCapsule.of(session(present: 45, status: .verified), at: later), .attended(photo: false),
                        "location alone")
-        XCTAssertEqual(SessionCapsule.of(session(present: 0, status: .missed, photo: "p"), at: later), .attended(photo: true),
-                       "photo alone, no location")
+        XCTAssertEqual(SessionCapsule.of(session(present: 0, status: .missed, photo: "p"), at: later), .verifiedSeal,
+                       "photo alone, no location: Verified")
+        XCTAssertEqual(SessionCapsule.of(session(present: 0, status: .unverified, photo: "p"), at: end), .verifiedSeal,
+                       "an Unsure class settled by its photo")
         XCTAssertEqual(SessionCapsule.of(session(present: 45, status: .verified, photo: "p"), at: later), .verifiedSeal,
                        "location and photo")
         XCTAssertEqual(SessionCapsule.of(session(present: 30, status: .lateCheckIn), at: later), .lateCheckIn)
@@ -43,15 +45,19 @@ final class CountingAndCommentsPresentationTests: XCTestCase {
                                      .needsProof, .missed, .cancelled]
         XCTAssertEqual(Set(all.map(\.symbol)).count, all.count, "never colour alone")
         XCTAssertTrue(all.allSatisfy { !$0.title.isEmpty })
-        XCTAssertEqual(SessionCapsule.needsProof.title, "Needs proof")
+        XCTAssertEqual(SessionCapsule.needsProof.title, "Unsure")
     }
 
-    func testExplanationsMentionPhotoAndHours() {
+    func testExplanationsMentionPhotoAndAskWereYouThere() {
         let photoOnly = SessionExplanation.text(for: session(present: 0, status: .missed, photo: "p"), at: later)
         XCTAssertTrue(photoOnly.contains("photo"))
-        XCTAssertTrue(photoOnly.contains("Hours"))
+        XCTAssertTrue(photoOnly.contains("Verified ✓"))
         XCTAssertTrue(SessionExplanation.text(for: session(present: 45, status: .verified, photo: "p"), at: later)
             .contains("Verified ✓"))
+        XCTAssertTrue(SessionExplanation.text(for: session(present: 0, status: .unverified), at: end)
+            .contains("Were you there?"))
+        XCTAssertTrue(SessionExplanation.text(for: session(present: 0, status: .unverified), at: later)
+            .contains("Missed"))
         XCTAssertTrue(SessionExplanation.text(for: session(present: 5, status: .missed), at: later)
             .contains("Nothing is posted"))
     }

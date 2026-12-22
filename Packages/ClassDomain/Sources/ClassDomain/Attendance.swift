@@ -121,9 +121,9 @@ public enum Attendance {
 }
 
 /// What backs an attended session. A session can have several kinds of proof; the Crew sees a
-/// **Verified ✓ seal** only when it has both `location` and `photo` (see `PRODUCT.md`, "How a
-/// class counts"). The seal is a badge on top of "Attended", not a separate status: it changes
-/// nothing in scoring.
+/// **Verified ✓ seal** whenever it has a `photo`, with or without `location` (see `PRODUCT.md`,
+/// "How a class counts"). The seal is a badge on top of "Attended", not a separate status: it
+/// changes nothing in scoring.
 public struct AttendanceProof: OptionSet, Sendable, Hashable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
@@ -169,10 +169,10 @@ extension SessionSummary {
         return p
     }
 
-    /// Location **and** an in-class photo: the Crew sees the Verified ✓ seal.
+    /// An in-class photo, with or without location: the Crew sees the Verified ✓ seal.
     /// Cancelled and test sessions never get one.
     public var hasVerifiedSeal: Bool {
-        !isCancelled && !isTest && proof.isSuperset(of: [.location, .photo])
+        !isCancelled && !isTest && proof.contains(.photo)
     }
 
     /// When an unresolved Unverified session turns into Missed.

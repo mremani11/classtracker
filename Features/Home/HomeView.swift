@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Test build home: health banner, then links to the test screens.
+/// Settings (test build): the Location line, health banner, then links to the test screens.
 struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var problems: [HealthCheck.Problem] = []
+    @State private var locationOn = LocationSetting.isOn
 
     var body: some View {
         NavigationStack {
@@ -14,6 +15,15 @@ struct HomeView: View {
                     }
                     .listRowBackground(Theme.accent)
                 }
+
+                Section("Classes") {
+                    NavigationLink {
+                        LocationSettingView()
+                    } label: {
+                        LabeledContent("Location", value: locationOn ? "On" : "Off")
+                    }
+                }
+                .cardRows()
 
                 Section {
                     NavigationLink {
@@ -75,22 +85,30 @@ struct HomeView: View {
     private func refreshHealth() {
         TrackingEngine.shared.runHealthCheck()
         problems = HealthCheck.current
+        locationOn = LocationSetting.isOn
     }
 }
 
+/// Problems from `HealthCheck`. Location problems only exist while the Location setting is on;
+/// with it off, only the signing-expiry warning can show here.
 struct HealthBanner: View {
     var problems: [HealthCheck.Problem]
 
+    private var hasLocationProblem: Bool { problems.contains(where: \.isLocation) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Tracking needs a fix", systemImage: "exclamationmark.triangle.fill")
+            Label(hasLocationProblem ? "Tracking needs a fix" : "Heads up",
+                  systemImage: hasLocationProblem ? "exclamationmark.triangle.fill" : "clock.fill")
                 .font(.figtree(.headline))
             ForEach(problems, id: \.self) { problem in
                 Text("• " + problem.rawValue).font(.figtree(.footnote))
             }
-            OpenSettingsButton()
-                .buttonStyle(.bordered)
-                .tint(Theme.onAccent)
+            if hasLocationProblem {
+                OpenSettingsButton()
+                    .buttonStyle(.bordered)
+                    .tint(Theme.onAccent)
+            }
         }
         .foregroundStyle(Theme.onAccent)
         .padding(.vertical, 4)

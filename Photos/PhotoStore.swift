@@ -118,7 +118,7 @@ final class PhotoStore: ObservableObject {
         }
         library.photos.append(record)
         try save()
-        PhotoNudgeNotification.clear(occurrenceID: occurrence.id)
+        ClassReminders.clear(occurrenceID: occurrence.id)
         TrackingLog.write("photo.saved", ["class": occurrence.meeting.className, "occurrence": occurrence.id,
                                           "archiveBytes": photo.archive.count, "shareBytes": photo.share.count])
         return record

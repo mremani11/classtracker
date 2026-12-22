@@ -1,8 +1,8 @@
 import Foundation
 import ClassDomain
 
-/// Decides whether the in-app camera may take a check-in photo right now, and whether location
-/// also confirms you're there (the Verified ✓ seal).
+/// Decides whether the in-app camera may take a check-in photo right now, and (with the Location
+/// setting on) whether location also confirms you're there.
 ///
 /// Pure: it only looks at the schedule, the visit records and the clock, so it is unit-tested on CI
 /// (`Tests/ClassTrackerTests/CheckInGateTests.swift`). Screens use `CheckInStatus.current(...)`, which
@@ -15,7 +15,8 @@ import ClassDomain
 ///
 /// Location only decides the `LocationCheck` that comes with an open gate: `confirmed` when the
 /// tracker logged an arrival, hasn't confirmed you left (no pending "outside" reading after the last
-/// inside one), and the last inside reading is recent (`freshness`). Then the photo also gets the seal.
+/// inside one), and the last inside reading is recent (`freshness`). The photo gets the Verified ✓
+/// seal either way: an in-class photo alone earns it.
 enum CheckInGate {
     /// How old the last inside reading may be. The engine samples every 5 minutes in class, and the
     /// camera screen asks for a fresh fix whenever this is the only thing missing.
@@ -52,9 +53,9 @@ enum CheckInGate {
 
     /// What location says while the camera is open. Never a reason to refuse.
     enum LocationCheck: String, Equatable, CaseIterable {
-        /// Location confirms you're there: the photo will carry the Verified ✓ seal.
+        /// Location confirms you're there.
         case confirmed
-        /// No arrival logged (location off or denied, not there yet, or only "I'm here" tapped).
+        /// No arrival logged (location off or denied, or not there yet).
         case arrivalNotLogged
         case leftClass
         case notInside
@@ -66,7 +67,7 @@ enum CheckInGate {
         /// One line under the shutter.
         var message: String {
             switch self {
-            case .confirmed: return "Location confirms you're here. Your photo gets the Verified ✓ seal."
+            case .confirmed: return "Location confirms you're here."
             case .arrivalNotLogged: return "Location hasn't seen you arrive. Your photo still counts the class."
             case .leftClass: return "Location saw you leave. Your photo still counts the class."
             case .notInside: return "Location says you're outside the class area. Your photo still counts the class."
