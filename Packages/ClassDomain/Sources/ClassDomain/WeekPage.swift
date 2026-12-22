@@ -225,12 +225,14 @@ public enum WeekPages {
     /// lose something the feed or the Crew no longer has:
     /// - someone named on the saved page left the Crew (they'd vanish from their own week);
     /// - the saved page has a photo and the Crew now has no posts at all for that week, or it has a bet
-    ///   and there's none now: a part that couldn't be loaded counts as empty.
+    ///   (or says who pays) and there's none (nobody) now: a part that couldn't be loaded counts as empty.
     public static func mayReplace(_ saved: WeekPage?, with new: WeekPage, memberIDs: [String], hasPosts: Bool) -> Bool {
         guard let saved else { return true }
         guard saved.memberIDs.isSubset(of: memberIDs) else { return false }
         if saved.photo != nil, !hasPosts { return false }
-        return saved.stake == nil || new.stake != nil
+        guard let stake = saved.stake else { return true }
+        guard let newStake = new.stake else { return false }
+        return stake.losers.isEmpty || !newStake.losers.isEmpty
     }
 
     /// Up to `maxAwards`, at most one each so more people get one. An award always goes to who really

@@ -13,9 +13,10 @@ import ClassSync
 /// is on screen it keeps following the Crew (`RecapScreen`).
 ///
 /// It also saves last week's page on this phone (`WeekPageStore`), whether or not the recap is watched.
-/// Until the next week ends the saved page follows late changes (an "Unsure" class settled on Monday,
-/// a photo that arrives late), except to a worse one (`WeekPages.mayReplace`); after that it stays as
-/// it is.
+/// It waits for the same quiet moment: a page made from Friday's data that names somebody who has left
+/// since could never be corrected. Until the next week ends the saved page follows late changes (an
+/// "Unsure" class settled on Monday, a photo that arrives late), except to a worse one
+/// (`WeekPages.mayReplace`); after that it stays as it is.
 @MainActor
 @Observable
 final class RecapCenter {
@@ -57,16 +58,14 @@ final class RecapCenter {
         guard social.inGroup, let snapshot = social.snapshot, snapshot.loaded == .all else { return expect(false) }
         let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
         guard let recap = social.recap(.week, containing: lastWeek.start, at: now), recap.hasActivity else { return expect(false) }
-        savePage(RecapStory(recap: recap, snapshot: snapshot, me: social.me?.id, now: now, calendar: social.calendar).page,
-                 from: snapshot, fake: social.isFake, now: now)
-
         let groupID = snapshot.group.id
         let seen = defaults.object(forKey: key(groupID)) as? Date
-        guard takeover == nil, RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: seen,
-                                                            hasActivity: recap.hasActivity) else { return expect(false) }
-        // Fake data is never old.
+        let opens = takeover == nil && RecapGate.shouldShowTakeover(lastWeekStart: lastWeek.start, seenWeekStart: seen,
+                                                                    hasActivity: recap.hasActivity)
+        // Before anything is saved or shown, also when this week's recap was already watched. Fake data is
+        // never old.
         if !social.isFake, let seconds = settling.wait(crewID: groupID, version: social.revision, at: now) {
-            expect(true)
+            expect(opens)
             nextLook?.cancel()
             nextLook = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(seconds + 0.05))
@@ -74,6 +73,9 @@ final class RecapCenter {
             }
             return
         }
+        savePage(RecapStory(recap: recap, snapshot: snapshot, me: social.me?.id, now: now, calendar: social.calendar).page,
+                 from: snapshot, fake: social.isFake, now: now)
+        guard opens else { return expect(false) }
         // A badge is on screen: it checks again when it closes.
         if BadgeCenter.shared.showing.isEmpty { takeover = recap }
         expect(false)

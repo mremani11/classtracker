@@ -143,6 +143,30 @@ final class Stage8FixTests: XCTestCase {
         XCTAssertTrue(may(page(stake: false), by: page()))
     }
 
+    func testWhoPaysIsntLostWhenTheSignaturesDontLoad() {
+        var nobody = page()
+        nobody.stake = .init(text: "buys coffee", losers: [])
+        let crew = ["jo", "sam", "ria", "leo"]
+        XCTAssertFalse(WeekPages.mayReplace(page(), with: nobody, memberIDs: crew, hasPosts: true))
+        XCTAssertTrue(WeekPages.mayReplace(nobody, with: page(), memberIDs: crew, hasPosts: true))
+    }
+
+    /// Leo left on Saturday. The phone still has Thursday's data, with Leo, for its first second: a page
+    /// saved from that could never be replaced. So saving waits for the same quiet moment as opening.
+    func testAPageIsntMadeFromOldDataWithSomeoneWhoLeftSince() {
+        let news: [(at: TimeInterval, page: WeekPage, crew: [String])] = [
+            (0, page(["ria"]), ["jo", "sam", "ria", "leo"]),
+            (1, page(["jo"], stake: false), ["jo", "sam", "ria"]),
+            (1 + RecapSettling.quiet, page(["jo"], stake: false), ["jo", "sam", "ria"]),   // looks again, nothing new
+        ]
+        var settling = RecapSettling(), saved: WeekPage?
+        for (i, n) in news.enumerated() {
+            guard settling.wait(crewID: "g", version: min(i, 1), at: thursday.addingTimeInterval(n.at)) == nil else { continue }
+            if WeekPages.mayReplace(saved, with: n.page, memberIDs: n.crew, hasPosts: true) { saved = n.page }
+        }
+        XCTAssertEqual(saved?.winners.map(\.memberID), ["jo"])
+    }
+
     func testUnknownAwardsAreSkipped() throws {
         let saved = page()
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
