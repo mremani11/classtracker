@@ -2,7 +2,7 @@ import Foundation
 
 /// Where a photo lands when it fills a view and is cropped around its centre, so a badge dragged on one
 /// phone (`BadgePosition`, a fraction of the photo) sits on the same spot of the photo on every other.
-public struct PhotoFill: Sendable, Equatable {
+public struct PhotoPlacement: Sendable, Equatable {
     /// The whole photo in the view's coordinates; it can stick out on two sides.
     public let frame: CGRect
     let view: CGSize

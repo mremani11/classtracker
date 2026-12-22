@@ -2,33 +2,39 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// The Crew's optional bet: the Agreement (free-text stakes) and who signed it, plus the season.
+/// The Crew's optional bet on its sheet of paper: what it is, who signed, and a box to sign in with a
+/// finger (`docs/design/screens/08-bet-sign.jpg`). In the code it's still called the Agreement.
 ///
-/// - No Agreement: the Crew plays for fun; anyone can propose one. With nobody in the bet yet, the
-///   first one is posted at once (it starts next Monday) and its proposer signs it.
-/// - With one: members sign to be "in the bet" (from next Monday). Changes, and the season, need
-///   everyone in the bet to accept and apply from the next Monday (see `Bet`).
+/// - No bet: the Crew plays for fun; anyone can write one (`WriteBetView`). The first one is posted at
+///   once with its writer's signature and starts next Monday.
+/// - With one: signing puts you in the bet from next Monday, for good. A change, and the season, need
+///   everyone in the bet to agree and apply from the next Monday (see `Bet`).
+///
+/// It hides the navigation bar and brings its own back arrow.
 struct AgreementView: View {
-    @State private var proposingAgreement = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var writing = false
     @State private var proposingSeason = false
+    @State private var strokes: [[SignatureStrokes.Point]] = []
+    @State private var usesName = false
+    @State private var confirming = false
     @State private var signing = false
     @State private var signError: String?
 
     private var social: SocialModel { SocialModel.shared }
 
+    init() {}
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             content(now: context.date)
         }
-        .background(Theme.background)
-        .navigationTitle("The bet")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { CrewSwitcher() }
-        }
-        .sheet(isPresented: $proposingAgreement) {
-            ProposeAgreementView(current: social.settings(at: .now)?.agreement.text ?? "",
-                                 isFirst: social.signers.isEmpty)
+        .background { BetDesk() }
+        .environment(\.colorScheme, .dark)
+        .toolbar(.hidden, for: .navigationBar)
+        .edgeSwipeBack { dismiss() }
+        .fullScreenCover(isPresented: $writing) {
+            WriteBetView(crewName: social.circleName ?? "your Crew", current: currentText)
         }
         .sheet(isPresented: $proposingSeason) {
             NavigationStack {
@@ -40,233 +46,225 @@ struct AgreementView: View {
                     }
             }
         }
+        .confirmationDialog(BetCopy.confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
+            Button("Sign it") { sign() }
+            Button("Not yet", role: .cancel) {}
+        } message: {
+            Text(BetCopy.confirm(startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
+        }
+        .onChange(of: social.selectedCrewID) { _, _ in
+            // Another Crew's paper: an unsent signature doesn't move over.
+            strokes = []
+            usesName = false
+            signError = nil
+        }
+    }
+
+    /// The bet in force, else the agreed one that starts Monday.
+    private var currentText: String {
+        guard let settings = social.settings(at: .now) else { return "" }
+        if !settings.agreement.text.isEmpty { return settings.agreement.text }
+        return settings.upcoming.last { $0.subject == .agreement }.flatMap(Self.text) ?? ""
+    }
+
+    static func text(_ proposal: SettingProposal) -> String? {
+        if case .agreement(let text) = proposal.change { return text }
+        return nil
+    }
+
+    // MARK: Layout
+
+    private func content(now: Date) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    PlainIconButton(icon: .back, label: "Back", color: .white) { dismiss() }
+                    Spacer()
+                    CrewSwitcher().tint(.white).frame(minWidth: 44, minHeight: 44)
+                }
+                .padding(.horizontal, 10)
+                if !social.inGroup {
+                    DeskNote(title: "No Crew yet", text: "The bet lives in a Crew. Join or start one in Settings.")
+                        .padding(.horizontal, 20)
+                } else if let snapshot = social.snapshot, snapshot.loaded.contains(.bet) {
+                    bet(snapshot, settings: snapshot.settings(at: now), now: now)
+                } else {
+                    ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 200)
+                }
+            }
+            .padding(.bottom, 28)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     @ViewBuilder
-    private func content(now: Date) -> some View {
-        if let settings = social.settings(at: now), social.inGroup {
-            let upcomingAgreement = settings.upcoming.last { $0.subject == .agreement }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if !settings.agreement.text.isEmpty {
-                        agreementHero(text: settings.agreement.text,
-                                      since: settings.agreement.effectiveFrom.map { "Since \(AgreementCopy.day($0))" }
-                                        ?? "The Crew's starting bet",
-                                      now: now)
-                        if let p = upcomingAgreement { UpcomingCard(proposal: p) }
-                    } else if let p = upcomingAgreement, case .agreement(let text) = p.change {
-                        agreementHero(text: text,
-                                      since: "Starts \(p.effectiveFrom.map(AgreementCopy.day) ?? "next Monday")",
-                                      now: now)
-                    } else {
-                        noAgreementCard
-                    }
-                    ForEach(settings.open.filter { $0.subject == .agreement }) { p in
-                        ProposalCard(proposal: p, now: now)
-                    }
-                    Button { proposingAgreement = true } label: {
-                        Label(social.hasAgreement(at: now) ? "Propose a change" : "Propose a bet",
-                              systemImage: "square.and.pencil").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.ink)
-                    .controlSize(.large)
-                    LockNote(now: now, inBet: !social.signers.isEmpty)
+    private func bet(_ snapshot: GroupSnapshot, settings: GroupSettings, now: Date) -> some View {
+        let coming = settings.upcoming.last { $0.subject == .agreement }
+        let inForce = settings.agreement.text
+        let text = inForce.isEmpty ? (coming.flatMap(Self.text) ?? "") : inForce
+        let me = social.me?.id
+        let mine = me.flatMap { snapshot.signature($0) }
 
-                    Text("Season").font(.bricolage(.title2)).tracking(AppFont.titleTracking(.title2)).padding(.top, 12)
-                    seasonCard(settings.season)
-                    ForEach(settings.upcoming.filter { $0.subject == .season }) { p in
-                        UpcomingCard(proposal: p)
-                    }
-                    ForEach(settings.open.filter { $0.subject == .season }) { p in
-                        ProposalCard(proposal: p, now: now)
-                    }
-                    Button { proposingSeason = true } label: {
-                        Label("Propose a season", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.ink)
-                    .controlSize(.large)
-                    Text(social.signers.isEmpty
-                         ? "The season is a date range with its own leaderboard and title. Everyone in the Crew accepts it, and it applies from the next Monday."
-                         : "The season is a date range with its own leaderboard and title. It's part of the bet: everyone in the bet accepts it, and it applies from the next Monday.")
-                        .font(.figtree(.footnote))
-                        .foregroundStyle(Theme.inkMute)
+        if text.isEmpty {
+            noBet
+        } else {
+            BetPaper(text: text, smallPrint: BetCopy.smallPrint(crew: snapshot.group.name, startsMonday: inForce.isEmpty),
+                     signers: others(snapshot, inForce: !inForce.isEmpty, now: now), sittingOut: sittingOut(snapshot)) {
+                if let mine {
+                    MySignature(signer: BetSigner(id: mine.memberID, name: social.name(mine.memberID), strokes: mine.strokes))
+                } else {
+                    SignHereBox(strokes: $strokes, usesName: $usesName, name: me.map { social.name($0) } ?? "Me")
                 }
-                .padding()
+            }
+            .padding(.horizontal, 26)
+            VStack(alignment: .leading, spacing: 12) {
+                signButton(mine: mine, now: now)
+                if !inForce.isEmpty, let coming, let next = Self.text(coming) {
+                    DeskNote(title: "Changes on \(coming.effectiveFrom.map(AgreementCopy.day) ?? "Monday")", text: next, handwritten: true)
+                }
+                ForEach(settings.open.filter { $0.subject == .agreement }) { ProposalCard(proposal: $0, now: now) }
+                Button("Change the bet") { writing = true }
+                    .buttonStyle(WidePillStyle.desk)
+            }
+            .padding(.horizontal, 20)
+        }
+        season(settings, now: now)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+    }
+
+    /// Everyone who signed, except me. `inForce`: the bet runs already, so who signed this week is marked.
+    private func others(_ snapshot: GroupSnapshot, inForce: Bool, now: Date) -> [BetSigner] {
+        snapshot.signers.filter { $0 != social.me?.id }.map { id in
+            let signature = snapshot.signature(id)
+            let isPending = (signature?.effectiveFrom ?? now) > now
+            return BetSigner(id: id, name: social.name(id), strokes: signature?.strokes, startsMonday: inForce && isPending)
+        }
+    }
+
+    private func sittingOut(_ snapshot: GroupSnapshot) -> String? {
+        let signed = snapshot.signers
+        let out = snapshot.group.memberIDs.filter { $0 != social.me?.id && !signed.contains($0) }
+        return BetCopy.sittingOut(out.map { social.name($0) })
+    }
+
+    private var noBet: some View {
+        VStack(spacing: 28) {
+            Paper {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(BetCopy.line).font(.figtree(.callout)).foregroundStyle(Theme.Bet.paperMute)
+                    Handwriting(text: "…", size: 54).frame(minHeight: 90, alignment: .topLeading).accessibilityHidden(true)
+                    Text("No bet yet, this Crew plays for fun. Write one and sign it; whoever wants in signs too.")
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(Theme.Bet.paperMute)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 26)
+            Button("Write a bet") { writing = true }
+                .buttonStyle(WidePillStyle.main)
+                .padding(.horizontal, 20)
+        }
+    }
+
+    // MARK: Signing
+
+    @ViewBuilder
+    private func signButton(mine: AgreementSignature?, now: Date) -> some View {
+        if let mine {
+            Text("Signed ✓")
+                .font(.figtree(size: 16, .bold, relativeTo: .body))
+                .foregroundStyle(Theme.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(Printed.dark(.ink), in: Capsule())
+                .accessibilityLabel("You signed")
+            if mine.effectiveFrom > now {
+                Text(AgreementCopy.myBetStatus(signature: mine, now: now))
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
             }
         } else {
-            NoCircleView()
-        }
-    }
-
-    private var noAgreementCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("No bet", systemImage: "face.smiling")
-                .font(.figtree(.caption, .bold))
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.inkMute)
-            Text("This Crew plays for fun.")
-                .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
-            Text("Want stakes? Propose a bet (\"lowest % buys coffee\"). It starts next Monday, you sign it first, and anyone who wants in signs too.")
-                .font(.figtree(.subheadline))
-                .foregroundStyle(Theme.inkMute)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
-    }
-
-    private func agreementHero(text: String, since: String, now: Date) -> some View {
-        let memberIDs = social.snapshot?.group.memberIDs ?? []
-        let signers = social.signers
-        let me = social.me?.id
-        let mine = me.flatMap { social.signature($0) }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Our bet", systemImage: "signature")
-                    .font(.figtree(.caption, .bold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(Theme.accentLine)
-                Spacer()
-                Label(AgreementCopy.lockedUntil(now: now, calendar: .current), systemImage: "lock.fill")
-                    .font(.figtree(.caption, .semibold))
-                    .foregroundStyle(Theme.inkMute)
-            }
-            Text(text)
-                .font(.bricolage(.title3)).tracking(AppFont.titleTracking(.title3))
-                .fixedSize(horizontal: false, vertical: true)
-            Text(since)
-                .font(.figtree(.footnote))
-                .foregroundStyle(Theme.inkMute)
-
-            if signers.isEmpty {
-                Text("Nobody has signed yet.").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
-            } else {
-                HStack(spacing: -6) {
-                    ForEach(signers, id: \.self) { id in
-                        let pending = (social.signature(id)?.effectiveFrom ?? now) > now
-                        MemberAvatar(memberID: id, name: social.name(id), size: 34)
-                            .opacity(pending ? 0.5 : 1)
-                            .overlay(alignment: .bottomTrailing) {
-                                Image(systemName: pending ? "clock.fill" : "signature")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .padding(3)
-                                    .background(Circle().fill(pending ? Theme.raised : Theme.accent))
-                                    .foregroundStyle(pending ? Theme.inkSoft : Theme.onAccent)
-                                    .offset(x: 3, y: 3)
-                            }
-                            .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
-                    }
+            let isEmpty = strokes.isEmpty && !usesName
+            Button("Sign it") { confirming = true }
+                .buttonStyle(WidePillStyle.main)
+                .disabled(isEmpty || signing)
+            if !isEmpty {
+                ClearSignatureButton {
+                    strokes = []
+                    usesName = false
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Signed: \(signers.map { social.name($0) }.joined(separator: ", "))")
-                let out = memberIDs.filter { !signers.contains($0) }
-                Text(out.isEmpty
-                     ? "Everyone's in the bet."
-                     : "In the bet: \(signers.count) of \(memberIDs.count) · not in: \(out.map { social.name($0) }.joined(separator: ", "))")
-                    .font(.figtree(.footnote))
-                    .foregroundStyle(Theme.inkMute)
-            }
-
-            Divider()
-            if mine == nil {
-                Button { sign() } label: {
-                    Label("Sign", systemImage: "signature")
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(signing)
-                Text("You'd be in the bet from \(AgreementCopy.day(Proposals.effectiveDate(agreedAt: now, calendar: .current))). Not signing is fine: you still show on the board.")
-                    .font(.figtree(.caption))
-                    .foregroundStyle(Theme.inkMute)
-            } else {
-                Label(AgreementCopy.myBetStatus(signature: mine, now: now),
-                      systemImage: (mine?.effectiveFrom ?? now) <= now ? "checkmark.seal.fill" : "clock.fill")
-                    .font(.figtree(.subheadline, .semibold))
-                    .foregroundStyle(Theme.accentLine)
             }
             InlineError(message: signError)
+            Text("Not signing is fine: you still show on the board.")
+                .font(.figtree(.footnote))
+                .foregroundStyle(.white.opacity(0.85))
+                .frame(maxWidth: .infinity)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.accentLine, lineWidth: 1))
     }
 
     private func sign() {
         signing = true
-        Haptics.tap()
+        let drawing = usesName ? nil : SignatureStrokes(strokes: strokes)
         Task {
-            let message = await social.signAgreement()
+            let message = await social.signAgreement(strokes: drawing)
             signing = false
             withAnimation { signError = message }
-            if message == nil { Haptics.success() } else { Haptics.warning() }
-        }
-    }
-
-    private func seasonCard(_ season: Season?) -> some View {
-        HStack(spacing: 14) {
-            Text("🗓️").font(.system(size: 28))
-                .frame(width: 52, height: 52)
-                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(season?.name ?? "No season").font(.figtree(.headline))
-                Text(season == nil ? "Weekly and monthly winners still count." : AgreementCopy.seasonText(season))
-                    .font(.figtree(.subheadline))
-                    .foregroundStyle(Theme.inkMute)
+            if message == nil {
+                Haptics.success()
+                strokes = []
+                usesName = false
+            } else {
+                Haptics.warning()
             }
-            Spacer(minLength: 0)
         }
-        .padding(14)
-        .cardBackground()
+    }
+
+    // MARK: Season
+
+    /// The season isn't drawn yet; it stays reachable here because it's part of the bet's rules.
+    private func season(_ settings: GroupSettings, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            DeskNote(title: settings.season?.name ?? "No season", text: settings.season.map { AgreementCopy.seasonText($0) }
+                     ?? "Set one to start the weeks at 1 with a new semester.")
+            ForEach(settings.upcoming.filter { $0.subject == .season }) { proposal in
+                DeskNote(title: "From \(proposal.effectiveFrom.map(AgreementCopy.day) ?? "Monday")", text: Self.seasonText(proposal))
+            }
+            ForEach(settings.open.filter { $0.subject == .season }) { ProposalCard(proposal: $0, now: now) }
+            Button(settings.season == nil ? "Set a season" : "Change the season") { proposingSeason = true }
+                .buttonStyle(WidePillStyle.desk)
+        }
+    }
+
+    static func seasonText(_ proposal: SettingProposal) -> String {
+        if case .season(let season) = proposal.change { return AgreementCopy.seasonText(season) }
+        return ""
     }
 }
 
-private struct LockNote: View {
-    var now: Date
-    /// True when somebody signed: changes then need everyone in the bet.
-    var inBet: Bool
+/// A short dark note on the desk.
+private struct DeskNote: View {
+    var title: String
+    var text: String
+    var handwritten = false
 
     var body: some View {
-        Label(AgreementCopy.lockNote(now: now, calendar: .current)
-              + (inBet ? " Only people in the bet vote on changes." : ""), systemImage: "lock.fill")
-            .font(.figtree(.footnote))
-            .foregroundStyle(Theme.inkMute)
-    }
-}
-
-/// Agreed by everyone in the bet, waiting for Monday.
-private struct UpcomingCard: View {
-    var proposal: SettingProposal
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Agreed · takes effect \(proposal.effectiveFrom.map(AgreementCopy.day) ?? "next Monday")",
-                  systemImage: "checkmark.seal.fill")
-                .font(.figtree(.subheadline, .bold))
-                .foregroundStyle(Theme.accentLine)
-            ChangeText(change: proposal.change)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.figtree(.subheadline, .bold)).foregroundStyle(.white)
+            Text(text)
+                .font(handwritten ? .handwriting(size: 28, relativeTo: .title2) : .figtree(.subheadline))
+                .foregroundStyle(Printed.dark(.inkSoft))
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
+        .background(Printed.deskChip, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
-private struct ChangeText: View {
-    var change: SettingProposal.Change
-
-    var body: some View {
-        switch change {
-        case .agreement(let text): QuoteBlock(text: text, tint: Theme.accentLine)
-        case .season(let season): QuoteBlock(text: AgreementCopy.seasonText(season), tint: Theme.line)
-        }
-    }
-}
-
-/// An open proposal: what changes, who has accepted, who we're waiting on, and my buttons.
-struct ProposalCard: View {
+/// An open change: what it says, who still has to agree, and my buttons.
+private struct ProposalCard: View {
     var proposal: SettingProposal
     var now: Date
 
@@ -277,90 +275,61 @@ struct ProposalCard: View {
     private var social: SocialModel { SocialModel.shared }
 
     var body: some View {
-        let memberIDs = social.snapshot?.group.memberIDs ?? []
-        let p = ProposalPresentation(proposal, memberIDs: memberIDs, voters: social.voters(for: proposal),
+        let p = ProposalPresentation(proposal, memberIDs: social.snapshot?.group.memberIDs ?? [], voters: social.voters(for: proposal),
                                      names: social.names, me: social.me?.id, now: now, calendar: .current)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Pending").font(.figtree(.caption, .bold)).textCase(.uppercase)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .overlay(Capsule().strokeBorder(Theme.accentLine, lineWidth: 1.5))
-                    .foregroundStyle(Theme.accentLine)
-                Spacer()
-                Text(relativeTime(proposal.createdAt, now: now)).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(proposal.proposerID == social.me?.id ? "You want to change it to" : "\(p.proposerName) wants to change it to")
+                .font(.figtree(.subheadline, .bold))
+                .foregroundStyle(.white)
+            if let text = AgreementView.text(proposal) {
+                Text(text)
+                    .font(.handwriting(size: BetCopy.size(text, largest: 32), relativeTo: .title2))
+                    .foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(AgreementView.seasonText(proposal)).font(.figtree(.callout)).foregroundStyle(.white)
             }
-            Text("\(p.proposerName) proposes:").font(.figtree(.subheadline, .semibold))
-            ChangeText(change: proposal.change)
-
-            HStack(spacing: -6) {
-                ForEach(p.voterIDs, id: \.self) { id in
-                    let accepted = proposal.acceptedBy.contains(id)
-                    MemberAvatar(memberID: id, name: social.name(id), size: 32)
-                        .opacity(accepted ? 1 : 0.35)
-                        .overlay(alignment: .bottomTrailing) {
-                            if accepted {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.figtree(.caption))
-                                    .foregroundStyle(Theme.onAccent, Theme.accent)
-                                    .offset(x: 2, y: 2)
-                            }
-                        }
-                        .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Accepted: \(p.acceptedNames.joined(separator: ", "))")
-
-            Text(p.waitingNames.isEmpty ? "Everyone accepted." : "Waiting on \(p.waitingNames.joined(separator: ", "))")
+            Text(status(p))
                 .font(.figtree(.footnote))
-                .foregroundStyle(Theme.inkMute)
-
-            HStack(spacing: 8) {
-                if p.canAccept {
-                    Button { act { await social.accept(proposal.id) } } label: {
-                        Label("Accept", systemImage: "hand.thumbsup.fill")
+                .foregroundStyle(Printed.dark(.inkSoft))
+                .fixedSize(horizontal: false, vertical: true)
+            if p.canAccept || p.canDecline {
+                HStack(spacing: 10) {
+                    if p.canAccept {
+                        Button("Agree") { act { await social.accept(proposal.id) } }
+                            .buttonStyle(WidePillStyle.main)
                     }
-                    .buttonStyle(PrimaryButtonStyle())
-                } else if p.iAccepted {
-                    Label("You accepted", systemImage: "checkmark.circle.fill")
-                        .font(.figtree(.subheadline, .semibold))
-                        .foregroundStyle(Theme.accentLine)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if p.mustSignToVote {
-                    Label("Only people in the bet vote. Sign to have a say.", systemImage: "signature")
-                        .font(.figtree(.footnote))
-                        .foregroundStyle(Theme.inkMute)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if p.canDecline {
-                    Button(role: .destructive) { confirmingDecline = true } label: {
-                        Text(p.declineLabel).frame(maxWidth: p.canAccept ? .infinity : nil)
+                    if p.canDecline {
+                        Button(p.declineLabel) { confirmingDecline = true }
+                            .buttonStyle(WidePillStyle(fill: .clear, text: .white, outline: .white.opacity(0.6)))
                     }
-                    .buttonStyle(.bordered)
                 }
+                .disabled(busy)
             }
-            .disabled(busy)
-
-            Text("If the last person in the bet accepts now, it takes effect \(AgreementCopy.day(p.effectiveIfAgreedNow)).")
-                .font(.figtree(.caption))
-                .foregroundStyle(Theme.inkMute)
-
             if social.isFake && !p.waitingNames.isEmpty {
-                Button("Fake data: make the fake friends accept") {
+                Button("Fake data: make the fake friends agree") {
                     Task { await social.fakeFriendsAccept(proposal.id) }
                 }
-                .font(.figtree(.caption))
+                .font(.figtree(.footnote, .semibold))
+                .frame(minHeight: 44)
             }
             InlineError(message: error)
         }
         .padding(16)
-        .cardBackground()
-        .confirmationDialog(p.declineLabel == "Withdraw" ? "Withdraw your proposal?" : "Decline this proposal?",
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Printed.deskChip, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .confirmationDialog(p.declineLabel == "Withdraw" ? "Withdraw your change?" : "Decline this change?",
                             isPresented: $confirmingDecline, titleVisibility: .visible) {
             Button(p.declineLabel, role: .destructive) { act { await social.decline(proposal.id) } }
         } message: {
-            Text("A declined proposal can never apply. Anyone can propose again.")
+            Text("It can’t apply any more after that. Anyone can suggest another one.")
         }
+    }
+
+    private func status(_ p: ProposalPresentation) -> String {
+        if p.mustSignToVote { return "Only people in the bet decide. Waiting for \(ReelCopy.list(p.waitingNames))." }
+        if p.waitingNames.isEmpty { return "Everyone agreed." }
+        return "Waiting for \(ReelCopy.list(p.waitingNames)). If everyone agrees now, it starts \(AgreementCopy.day(p.effectiveIfAgreedNow))."
     }
 
     private func act(_ action: @escaping () async -> String?) {
@@ -371,80 +340,6 @@ struct ProposalCard: View {
             busy = false
             withAnimation { error = message }
             if message == nil { Haptics.success() } else { Haptics.warning() }
-        }
-    }
-}
-
-/// Edit the Agreement text and send it as a proposal.
-struct ProposeAgreementView: View {
-    var current: String
-    /// Nobody is in the bet yet: proposing posts it at once (from next Monday) and signs it.
-    var isFirst: Bool = false
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft = AgreementDraft(text: "", original: "")
-    @State private var didLoad = false
-    @State private var error: String?
-    @State private var sending = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextEditor(text: $draft.text)
-                        .frame(minHeight: 160)
-                } header: {
-                    Text("New agreement")
-                } footer: {
-                    HStack(alignment: .top) {
-                        Text(isFirst
-                             ? "Say what the stakes are: who pays, what, when. Nobody's in the bet yet, so it starts next Monday with you signed in; the others sign if they want in."
-                             : "Say what the stakes are: who pays, what, when. Everyone in the bet must accept; any of them can decline.")
-                        Spacer()
-                        Text("\(draft.characterCount)/\(draft.limit)")
-                            .monospacedDigit()
-                            .foregroundStyle(draft.characterCount > draft.limit ? Theme.accentLine : Theme.inkMute)
-                    }
-                }
-                .cardRows()
-                Section {
-                    Label(AgreementCopy.lockNote(now: .now, calendar: .current), systemImage: "lock.fill")
-                        .font(.figtree(.footnote))
-                    InlineError(message: error ?? (draft.text.isEmpty ? nil : draft.error))
-                }
-                .cardRows()
-            }
-            .themedList()
-            .navigationTitle(isFirst ? "Propose a bet" : "Propose a change")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Propose") { propose() }.disabled(!draft.canPropose || sending)
-                }
-            }
-            .onAppear {
-                guard !didLoad else { return }
-                didLoad = true
-                draft = AgreementDraft(text: current, original: current)
-            }
-            .onChange(of: draft.text) { _, _ in error = nil }
-        }
-    }
-
-    private func propose() {
-        let text = draft.text
-        sending = true
-        Task {
-            let message = await SocialModel.shared.proposeAgreement(text)
-            sending = false
-            if let message {
-                error = message
-                Haptics.warning()
-            } else {
-                Haptics.success()
-                dismiss()
-            }
         }
     }
 }

@@ -175,10 +175,10 @@ final class BetWordingTests: XCTestCase {
     }
 }
 
-final class PhotoFillTests: XCTestCase {
+final class PhotoPlacementTests: XCTestCase {
     func testAPositionIsAFractionOfThePhotoNotTheScreen() {
         // A 3:4 photo in a tall screen: full height, cut on the left and right.
-        let fill = PhotoFill(photo: CGSize(width: 900, height: 1200), in: CGSize(width: 402, height: 874))
+        let fill = PhotoPlacement(photo: CGSize(width: 900, height: 1200), in: CGSize(width: 402, height: 874))
         XCTAssertEqual(fill.frame.height, 874, accuracy: 0.001)
         XCTAssertEqual(fill.frame.width, 655.5, accuracy: 0.001)
         XCTAssertEqual(fill.frame.midX, 201, accuracy: 0.001)
@@ -189,17 +189,17 @@ final class PhotoFillTests: XCTestCase {
         XCTAssertEqual(back.x, 312, accuracy: 0.5)
         XCTAssertEqual(back.y, 466, accuracy: 0.5)
         // The same spot of the photo in a square.
-        let square = PhotoFill(photo: CGSize(width: 900, height: 1200), in: CGSize(width: 300, height: 300))
+        let square = PhotoPlacement(photo: CGSize(width: 900, height: 1200), in: CGSize(width: 300, height: 300))
         XCTAssertEqual(square.frame, CGRect(x: 0, y: -50, width: 300, height: 400))
         XCTAssertEqual(square.point(BadgePosition(x: 0.5, y: 0.5)), CGPoint(x: 150, y: 150))
     }
 
     func testUnknownSizesAndEdges() {
         let view = CGSize(width: 300, height: 400)
-        XCTAssertEqual(PhotoFill(photo: nil, in: view).frame, CGRect(x: 0, y: 0, width: 300, height: 400))
-        XCTAssertEqual(PhotoFill(photo: .zero, in: view).frame, CGRect(x: 0, y: 0, width: 300, height: 400))
-        let fill = PhotoFill(photo: nil, in: view)
+        XCTAssertEqual(PhotoPlacement(photo: nil, in: view).frame, CGRect(x: 0, y: 0, width: 300, height: 400))
+        XCTAssertEqual(PhotoPlacement(photo: .zero, in: view).frame, CGRect(x: 0, y: 0, width: 300, height: 400))
+        let fill = PhotoPlacement(photo: nil, in: view)
         XCTAssertEqual(fill.keepingInside(CGPoint(x: -20, y: 390), size: 100), CGPoint(x: 50, y: 350))
-        XCTAssertEqual(PhotoFill(photo: nil, in: .zero).position(.zero), .defaultCorner)
+        XCTAssertEqual(PhotoPlacement(photo: nil, in: .zero).position(.zero), .defaultCorner)
     }
 }
