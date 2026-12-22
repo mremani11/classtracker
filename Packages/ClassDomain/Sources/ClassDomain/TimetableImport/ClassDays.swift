@@ -36,7 +36,7 @@ public enum ClassDays {
 }
 
 /// One month as a calendar page, Monday first (weeks run Monday to Sunday everywhere in the app).
-public struct MonthGrid: Sendable, Hashable, Comparable {
+public struct MonthPage: Sendable, Hashable, Comparable {
     public var year: Int
     /// 1…12.
     public var month: Int
@@ -48,10 +48,10 @@ public struct MonthGrid: Sendable, Hashable, Comparable {
 
     public init(containing day: CalendarDay) { self.init(year: day.year, month: day.month) }
 
-    public var next: MonthGrid { month == 12 ? MonthGrid(year: year + 1, month: 1) : MonthGrid(year: year, month: month + 1) }
-    public var previous: MonthGrid { month == 1 ? MonthGrid(year: year - 1, month: 12) : MonthGrid(year: year, month: month - 1) }
+    public var next: MonthPage { month == 12 ? MonthPage(year: year + 1, month: 1) : MonthPage(year: year, month: month + 1) }
+    public var previous: MonthPage { month == 1 ? MonthPage(year: year - 1, month: 12) : MonthPage(year: year, month: month - 1) }
 
-    public static func < (a: MonthGrid, b: MonthGrid) -> Bool { (a.year, a.month) < (b.year, b.month) }
+    public static func < (a: MonthPage, b: MonthPage) -> Bool { (a.year, a.month) < (b.year, b.month) }
 
     /// The page's cells in rows of seven, nil before the 1st and after the last day.
     public func cells(calendar: Calendar) -> [CalendarDay?] {

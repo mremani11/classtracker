@@ -11,17 +11,17 @@ struct ExactDaysView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picked: Set<CalendarDay> = []
     @State private var original: Set<CalendarDay> = []
-    @State private var month = MonthGrid(containing: CalendarDay(.now, calendar: .current))
+    @State private var month = MonthPage(containing: CalendarDay(.now, calendar: .current))
     @State private var loaded = false
 
     private let calendar = Calendar.current
     private let today = CalendarDay(.now, calendar: .current)
 
     private var isLab: Bool { ClassText.isLab(draft.name) }
-    private var firstMonth: MonthGrid {
-        min(MonthGrid(containing: today), picked.min().map { MonthGrid(containing: $0) } ?? MonthGrid(containing: today))
+    private var firstMonth: MonthPage {
+        min(MonthPage(containing: today), picked.min().map { MonthPage(containing: $0) } ?? MonthPage(containing: today))
     }
-    private var lastMonth: MonthGrid { MonthGrid(year: today.year + 1, month: today.month) }
+    private var lastMonth: MonthPage { MonthPage(year: today.year + 1, month: today.month) }
 
     var body: some View {
         ScrollView {
@@ -57,7 +57,7 @@ struct ExactDaysView: View {
                     .filter { $0 <= last })
             }
             original = picked
-            if let next = picked.sorted().first(where: { $0 >= today }) { month = MonthGrid(containing: next) }
+            if let next = picked.sorted().first(where: { $0 >= today }) { month = MonthPage(containing: next) }
         }
     }
 

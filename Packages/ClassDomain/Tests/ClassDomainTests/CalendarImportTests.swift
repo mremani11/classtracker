@@ -240,15 +240,15 @@ final class CalendarImportTests: XCTestCase {
     // MARK: Days
 
     func testMonthGridStartsOnMonday() {
-        let january = MonthGrid(year: 2027, month: 1)
+        let january = MonthPage(year: 2027, month: 1)
         let cells = january.cells(calendar: newYork)
         XCTAssertEqual(cells.prefix(5).map { $0?.day }, [nil, nil, nil, nil, 1])
         XCTAssertEqual(cells.count, 35)
         XCTAssertEqual(cells.compactMap { $0 }.last, jan(31))
-        XCTAssertEqual(MonthGrid(year: 2026, month: 12).next, january)
-        XCTAssertEqual(january.previous, MonthGrid(year: 2026, month: 12))
-        XCTAssertEqual(MonthGrid(year: 2027, month: 2).cells(calendar: newYork).count, 28, "February 2027 starts on a Monday")
-        XCTAssertLessThan(MonthGrid(year: 2026, month: 12), january)
+        XCTAssertEqual(MonthPage(year: 2026, month: 12).next, january)
+        XCTAssertEqual(january.previous, MonthPage(year: 2026, month: 12))
+        XCTAssertEqual(MonthPage(year: 2027, month: 2).cells(calendar: newYork).count, 28, "February 2027 starts on a Monday")
+        XCTAssertLessThan(MonthPage(year: 2026, month: 12), january)
         var sundayFirst = newYork
         sundayFirst.firstWeekday = 1
         XCTAssertEqual(january.cells(calendar: sundayFirst), cells, "Monday first, whatever the phone says")

@@ -224,20 +224,20 @@ enum ClassText {
 
     /// "Jan 7, 21 · Feb 4".
     static func dates(_ days: some Sequence<CalendarDay>, calendar: Calendar = .current) -> String {
-        let byMonth = Dictionary(grouping: days) { MonthGrid(containing: $0) }
+        let byMonth = Dictionary(grouping: days) { MonthPage(containing: $0) }
         return byMonth.keys.sorted().map { month in
             let numbers = byMonth[month, default: []].sorted().map { "\($0.day)" }.joined(separator: ", ")
             return "\(shortMonth(month, calendar: calendar)) \(numbers)"
         }.joined(separator: " · ")
     }
 
-    static func month(_ month: MonthGrid, calendar: Calendar = .current) -> String {
+    static func month(_ month: MonthPage, calendar: Calendar = .current) -> String {
         let first = CalendarDay(year: month.year, month: month.month, day: 1).date(in: calendar) ?? .now
         let thisYear = calendar.component(.year, from: .now) == month.year
         return thisYear ? first.formatted(.dateTime.month(.wide)) : first.formatted(.dateTime.month(.wide).year())
     }
 
-    static func shortMonth(_ month: MonthGrid, calendar: Calendar = .current) -> String {
+    static func shortMonth(_ month: MonthPage, calendar: Calendar = .current) -> String {
         let first = CalendarDay(year: month.year, month: month.month, day: 1).date(in: calendar) ?? .now
         return first.formatted(.dateTime.month(.abbreviated))
     }
