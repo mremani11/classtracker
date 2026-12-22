@@ -65,8 +65,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// `UserDefaults` does: it tells SwiftUI's `@AppStorage` before it returns.
     private let lock = NSLock()
     /// Guards the lists kept in `store` (`PublishLedger`, `PendingWrites`), `inFlight` and `isSettling`, also
-    /// while they are written. Never take it on the way to drawing a screen, nor while holding `lock` (the
-    /// other way round is fine).
+    /// while they are written. Never take it on the main thread, not even in Firestore's completion handlers:
+    /// whoever holds it can be waiting for SwiftUI, and SwiftUI for the main thread. Nor while holding `lock`
+    /// (the other way round is fine).
     private let savedLock = NSLock()
     private let hub = SnapshotHub()
     private let photoCache: SharedPhotoCache
@@ -142,8 +143,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// instance). The caller then clears what was saved (`clearSaved`).
     func markLeft() { lock.withLock { hasLeft = true } }
 
-    /// Forgets what this phone kept for this Crew, after `markLeft`. Async, so it never runs on the main
-    /// thread: it waits for a save that had already begun, which would otherwise come after it.
+    /// Forgets what this phone kept for this Crew, after `markLeft`. It waits for a save that had already
+    /// begun, which would otherwise come after it. Async, like everything that takes `savedLock`: that keeps
+    /// it off the main thread, as long as the build doesn't turn on `NonisolatedNonsendingByDefault`.
     func clearSaved(uid: String) async {
         savedLock.withLock {
             store.clearLedger(groupID: groupID, memberID: uid)
@@ -203,11 +205,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             let flagID = s.notOnThisWeek ? PendingWrite.notOnID(s.id) : nil
             summariesRef.document(docID).setData(fields) { [weak self] error in
                 guard let self else { return }
-                if let error {
-                    TrackingLog.write("sync.write_failed", ["doc": docID, "err": "\(error)"])
-                    self.forgetPublished(key, uid: uid)
+                if let error { TrackingLog.write("sync.write_failed", ["doc": docID, "err": "\(error)"]) }
+                let isRefused = error != nil
+                guard isRefused || flagID != nil else { return }
+                // Not here: this is the main thread (`savedLock`).
+                Task {
+                    if isRefused { self.forgetPublished(key, uid: uid) }
+                    if let flagID { self.forgetPending(flagID, uid: uid) }
                 }
-                if let flagID { self.forgetPending(flagID, uid: uid) }
             }
         }
     }
@@ -341,11 +346,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         guard !isGone else { return }
         _ = try? hub.apply { $0.removeSummaries(summaryIDs, of: uid) }
         for id in summaryIDs { forgetPending(PendingWrite.notOnID(id), uid: uid) }
-        savedLock.withLock {
+        let isMine: Bool = savedLock.withLock {
+            guard !isGone else { return false }   // left meanwhile, and maybe joined again
             var ledger = store.ledger(groupID: groupID, memberID: uid)
             for id in summaryIDs { ledger.forget(key: "\(uid)|\(id)") }
             store.saveLedger(ledger, groupID: groupID, memberID: uid)
+            return true
         }
+        guard isMine else { return }
         let summariesRef = collection(FirestoreLayout.summaries)
         for id in summaryIDs {
             let docID = FirestoreLayout.summaryDocID(memberID: uid, occurrenceID: id)
@@ -777,10 +785,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     /// The completion handler of a pending write: stored, or refused and settled at once.
-    private func answer(to write: PendingWrite, uid: String) -> @Sendable (Error?) -> Void {
+    func answer(to write: PendingWrite, uid: String) -> @Sendable (Error?) -> Void {
         { [weak self] error in
             guard let self else { return }   // still remembered: checked at the next launch
-            guard let error else { self.forgetPending(write.id, uid: uid); return }
+            // Not here: this is the main thread (`savedLock`).
+            guard let error else {
+                Task { self.forgetPending(write.id, uid: uid) }
+                return
+            }
             TrackingLog.write("sync.write_failed", ["what": write.id, "try": write.tries, "err": "\(error)"])
             Task { await self.settle(write.id, uid: uid) }
         }

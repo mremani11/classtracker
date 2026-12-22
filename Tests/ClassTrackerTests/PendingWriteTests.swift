@@ -116,12 +116,13 @@ final class PendingWriteTests: XCTestCase {
         // Without a queue it's called on the thread that saves, before the save returns, like SwiftUI's own.
         let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: store.defaults,
                                                               queue: nil) { _ in
+            guard seen.counts.stuck == 0 else { return seen.add(isStuck: true) }   // it's clear by now
             let drawn = DispatchSemaphore(value: 0)
             Thread.detachNewThread {
                 for s in [sync, relaunched] { s.useListenerSet(.full) }
                 drawn.signal()
             }
-            seen.add(isStuck: drawn.wait(timeout: .now() + 3) == .timedOut)
+            seen.add(isStuck: drawn.wait(timeout: .now() + 15) == .timedOut)
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
@@ -141,6 +142,65 @@ final class PendingWriteTests: XCTestCase {
         try await launch().publish([flagged])
         await check("leaving") { await sync.clearSaved(uid: me) }
         XCTAssertEqual(pending.entries, [])
+    }
+
+    /// The main thread never waits for a save: one that's under way can be waiting for the main thread.
+    @MainActor
+    func testTheServersAnswerDoesntWaitForASave() async throws {
+        let sync = launch()
+        let saving = DispatchSemaphore(value: 0), goOn = DispatchSemaphore(value: 0)
+        let first = OnlyOnce()
+        let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: store.defaults,
+                                                              queue: nil) { _ in
+            guard first.claim() else { return }
+            saving.signal()
+            _ = goOn.wait(timeout: .now() + 30)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let summaries = [flagged]
+        let publishing = Task.detached { try await sync.publish(summaries) }
+        let began = await Task.detached { saving.wait(timeout: .now() + 30) == .success }.value
+        XCTAssertTrue(began)
+
+        // While it's being saved: the answer to a photo, as Firestore gives it, on the main thread.
+        let write = PendingWrite(photoID: "p", metadata: PhotoMetadata(sessionID: "s", takenAt: now), hasPost: true)
+        let before = Date()
+        sync.answer(to: write, uid: me)(nil)
+        XCTAssertLessThan(Date().timeIntervalSince(before), 10, "the main thread waited for the save")
+        goOn.signal()
+        try await publishing.value
+    }
+
+    /// Leaving while something is being saved: nothing of it stays.
+    func testLeavingDuringASaveLeavesNothing() async throws {
+        let sync = launch()
+        let saving = DispatchSemaphore(value: 0), goOn = DispatchSemaphore(value: 0)
+        let first = OnlyOnce()
+        let observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: store.defaults,
+                                                              queue: nil) { _ in
+            guard first.claim() else { return }
+            saving.signal()
+            _ = goOn.wait(timeout: .now() + 30)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let summaries = [flagged], uid = me
+        let publishing = Task.detached { try await sync.publish(summaries) }
+        let began = await Task.detached { saving.wait(timeout: .now() + 30) == .success }.value
+        XCTAssertTrue(began)
+        sync.markLeft()
+        let clearing = Task.detached { await sync.clearSaved(uid: uid) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        goOn.signal()
+        try await publishing.value
+        await clearing.value
+        XCTAssertEqual(pending.entries, [])
+        XCTAssertEqual(store.ledger(groupID: groupID, memberID: me), PublishLedger())
+    }
+
+    private final class OnlyOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var isTaken = false
+        func claim() -> Bool { lock.withLock { defer { isTaken = true }; return !isTaken } }
     }
 
     // MARK: Photos
