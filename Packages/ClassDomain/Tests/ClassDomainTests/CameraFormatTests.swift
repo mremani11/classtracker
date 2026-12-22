@@ -24,4 +24,9 @@ final class CameraFormatTests: XCTestCase {
         XCTAssertEqual(CameraFormat.best(in: [f(352, 288), f(1280, 720)], maxWidth: 1920), 1, "tiny ones only if nothing else")
         XCTAssertNil(CameraFormat.best(in: [], maxWidth: 1920))
     }
+
+    func testASensorMountedUprightCountsTheSame() {
+        XCTAssertEqual(f(1440, 1920), f(1920, 1440))
+        XCTAssertEqual(CameraFormat.best(in: [f(1080, 1920), f(960, 1280)], maxWidth: 1280), 1)
+    }
 }

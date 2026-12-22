@@ -3,7 +3,7 @@ import Foundation
 /// A camera format, reduced to what decides whether to use it when both cameras run at once
 /// (stage 5). The phone can only afford so much then, so the size is capped.
 public struct CameraFormat: Sendable, Hashable {
-    /// Landscape, as the sensor reports it.
+    /// The longer side, whichever way the sensor is built in.
     public var width: Int
     public var height: Int
     /// Pixels combined on the sensor: same size, less work.
@@ -11,8 +11,8 @@ public struct CameraFormat: Sendable, Hashable {
     public var maxFrameRate: Double
 
     public init(width: Int, height: Int, isBinned: Bool, maxFrameRate: Double) {
-        self.width = width
-        self.height = height
+        self.width = max(width, height)
+        self.height = min(width, height)
         self.isBinned = isBinned
         self.maxFrameRate = maxFrameRate
     }
