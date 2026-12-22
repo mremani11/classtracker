@@ -331,7 +331,9 @@ final class Stage8FakeDataTests: XCTestCase {
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return 0 }
         context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return Set((0..<side * side).map { i in Int(pixels[i * 4]) << 16 | Int(pixels[i * 4 + 1]) << 8 | Int(pixels[i * 4 + 2]) }).count
+        var seen = Set<[UInt8]>()
+        for i in 0..<(side * side) { seen.insert(Array(pixels[(i * 4)..<(i * 4 + 3)])) }
+        return seen.count
     }
 
     private static let scribble: [[SignatureStrokes.Point]] = [
