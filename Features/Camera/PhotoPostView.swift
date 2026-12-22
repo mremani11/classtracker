@@ -267,7 +267,8 @@ enum ClassPhotoChoice {
     }
 }
 
-/// "All crews", a Crew, or "Choose crews": a 44 pt pill, filled with ink when selected.
+/// "All crews", a Crew, or "Choose crews": a 44 pt pill, filled with ink when selected. A Crew that has the
+/// photo is only a label: nothing to tap, but still readable (a disabled button fades too much).
 private struct CrewButton: View {
     var button: PhotoAudience.Button
     var action: () -> Void
@@ -275,33 +276,43 @@ private struct CrewButton: View {
     private var isPosted: Bool { button.isPosted }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if button.isSelected || isPosted {
-                    Image(systemName: "checkmark").font(.figtree(.footnote, .bold)).fontWeight(.bold)
-                }
-                Text(button.title)
-                    .font(.figtree(.subheadline, .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                if button.opensList {
-                    Image(systemName: "chevron.down").font(.figtree(.caption, .bold)).fontWeight(.bold)
-                }
-            }
-            .foregroundStyle(button.isSelected ? Theme.background : Theme.inkSoft)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(button.isSelected ? Theme.ink : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(button.isSelected ? Theme.ink : Theme.line, lineWidth: 1.5))
-            .contentShape(Capsule())
+        if isPosted {
+            pill
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(button.title), posted")
+                .accessibilityIdentifier("camera.crew.\(button.title)")
+        } else {
+            Button(action: action) { pill }
+                .buttonStyle(.plain)
+                .accessibilityLabel(button.title)
+                .accessibilityAddTraits(button.isSelected ? .isSelected : [])
+                .accessibilityHint(button.opensList ? "Opens the list of your crews" : "")
+                .accessibilityIdentifier("camera.crew.\(button.title)")
         }
-        .buttonStyle(.plain)
-        .opacity(isPosted ? 0.6 : 1)
-        .disabled(isPosted)
-        .accessibilityLabel(isPosted ? "\(button.title), posted" : button.title)
-        .accessibilityAddTraits(button.isSelected ? .isSelected : [])
-        .accessibilityHint(button.opensList ? "Opens the list of your crews" : "")
-        .accessibilityIdentifier("camera.crew.\(button.title)")
+    }
+
+    private var pill: some View {
+        HStack(spacing: 6) {
+            if button.isSelected || isPosted {
+                Image(systemName: "checkmark").font(.figtree(.footnote, .bold)).fontWeight(.bold)
+            }
+            Text(button.title)
+                .font(.figtree(.subheadline, .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            if button.opensList {
+                Image(systemName: "chevron.down").font(.figtree(.caption, .bold)).fontWeight(.bold)
+            }
+        }
+        .foregroundStyle(button.isSelected ? Theme.background : isPosted ? Theme.inkMute : Theme.inkSoft)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(button.isSelected ? Theme.ink : Color.clear, in: Capsule())
+        .overlay {
+            // No outline: not a button.
+            if !isPosted { Capsule().strokeBorder(button.isSelected ? Theme.ink : Theme.line, lineWidth: 1.5) }
+        }
+        .contentShape(Capsule())
     }
 }

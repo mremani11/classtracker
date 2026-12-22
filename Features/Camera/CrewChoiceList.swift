@@ -46,36 +46,45 @@ struct CrewChoiceList: View {
         .presentationBackground(Theme.bar)
     }
 
+    /// A Crew that has the photo is only a label: nothing to tap.
+    @ViewBuilder
     private func row(_ crew: PhotoAudience.Crew) -> some View {
-        let isPosted = audience.isPosted(crew.id)
-        let isTicked = audience.isTicked(crew.id)
-        let members = SocialModel.shared.crewSnapshots[crew.id]?.members ?? []
-        return Button {
-            Haptics.tap()
-            toggle(crew.id)
-        } label: {
-            HStack(spacing: 12) {
-                CrewFaces(memberIDs: members.map(\.id))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(crew.name).font(.figtree(.callout, .semibold)).foregroundStyle(Theme.ink)
-                    if let sub = isPosted ? "Posted" : Self.people(members.count) {
-                        Text(sub).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-                tick(isTicked || isPosted)
+        if audience.isPosted(crew.id) {
+            rowLabel(crew, isPosted: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("camera.crew.\(crew.name)")
+        } else {
+            Button {
+                Haptics.tap()
+                toggle(crew.id)
+            } label: {
+                rowLabel(crew, isPosted: false)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 60)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(audience.isTicked(crew.id) ? .isSelected : [])
+            .accessibilityIdentifier("camera.crew.\(crew.name)")
         }
-        .buttonStyle(.plain)
-        .disabled(isPosted)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isTicked ? .isSelected : [])
-        .accessibilityIdentifier("camera.crew.\(crew.name)")
+    }
+
+    private func rowLabel(_ crew: PhotoAudience.Crew, isPosted: Bool) -> some View {
+        let members = SocialModel.shared.crewSnapshots[crew.id]?.members ?? []
+        return HStack(spacing: 12) {
+            CrewFaces(memberIDs: members.map(\.id))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(crew.name).font(.figtree(.callout, .semibold)).foregroundStyle(isPosted ? Theme.inkMute : Theme.ink)
+                if let sub = isPosted ? "Posted" : Self.people(members.count) {
+                    Text(sub).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            tick(audience.isTicked(crew.id) || isPosted).opacity(isPosted ? 0.5 : 1)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 60)
+        .contentShape(Rectangle())
     }
 
     private func tick(_ on: Bool) -> some View {
