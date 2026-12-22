@@ -6,8 +6,8 @@ rules_version = '2';
 // Layout (docs/firebase.md has the full field list):
 //   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
 //   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
-//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos? }
-//   groups/{groupId}/summaries/{uid_occurrenceId}
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos?, profilePicture? }
+//   groups/{groupId}/summaries/{uid_occurrenceId}  hasClassPhoto? (a photo not posted to this Crew)
 //   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes
 //   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?
 //   groups/{groupId}/reactions/{uid_sha256}    one per member, item and emoji
@@ -24,7 +24,8 @@ rules_version = '2';
 // Text limits here are 4x the app's (the app counts characters, rules may count UTF-8 bytes,
 // and an emoji is up to 4): they stop abuse, the app enforces the real limit.
 //
-// Membership = "a members/{uid} doc exists". Anything not allowed below is denied.
+// Membership = "a members/{uid} doc exists". A person may be in several Crews (groups): each has
+// its own member doc, summaries and posts. Anything not allowed below is denied.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -92,15 +93,22 @@ service cloud.firestore {
           && validCode(incoming().joinCode)
           && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
 
-        // Rename yourself or change your profile pins; nothing else. (Older docs may still carry a
-        // retired `optedOutOfMissedPosts` field: the app ignores it and nobody can change it.)
+        // Rename yourself, change your profile pins or your profile picture; nothing else. (Older
+        // docs may still carry a retired `optedOutOfMissedPosts` field: the app ignores it and
+        // nobody can change it.)
         // Pins are a list of { photoId, classLabel, takenAt, pinnedAt }, newest first, at most 200
         // (rules can't loop over a list; the app checks each entry and the weekly pin cap).
+        // The picture is a small square JPEG as Bytes (the app sends at most 20 KB); removing it
+        // deletes the field.
         allow update: if uid == me()
           && isMember(groupId)
-          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos'])
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos', 'profilePicture'])
           && validName(incoming().displayName)
-          && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200));
+          && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200))
+          && (!('profilePicture' in incoming())
+              || (incoming().profilePicture is bytes
+                  && incoming().profilePicture.size() > 0
+                  && incoming().profilePicture.size() <= 30000));
 
         // Leave. Nobody can remove someone else (yet).
         allow delete: if signedIn() && uid == me();
@@ -362,7 +370,7 @@ service cloud.firestore {
     function validSummary(d) {
       return d.keys().hasOnly(['memberId', 'occurrenceId', 'classId', 'classLabel', 'scheduledStart',
                                'scheduledEnd', 'minutesPresent', 'status', 'isTest', 'isCancelled',
-                               'photoId', 'resolutionNote', 'schemaVersion', 'updatedAt'])
+                               'photoId', 'hasClassPhoto', 'resolutionNote', 'schemaVersion', 'updatedAt'])
         && d.occurrenceId is string && d.occurrenceId.size() <= 200
         && d.classId is string && d.classId.size() <= 200
         && d.classLabel is string && d.classLabel.size() <= 100
@@ -374,7 +382,8 @@ service cloud.firestore {
         && d.isTest is bool
         && d.isCancelled is bool
         && (!('resolutionNote' in d) || (d.resolutionNote is string && d.resolutionNote.size() <= 500))
-        && (!('photoId' in d) || (d.photoId is string && d.photoId.size() <= 200));
+        && (!('photoId' in d) || (d.photoId is string && d.photoId.size() <= 200))
+        && (!('hasClassPhoto' in d) || d.hasClassPhoto is bool);
     }
   }
 }
