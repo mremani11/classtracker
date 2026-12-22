@@ -350,6 +350,9 @@ final class Stage8FakeDataTests: XCTestCase {
     override func setUp() async throws {
         let d = UserDefaults.standard
         saved = (d.object(forKey: DataFlags.useFakeDataKey), d.object(forKey: DataFlags.fakeCrewCountKey))
+        // Fresh fake Crews: what another test signed or changed is gone.
+        DataFlags.useFakeData = false
+        SocialModel.shared.refresh()
         DataFlags.useFakeData = true
         DataFlags.fakeCrewCount = 2
         AppDataModel.shared.reload()
