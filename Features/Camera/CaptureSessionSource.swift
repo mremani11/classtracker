@@ -129,9 +129,13 @@ final class CaptureSessionSource: NSObject, CameraSource {
         publish()
     }
 
-    /// Queue.
+    /// Queue. Ready for photos: each camera that is on has its angle.
+    private var knowsAngles: Bool { CameraAngle.areKnown(captureAngles, for: outputs.keys) }
+
+    /// Queue. Not running, as far as the screen is concerned, until a photo would come out upright.
     private func publish() {
-        let state = self.state
+        var state = self.state
+        state.isRunning = state.isRunning && knowsAngles
         DispatchQueue.main.async { self.onChange?(state) }
     }
 
@@ -319,7 +323,11 @@ final class CaptureSessionSource: NSObject, CameraSource {
                 guard let layer = layers[side] else { continue }
                 self.rotations[side] = CameraRotation(side: side, device: device, layer: layer) { [weak self] angle in
                     guard let self else { return }
-                    self.queue.async { self.captureAngles[side] = angle }
+                    self.queue.async {
+                        let knew = self.knowsAngles
+                        self.captureAngles[side] = angle
+                        if !knew, self.knowsAngles { self.publish() }   // ready now
+                    }
                 }
             }
         }
@@ -349,7 +357,17 @@ final class CaptureSessionSource: NSObject, CameraSource {
     private static let patience: TimeInterval = 8
 
     func take(flash: Bool, _ done: @escaping ([CameraSide: UIImage]) -> Void) {
+        take(flash: flash, waited: false, done)
+    }
+
+    private func take(flash: Bool, waited: Bool, _ done: @escaping ([CameraSide: UIImage]) -> Void) {
         queue.async {
+            guard waited || self.knowsAngles else {
+                // A tap that was already on its way when the camera was switched. `followRotation` has just
+                // put finding the angle on the main queue, and that puts it on this one: go behind both.
+                DispatchQueue.main.async { self.take(flash: flash, waited: true, done) }
+                return
+            }
             guard let session = self.session, session.isRunning, self.batch == nil else {
                 DispatchQueue.main.async { done([:]) }
                 return

@@ -154,7 +154,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         let todo: [SessionSummary] = lock.withLock {
             guard !hasLeft else { return [] }
             var ledger = store.ledger(groupID: groupID, memberID: uid)
-            let todo = ledger.changed(summaries)
+            let week = Scoring.weekInterval(containing: clock(), calendar: calendar)
+            let todo = ledger.changed(summaries, weekStart: week.start)
             // A "Not on this week" flag is remembered until the server has it; any other version of
             // that class's summary replaces it.
             var pending = store.pending(groupID: groupID, memberID: uid)

@@ -16,7 +16,7 @@ struct TimetableEntry: Equatable {
     var placeID: String = ClassMeeting.noPlaceID
     /// Calendar weekdays, 1 = Sunday ... 7 = Saturday.
     var weekdays: [Int]
-    /// Minutes after local midnight.
+    /// The time on the clock, in minutes (`ClassMeeting`).
     var startMinute: Int
     var endMinute: Int
     var termStart: Date
@@ -104,6 +104,15 @@ enum TimetableConversion {
         return calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
     }
 
+    /// True when a session of the current meetings has started, today or on the two days before (as far
+    /// back as the tracker gives results, `TrackingEngine.reconcile`).
+    private static func hasStarted(_ entry: TimetableEntry, now: Date, calendar: Calendar) -> Bool {
+        guard let first = calendar.date(byAdding: .day, value: -2, to: now) else { return false }
+        return Schedule(places: [], meetings: currentMeetings(entry, calendar: calendar))
+            .occurrences(from: first, days: 3, calendar: calendar)
+            .contains { $0.start <= now }
+    }
+
     /// The current meetings, cut so their term ends the day before `today` (they keep their ids).
     static func retire(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> [ClassMeeting] {
         let yesterdayEnd = calendar.startOfDay(for: today).addingTimeInterval(-1)
@@ -124,7 +133,9 @@ enum TimetableConversion {
     /// - Only the name changed: same meetings, renamed (a typo fix is not a new class).
     /// - Anything else changed and the class had days before the cutover: old meetings retire
     ///   (term ends the day before the cutover), a new revision starts on the cutover day.
-    /// - Anything else changed but the class had no days before the cutover: replaced in place.
+    /// - Anything else changed but the class had no days before the cutover: replaced in place. If that
+    ///   gives it a session that has already started (added for 14:00, moved to 12:00 at 13:00), it gets
+    ///   new meeting ids all the same: like a class added now, it isn't asked about what was before.
     static func applyEdit(old: TimetableEntry, edited: TimetableEntry, now: Date, calendar: Calendar) -> TimetableEntry {
         var result = edited
         result.id = old.id
@@ -140,7 +151,11 @@ enum TimetableConversion {
             || !calendar.isDate(old.termEnd, inSameDayAs: edited.termEnd)
             || old.recurrence != edited.recurrence
         let cutover = cutoverDay(old, now: now, calendar: calendar)
-        guard schedulingChanged, hasPast(old, today: cutover, calendar: calendar) else { return result }
+        guard schedulingChanged else { return result }
+        guard hasPast(old, today: cutover, calendar: calendar) else {
+            if hasStarted(result, now: now, calendar: calendar) { result.revision = old.revision + 1 }
+            return result
+        }
 
         result.retired = old.retired + retire(old, today: cutover, calendar: calendar)
         result.revision = old.revision + 1

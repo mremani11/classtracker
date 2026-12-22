@@ -203,12 +203,14 @@ final class PublishLedgerTests: XCTestCase {
 
     func testOnlyChangedSummariesAreWrittenAgain() {
         var ledger = PublishLedger()
-        XCTAssertEqual(ledger.changed([s("a"), s("b")]).map(\.id), ["a", "b"])
+        // Classes from long before this week.
+        func changed(_ list: [SessionSummary]) -> [SessionSummary] { ledger.changed(list, weekStart: .distantFuture) }
+        XCTAssertEqual(changed([s("a"), s("b")]).map(\.id), ["a", "b"])
         ledger.record([s("a"), s("b")])
-        XCTAssertTrue(ledger.changed([s("a"), s("b")]).isEmpty)
-        XCTAssertEqual(ledger.changed([s("a", minutes: 50), s("b"), s("c")]).map(\.id), ["a", "c"])
+        XCTAssertTrue(changed([s("a"), s("b")]).isEmpty)
+        XCTAssertEqual(changed([s("a", minutes: 50), s("b"), s("c")]).map(\.id), ["a", "c"])
         ledger.forget(key: s("b").key)
-        XCTAssertEqual(ledger.changed([s("b")]).map(\.id), ["b"])
+        XCTAssertEqual(changed([s("b")]).map(\.id), ["b"])
     }
 
     func testCircleStorePersists() {

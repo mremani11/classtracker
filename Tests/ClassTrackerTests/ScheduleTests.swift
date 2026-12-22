@@ -47,6 +47,31 @@ final class ScheduleTests: XCTestCase {
         XCTAssertTrue(schedule.occurrences(on: date(2026, 4, 7, 12), calendar: calendar).isEmpty, "Tuesday after term")
     }
 
+    /// 9:00 is 9:00 on the clock, also on the day the clocks change (the times themselves: `ClassTimeTests`).
+    func testNineOClockOnTheDaysTheClocksChange() {
+        for (zone, days) in [("America/New_York", [(3, 8), (11, 1)]), ("Africa/Cairo", [(4, 24), (10, 29), (10, 30)])] {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = TimeZone(identifier: zone)!
+            for (month, day) in days {
+                let noon = date(2026, month, day, 12, in: cal)
+                let meeting = ClassMeeting(id: "bio", className: "Bio 101", placeID: "sci", weekday: cal.component(.weekday, from: noon),
+                                           startMinute: 540, endMinute: 590, termStart: date(2026, 1, 1, 12, in: cal),
+                                           termEnd: date(2026, 12, 31, 12, in: cal))
+                let occs = Schedule(meetings: [meeting]).occurrences(on: noon, calendar: cal)
+                XCTAssertEqual(occs.map(\.start), [date(2026, month, day, 9, in: cal)], "\(zone) \(month)/\(day)")
+                XCTAssertEqual(occs.map(\.end), [date(2026, month, day, 9, 50, in: cal)], "\(zone) \(month)/\(day)")
+            }
+        }
+    }
+
+    func testAClassPastMidnight() {
+        var late = bioSchedule()
+        (late.meetings[0].startMinute, late.meetings[0].endMinute) = (1410, 1470)
+        let occs = late.occurrences(on: date(2026, 1, 13), calendar: calendar)
+        XCTAssertEqual(occs.map(\.start), [date(2026, 1, 13, 23, 30)])
+        XCTAssertEqual(occs.map(\.end), [date(2026, 1, 14, 0, 30)])
+    }
+
     func testOccurrencesOverSeveralDays() {
         let occs = bioSchedule().occurrences(from: date(2026, 1, 12, 9), days: 14, calendar: calendar)
         XCTAssertEqual(occs.map(\.start), [date(2026, 1, 13, 10), date(2026, 1, 20, 10)])

@@ -140,7 +140,7 @@ final class AppDataModel {
     }
 
     /// Live data in my Crews: publish my changed sessions to every Crew (offline-first; each Crew
-    /// gets a class photo's id only if the photo was posted there, `CrewFanout`), and keep one
+    /// gets a class photo's id there, only if one was posted there, `CrewFanout`), and keep one
     /// snapshot listener running on the Crew on screen (`sync`). Home updates on every snapshot.
     private func reloadFirebase(_ sync: FirebaseSync, crews: [FirebaseSync], legacyGroupID: String?,
                                 schedule: Schedule, resolutions: [String: SessionResolution],
@@ -160,14 +160,14 @@ final class AppDataModel {
             let mine = SessionAdapter.summaries(records: records, schedule: schedule, memberID: me.id,
                                                 resolutions: resolutions, countTestClasses: countTests,
                                                 classPhotos: classPhotos, now: now, calendar: calendar)
-            let photoCrews = CrewPhotoSharing.photoCrews(for: mine, records: classPhotos, legacyGroupID: legacyGroupID)
             // Only the newest reload publishes or withdraws, one at a time: an older one doesn't know a
             // mark made or undone since.
             guard let self else { return }
             let isNewest = await self.reloads.run(token) {
                 for crew in crews {
                     do {
-                        try await crew.publish(CrewFanout.summaries(mine, forCrew: crew.groupID, photoCrews: photoCrews))
+                        let photos = CrewPhotoSharing.photos(in: crew.groupID, records: classPhotos, legacyGroupID: legacyGroupID)
+                        try await crew.publish(CrewFanout.summaries(mine, photos: photos))
                         try await crew.withdrawUndoneNotOn(mine: mine)
                     } catch {
                         TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])

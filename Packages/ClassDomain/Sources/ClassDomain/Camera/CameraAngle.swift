@@ -14,4 +14,10 @@ public enum CameraAngle {
         guard let wanted, wanted != current, isSupported(wanted) else { return nil }
         return wanted
     }
+
+    /// Whether every camera that is on has its angle. Until then a photo could come out lying on its side,
+    /// so the camera isn't ready: right after switching to another one, its angle is still on its way.
+    public static func areKnown<Side: Hashable>(_ angles: [Side: Double], for on: some Sequence<Side>) -> Bool {
+        on.allSatisfy { angles[$0] != nil }
+    }
 }

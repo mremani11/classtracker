@@ -71,8 +71,9 @@ struct CameraCheckInView: View {
             }
             .onDisappear { camera.stop() }
             .onReceive(tick) { _ in
-                // Not during a shot: the class may end in between.
-                if case .live = phase, !camera.isBusy { refreshGate() }
+                guard case .live = phase else { return }
+                // Not during a shot: the class may end in between. The camera itself must stay on.
+                if camera.isBusy { camera.keepRunning() } else { refreshGate() }
             }
             .onChange(of: camera.failure) { _, failure in
                 // The other camera didn't open for the selfie: keep the photo without one.
@@ -350,6 +351,7 @@ struct CameraCheckInView: View {
 
     /// Back to an empty camera. What was saved stays saved.
     private func retake() {
+        camera.stop()   // it may still be on for the selfie, with the other camera
         camera.reset()
         shot = nil
         save = nil
