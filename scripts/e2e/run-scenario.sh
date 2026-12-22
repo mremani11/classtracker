@@ -27,6 +27,24 @@ REACTION="🔥"
 
 fs_get() { curl -sfg -H "Authorization: Bearer owner" "$FS/$1"; }
 
+# Posting failed: is the photo lost, or does it still go out when Ana opens the app again?
+look_for_the_photo() {
+  local before
+  before=$(captions)
+  boot "$SIM_A"
+  xcrun simctl launch "$SIM_A" "$APP_ID" -uitest
+  sleep 45
+  if captions | grep -qF "$CAPTION"; then
+    grep -qF "$CAPTION" <<<"$before" && echo "::notice::Ana's photo had reached Firestore all the same." \
+      || echo "::notice::Ana's photo reached Firestore after opening the app again."
+  else
+    echo "::error::Ana's photo didn't reach Firestore, not even 45 s after opening the app again."
+  fi
+  turn_off 3-A-opened-again "$SIM_A"
+}
+
+captions() { fs_get "groups/$LAB/feed?pageSize=100" | jq -r '.documents[]?.fields.caption.stringValue // empty'; }
+
 # phase <name> <simulator> <test method> [VAR=value ...]
 # Only this phase's phone is on: the runner can't carry two.
 phase() {
@@ -40,6 +58,7 @@ phase() {
   echo "::endgroup::"
   if [ "$status" -ne 0 ]; then
     echo "::error::Phase $name ($test) failed. Screenshots and the result bundle are in the artifacts."
+    [ "$name" = 3-A ] && look_for_the_photo
     exit "$status"
   fi
   echo "Phase $name passed at $((SECONDS / 60)) min"
