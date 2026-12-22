@@ -231,10 +231,14 @@ struct AgreementView: View {
             .padding(.top, 20)
             .padding(.bottom, 8)
             .background {
-                LinearGradient(stops: [.init(color: Theme.Bet.desk.opacity(0), location: 0), .init(color: Theme.Bet.desk, location: 0.25)],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                // Solid from the first line on, however tall it is: a message must stay readable.
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [Theme.Bet.desk.opacity(0), Theme.Bet.desk], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 20)
+                    Theme.Bet.desk
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             }
     }
 
