@@ -41,6 +41,8 @@ struct ClassList {
             codes = CourseText.codes(in: bare)
             hardToRead = pieces.contains { $0.confidence < 0.4 }
             days = Self.days(in: bare.blanking(codes.map(\.range)), spans, pieces)
+            days.isAlone = !codes.isEmpty ? false
+                : bare.blanking(days.ranges).allSatisfy { $0.isWhitespace || $0.isPunctuation }
             isDayLetter = days.isOneLetter
         }
 
@@ -53,11 +55,7 @@ struct ClassList {
             // "Lab R 2:30": the word right before the time, but not "Sec R 2:30".
             guard let first = spans.first else { return found }
             let text = DayText.withoutLabelLetters(text)
-            let before = text.slice(NSRange(location: 0, length: first.range.location)).split(whereSeparator: \.isWhitespace)
-            guard let word = before.last, let days = DayText.decode(String(word)) else { return found }
-            let range = (text as NSString).range(of: String(word), options: .backwards,
-                                                 range: NSRange(location: 0, length: first.range.location))
-            return DayText.Found(days: DayText.mondayFirst(days), ranges: [range])
+            return DayText.codes(before: first.range.location, in: text) ?? found
         }
 
         var isMeeting: Bool { !spans.isEmpty || !days.days.isEmpty }
@@ -218,7 +216,12 @@ struct ClassList {
         var classes: [ImportedClass] = []
         var heading: Int?
         var group: [Row] = []
-        let judge = CodeJudge(blocks: rows.filter { $0.spans.isEmpty }.map(\.pieces))
+        // The codes under each time.
+        var under: [[CourseText.Code]] = []
+        for row in rows {
+            if !row.spans.isEmpty || row.heading != nil { under.append(row.codes) } else if !under.isEmpty { under[under.count - 1] += row.codes }
+        }
+        let judge = CodeJudge(under.filter { !$0.isEmpty })
         func finish() {
             guard let top = group.first, let span = top.spans.first else { group = []; return }
             let lines = group.flatMap(\.pieces)
@@ -408,7 +411,9 @@ struct ClassList {
             if let day = row.heading {
                 // Under a name that waits for its time it's that class's day; else it's a heading.
                 let onCard = !pendingCodes.isEmpty || !pendingTitles.isEmpty
-                section = (day, !onCard || section == nil && classes.isEmpty)
+                // A title further above is that of the page.
+                let isUnderName = index > 0 && row.box.minY - rows[index - 1].box.maxY < row.box.height * 0.8
+                section = (day, !onCard || (section == nil && classes.isEmpty && !isUnderName))
                 if onCard { waiting = (row.days, row) }
                 continue
             }

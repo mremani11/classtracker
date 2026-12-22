@@ -84,19 +84,18 @@ struct CodeRoles: Sendable, Equatable {
         return words.contains { $0.hasPrefix(start) } || String(words.compactMap(\.first)).contains(prefix)
     }
 
-    /// The pieces with the rooms cut out of lines like "Biology SCI 101", so each is a text of its own.
-    func cuttingOutRooms(_ pieces: [TextPiece]) -> [TextPiece] {
-        guard !rooms.isEmpty else { return pieces }
-        return pieces.flatMap(cut)
-    }
+    /// The pieces with the rooms cut out of lines like "Biology SCI 101" or "Biology Room 12", so each is a
+    /// text of its own.
+    func cuttingOutRooms(_ pieces: [TextPiece]) -> [TextPiece] { pieces.flatMap(cut) }
 
     private func cut(_ piece: TextPiece) -> [TextPiece] {
-        guard let code = CourseText.allCodes(in: piece.text).first(where: { rooms.contains($0.prefix) }) else { return [piece] }
-        // The words the code covers.
+        guard let range = CourseText.allCodes(in: piece.text).first(where: { rooms.contains($0.prefix) })?.range
+                ?? CourseText.numberedRoom(in: piece.text) else { return [piece] }
+        // The words the room covers.
         var at = 0, first: Int?, last = 0
         for (i, word) in piece.words.enumerated() {
             let end = at + (word.text as NSString).length
-            if end > code.range.location, at < code.range.upperBound {
+            if end > range.location, at < range.upperBound {
                 first = first ?? i
                 last = i
             }

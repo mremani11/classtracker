@@ -10,8 +10,11 @@ enum DayText {
         var unsure = false
         var ranges: [NSRange] = []
 
-        /// "R": a day, or the letter of a section.
-        var isOneLetter: Bool { ranges.count == 1 && ranges[0].length == 1 }
+        /// Nothing but the days, and maybe a time, is there: then a letter is a day.
+        var isAlone = false
+
+        /// "R" beside other words: a day, or the letter of a section.
+        var isOneLetter: Bool { !isAlone && ranges.count == 1 && ranges[0].length == 1 }
     }
 
     private static let name = #"mon(?:days?)?|tue(?:s(?:days?)?)?|wed(?:s|nes(?:days?)?)?|thu(?:r(?:s(?:days?)?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?"#
@@ -29,7 +32,7 @@ enum DayText {
     private static let labelLetter = Pattern(
         #"\b(?:sect?(?:ion)?|blo?ck|blk|group|grp|period|per|pd|room|rm|set|stream|cohort|form|team|wing|floor|unit|part|level|zone|track|slot|house|year|yr|grade|div(?:ision)?|gate|bldg|building|hall|opt(?:ion)?|shift)\b\.?\s*[:#–-]?\s*[A-Z](?![A-Za-z0-9])"#
         + #"|\bclass\s+[A-Z](?![A-Za-z0-9])(?!\s*[,/&]?\s*[MTWRFSU](?![A-Za-z0-9]))"#
-        + #"|(?<![A-Za-z0-9])[A-Z]\s+(?:block|blk|period|section|group)\b"#)
+        + #"|(?<![A-Za-z0-9])[A-Z] (?:block|blk|period)\b(?!\s*[:#–-]?\s*[A-Z0-9](?![A-Za-z0-9]))"#)
 
     static func withoutLabelLetters(_ text: String) -> String { text.blanking(labelLetter.matches(in: text).map(\.range)) }
 
@@ -95,6 +98,25 @@ enum DayText {
         out.days = mondayFirst(out.days)
         return out
     }
+
+    private static let codesAtEnd = Pattern(#"(?<![A-Za-z0-9])[A-Za-z]{1,7}(?:(?:\s*[,/&]\s*|\s)[A-Za-z]{1,2})*\s*[,:–-]?\s*$"#)
+
+    /// The day codes right before a time: "Lab R", "Physics T Th", "Art M W F".
+    static func codes(before end: Int, in text: String) -> Found? {
+        let head = text.slice(NSRange(location: 0, length: end))
+        guard let match = codesAtEnd.matches(in: head).last else { return nil }
+        // As many words from the end as still spell days in order.
+        let words = codeWord.matches(in: head).map(\.range).filter { $0.location >= match.range.location }
+        var best: Found?
+        for first in words.indices.reversed() {
+            let run = words[first...]
+            guard run.count == 1 || run.allSatisfy({ $0.length < 3 }), let days = decode(run.map { head.slice($0) }.joined()) else { break }
+            best = Found(days: mondayFirst(days), ranges: [NSRange(location: run[first].location, length: words[words.count - 1].upperBound - run[first].location)])
+        }
+        return best
+    }
+
+    private static let codeWord = Pattern("[A-Za-z]+")
 
     static func mondayFirst(_ days: some Sequence<Int>) -> [Int] { Set(days).sorted { ($0 + 5) % 7 < ($1 + 5) % 7 } }
 

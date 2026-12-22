@@ -54,13 +54,19 @@ enum CourseText {
     static func allCodes(in text: String) -> [Code] {
         pattern.matches(in: text).compactMap { m in
             guard let rawPrefix = m.groups[1], let rawNumber = m.groups[3] else { return nil }
-            let prefix = rawPrefix.replacingOccurrences(of: "0", with: "O")
+            var prefix = rawPrefix.replacingOccurrences(of: "0", with: "O"), range = m.range
+            // "9:50 AM HIST 140", "MWF BIO 201": the first word isn't part of it.
+            if let space = prefix.firstIndex(of: " "), notSubjects.contains(prefix[..<space].uppercased()) {
+                let length = prefix.distance(from: prefix.startIndex, to: space) + 1
+                prefix = String(prefix[prefix.index(after: space)...])
+                range = NSRange(location: range.location + length, length: range.length - length)
+            }
             guard !prefix.uppercased().split(separator: " ").contains(where: { notSubjects.contains(String($0)) }) else { return nil }
             let number = String(rawNumber.map { c -> Character in c == "O" ? "0" : (c == "I" || c == "l") ? "1" : c })
             // "Fall 2026": a year, not a course.
             if number.count == 4, (2000...2099).contains(Int(number) ?? 0), prefix.contains(where: \.isLowercase) { return nil }
             let letter = m.groups[4] ?? ""
-            return Code(name: "\(prefix) \(number)\(letter)", prefix: prefix.uppercased(), range: m.range,
+            return Code(name: "\(prefix) \(number)\(letter)", prefix: prefix.uppercased(), range: range,
                         isWeak: number.count < 3 && prefix.contains(where: \.isLowercase))
         }
     }
@@ -164,6 +170,11 @@ enum CourseText {
         return roomPattern.matches(t) && !roomHeadings.contains(t.lowercased()) ? t : nil
     }
 
+    private static let roomNumber = Pattern(#"\b(?:room|rm)\b\.?\s?[A-Z]?\d[A-Z0-9.-]*"#)
+
+    /// "Room 12", inside a longer text.
+    static func numberedRoom(in text: String) -> NSRange? { roomNumber.matches(in: text).first?.range }
+
     private static let placeLike = Pattern(#"^[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+)? \d{1,4}[A-Z]?$"#, caseInsensitive: false)
 
     /// "Main 4", "Hall 12": a place when it's a line of its own under a name.
@@ -200,8 +211,13 @@ enum CourseText {
             ? withoutComponent(withoutSection(text)).filter(\.isLetter).isEmpty : false
     }
 
-    /// A title without its "LEC 001".
+    private static let sectionLetter = Pattern(
+        #"\b(?:sect?(?:ion)?|group|grp|blo?ck|blk|period)\b\.?\s*[:#–-]?\s*[A-Z0-9]{1,3}(?![A-Za-z0-9])|(?<![A-Za-z0-9])[A-H] (?:block|period)\b"#)
+    private static let teacher = Pattern(
+        #"\b(?:Dr|Prof|Professor|Mr|Mrs|Ms|Mx|Mme|Miss)\.? [A-Z][A-Za-z'’-]+(?: [A-Z][A-Za-z'’-]+)?|(?<![A-Za-z0-9])[A-Z]\. [A-Z][a-z][A-Za-z'’-]+"#, caseInsensitive: false)
+
+    /// A title without its "LEC 001", "Block F" and "Dr. Vega". On its own that's nothing.
     static func withoutSection(_ text: String) -> String {
-        text.blanking(sectionNumber.matches(in: text).map(\.range)).tidied
+        [sectionNumber, sectionLetter, teacher].reduce(text) { t, pattern in t.blanking(pattern.matches(in: t).map(\.range)) }.tidied
     }
 }

@@ -479,4 +479,70 @@ final class ScreenshotFixTests: XCTestCase {
             }
         }
     }
+
+    /// Lists of all sorts, with the days and times written in many ways and other words around them: every
+    /// class comes out with its own name, days and time. Agendas sometimes miss a day heading.
+    func testListsWrittenInManyWays() {
+        let someDays: [([Int], [String])] = [
+            ([2, 4, 6], ["MWF", "Mon, Wed, Fri", "M W F", "MoWeFr", "Mon/Wed/Fri"]), ([3, 5], ["TTh", "Tue, Thu", "TR", "TuTh", "T Th", "Tues & Thurs"]),
+            ([2], ["M", "Mon", "Monday"]), ([5], ["R", "Th", "Thu"]), ([6], ["F", "Fri"]), ([2, 4], ["MW", "Mon Wed"]), ([4], ["W", "Wednesday"]),
+        ]
+        let times: [(start: Int, end: Int, texts: [String])] = [
+            (540, 590, ["9:00 AM - 9:50 AM", "9:00-9:50 AM", "9:00am-9:50am", "09:00 AM – 09:50 AM"]), (660, 735, ["11:00 AM - 12:15 PM", "11:00am-12:15pm"]),
+            (780, 830, ["1:00 PM - 1:50 PM", "1:00 - 1:50 PM"]), (870, 990, ["2:30 PM - 4:30 PM", "2:30-4:30pm"]), (1080, 1155, ["6:00 PM - 7:15 PM"]),
+        ]
+        let headings = [2: "Monday", 3: "Tuesday", 4: "Wednesday", 5: "Thursday", 6: "Friday"]
+        for seed in 1...900 {
+            var dice = Dice(state: UInt64(seed) &* 0x9E37_79B9_7F4A_7C15)
+            let names = [["BIO 201", "CHEM 110", "ECON 101", "STAT 230", "HIST 140"], ["Biology", "World History", "Maths", "French", "Physics"]].randomElement(using: &dice)!
+                .shuffled(using: &dice)
+            let extra = ["", "Room 12", "SCI 101", "Sec F", "Section R", "Block T", "Dr. Vega", "J. Smith", "Lecture"].randomElement(using: &dice)!
+            let dayStyle = Int.random(in: 0..<6, using: &dice), timeStyle = Int.random(in: 0..<4, using: &dice)
+            var y = 60.0, lines: [RecognizedLine] = [], drawn: [(name: String, days: Set<Int>, start: Int, end: Int, isUnderMissed: Bool)] = []
+            func add(_ text: String, _ step: Double = 30) {
+                guard !text.isEmpty else { return }
+                lines.append(line(text, 20, y))
+                y += step
+            }
+            let kind = seed % 7
+            if kind < 2 {
+                let days = [2, 3, 4, 5, 6].shuffled(using: &dice).prefix(3).sorted(), missed = Int.random(in: 0..<6, using: &dice)
+                for (i, day) in days.enumerated() {
+                    if i == missed { y += 30 } else { add(headings[day]!) }
+                    for time in times.shuffled(using: &dice).prefix(Int.random(in: 1...3, using: &dice)).sorted(by: { $0.start < $1.start }) {
+                        let name = names.randomElement(using: &dice)!, when = time.texts[timeStyle % time.texts.count]
+                        drawn.append((name, [day], time.start, time.end, i == missed))
+                        if kind == 0 { add("\(when) \(name) \(extra)") } else { [when, name].forEach { add($0, 24) }; add(extra) }
+                    }
+                    y += 20
+                }
+            } else {
+                for name in names.prefix(Int.random(in: 2...5, using: &dice)) {
+                    let days = someDays.randomElement(using: &dice)!, time = times.randomElement(using: &dice)!
+                    let on = days.1[dayStyle % days.1.count], at = time.texts[timeStyle % time.texts.count]
+                    drawn.append((name, Set(days.0), time.start, time.end, false))
+                    switch kind {
+                    case 2: add("\(name) \(extra) \(on) \(at)")
+                    case 3: add("\(on) \(at) \(name) \(extra)")
+                    case 4: [name, extra, on, at].forEach { add($0, 24) }; y += 30
+                    case 5: [name, "\(on) \(at)", extra].forEach { add($0, 24) }; y += 30
+                    default:
+                        lines += [line(name, 20, y), line(on, 300, y), line(at, 480, y)] + (extra.isEmpty ? [] : [line(extra, 760, y)])
+                        y += 36
+                    }
+                }
+            }
+            let found = read(lines).classes
+            for d in drawn {
+                XCTAssertTrue(found.contains { c in
+                    c.name == d.name && c.startMinute == d.start && c.endMinute == d.end && (c.weekdays.isSuperset(of: d.days) || (d.isUnderMissed && c.weekdays.isEmpty))
+                }, "\(seed): \(d) isn't in \(found.map(text))")
+            }
+            for c in found {
+                for day in c.weekdays {
+                    XCTAssertTrue(drawn.contains { $0.name == c.name && $0.days.contains(day) && $0.start == c.startMinute }, "\(seed): \(text(c)) isn't there")
+                }
+            }
+        }
+    }
 }
