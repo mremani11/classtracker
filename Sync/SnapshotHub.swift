@@ -129,6 +129,9 @@ final class SnapshotHub: @unchecked Sendable {
         }
     }
 
+    /// True while listener set `attachment` is the attached one.
+    func isCurrent(_ attachment: Int) -> Bool { lock.withLock { self.attachment == attachment && started } }
+
     func onStop(_ stop: @escaping () -> Void) { lock.withLock { stopper = stop } }
 
     /// Hands over how to remove listener set `attachment`. If that set was detached (or the hub
@@ -156,8 +159,7 @@ final class SnapshotHub: @unchecked Sendable {
 
     /// A snapshot from listener set `attachment`; dropped if that set was detached since.
     func receive(_ snapshot: GroupSnapshot, attachment: Int) {
-        let isCurrent = lock.withLock { self.attachment == attachment && started }
-        guard isCurrent else { return }
+        guard isCurrent(attachment) else { return }
         receive(snapshot)
     }
 
