@@ -58,6 +58,10 @@ public enum SocialError: Error, Sendable, Hashable {
     case noAgreementToSign
     /// A drawn signature, but this member signed before: signatures never change.
     case alreadySigned
+    /// I'm signing, but the bet my signature would be for isn't the text I saw any more.
+    case betChanged
+    /// I wrote and signed a first bet, but someone else is in the bet by now.
+    case notTheFirstBet
     case cancellationNotFound(String)
     /// This member already posted a cancellation for that session.
     case duplicateCancellation(String)
@@ -113,6 +117,8 @@ public enum SocialError: Error, Sendable, Hashable {
         case .notInTheBet: return "Only people in the bet vote on its changes. Sign the bet first."
         case .noAgreementToSign: return "There's no bet to sign yet. Propose one first."
         case .alreadySigned: return "You already signed. Your first signature stays."
+        case .betChanged: return "The bet changed, so your signature wasn't used. Read the new one before you sign."
+        case .notTheFirstBet: return "Someone else's bet came first, so your signature wasn't used."
         case .cancellationNotFound: return "That cancellation is gone."
         case .duplicateCancellation: return "You already posted that cancellation."
         case .cancellationPostWindowClosed:

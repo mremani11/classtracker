@@ -87,6 +87,7 @@ final class SocialModel {
             if fake?.day != day || fake?.count != count {
                 let calendar = self.calendar
                 let seeds = SeedData.crews(now: now, calendar: calendar, count: count)
+                    .map { $0.withPhotosForTheReel(now: now, calendar: calendar) }
                 var syncs: [String: FakeSync] = [:]
                 for seed in seeds {
                     syncs[seed.group.id] = FakeSync(seed: seed, calendar: calendar, now: { Date() })
@@ -426,18 +427,25 @@ final class SocialModel {
 
     /// `strokes`: my finger signature when I haven't signed yet (write, sign, send), thinned here if
     /// it's too long. It goes on my signature, which this also makes; nil = date only.
-    func proposeAgreement(_ text: String, strokes: SignatureStrokes? = nil) async -> String? {
+    ///
+    /// `seen`: I'm signing this as the Crew's first bet, and this is the text on my screen. Always pass it
+    /// then, also without strokes: nil back means my signature is on exactly this text. If someone else is
+    /// in the bet by now, nothing is stored and the message says so.
+    func proposeAgreement(_ text: String, strokes: SignatureStrokes? = nil, seen: String? = nil) async -> String? {
         let fitted = strokes?.fitting()
-        return await run { _ = try await $0.proposeAgreement(text, strokes: fitted) }
+        return await run { _ = try await $0.proposeAgreement(text, strokes: fitted, seen: seen) }
     }
     func proposeSeason(_ season: Season?) async -> String? { await run { _ = try await $0.proposeSeason(season) } }
     func accept(_ proposalID: String) async -> String? { await run { try await $0.acceptProposal(proposalID) } }
     func decline(_ proposalID: String) async -> String? { await run { try await $0.declineProposal(proposalID) } }
     /// `strokes`: the finger signature (stage 8), thinned here if it's too long; nil = date only. A
     /// signature never changes: with strokes, signing again says so.
-    func signAgreement(strokes: SignatureStrokes? = nil) async -> String? {
+    ///
+    /// `seen`: the text on my screen (`Bet.paper`); always pass it. If my signature would be for another
+    /// bet by now, nothing is stored and the message says so.
+    func signAgreement(strokes: SignatureStrokes? = nil, seen: String? = nil) async -> String? {
         let fitted = strokes?.fitting()
-        return await run { try await $0.signAgreement(strokes: fitted) }
+        return await run { try await $0.signAgreement(strokes: fitted, seen: seen) }
     }
 
     func postCancellation(_ request: CancellationRequest, in groupID: String? = nil) async -> String? {

@@ -12,6 +12,7 @@ struct MeTab: View {
     private enum Route: Hashable {
         case profile
         case settings
+        case badges
         case session(String)
     }
 
@@ -45,6 +46,7 @@ struct MeTab: View {
                 switch route {
                 case .profile: NameAndPhotoView()
                 case .settings: SettingsView()
+                case .badges: BadgeShelfView()
                 case .session(let id): SessionDetailView(sessionID: id)
                 }
             }
@@ -202,7 +204,7 @@ struct MeTab: View {
         } else {
             StatsLine(stats: MeStats.make(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, crew: crew, now: now, calendar: calendar))
                 .padding(.top, 22)
-            BadgeShelfEntry(badges: model.stats?.badges ?? [])
+            BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
                 .padding(.top, 22)
         }
     }
@@ -283,7 +285,7 @@ struct MeTab: View {
         MonthGrid(rows: ClassCalendar.monthGrid(interval, classes: classes, calendar: calendar),
                   today: calendar.startOfDay(for: now), calendar: calendar, open: open)
             .padding(.top, 2)
-        BadgeShelfEntry(badges: model.stats?.badges ?? [])
+        BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
             .padding(.top, 22)
     }
 

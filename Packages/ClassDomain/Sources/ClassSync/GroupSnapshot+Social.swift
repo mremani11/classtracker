@@ -252,22 +252,31 @@ extension GroupSnapshot {
     /// `strokes`: the proposer's finger signature, for an Agreement they haven't signed yet. It goes
     /// on that first signature; when others are in the bet already, it signs the proposer in as well
     /// (so they are a voter too). Signed before: throws `SocialError.alreadySigned`.
+    ///
+    /// `seen`: the proposer is signing the Crew's **first** bet, and this is the text on their screen.
+    /// Pass it whenever they sign, with a drawing or without. If someone else is in the bet by now it
+    /// throws `SocialError.notTheFirstBet`, and `.betChanged` if the signature would be for another text.
     @discardableResult
     public mutating func propose(id: String, change: SettingProposal.Change, by memberID: String,
-                                 strokes: SignatureStrokes? = nil, at now: Date,
+                                 strokes: SignatureStrokes? = nil, seen: String? = nil, at now: Date,
                                  calendar: Calendar) throws -> [SettingProposal] {
         // On a copy: a refused proposal must not leave a signature behind.
         var next = self
         let changed = try next.signAndPropose(id: id, change: change, by: memberID, strokes: strokes,
-                                              at: now, calendar: calendar)
+                                              seen: seen, at: now, calendar: calendar)
         self = next
         return changed
     }
 
     private mutating func signAndPropose(id: String, change: SettingProposal.Change, by memberID: String,
-                                         strokes: SignatureStrokes?, at now: Date,
+                                         strokes: SignatureStrokes?, seen: String?, at now: Date,
                                          calendar: Calendar) throws -> [SettingProposal] {
         try requireLoaded(.bet)
+        if let seen, case .agreement(let text) = change {
+            if signature(memberID) != nil { throw SocialError.alreadySigned }
+            guard signers.isEmpty else { throw SocialError.notTheFirstBet }
+            guard Bet.isSameText(text, seen) else { throw SocialError.betChanged }
+        }
         let drawn = change.subject == .agreement ? strokes.flatMap { $0.isEmpty ? nil : $0 } : nil
         if drawn != nil {
             if signature(memberID) != nil { throw SocialError.alreadySigned }
@@ -279,7 +288,7 @@ extension GroupSnapshot {
                                             voters: voters, existing: proposals, at: now, calendar: calendar)
         replace(changed)
         if change.subject == .agreement, signers.isEmpty, changed[0].outcome == .agreed {
-            try signAgreement(by: memberID, strokes: drawn, at: now, calendar: calendar)
+            try signAgreement(by: memberID, strokes: drawn, seen: seen, at: now, calendar: calendar)
         }
         return changed
     }
@@ -305,12 +314,21 @@ extension GroupSnapshot {
 
     /// Signs the Agreement. Returns the new signature, or nil when already signed (with a drawing it
     /// throws `SocialError.alreadySigned`).
+    ///
+    /// `seen`: the text on the signer's screen. If the signature would be for another one
+    /// (`Bet.textToSign`) it throws `SocialError.betChanged`; signed before throws `.alreadySigned`,
+    /// also without a drawing. Nil: not checked.
     @discardableResult
-    public mutating func signAgreement(by memberID: String, strokes: SignatureStrokes? = nil, at now: Date,
-                                       calendar: Calendar) throws -> AgreementSignature? {
+    public mutating func signAgreement(by memberID: String, strokes: SignatureStrokes? = nil, seen: String? = nil,
+                                       at now: Date, calendar: Calendar) throws -> AgreementSignature? {
         try requireLoaded(.bet)
+        let settings = settings(at: now)
+        if let seen {
+            if signature(memberID) != nil { throw SocialError.alreadySigned }
+            if let text = Bet.textToSign(settings), !Bet.isSameText(text, seen) { throw SocialError.betChanged }
+        }
         guard let s = try Bet.sign(by: memberID, memberIDs: group.memberIDs, existing: signatures,
-                                   settings: settings(at: now), strokes: strokes, at: now,
+                                   settings: settings, strokes: strokes, at: now,
                                    calendar: calendar) else { return nil }
         signatures.append(s)
         return s

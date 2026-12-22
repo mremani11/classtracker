@@ -131,8 +131,8 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
-    public func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal {
-        try propose(.agreement(text: text), strokes: strokes)
+    public func proposeAgreement(_ text: String, strokes: SignatureStrokes?, seen: String?) async throws -> SettingProposal {
+        try propose(.agreement(text: text), strokes: strokes, seen: seen)
     }
 
     public func proposeSeason(_ season: Season?) async throws -> SettingProposal {
@@ -149,8 +149,8 @@ public actor FakeSync: SyncService {
         broadcast()
     }
 
-    public func signAgreement(strokes: SignatureStrokes?) async throws {
-        try state.signAgreement(by: meID, strokes: strokes, at: clock(), calendar: calendar)
+    public func signAgreement(strokes: SignatureStrokes?, seen: String?) async throws {
+        try state.signAgreement(by: meID, strokes: strokes, seen: seen, at: clock(), calendar: calendar)
         broadcast()
     }
 
@@ -232,8 +232,9 @@ public actor FakeSync: SyncService {
 
     public var observerCount: Int { observers.count }
 
-    private func propose(_ change: SettingProposal.Change, strokes: SignatureStrokes? = nil) throws -> SettingProposal {
-        let changed = try state.propose(id: makeID("proposal"), change: change, by: meID, strokes: strokes,
+    private func propose(_ change: SettingProposal.Change, strokes: SignatureStrokes? = nil,
+                         seen: String? = nil) throws -> SettingProposal {
+        let changed = try state.propose(id: makeID("proposal"), change: change, by: meID, strokes: strokes, seen: seen,
                                         at: clock(), calendar: calendar)
         broadcast()
         return changed[0]

@@ -62,6 +62,7 @@ struct MainTabView: View {
         .fullScreenCover(item: Binding(get: { router.stories }, set: { router.stories = $0 })) { request in
             StoriesView(request: request)
         }
+        .newBadgeMoments()
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }
         .onChange(of: router.tab) { _, _ in refresh() }

@@ -171,8 +171,13 @@ public protocol SyncService: Sendable {
     /// `strokes`: my finger signature (stage 8: write, sign, send), stored on the signature this
     /// makes; it also signs me in when others are already in the bet. Pass it only if I haven't
     /// signed yet: afterwards it throws `SocialError.alreadySigned` and nothing is proposed.
-    /// `proposeAgreement(_:)` is the same call without strokes.
-    func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal
+    ///
+    /// `seen`: I'm signing this as the Crew's **first** bet, and this is the text on my screen. Pass it
+    /// whenever I sign, with a drawing or with my name. Then it throws and stores nothing when someone
+    /// else is in the bet by now (`SocialError.notTheFirstBet`) or my signature would be for another
+    /// text (`.betChanged`), so returning means my signature is on exactly this text. Nil: not checked.
+    /// `proposeAgreement(_:strokes:)` and `proposeAgreement(_:)` are the same call without the rest.
+    func proposeAgreement(_ text: String, strokes: SignatureStrokes?, seen: String?) async throws -> SettingProposal
     /// Proposes a group season (nil = no season). Supersedes an open season proposal.
     func proposeSeason(_ season: Season?) async throws -> SettingProposal
     /// Accepts a proposal; the last voter's acceptance agrees it (effective next Monday 00:00).
@@ -183,8 +188,12 @@ public protocol SyncService: Sendable {
     /// `SocialError.alreadySigned` with them (a signature never changes).
     /// `strokes`: the finger signature (stage 8), stored on my signature; nil or empty = date
     /// only. Pass `strokes.fitting()`: over `SignatureStrokes.maxEncodedBytes` throws
-    /// `SocialError.signatureTooLarge`. `signAgreement()` is the same call without strokes.
-    func signAgreement(strokes: SignatureStrokes?) async throws
+    /// `SocialError.signatureTooLarge`.
+    /// `seen`: the text on my screen. It throws and stores nothing when my signature would be for
+    /// another one (`SocialError.betChanged`; see `Bet.textToSign`) or I signed before
+    /// (`.alreadySigned`), so returning means my signature is on this text. Nil: not checked.
+    /// `signAgreement(strokes:)` and `signAgreement()` are the same call without the rest.
+    func signAgreement(strokes: SignatureStrokes?, seen: String?) async throws
 
     // MARK: Cancellations
 
@@ -240,18 +249,26 @@ extension SyncService {
     public func selfieData(_ photoID: String) async throws -> Data? { nil }
 }
 
-/// The calls without their optional part: no selfie, no strokes, no position.
+/// The calls without their optional part: no selfie, no strokes, no text to check, no position.
 extension SyncService {
     public func publishPhoto(_ data: Data, metadata: PhotoMetadata) async throws -> String {
         try await publishPhoto(data, selfie: nil, metadata: metadata)
     }
 
     public func signAgreement() async throws {
-        try await signAgreement(strokes: nil)
+        try await signAgreement(strokes: nil, seen: nil)
+    }
+
+    public func signAgreement(strokes: SignatureStrokes?) async throws {
+        try await signAgreement(strokes: strokes, seen: nil)
     }
 
     public func proposeAgreement(_ text: String) async throws -> SettingProposal {
-        try await proposeAgreement(text, strokes: nil)
+        try await proposeAgreement(text, strokes: nil, seen: nil)
+    }
+
+    public func proposeAgreement(_ text: String, strokes: SignatureStrokes?) async throws -> SettingProposal {
+        try await proposeAgreement(text, strokes: strokes, seen: nil)
     }
 
     public func setPostBadge(_ badge: BadgeKind?, on itemID: String) async throws {
