@@ -26,13 +26,15 @@ extension SeedData {
     /// classes left out): the week calendar and "what's next" in fake data mode. Alex's lab is there on
     /// its weeks, also this week's, which the seed marks "Not on this week". In the app call
     /// `NotOnThisWeekStore.classes(in:)`: it also knows the marks made since.
+    ///
+    /// None before the history starts (`weeks` as given to `generate`): they'd be over without a result.
     public static func scheduledClasses(memberID: String, in interval: DateInterval, now: Date,
-                                        calendar: Calendar) -> [ScheduledClass] {
+                                        calendar: Calendar, weeks: Int = defaultWeeks) -> [ScheduledClass] {
         guard let profile = profiles.first(where: { $0.member.id == memberID }) else { return [] }
         let labWeeks = labRecurrence(now: now, calendar: calendar)
         let thisWeek = Scoring.weekInterval(containing: now, calendar: calendar)
         var out: [ScheduledClass] = []
-        var day = calendar.startOfDay(for: interval.start)
+        var day = max(calendar.startOfDay(for: interval.start), firstMonday(now: now, calendar: calendar, weeks: weeks))
         while day < interval.end {
             let weekday = calendar.component(.weekday, from: day)
             var defs = classes.filter { !$0.isTest && profile.classIDs.contains($0.id) }
@@ -70,12 +72,12 @@ extension SeedData {
         return summaries.filter { !($0.memberID == memberID && $0.notOnThisWeek) && !keys.contains($0.key) } + marked
     }
 
-    /// Alex's labs since `firstMonday`: attended, except this week's, marked "Not on this week" (also
+    /// Alex's labs since the history starts: attended, except this week's, marked "Not on this week" (also
     /// ahead of the class, as the app publishes it).
-    static func labSummaries(firstMonday: Date, now: Date, calendar: Calendar) -> [SessionSummary] {
+    static func labSummaries(weeks: Int, now: Date, calendar: Calendar) -> [SessionSummary] {
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
-        return scheduledClasses(memberID: labMemberID, in: DateInterval(start: firstMonday, end: week.end),
-                                now: now, calendar: calendar)
+        return scheduledClasses(memberID: labMemberID, in: DateInterval(start: firstMonday(now: now, calendar: calendar, weeks: weeks), end: week.end),
+                                now: now, calendar: calendar, weeks: weeks)
             .filter { $0.classID == lab.id }
             .map { c in
                 let off = c.notOnThisWeek

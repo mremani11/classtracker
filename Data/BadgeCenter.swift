@@ -34,9 +34,10 @@ final class BadgeCenter {
 
     func lookAgain() { if !isDue { isDue = true } }
 
-    /// Looks for new badges on my shelf, if it's time and nothing is on screen; still `isDue` if not.
+    /// Looks for new badges on my shelf, if it's time and nothing is on screen; still `isDue` if not. The
+    /// examples a new user sees have none.
     func look(now: Date = .now) {
-        guard isDue, ScreenTurn.current.isFreeForABadge, let badges = shelf() else { return }
+        guard isDue, !DataFlags.showsExamples, ScreenTurn.current.isFreeForABadge, let badges = shelf() else { return }
         guard showing.isEmpty else {
             // Asked for, but nothing came up. Next time.
             showing = []

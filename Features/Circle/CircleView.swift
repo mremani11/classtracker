@@ -2,7 +2,7 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Settings → Your Crews: the Crews I'm in (tap one to show it), the one on screen's invite code,
+/// Me → Settings → "Join or start a Crew", or one of my Crews: the Crews I'm in (tap one to show it), the one on screen's invite code,
 /// members and leave button, my name and profile picture, and creating or joining another Crew
 /// (up to `CrewList.maxCrews`).
 struct CircleView: View {
@@ -61,9 +61,10 @@ struct CircleView: View {
             guard let stream = provider.observeMembers() else { return }
             for await list in stream { members = list }
         }
-        .confirmationDialog("Leave \(provider.membership?.groupName ?? "this Crew")?", isPresented: $confirmLeave,
-                            titleVisibility: .visible) {
+        // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
+        .alert("Leave \(provider.membership?.groupName ?? "this Crew")?", isPresented: $confirmLeave) {
             Button("Leave", role: .destructive) { run { try await provider.leave() } }
+            Button("Stay", role: .cancel) {}
         } message: {
             Text("Nothing is posted. This Crew stops seeing your classes; your other Crews don't change. You can join again with the code.")
         }
@@ -91,7 +92,7 @@ struct CircleView: View {
                 .submitLabel(.done)
                 .onSubmit(saveName)
             if nameDraft != provider.displayName {
-                Button("Save name", action: saveName)
+                Button(CrewInvite.saveName, action: saveName)
                     .disabled(CircleNames.displayName(nameDraft) == nil)
             }
         } header: {
@@ -124,12 +125,12 @@ struct CircleView: View {
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .font(.body.monospaced())
-            Button("Join Crew") {
+            Button(CrewInvite.joinButton) {
                 run { try await provider.join(code: codeDraft) }
             }
             .disabled(InviteCode.normalize(codeDraft) == nil)
         } header: {
-            Text("Join a friend's Crew")
+            Text(CrewInvite.joinSection)
         }
         .cardRows()
     }
@@ -145,7 +146,7 @@ struct CircleView: View {
                     .textSelection(.enabled)
             }
             .padding(.vertical, 4)
-            ShareLink(item: "Join my Tendance Crew \"\(m.groupName)\": open Settings → Your Crews and enter \(InviteCode.display(m.inviteCode))") {
+            ShareLink(item: CrewInvite.text(crew: m.groupName, code: m.inviteCode)) {
                 Label("Share invite code", systemImage: "square.and.arrow.up")
             }
         } footer: {
@@ -179,7 +180,7 @@ struct CircleView: View {
         .cardRows()
     }
 
-    /// Every Crew I'm in; tapping one shows it on Home, the Feed and the bet.
+    /// Every Crew I'm in; tapping one shows it here, on the Board and in the bet.
     private var crewsSection: some View {
         Section {
             ForEach(provider.crews.crews) { crew in
@@ -199,7 +200,7 @@ struct CircleView: View {
         } header: {
             Text("Your Crews (\(provider.crews.crews.count))")
         } footer: {
-            Text("Tap a Crew to show it on Home, the Feed and the bet. Your classes count in every Crew; a photo goes only to the Crews you pick.")
+            Text("Tap a Crew to see its code and members here, and to show it on the Board and in the bet. Your classes count in every Crew; a photo goes only to the Crews you pick.")
         }
         .cardRows()
     }

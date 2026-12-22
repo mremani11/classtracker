@@ -100,15 +100,23 @@ public enum SeedData {
         "Sat in the back row, GPS must have missed it.",
     ]
 
+    /// Mon–Sun weeks of history unless asked otherwise, the current week included.
+    public static let defaultWeeks = 6
+
+    /// Where the history starts. The made-up timetable starts there too.
+    static func firstMonday(now: Date, calendar: Calendar, weeks: Int) -> Date {
+        calendar.date(byAdding: .day, value: -7 * max(0, weeks - 1),
+                      to: Scoring.weekInterval(containing: now, calendar: calendar).start)!
+    }
+
     /// - Parameters:
     ///   - now: the end of the history; only sessions that ended by `now` are produced.
     ///   - calendar: local calendar and time zone of the timetable.
     ///   - weeks: Mon–Sun weeks of history, the current week included.
     ///   - seed: RNG seed.
-    public static func generate(now: Date, calendar: Calendar, weeks: Int = 6, seed: UInt64 = 2026) -> Output {
+    public static func generate(now: Date, calendar: Calendar, weeks: Int = defaultWeeks, seed: UInt64 = 2026) -> Output {
         var rng = SplitMix64(seed: seed)
-        let firstMonday = calendar.date(byAdding: .day, value: -7 * max(0, weeks - 1),
-                                        to: Scoring.weekInterval(containing: now, calendar: calendar).start)!
+        let firstMonday = firstMonday(now: now, calendar: calendar, weeks: weeks)
         let today = calendar.startOfDay(for: now)
 
         // Every scheduled occurrence in range, in a fixed order: day, then class.
@@ -201,7 +209,7 @@ public enum SeedData {
         shapeMyWeek(&summaries, now: now, calendar: calendar)
         let social = social(summaries: &summaries, now: now, calendar: calendar, firstPhotoNumber: photoNumber)
         let lastWeek = lastWeekSocial(summaries: &summaries, now: now, calendar: calendar)
-        summaries += labSummaries(firstMonday: firstMonday, now: now, calendar: calendar)
+        summaries += labSummaries(weeks: weeks, now: now, calendar: calendar)
 
         let blockBStart = calendar.date(byAdding: .day, value: 21, to: firstMonday)!
         let terms = [

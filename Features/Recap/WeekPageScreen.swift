@@ -29,6 +29,7 @@ struct WeekPageScreen: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
         .background(Printed.page.ignoresSafeArea())
+        .coveredStatusBar(Printed.page)
         .environment(\.colorScheme, .light)
         .task {
             if photo == nil { await loadPhoto() }

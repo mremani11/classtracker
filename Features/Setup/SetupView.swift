@@ -37,7 +37,7 @@ struct SetupView: View {
                     Button {
                         onDone()
                     } label: {
-                        Text(notificationsOK ? "Continue" : "Skip for now")
+                        Text(notificationsOK ? CrewInvite.setupContinue : CrewInvite.setupSkip)
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .listRowBackground(Color.clear)

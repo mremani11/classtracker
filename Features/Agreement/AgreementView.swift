@@ -38,6 +38,7 @@ struct AgreementView: View {
             content(now: context.date)
         }
         .background { BetDesk() }
+        .coveredStatusBar(Theme.Bet.desk)
         .environment(\.colorScheme, .dark)
         .toolbar(.hidden, for: .navigationBar)
         .edgeSwipeBack { dismiss() }
@@ -54,12 +55,7 @@ struct AgreementView: View {
                     }
             }
         }
-        .confirmationDialog(BetCopy.confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
-            Button("Sign it") { sign() }
-            Button("Not yet", role: .cancel) {}
-        } message: {
-            Text(BetCopy.confirm(asked, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
-        }
+        .signQuestion(asked, isPresented: $confirming) { sign() }
     }
 
     /// The latest bet everyone agreed on: what a change starts from.
@@ -101,7 +97,7 @@ struct AgreementView: View {
                 }
                 .padding(.horizontal, 10)
                 if !social.inGroup {
-                    DeskNote(title: "No Crew yet", text: "The bet lives in a Crew. Join or start one in Settings.")
+                    DeskNote(title: "No Crew yet", text: "The bet lives in a Crew. To join or start one, go to Me and tap the button at the top right.")
                         .padding(.horizontal, 20)
                 } else if let snapshot, let settings {
                     bet(snapshot, settings: settings, paper: paper, mine: mine, now: now)
@@ -160,7 +156,7 @@ struct AgreementView: View {
                 underThePaper(mine: mine, now: now)
                 if let other = paper.otherText {
                     let day = paper.changesOn.map(AgreementCopy.day) ?? "Monday"
-                    DeskNote(title: paper.isComing ? "Still running until \(day)" : "Changes on \(day)", text: other, handwritten: true)
+                    DeskNote(title: paper.isComing ? "Still running until \(day)" : "Changes on \(day)", text: BetCopy.sentence(other), handwritten: true)
                 }
                 ForEach(settings.open.filter { $0.subject == .agreement }) { ProposalCard(proposal: $0, now: now) }
                 Button("Change the bet") { writing = true }
@@ -354,6 +350,7 @@ private struct ProposalCard: View {
                 .font(.figtree(.subheadline, .bold))
                 .foregroundStyle(.white)
             if let text = AgreementView.text(proposal) {
+                let text = BetCopy.sentence(text)
                 Text(text)
                     .font(.handwriting(size: BetCopy.size(text, largest: 32), relativeTo: .title2))
                     .foregroundStyle(.white)
@@ -390,9 +387,10 @@ private struct ProposalCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Printed.deskChip, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .confirmationDialog(p.declineLabel == "Withdraw" ? "Withdraw your change?" : "Decline this change?",
-                            isPresented: $confirmingDecline, titleVisibility: .visible) {
+        // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
+        .alert(p.declineLabel == "Withdraw" ? "Withdraw your change?" : "Decline this change?", isPresented: $confirmingDecline) {
             Button(p.declineLabel, role: .destructive) { act { await social.decline(proposal.id) } }
+            Button("Not now", role: .cancel) {}
         } message: {
             Text("It can’t apply any more after that. Anyone can suggest another one.")
         }

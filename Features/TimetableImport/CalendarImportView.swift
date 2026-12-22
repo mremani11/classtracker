@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import EventKit
 import ClassDomain
 
 /// Classes from the phone's calendars: which calendars, which dates (the next 2 weeks at first), and which
@@ -10,8 +11,10 @@ struct CalendarImportView: View {
 
     @State private var found: TimetableImportResult?
 
-    @State private var reader = CalendarReader()
-    @State private var access = CalendarReader.access
+    @State private var permission = CalendarPermission(status: { CalendarReader.status }, ask: { try await CalendarReader.ask() })
+    @State private var tries = 0
+    /// From when access is allowed.
+    @State private var reader: CalendarReader?
     @State private var calendars: [CalendarReader.Choice] = []
     @State private var chosen: Set<String> = []
     @State private var from = Calendar.current.startOfDay(for: .now)
@@ -21,34 +24,34 @@ struct CalendarImportView: View {
     @State private var ticked: Set<String> = []
     /// Everything seen so far, so a class unticked by hand stays that way when the dates change.
     @State private var seen: Set<String> = []
-    @State private var loaded = false
     /// Goes up with every search, so a slow one can't replace a later one.
     @State private var searchID = 0
     @State private var searching = false
 
     var body: some View {
-        Group {
-            switch access {
+        ZStack {   // not a Group: that would run `task` again for every page
+            switch permission.page {
             case .allowed: form
             case .refused: refused
-            case .notAsked: Color.clear
+            case .waiting(let isSlow): CalendarsWaiting(isSlow: isSlow) { tries += 1 }
             }
         }
         .background(Theme.background)
         .navigationTitle("Your calendars")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $found) { ImportCheckView(result: $0, onDone: onDone) }
-        .task {
-            access = await reader.requestAccess()
-            load()
-        }
+        .task(id: tries) { await permission.find() }
+        .onChange(of: permission.page, initial: true) { _, _ in load() }
+        // The first look can come before iOS has its calendars ready, and accounts can be added meanwhile.
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in permission.look() }
     }
 
     // MARK: No access
 
     private var refused: some View {
         VStack(spacing: 18) {
-            Text("Tendance can’t see your calendars. Allow full access in Settings to find your classes.")
+            Text("Tendance can’t see your calendars. Allow full access in the iPhone’s Settings to find your classes.")
                 .multilineTextAlignment(.center)
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -57,10 +60,6 @@ struct CalendarImportView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            access = CalendarReader.access
-            load()
-        }
     }
 
     // MARK: Choosing
@@ -138,10 +137,17 @@ struct CalendarImportView: View {
     }
 
     private func load() {
-        guard access == .allowed, !loaded else { return }
-        loaded = true
+        guard permission.page == .allowed, reader == nil else { return }
+        reader = CalendarReader()
+        refresh()
+    }
+
+    /// Reads the calendars, and their events. New ones are ticked; the ones unticked by hand stay that way.
+    private func refresh() {
+        guard let reader else { return }
+        let known = Set(calendars.map(\.id))
         calendars = reader.calendars()
-        chosen = Set(calendars.map(\.id))
+        chosen.formUnion(calendars.map(\.id).filter { !known.contains($0) })
         search()
     }
 
@@ -155,10 +161,10 @@ struct CalendarImportView: View {
 
     private func search() {
         let calendar = Calendar.current
-        guard access == .allowed, let range = range(calendar) else { return }
+        guard let reader, let range = range(calendar) else { return }
         searchID += 1
         searching = true
-        let id = searchID, chosen = chosen, reader = reader
+        let id = searchID, chosen = chosen
         Task {
             let found = await reader.candidates(in: chosen, range: range, calendar: calendar)
             guard id == searchID else { return }
@@ -190,6 +196,31 @@ extension CalendarCandidate {
 
     /// The name the Crews will see, when it isn't the event's own title.
     var savedAs: String? { titles == [name] ? nil : "Saved as “\(name)”" }
+}
+
+/// Until iOS has answered.
+struct CalendarsWaiting: View {
+    var isSlow: Bool
+    var tryAgain: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("Looking in your calendars…").foregroundStyle(Theme.inkMute)
+            }
+            .accessibilityElement(children: .combine)
+            if isSlow {
+                Text("Nothing yet. If you’ve allowed it, try again.")
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.center)
+                Button("Try again", action: tryAgain)
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 }
 
 /// A row with a tick: chosen or not.

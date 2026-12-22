@@ -13,6 +13,11 @@ enum DataFlags {
         set { UserDefaults.standard.set(newValue, forKey: useFakeDataKey) }
     }
 
+    /// The fake data is only there because nothing else is: nobody chose it in Debug settings, and this phone
+    /// has never been in a Crew (joining or starting one turns fake data off for good). Home then says that
+    /// its people are examples, and no made-up badge or recap comes up.
+    static var showsExamples: Bool { UserDefaults.standard.object(forKey: useFakeDataKey) == nil }
+
     /// Fake data mode: how many fake Crews I'm in (`SeedData.crews`): 2 by default, 10 for the long
     /// Crew list. Read on the next `AppDataModel.reload()`.
     static var fakeCrewCount: Int {

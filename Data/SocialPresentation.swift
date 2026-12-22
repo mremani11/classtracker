@@ -22,7 +22,7 @@ enum SocialErrorText {
         return "That didn't go through. Check your connection and try again."
     }
 
-    static let notInCircle = "Join a Crew first (or turn on fake data in Settings → Debug)."
+    static let notInCircle = "Join or start a Crew first: go to Me and tap the button at the top right."
 }
 
 // MARK: - Comments

@@ -329,4 +329,27 @@ final class SeveralCrewsTests: XCTestCase {
         XCTAssertTrue(second.comments.allSatisfy { $0.replyToID.map(commentIDs.contains) ?? true })
         XCTAssertTrue(second.cancellations.allSatisfy { ids.contains($0.posterID) })
     }
+
+    /// The made-up timetable and its history cover the same weeks: no class is over without a result, and the
+    /// month before them has none ("16 of 17 in November" over two weeks of question marks).
+    func testEveryFakeClassThatIsOverHasAResult() throws {
+        for day in stride(from: 0, to: 40, by: 3) {
+            let now = self.now.addingTimeInterval(Double(day) * 86_400 + 13 * 3600)
+            let seed = SeedData.generate(now: now, calendar: calendar)
+            let known = Set(seed.summaries.filter { $0.memberID == SeedData.meID && !$0.isTest }.map(\.id))
+            let year = DateInterval(start: now.addingTimeInterval(-365 * 86_400), end: now)
+            let over = SeedData.scheduledClasses(memberID: SeedData.meID, in: year, now: now, calendar: calendar)
+                .filter { $0.scheduledEnd <= now }
+            XCTAssertFalse(over.isEmpty)
+            XCTAssertEqual(over.filter { !known.contains($0.id) }.map(\.id), [], "over, without a result")
+
+            let first = try XCTUnwrap(seed.summaries.map(\.scheduledStart).min())
+            let month = Scoring.monthInterval(containing: first, calendar: calendar)
+            let planned = SeedData.scheduledClasses(memberID: SeedData.meID, in: month, now: now, calendar: calendar)
+            let squares = ClassCalendar.classes(sessions: seed.summaries.filter { $0.memberID == SeedData.meID }, planned: planned,
+                                                in: month, at: now)
+            XCTAssertFalse(squares.contains { $0.mark == .unsure && !known.contains($0.id) })
+            XCTAssertTrue(squares.allSatisfy { $0.start >= calendar.startOfDay(for: first) })
+        }
+    }
 }

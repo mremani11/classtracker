@@ -12,6 +12,7 @@ struct HomeTab: View {
     @State private var answered: Set<String> = []
     /// Where the Crew names on the photo end (they grow with the text size).
     @State private var namesBottom: CGFloat = 0
+    @State private var topPhoto = PhotoUnderStatusBar.atRest
 
     private var router: TabRouter { TabRouter.shared }
     private var social: SocialModel { SocialModel.shared }
@@ -23,6 +24,7 @@ struct HomeTab: View {
                 content(now: context.date)
             }
             .background(Theme.background)
+            .coveredStatusBar(over: topPhoto)
             .toolbar(.hidden, for: .navigationBar)
             .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
@@ -65,7 +67,9 @@ struct HomeTab: View {
                                 .onHeight { namesBottom = $0 }
                         }
                     }
+                    .tellsStatusBar($topPhoto)
                 VStack(spacing: 16) {
+                    if AppDataModel.shared.showsExamples { ExamplesLine { joining = true } }
                     if !HealthCheck.current.isEmpty {
                         HealthBanner(problems: HealthCheck.current)
                             .padding(20)
@@ -108,6 +112,30 @@ struct HomeTab: View {
 struct ShownRecap: Identifiable {
     var recap: Recap
     var id: String { "\(recap.period.rawValue)|\(recap.interval.start.timeIntervalSince1970)" }
+}
+
+/// For someone who has never been in a Crew: nobody on Home is real yet. Opens the page to join or start one.
+struct ExamplesLine: View {
+    var join: () -> Void
+
+    var body: some View {
+        Button(action: join) {
+            HStack(spacing: 6) {
+                Text("Example people, until you join or start a Crew")
+                    .font(.figtree(.footnote, .semibold))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2)
+            }
+            .foregroundStyle(Theme.accentLine)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, -8)
+        .accessibilityIdentifier("home.examples")
+    }
 }
 
 struct FakeDataTag: View {

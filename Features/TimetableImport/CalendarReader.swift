@@ -7,6 +7,8 @@ import ClassDomain
 ///
 /// `EKEventStore` may be used from any thread. Reading events can take a while (a year of a busy
 /// calendar), so that happens off the main thread.
+///
+/// Make one only once access is allowed (`CalendarPermission`): a store from before that can stay empty.
 final class CalendarReader: @unchecked Sendable {
     struct Choice: Identifiable {
         var id: String
@@ -16,11 +18,9 @@ final class CalendarReader: @unchecked Sendable {
         var colour: CGColor?
     }
 
-    enum Access { case notAsked, allowed, refused }
-
     private let store = EKEventStore()
 
-    static var access: Access {
+    static var status: CalendarPermission.Status {
         switch EKEventStore.authorizationStatus(for: .event) {
         case .fullAccess: return .allowed
         case .notDetermined: return .notAsked
@@ -29,10 +29,11 @@ final class CalendarReader: @unchecked Sendable {
         }
     }
 
-    /// Asks once; iOS shows its own question (`NSCalendarsFullAccessUsageDescription`).
-    func requestAccess() async -> Access {
-        if Self.access == .notAsked { _ = try? await store.requestFullAccessToEvents() }
-        return Self.access
+    /// Asks once; iOS shows its own question (`NSCalendarsFullAccessUsageDescription`). True: allowed.
+    static func ask() async throws -> Bool {
+        let store = EKEventStore()
+        let allowed = try await store.requestFullAccessToEvents()
+        return withExtendedLifetime(store) { allowed }   // a store that's gone may never answer
     }
 
     /// Every calendar except birthdays, by account.

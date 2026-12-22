@@ -23,7 +23,7 @@ private struct NewBadgeMoments: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let look = Look(isDue: center.isDue, isActive: scenePhase == .active, hasBadges: AppDataModel.shared.stats != nil)
+        let look = Look(isDue: center.isDue, isActive: scenePhase == .active, hasBadges: AppDataModel.shared.stats != nil && !AppDataModel.shared.showsExamples)
         content
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { center.lookAgain() }
@@ -176,6 +176,7 @@ struct NewBadgeView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .clippedBelowStatusBar()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if let error {
