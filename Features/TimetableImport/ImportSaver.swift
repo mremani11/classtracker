@@ -12,8 +12,8 @@ enum ImportSaver {
     /// - Returns: the "Not on" marks that didn't work, to tell the user.
     /// - Throws: the timetable couldn't be saved. Nothing has changed.
     static func save(_ plan: ImportReview.Plan, in context: ModelContext, now: Date = .now, calendar: Calendar = .current,
-                     commit: (ModelContext) throws -> Void = { try $0.save() },
-                     push: (ModelContext) -> Void = { TimetableSync.push($0) }) throws -> [ImportReview.Plan.Mark] {
+                     commit: @MainActor (ModelContext) throws -> Void = { try $0.save() },
+                     push: @MainActor (ModelContext) -> Void = { TimetableSync.push($0) }) throws -> [ImportReview.Plan.Mark] {
         // What others changed goes first, so undoing ours can't undo theirs.
         if context.hasChanges { try commit(context) }
         let classes = try context.fetch(FetchDescriptor<TimetableClass>())

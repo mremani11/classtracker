@@ -83,7 +83,7 @@ final class ImportSaverTests: XCTestCase {
         let bio = entry("saver-bio", "BIO 201")
         let good = ImportReview.Plan.Mark(day: day(2), classIDs: ["saver-bio"], name: "BIO 201")
         let outside = ImportReview.Plan.Mark(day: day(60), classIDs: ["saver-bio"], name: "BIO 201")
-        let push: (ModelContext) -> Void = { context in
+        let push: @MainActor (ModelContext) -> Void = { context in
             let entries = ((try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []).map(\.entry)
             TrackingEngine.shared.schedule = TimetableConversion.schedule(entries: entries, places: [], preserving: Schedule(), calendar: .current)
         }
