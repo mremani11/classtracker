@@ -423,9 +423,10 @@ final class Stage8FakeDataTests: XCTestCase {
 
     // MARK: Every screen
 
-    /// Shows a screen in a window as the phone would and draws it. The picture is attached to the test.
+    /// Shows a screen in a window as the phone would and draws it, after `change` if there is one. The picture is attached to the test.
     @discardableResult
-    private func show(_ name: String, light: Bool = false, wait seconds: Double = 1.2, _ view: some View) async throws -> UIImage {
+    private func show(_ name: String, light: Bool = false, wait seconds: Double = 1.2, _ view: some View,
+                      then change: (() async throws -> Void)? = nil) async throws -> UIImage {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = light ? .light : .dark
@@ -434,6 +435,10 @@ final class Stage8FakeDataTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
         try await Task.sleep(for: .seconds(seconds))
+        if let change {
+            try await change()
+            try await Task.sleep(for: .seconds(seconds))
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
@@ -488,12 +493,15 @@ final class Stage8FakeDataTests: XCTestCase {
         // A change everyone agreed on for Monday, while the old bet still runs: I'm shown the new one.
         let social = SocialModel.shared
         let me = try XCTUnwrap(social.me?.id)
-        let proposed = await social.proposeAgreement("sings one song at karaoke")
-        XCTAssertNil(proposed)
         func mine() -> SettingProposal? { social.settings(at: .now)?.open.first { $0.change == .agreement(text: "sings one song at karaoke") } }
-        try await wait { mine() != nil }
-        await social.fakeFriendsAccept(try XCTUnwrap(mine()?.id))
-        try await wait { social.settings(at: .now).flatMap(Bet.textToSign) == "sings one song at karaoke" }
+        // It happens while I'm looking at the old one: the screen says so.
+        try await show("bet-changed", NavigationStack { AgreementView() }, then: {
+            let proposed = await social.proposeAgreement("sings one song at karaoke")
+            XCTAssertNil(proposed)
+            try await self.wait { mine() != nil }
+            await social.fakeFriendsAccept(try XCTUnwrap(mine()?.id))
+            try await self.wait { social.settings(at: .now).flatMap(Bet.textToSign) == "sings one song at karaoke" }
+        })
         try await show("bet-coming", NavigationStack { AgreementView() })
         let signed = await social.signAgreement(strokes: SignatureStrokes(strokes: Self.scribble), seen: "sings one song at karaoke")
         XCTAssertNil(signed)

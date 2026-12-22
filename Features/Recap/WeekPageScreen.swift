@@ -212,8 +212,8 @@ private struct Polaroid: View {
             }
             .foregroundStyle(Theme.Bet.pen)
             .unclippedHandwriting()
-            // The winner's picture covers this corner.
-            .padding(.trailing, 62)
+            // The winner's picture covers this corner, two of them a bit more.
+            .padding(.trailing, page.winners.count > 1 ? 136 : 62)
         }
     }
 }

@@ -127,7 +127,7 @@ struct WriteBetView: View {
                 ideas
                     .padding(.horizontal, 20)
                     .padding(.top, 56)
-                if !isFirst {
+                if !isFirst, cameFirst == nil {
                     Text("Everyone who signed has to agree. Until then the bet stays as it is.")
                         .font(.figtree(.subheadline))
                         .foregroundStyle(.white.opacity(0.85))
