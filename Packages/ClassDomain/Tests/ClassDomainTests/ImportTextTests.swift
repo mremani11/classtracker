@@ -64,6 +64,15 @@ final class ImportTextTests: XCTestCase {
     func testMisreadDigits() {
         XCTAssertEqual(read("1O:3O AM - 11:2O AM"), ["10:30-11:20"])
         XCTAssertEqual(read("l0:30 - 11:I5"), ["10:30-11:15"])
+        XCTAssertEqual(read("llam - 12:15pm"), ["11:00-12:15"])
+        XCTAssertEqual(read("lpm"), ["13:00-?"])
+        XCTAssertEqual(read("1Oam"), ["10:00-?"])
+        XCTAssertEqual(read("team - 3pm"), ["15:00-?"])
+    }
+
+    func testAnUnreadableStartIsNotReplacedByTheEnd() {
+        XCTAssertEqual(read("1coo - 12:15pm"), ["?-12:15"])
+        XCTAssertEqual(read("BIO 201 - 9:00 AM"), ["9:00-?"])
     }
 
     func testThingsThatAreNotTimes() {

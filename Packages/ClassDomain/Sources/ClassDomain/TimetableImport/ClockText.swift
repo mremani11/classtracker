@@ -52,11 +52,17 @@ enum ClockText {
         var start: Atom
         var end: Atom?
         var range: NSRange
+        /// The start was written but can't be read ("?? - 12:15 PM"): this one time is the end.
+        var isEndOnly = false
 
         /// Start and end in minutes after midnight. `guessed`: AM or PM wasn't given and both were possible.
         func resolved(style: ClockStyle) -> (start: Int?, end: Int?, guessed: Bool) {
             // "1:00" in a 24-hour timetable isn't 1 am: someone left the PM out.
             func literal(_ a: Atom) -> Bool { style == .twentyFourHour && (a.hour >= 7 || a.isPadded) }
+            if isEndOnly {
+                let ends = start.candidates(literal: literal(start))
+                return (nil, ends.min { Self.preference($0) < Self.preference($1) }, isGuess(start, ends, style))
+            }
             let starts = start.candidates(literal: literal(start))
             guard let end else {
                 let best = starts.min { Self.preference($0) < Self.preference($1) }
@@ -89,6 +95,9 @@ enum ClockText {
 
     /// Shortest and longest class we believe.
     static let plausibleMinutes = 10...(6 * 60)
+
+    /// Something short with a digit or "am" in it, then a dash.
+    private static let brokenStart = Pattern(#"(?:^|\s)(?:\d+[A-Za-z:.|][A-Za-z\d:.|]*|[OIl|]\S{0,3}[ap]m)\s*[-–—]+\s*$"#)
 
     // MARK: Finding them
 
@@ -144,7 +153,10 @@ enum ClockText {
                     continue
                 }
             }
-            if a.isStrong { out.append(Span(start: a, end: nil, range: a.range)) }
+            if a.isStrong {
+                let before = text.slice(NSRange(location: 0, length: a.range.location))
+                out.append(Span(start: a, end: nil, range: a.range, isEndOnly: brokenStart.matches(before)))
+            }
             i += 1
         }
         return out
@@ -164,18 +176,21 @@ enum ClockText {
         }
     }
 
-    /// "1O:3O" → "10:30", only around a colon. Same length, so ranges still fit.
+    /// "1O:3O" → "10:30", only around a colon or before "am". Same length, so ranges still fit.
     static func fixingDigits(_ text: String) -> String {
-        guard text.contains(":") else { return text }
         let out = NSMutableString(string: text)
-        for m in misreadClock.matches(in: text) {
-            let fixed = String(text.slice(m.range).map { c -> Character in
-                c == "O" ? "0" : (c == "I" || c == "l" || c == "|") ? "1" : c
-            })
-            out.replaceCharacters(in: m.range, with: fixed)
+        for m in misreadClock.matches(in: text) + misreadHour.matches(in: text) {
+            let word = text.slice(m.range)
+            let digits = word.contains(":") ? word : String(word.dropLast(2))
+            let fixed = digits.map { c -> Character in
+                c == "O" || c == "o" ? "0" : (c == "I" || c == "l" || c == "|") ? "1" : c
+            }
+            out.replaceCharacters(in: NSRange(location: m.range.location, length: (digits as NSString).length), with: String(fixed))
         }
         return out as String
     }
 
     private static let misreadClock = Pattern(#"(?<![A-Za-z])[\dOIl|]{1,2}:[\dOIl|]{2}"#, caseInsensitive: false)
+    /// "llam", "1Oam", "lpm".
+    private static let misreadHour = Pattern(#"(?<![A-Za-z\d:])(?:[1Il|][\dOoIl|]|[Il|])[ap]m\b"#, caseInsensitive: false)
 }

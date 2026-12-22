@@ -174,10 +174,50 @@ final class ScreenshotTimetableTests: XCTestCase {
         let r = read(header(["Mon", "Tue", "Wed"], step: 180)
             + cell(["Introduction to", "Organic", "Chemistry", "9:00 - 9:50", "Room 204", "Dr. Vega"], 100, 200)
             + cell(["World History", "11:00 - 11:50", "Dr. Vega"], 280, 200))
-        XCTAssertEqual(summary(r), ["Introduction to Organic Mon 9:00-9:50", "World History Tue 11:00-11:50"])
-        XCTAssertTrue(r.classes[0].notes.contains(.checkName), "\"Chemistry\" may belong to the name: say so")
+        XCTAssertEqual(summary(r), ["Introduction to Organic Chemistry Mon 9:00-9:50", "World History Tue 11:00-11:50"])
+        XCTAssertEqual(r.classes[0].notes, [])
         XCTAssertEqual(r.classes[0].room, "Room 204")
         XCTAssertEqual(r.classes[1].notes, [])
+    }
+
+    func testASecondLineThatMayBelongToTheNameIsFlagged() {
+        let r = read(header(["Mon", "Tue", "Wed"]) + cell(["Maths", "Ana", "9:00 - 9:50"], 100, 200))
+        XCTAssertEqual(summary(r), ["Maths Mon 9:00-9:50"])
+        XCTAssertEqual(r.classes[0].notes, [.checkName])
+    }
+
+    func testNarrowPhoneColumns() {
+        // Codes and times broken over two lines.
+        let r = read(header(["Mon", "Tue", "Wed", "Thu", "Fri"], step: 90)
+            + cell(["BIO", "201", "9:00 -", "9:50"], 100, 200) + cell(["CHEM", "110", "11:00", "–12:15"], 190, 330)
+            + cell(["BIO", "201", "9:00 -", "9:50"], 280, 200))
+        XCTAssertEqual(summary(r), ["BIO 201 Mon Wed 9:00-9:50", "CHEM 110 Tue 11:00-12:15"])
+    }
+
+    func testHalfHourStartsBetweenTheHourLines() {
+        // As in calendar apps: text at the top of a block, a missing hour label, a block over several hours.
+        let hours = ["09:00", "10:00", "11:00", "14:00", "15:00"]
+        let at: [Double] = [200, 324, 448, 820, 944]
+        let r = read(header(["Mon", "Tue", "Wed"], from: 200) + zip(hours, at).map { line($0, 20, $1) }
+            + cell(["BIO 201", "Lab"], 200, 903) + cell(["CHEM 110", "Hall 2"], 400, 655) + cell(["ECON 101"], 600, 221))
+        XCTAssertEqual(summary(r), ["BIO 201 lab Mon 14:30-?", "CHEM 110 Tue 12:30-?", "ECON 101 Wed 9:00-?"])
+    }
+
+    func testTallCellsInAHalfHourTable() {
+        let hours = ["9:00", "9:30", "10:00", "10:30", "11:00", "11:30"].enumerated().map { line($1, 20, 200 + Double($0) * 68) }
+        let r = read(header(["Mon", "Tue", "Wed"], from: 200) + hours
+            + cell(["BIO 201", "Lecture", "SCI 101"], 200, 208)
+            + cell(["BIO 201", "Lecture", "SCI 101"], 600, 208))
+        XCTAssertEqual(summary(r), ["BIO 201 Mon Wed 9:00-?"])
+        XCTAssertEqual(r.classes[0].room, "SCI 101")
+    }
+
+    func testRoomsInBrackets() {
+        let r = read(cell(["Monday", "08:30 - 10:10 Calculus 1 (Aula 3)", "10:30 - 12:10 Linear Algebra (Room 2.14)", "Tuesday",
+                           "13:30 - 15:10 Physics Lab (Lab 4)"], 20, 100))
+        XCTAssertEqual(summary(r), ["Calculus 1 Mon 8:30-10:10", "Linear Algebra Mon 10:30-12:10", "Physics Lab Tue 13:30-15:10"])
+        XCTAssertEqual(r.classes[1].room, "Room 2.14")
+        XCTAssertEqual(r.classes[2].missing, [.howOften])
     }
 
     func testLabsAreAskedAbout() {
@@ -290,6 +330,22 @@ final class ScreenshotTimetableTests: XCTestCase {
         XCTAssertEqual(summary(r), ["BIO 201 Mon 9:00-9:50", "CHEM 110 Mon 11:00-12:15"])
     }
 
+    func testCalendarAgendaWithTimesBetweenTheLines() {
+        // The same list, but the times don't line up with the names.
+        func item(_ name: String, _ place: String, _ start: String, _ end: String, _ y: Double) -> [RecognizedLine] {
+            [line(name, 20, y + 20), line(place, 20, y + 62), line(start, 800, y), line(end, 800, y + 43)]
+        }
+        var lines = [line("Monday — Jan 11", 20, 30), line("Tuesday — Jan 12", 20, 350), line("Wednesday — Jan 13", 20, 540)]
+        lines += item("BIO 201", "SCI 101", "9:00 AM", "9:50 AM", 90)
+        lines += item("ECON 101", "Main 4", "1:00 PM", "1:50 PM", 220)
+        lines += item("CHEM 110", "SCI 120", "11:00 AM", "12:15 PM", 410)
+        lines += item("BIO 201", "SCI 101", "9:00 AM", "9:50 AM", 600)
+        let r = read(lines)
+        XCTAssertEqual(summary(r), ["BIO 201 Mon Wed 9:00-9:50", "ECON 101 Mon 13:00-13:50", "CHEM 110 Tue 11:00-12:15"])
+        XCTAssertEqual(r.classes.map(\.room), ["SCI 101", "Main 4", "SCI 120"])
+        XCTAssertTrue(r.classes.allSatisfy { $0.missing.isEmpty && $0.notes.isEmpty })
+    }
+
     func testAMissingDayIsFlaggedNotGuessed() {
         let r = read([line("BIO 201 MWF 9:00 AM - 9:50 AM", 20, 100), line("CHEM 110 11:00 AM - 12:15 PM", 20, 140)])
         XCTAssertEqual(summary(r).last, "CHEM 110 ? 11:00-12:15")
@@ -307,6 +363,18 @@ final class ScreenshotTimetableTests: XCTestCase {
         let r = read([line("BIO 201 MWF 9:00 AM - 9:50 AM", 20, 100), line("PHYS 150 Online TBA", 20, 160)])
         XCTAssertEqual(summary(r), ["BIO 201 Mon Wed Fri 9:00-9:50"])
         XCTAssertEqual(r.unplaced, ["PHYS 150"])
+    }
+
+    func testNotesTypedByHand() {
+        let r = read(cell(["My classes", "BIO 201 MWF 9-9:50am", "STAT 230 MWF 2-2:50pm", "Bio lab R 2:30-4:30 every other week"], 20, 100))
+        XCTAssertEqual(summary(r), ["BIO 201 Mon Wed Fri 9:00-9:50", "STAT 230 Mon Wed Fri 14:00-14:50", "Bio lab Thu 14:30-16:30"])
+        XCTAssertEqual(r.classes[2].missing, [.howOften])
+        XCTAssertTrue(r.classes[2].notes.contains(.everyOtherWeek))
+    }
+
+    func testATitleAboveARoomThatLooksLikeACode() {
+        let r = read(header(["Mon", "Tue", "Wed"]) + cell(["World History", "9:00-9:50", "Main 12"], 100, 200) + cell(["PE", "9:00-9:50"], 300, 200))
+        XCTAssertEqual(summary(r), ["World History Mon 9:00-9:50", "PE Tue 9:00-9:50"])
     }
 
     func testNothingToFind() {

@@ -92,6 +92,19 @@ struct TextPiece: Sendable {
         }
     }
 
+    /// A start time and the end time under it as one text.
+    init(stacking top: TextPiece, over bottom: TextPiece) {
+        let dash = RecognizedWord(text: "-", box: top.box)
+        self.init(words: top.words + [dash] + bottom.words, confidence: min(top.confidence, bottom.confidence))
+    }
+
+    fileprivate static let subject = Pattern("^[A-Z]{2,5}$", caseInsensitive: false)
+    fileprivate static let number = Pattern(#"^\d{2,4}[A-Z]?$"#, caseInsensitive: false)
+
+    fileprivate init(joining top: TextPiece, _ bottom: TextPiece) {
+        self.init(words: top.words + bottom.words, confidence: min(top.confidence, bottom.confidence))
+    }
+
     private init(words: [RecognizedWord], confidence: Double) {
         self.words = words
         self.confidence = confidence
@@ -156,8 +169,23 @@ extension Array where Element == TextPiece {
             }
         }
         return Dictionary(grouping: pieces.indices, by: { group[$0] }).values
-            .map { $0.sorted().map { pieces[$0] } }
+            .map { $0.sorted().map { pieces[$0] }.joiningBrokenCodes() }
             .sorted { ($0[0].box.minY, $0[0].box.minX) < ($1[0].box.minY, $1[0].box.minX) }
+    }
+
+    /// "BIO" above "201" in a narrow column is "BIO 201".
+    private func joiningBrokenCodes() -> [TextPiece] {
+        var out: [TextPiece] = []
+        for piece in self {
+            if let last = out.last, last.words.count == 1, TextPiece.subject.matches(last.text),
+               let number = piece.words.first, TextPiece.number.matches(number.text),
+               !CourseText.codes(in: last.text + " " + number.text).isEmpty {
+                out[out.count - 1] = TextPiece(joining: last, piece)
+            } else {
+                out.append(piece)
+            }
+        }
+        return out
     }
 
     var bounds: TextBox { dropFirst().reduce(self[0].box) { $0.union($1.box) } }

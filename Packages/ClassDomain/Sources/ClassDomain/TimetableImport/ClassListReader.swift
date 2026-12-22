@@ -53,10 +53,24 @@ struct ClassList {
             let clean = bare.blanking(codes.map(\.range) + days.ranges)
             let before = clean.slice(NSRange(location: 0, length: cut))
             let after = clean.slice(NSRange(location: cut, length: (clean as NSString).length - cut))
-            return [before, after].flatMap { $0.components(separatedBy: "   ") }
+            return [before, after].flatMap(Self.parts)
                 .map(CourseText.withoutSection)
-                .filter { !CourseText.isNoise($0) && CourseText.room(in: $0) == nil && CourseText.component(in: $0) == nil }
+                .filter { !CourseText.isNoise(CourseText.withoutComponent($0)) && CourseText.room(in: $0) == nil }
         }
+
+        /// Cells of a table, and what is in brackets, are separate texts.
+        private static func parts(_ text: String) -> [String] {
+            text.replacingOccurrences(of: "(", with: "   ").replacingOccurrences(of: ")", with: "   ").components(separatedBy: "   ")
+        }
+
+        func isAfterTime(_ code: CourseText.Code) -> Bool { spans.contains { $0.range.upperBound <= code.range.location } }
+
+        /// The row is a course code and nothing else.
+        var isOnlyCode: Bool { codes.count == 1 && bare.blanking(codes.map(\.range)).tidied.isEmpty }
+
+        /// "Main 4", "Hall 12".
+        var isPlaceLike: Bool { Self.placeLike.matches(bare.tidied) }
+        private static let placeLike = Pattern(#"^[A-Z][A-Za-z.]+(?: [A-Z][A-Za-z.]+)? \d{1,4}[A-Z]?$"#, caseInsensitive: false)
 
         /// A code before the days and times names the class; one after them is usually the room.
         var leadingCode: CourseText.Code? {
@@ -64,8 +78,19 @@ struct ClassList {
             return codes.first { $0.range.location < cut }
         }
 
+        /// Words before the days and times that say more than "Lab" or "LEC 001".
+        var leadingTitle: String? {
+            let cut = ([spans.first?.range.location, days.ranges.first?.location].compactMap { $0 }).min() ?? 0
+            return Self.parts(bare.slice(NSRange(location: 0, length: cut)))
+                .map(CourseText.withoutSection)
+                .first { text in
+                    let rest = CourseText.withoutComponent(text)
+                    return !CourseText.isNoise(rest) && CourseText.room(in: rest) == nil
+                }
+        }
+
         var room: String? {
-            bare.blanking(codes.map(\.range) + days.ranges).components(separatedBy: "   ").compactMap(CourseText.room).first
+            Self.parts(bare.blanking(codes.map(\.range) + days.ranges)).compactMap(CourseText.room).first
         }
     }
 
@@ -73,11 +98,47 @@ struct ClassList {
     private let style: ClockStyle
     /// Class names are course codes; other text is titles, teachers and buildings.
     private let usesCodes: Bool
+    /// The name is on the row with the time, so a row with only "SCI 101" is a room.
+    private let namesInline: Bool
 
     init(_ pieces: [TextPiece], style: ClockStyle) {
-        rows = pieces.inRows().map(Row.init)
+        rows = Self.joiningStackedTimes(pieces).inRows().map(Row.init)
         self.style = style
-        usesCodes = rows.contains { !$0.codes.isEmpty }
+        let codes = rows.contains { !$0.codes.isEmpty }
+        usesCodes = codes
+        namesInline = rows.contains { row in
+            !row.spans.isEmpty && (codes ? row.leadingCode != nil || row.codes.first.map { row.isAfterTime($0) } == true : !row.titles.isEmpty)
+        } && !rows.contains { row in
+            // A registration table: a course above, its meetings under it.
+            !row.spans.isEmpty && row.leadingCode == nil && CourseText.isSectionOnly(row.bare)
+        }
+    }
+
+    /// "9:00 AM" right above "9:50 AM", further from the next times: a start and an end, as in calendar
+    /// apps, where they don't line up with the name beside them.
+    private static func joiningStackedTimes(_ pieces: [TextPiece]) -> [TextPiece] {
+        let isTime = pieces.map { p in
+            ClockText.spans(in: p.text, joinNeighbours: false).first.map { $0.end == nil && $0.range.length >= (p.text as NSString).length } ?? false
+        }
+        let times = pieces.indices.filter { isTime[$0] }
+        /// The nearest time under (or above) this one, and how far it is.
+        func neighbour(_ i: Int, below: Bool) -> (index: Int, gap: Double)? {
+            times.filter { $0 != i && pieces[$0].box.overlapX(pieces[i].box) > 0.5 }
+                .map { ($0, below ? pieces[$0].box.minY - pieces[i].box.maxY : pieces[i].box.minY - pieces[$0].box.maxY) }
+                .filter { $0.1 > -0.3 * pieces[i].box.height }
+                .min { $0.1 < $1.1 }
+        }
+        var used: Set<Int> = [], out: [TextPiece] = []
+        for i in times.sorted(by: { pieces[$0].box.minY < pieces[$1].box.minY }) where !used.contains(i) {
+            guard let next = neighbour(i, below: true), !used.contains(next.index), next.gap < pieces[i].box.height * 1.2,
+                  // Start and end in columns of their own: not stacked.
+                  !times.contains(where: { $0 != i && pieces[$0].box.overlapY(pieces[i].box) > 0.6 && pieces[$0].box.overlapX(pieces[i].box) == 0 }),
+                  neighbour(next.index, below: true).map({ next.gap < $0.gap * 0.6 }) ?? true,
+                  neighbour(i, below: false).map({ next.gap < $0.gap * 0.6 }) ?? true else { continue }
+            used.formUnion([i, next.index])
+            out.append(TextPiece(stacking: pieces[i], over: pieces[next.index]))
+        }
+        return out + pieces.indices.filter { !used.contains($0) }.map { pieces[$0] }
     }
 
     func read() -> TimetableImportResult {
@@ -152,17 +213,22 @@ struct ClassList {
             let component = CourseText.component(in: row.bare)
             if let code = row.leadingCode ?? (namesTrail || name == nil && pendingCodes.isEmpty ? row.codes.first : nil) {
                 name = (code.name, component ?? pendingCodes.last(where: { $0.code.name == code.name })?.component, true)
-                giveRoom()
+                giveRoom(from: pendingCodes.map(\.code), to: code)
             } else if !usesCodes, let title = row.titles.first {
                 name = (title, component, false)
             } else if let last = pendingCodes.last {
                 name = (last.code.name, component ?? last.component, true)
-                giveRoom()
+                giveRoom(from: pendingCodes.dropLast().map(\.code), to: last.code)
             } else if !usesCodes, let title = pendingTitles.first {
                 name = (title, component, false)
                 pendingCodes = []
                 defer { pendingTitles = [] }
                 return pendingTitles.count == 1
+            } else if usesCodes, let title = row.leadingTitle {
+                // "Bio lab Thu 2:30" among courses with codes: use its own words, not the course above.
+                name = (title, component, false)
+                pendingTitles = []
+                return false
             } else if let same = name {
                 name = (same.text, component, same.isCode)
             }
@@ -171,11 +237,9 @@ struct ClassList {
             return true
         }
 
-        /// Of two codes between classes, the first is the room of the class above.
-        func giveRoom() {
-            guard pendingCodes.count >= 2 else { return }
-            let first = pendingCodes[0].code
-            guard first.prefix != pendingCodes[pendingCodes.count - 1].code.prefix else { return }
+        /// A code left over between two classes is the room of the class above.
+        func giveRoom(from codes: [CourseText.Code], to next: CourseText.Code) {
+            guard let first = codes.first, first.prefix != next.prefix else { return }
             if let i = classes.indices.last, classes[i].room == nil {
                 classes[i].room = first.name
             } else {
@@ -197,6 +261,7 @@ struct ClassList {
             pendingEveryOther = false
             c.room = row.room ?? row.codes.dropFirst().first.map(\.name)
             if row.room == nil, let other = row.codes.first, name?.isCode == true, other.name != name?.text { c.room = other.name }
+            if let room = c.room, c.name.hasPrefix(room) { c.room = nil }
             BlockReader.apply(span?.resolved(style: style), span, to: &c)
             var d = found.days
             if d.isEmpty, let section {
@@ -235,14 +300,17 @@ struct ClassList {
                 continue
             }
             guard row.isMeeting else {
-                if let code = row.codes.first {
+                if namesInline, waiting == nil, let i = classes.indices.last, row.isOnlyCode || !usesCodes || row.isPlaceLike,
+                   row.box.minY - classes[i].box.maxY < row.box.height * 1.5 {
+                    classes[i].room = classes[i].room ?? row.room ?? row.codes.first?.name ?? row.bare.tidied
+                } else if let code = row.codes.first {
                     flushWaiting()
                     pendingCodes.append((code, CourseText.component(in: row.bare)))
                 } else if let room = row.room {
                     if pendingCodes.isEmpty, pendingTitles.isEmpty, let i = classes.indices.last {
                         classes[i].room = classes[i].room ?? room
                     }
-                } else if let title = row.titles.first, waiting == nil {
+                } else if !usesCodes, let title = row.titles.first, waiting == nil {
                     pendingTitles.append(title)
                 }
                 if CourseText.isEveryOtherWeek(row.bare) {

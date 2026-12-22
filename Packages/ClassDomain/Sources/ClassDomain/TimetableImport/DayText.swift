@@ -104,7 +104,7 @@ enum DayText {
     // MARK: Headings
 
     private static let dateParts = Pattern(
-        #"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b\.?|\b20\d\d\b|\b\d{1,2}(?:st|nd|rd|th)?\b|today|[/.,·|-]"#)
+        #"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b\.?|\b20\d\d\b|\b\d{1,2}(?:st|nd|rd|th)?\b|today|[/.,·|–—-]"#)
 
     /// The day when the text is only a day, maybe with its date: "Monday", "MON 12", "Mon, Jan 12".
     static func heading(_ text: String) -> Int? {

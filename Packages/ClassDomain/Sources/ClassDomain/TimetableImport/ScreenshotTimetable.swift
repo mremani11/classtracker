@@ -174,7 +174,9 @@ enum BlockReader {
         c.everyOtherWeek = CourseText.isEveryOtherWeek(all)
         if block.contains(where: { $0.confidence < 0.4 }) { c.notes.append(.hardToRead) }
 
-        let codes = lines.flatMap { CourseText.codes(in: $0) }
+        // "World History" above "Main 12": the second is where, not what.
+        let firstWords = lines.firstIndex { !CourseText.isNoise($0) } ?? 0
+        let codes = lines.enumerated().flatMap { i, line in CourseText.codes(in: line).filter { !$0.isWeak || i <= firstWords } }
         if let code = only ?? codes.first {
             c.hasCode = true
             c.name = code.name
@@ -236,7 +238,7 @@ enum BlockReader {
     /// Was the next line pushed down because it didn't fit?
     private static func wraps(_ text: String, _ line: TextPiece, _ next: TextPiece, _ columnWidth: Double) -> Bool {
         if unfinished.matches(text) || next.text.first?.isLowercase == true { return true }
-        return line.box.width + line.box.height * 0.3 + (next.words.first?.box.width ?? 0) > columnWidth * 0.95
+        return line.box.width + line.box.height * 0.3 + (next.words.first?.box.width ?? 0) > columnWidth * 0.85
     }
 }
 
@@ -315,11 +317,21 @@ struct HourAxis {
             let distance = abs(nearest.position - middle) / pitch
             return distance > 1 ? nil : (nearest.start, nearest.end, distance > 0.4)
         }
-        guard let i = labels.lastIndex(where: { $0.position <= middle + pitch * 0.25 }) else { return nil }
-        let below = (from - labels[i].position) / pitch
-        guard below < 1.5 else { return nil }
-        let step = i + 1 < labels.count ? labels[i + 1].start - labels[i].start : 60
-        return (labels[i].start + (below > 0.42 ? step / 2 : 0), nil, true)
+        // A one-row cell of a table: its middle is next to the label.
+        if to - from <= pitch * 0.9, let label = labels.first(where: { abs($0.position - middle) < pitch * 0.15 }) {
+            return (label.start, nil, true)
+        }
+        // A calendar: the text starts just under the line of its hour, or halfway for half past.
+        guard let label = labels.last(where: { $0.position <= from + pitch * 0.25 }) else { return nil }
+        let hours = max(0, (from - label.position) / hour)
+        guard hours < 6, from < labels[labels.count - 1].position + 1.5 * hour else { return nil }
+        return (label.start + Int((hours + 0.08) * 2) * 30, nil, true)
+    }
+
+    /// Length of an hour along the axis.
+    private var hour: Double {
+        let perMinute = zip(labels, labels.dropFirst()).map { ($1.position - $0.position) / Double($1.start - $0.start) }.sorted()
+        return perMinute.isEmpty ? pitch : perMinute[perMinute.count / 2] * 60
     }
 }
 
@@ -423,7 +435,7 @@ struct WeekGrid {
         for (column, blocks) in zip(columns, blocksByColumn) {
             var found: [ReadClass] = []
             for block in blocks {
-                for var c in Self.byRow(block, hours).flatMap({ BlockReader.read($0, style: style, votes: votes, columnWidth: width) }) {
+                for var c in Self.byRow(block, hours, votes).flatMap({ BlockReader.read($0, style: style, votes: votes, columnWidth: width) }) {
                     if c.start == nil, let hours {
                         guard let time = hours.time(from: c.box.minY, to: c.box.maxY), time.end != nil || c.box.maxY > hours.labels[0].leading else {
                             // Under or above the hours: a list of courses, a legend.
@@ -438,7 +450,10 @@ struct WeekGrid {
                     if c.box.width > width * 1.6 { c.notes.append(.checkDays) }
                     // Text without a name is only a class if it has a time of its own.
                     if c.name.isEmpty && (c.start == nil || !block.contains { !ClockText.spans(in: $0.text, joinNeighbours: false).isEmpty }) { continue }
-                    if c.start == nil && !c.hasCode { continue }
+                    if c.start == nil && !c.hasCode {
+                        if !unplaced.contains(c.name) { unplaced.append(c.name) }
+                        continue
+                    }
                     found.append(c)
                 }
             }
@@ -450,7 +465,7 @@ struct WeekGrid {
 
     /// In a tight table the cells of two rows can look like one block. Without times of its own, a block
     /// is cut where the text moves on to the next hour.
-    private static func byRow(_ block: [TextPiece], _ hours: HourAxis?) -> [[TextPiece]] {
+    private static func byRow(_ block: [TextPiece], _ hours: HourAxis?, _ votes: CodeVotes) -> [[TextPiece]] {
         guard let hours, block.count > 1,
               ClockText.spans(in: block.map(\.text).joined(separator: "\n"), joinNeighbours: false).isEmpty else { return [block] }
         let anyCode = block.contains { !CourseText.codes(in: $0.text).isEmpty }
@@ -462,7 +477,7 @@ struct WeekGrid {
         var current = row(block[0]).index
         for p in block.dropFirst() {
             let r = row(p)
-            if r.index != current, r.distance < 0.3, !anyCode || !CourseText.codes(in: p.text).isEmpty {
+            if r.index != current, r.distance < 0.3, !anyCode || CourseText.codes(in: p.text).contains(where: { votes.isCourse($0.prefix) }) {
                 out.append([p])
                 current = r.index
             } else {
