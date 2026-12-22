@@ -44,6 +44,8 @@ public struct PhotoAudience: Sendable, Hashable {
     public var isEveryone: Bool { ticked.isEmpty || ticked.count == crews.count }
     /// The Crews that get the photo, in order.
     public var chosen: [String] { crews.map(\.id).filter { isEveryone || ticked.contains($0) } }
+    /// The ticked Crews, in order; empty = every Crew. What `init(crews:picked:)` takes.
+    public var picked: [String] { crews.map(\.id).filter(ticked.contains) }
     public func isTicked(_ id: String) -> Bool { ticked.contains(id) }
 
     /// The chosen Crews that don't have the photo yet (a post to several where some failed).

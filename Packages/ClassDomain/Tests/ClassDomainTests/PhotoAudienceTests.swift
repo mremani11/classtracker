@@ -75,6 +75,7 @@ final class PhotoAudienceTests: XCTestCase {
 
         a.press(a.buttons[1])
         XCTAssertEqual(a.chosen, ["lab", "roo", "c4"], "opening the list changes nothing")
+        XCTAssertEqual(PhotoAudience(crews: ten, picked: a.picked), a)
         a.press(a.buttons[0])
         XCTAssertEqual(a.chosen.count, 10)
         XCTAssertFalse(a.isTicked("lab"))
