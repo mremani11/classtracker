@@ -38,6 +38,7 @@ struct BoardTab: View {
                 VStack(spacing: 14) {
                     DuelHeader(crew: crew, now: now)
                         .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
+                        .photoUnderClock(.board)
                         .overlay(alignment: .top) {
                             if crews.count > 1 {
                                 CrewStrip(items: crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name) }, selected: crew.id,
