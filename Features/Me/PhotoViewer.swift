@@ -81,12 +81,7 @@ private struct PhotoPage: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             if let selfie {
-                Image(uiImage: selfie)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 82, height: 108)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white, lineWidth: 2))
+                SelfieInset(selfie)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 56)
                     .padding(.trailing, 16)

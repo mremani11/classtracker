@@ -101,8 +101,9 @@ struct MyPhotoView: View {
     }
 }
 
-/// The selfie taken with a photo, as a rounded inset. Nothing while there is none.
-struct SelfieInset: View {
+/// The selfie taken with a friend's photo (`SelfieInset`), `width` wide. Nothing while there is none; like the
+/// photo, it's asked for again while it couldn't be loaded.
+struct PhotoSelfie: View {
     var photoID: String
     var crewID: String?
     var width: CGFloat = 66
@@ -114,13 +115,7 @@ struct SelfieInset: View {
     var body: some View {
         ZStack {
             if let selfie {
-                Image(uiImage: selfie)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: width, height: width * 4 / 3)
-                    .clipShape(RoundedRectangle(cornerRadius: width * 0.27, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: width * 0.27, style: .continuous).strokeBorder(.white, lineWidth: 2))
-                    .transition(.opacity)
+                SelfieInset(selfie, height: width * 4 / 3).transition(.opacity)
             }
         }
         .task(id: photoID) {

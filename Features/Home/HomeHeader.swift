@@ -53,7 +53,7 @@ struct HomeHeader: View {
 
     // MARK: Unseen photos
 
-    private struct PhotoText {
+    private struct PhotoWords {
         var kicker: String
         var trailing: String?
         var title: String
@@ -90,18 +90,18 @@ struct HomeHeader: View {
     }
 
     /// As drawn: short with "All" and a Crew or two, with the counts for one Crew or many.
-    private func unseenText(_ photo: StoryPhoto, position: Int, count: Int) -> PhotoText {
+    private func unseenText(_ photo: StoryPhoto, position: Int, count: Int) -> PhotoWords {
         let whoAndWhere = CrewScreens.place(photo)
         let verified = CrewScreens.isVerified(photo)
         let title = photo.caption.map(CrewCopy.quoted) ?? whoAndWhere
         let place = photo.caption == nil ? "● New" : whoAndWhere
         if picked == nil && crews.count <= 2 {
-            return PhotoText(kicker: place, trailing: count > 1 ? "\(position + 1) of \(count)" : nil, title: title,
+            return PhotoWords(kicker: place, trailing: count > 1 ? "\(position + 1) of \(count)" : nil, title: title,
                              sub: CrewCopy.ago(photo.createdAt, now: now, style: .long) + (verified ? ", verified ✓" : ""))
         }
         let more = count - position - 1
         let next = more > 0 ? "\(more) more unseen · swipe for next" : "tap to watch"
-        return PhotoText(kicker: picked == nil ? place : "● New · \(CrewCopy.ago(photo.createdAt, now: now, style: .medium))",
+        return PhotoWords(kicker: picked == nil ? place : "● New · \(CrewCopy.ago(photo.createdAt, now: now, style: .medium))",
                          trailing: count > 1 ? "Photo \(position + 1) of \(count) unseen" : "1 unseen photo", title: title,
                          sub: verified ? "✓ Verified · \(next)" : next.prefix(1).uppercased() + next.dropFirst())
     }
@@ -215,7 +215,7 @@ private struct PhotoTop: View {
         }
         .overlay { PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 66) }
         .overlay(alignment: .topTrailing) {
-            SelfieInset(photoID: photo.photoID, crewID: photo.crewID, width: 70, onLoad: { hasSelfie = $0 })
+            PhotoSelfie(photoID: photo.photoID, crewID: photo.crewID, width: 70, onLoad: { hasSelfie = $0 })
                 .padding(.top, 108)
                 .padding(.trailing, 16)
         }

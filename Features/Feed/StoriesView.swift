@@ -112,7 +112,7 @@ struct StoriesView: View {
                     .id(photo.id)
                     .transition(.opacity)
                 PhotoBadge(item: photo.item, hasSelfie: hasSelfie, size: 112)
-                SelfieInset(photoID: picture.photoID, crewID: picture.crewID, width: 80, onLoad: { hasSelfie = $0 })
+                PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, width: 80, onLoad: { hasSelfie = $0 })
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 146)
                     .padding(.trailing, 16)
