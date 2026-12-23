@@ -1,0 +1,454 @@
+import XCTest
+
+/// How the end-to-end tests find and touch things in the app: by accessibility identifier where there is
+/// one, else by what VoiceOver reads. When a screen changes, this is the file to update.
+///
+/// Seeing means **on the screen**: `see` scrolls until the thing is inside the screen and above the tab
+/// bar (or the keyboard), and fails when it never gets there. Something that only exists in the app's
+/// tree, behind the bar or off the edge, doesn't pass.
+enum E2E {
+    static let crewA = "Lab Rats"
+    static let crewB = "Roomies"
+    static let studentA = "Ana"
+    static let studentB = "Ben"
+    static let className = "E2E Lab"   // Debug/UITestHooks.swift
+    static let caption = "Lab day with the whole crew"
+    static let comment = "Great shot, see you next class"
+    static let reaction = "🔥"
+    static let bet = "buys everyone coffee"   // the first idea on the writing screen
+
+    private static var env: [String: String] { ProcessInfo.processInfo.environment }
+    /// Lab Rats' invite code, read by the CI script from the Firestore emulator
+    /// (TEST_RUNNER_E2E_INVITE_CODE).
+    static var inviteCode: String? { env["E2E_INVITE_CODE"].flatMap { $0.isEmpty ? nil : $0 } }
+    /// Where PNG copies of the screenshots go (TEST_RUNNER_E2E_SCREENSHOT_DIR); they are also
+    /// attached to the result bundle.
+    static var screenshotDir: String? { env["E2E_SCREENSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 } }
+}
+
+/// The colours of the simulated camera's two pictures (`UITestCamera`), to find them on a screenshot.
+enum TestPicture {
+    case room, selfie
+
+    /// In degrees. Darkening (the film behind white text) and JPEG keep the hue.
+    var hue: Double { self == .room ? 185 : 316 }
+    var name: String { self == .room ? "the class photo" : "the selfie" }
+}
+
+/// The app on one simulated phone.
+@MainActor
+final class TendanceApp {
+    let app = XCUIApplication()
+    private let test: XCTestCase
+    /// Prefix of every screenshot name, e.g. "3-A".
+    private let step: String
+    private var shots = 0
+    /// What floats over the lower end of the content: the Snap button and the tab bar.
+    private let bars: [XCUIElement]
+
+    /// - Parameter isOldApp: the app from before the new screens (`UpdateTests`), without identifiers.
+    init(_ test: XCTestCase, step: String, isOldApp: Bool = false) {
+        self.test = test
+        self.step = step
+        let app = self.app
+        bars = isOldApp ? [app.buttons["Timetable"].firstMatch]
+            : ["home.snap", "tab.home"].map { app.descendants(matching: .any).matching(identifier: $0).firstMatch }
+    }
+
+    // MARK: Launch
+
+    /// `settings`: values for the app's own switches, for this launch only (`-key value`).
+    func launch(testMode: Bool = true, classInProgress: Bool = false, settings: [String: String] = [:]) {
+        app.launchArguments = (testMode ? ["-uitest"] : []) + (classInProgress ? ["-uitest-class-in-progress"] : [])
+            + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not start")
+    }
+
+    /// The app saves on the phone first and sends in the background: leave it open a moment before
+    /// the phase ends (which closes it).
+    func letWritesReachTheServer() {
+        Thread.sleep(forTimeInterval: 8)
+    }
+
+    // MARK: Finding things
+
+    private var everything: XCUIElementQuery { app.descendants(matching: .any) }
+
+    func element(_ id: String) -> XCUIElement { everything.matching(identifier: id).firstMatch }
+
+    /// The first element that reads out all of these words.
+    func reading(_ words: String..., as type: XCUIElement.ElementType = .any) -> XCUIElement {
+        let each = words.map { NSPredicate(format: "label CONTAINS %@", $0) }
+        return app.descendants(matching: type).matching(NSCompoundPredicate(andPredicateWithSubpredicates: each)).firstMatch
+    }
+
+    func button(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
+
+    /// The button with these words that a finger can reach: a sheet can cover another one with the same words.
+    func frontButton(_ words: String) -> XCUIElement {
+        let all = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words))
+        return all.allElementsBoundByIndex.first { $0.isHittable } ?? all.firstMatch
+    }
+
+    // MARK: Seeing
+
+    /// Where the part of the screen starts that something covers: the keyboard with its row of suggestions,
+    /// the Snap button and the tab bar, when they are up (not under Stories, the camera or a sheet).
+    private var coveredFrom: CGFloat {
+        var edge = app.frame.maxY
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, keyboard.frame.height > 0 { edge = min(edge, keyboard.frame.minY - Self.suggestions) }
+        for bar in bars where bar.exists && bar.isHittable { edge = min(edge, bar.frame.minY) }
+        return edge
+    }
+
+    /// The row of suggestions isn't part of the keyboard's frame.
+    private static let suggestions: CGFloat = 45
+
+    /// All of it is on the screen, and nothing that floats over the content covers it.
+    private func isInView(_ element: XCUIElement, coveredFrom limit: CGFloat) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame, screen = app.frame
+        return frame.width > 0 && frame.height > 0 && frame.minX >= screen.minX - 2 && frame.maxX <= screen.maxX + 2
+            && frame.minY >= screen.minY - 2 && frame.maxY <= limit + 2
+    }
+
+    /// Waits until it's there, scrolls to it if needed, and fails when a person still couldn't see it.
+    /// - Parameter above: false for the bars themselves, which nothing covers.
+    @discardableResult
+    func see(_ element: XCUIElement, timeout: TimeInterval = 30, above bars: Bool = true, _ what: String,
+             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        // Lists make their rows when they come near the screen: a short wait, then look for it by scrolling.
+        let isThere = element.waitForExistence(timeout: timeout)
+        let limit = bars ? coveredFrom : app.frame.maxY
+        for _ in 0..<8 {
+            if isInView(element, coveredFrom: limit) { return element }
+            scroll(down: !element.exists || element.frame.minY >= app.frame.minY)
+        }
+        if isInView(element, coveredFrom: limit) { return element }
+        screenshot("FAILED-\(what)")
+        let why = element.exists ? "it is at \(element.frame), and only what's above \(Int(limit)) pt can be seen"
+            : (isThere ? "it went away" : "it isn't there (after \(Int(timeout)) s)")
+        XCTFail("Can't see \(what): \(why)", file: file, line: line)
+        return element
+    }
+
+    /// Sees it, and taps it like a finger would.
+    func tap(_ element: XCUIElement, timeout: TimeInterval = 30, above bars: Bool = true, _ what: String,
+             file: StaticString = #filePath, line: UInt = #line) {
+        see(element, timeout: timeout, above: bars, what, file: file, line: line)
+        guard element.exists else { return }
+        // A moment after it's drawn, a slow machine may still be opening the screen.
+        for _ in 0..<10 where !element.isHittable { Thread.sleep(forTimeInterval: 1) }
+        if !element.isHittable {
+            screenshot("FAILED-tap-\(what)")
+            XCTFail("\(what) can't be tapped: something is over it", file: file, line: line)
+        }
+        element.tap()
+    }
+
+    /// Taps a button that goes away when it works. On a busy machine the tap can get lost: if the button is
+    /// still there after 15 s, it's tapped once more (and the run shows a warning).
+    func tapAway(_ button: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(button, what, file: file, line: line)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: button)
+        guard XCTWaiter().wait(for: [gone], timeout: 15) != .completed, button.exists, button.isHittable else { return }
+        print("LOST TAP: \(step), \(what) was still waiting; tapping it again")   // lib.sh warns
+        button.tap()
+    }
+
+    /// Only looks: on the screen as it is now, without scrolling.
+    func isShowing(_ element: XCUIElement, within timeout: TimeInterval = 0) -> Bool {
+        (timeout == 0 ? element.exists : element.waitForExistence(timeout: timeout)) && isInView(element, coveredFrom: coveredFrom)
+    }
+
+    func seeGone(_ element: XCUIElement, timeout: TimeInterval = 30, _ what: String,
+                 file: StaticString = #filePath, line: UInt = #line) {
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
+        if XCTWaiter().wait(for: [gone], timeout: timeout) != .completed {
+            screenshot("FAILED-\(what)")
+            XCTFail("Still on screen after \(Int(timeout)) s: \(what)", file: file, line: line)
+        }
+    }
+
+    /// About a third of a screen, without momentum, on the part nothing covers (a drag that starts on the
+    /// keyboard scrolls nothing). Along the left edge, so it never draws in the signing box of the bet.
+    func scroll(down: Bool) {
+        let low = min(coveredFrom - 16, app.frame.height * 0.66), high = max(130, low - app.frame.height * 0.32)
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let from = corner.withOffset(CGVector(dx: 14, dy: down ? low : high)), to = corner.withOffset(CGVector(dx: 14, dy: down ? high : low))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 0.6)   // a tap while the list still settles only stops it
+    }
+
+    func scrollToEnd() { for _ in 0..<5 { app.swipeUp(velocity: .fast) } }
+    func scrollToTop() { for _ in 0..<5 { app.swipeDown(velocity: .fast) } }
+
+    func type(_ text: String, into field: XCUIElement, _ what: String) {
+        tap(field, what)
+        // A new iPhone explains its keyboard first.
+        let tip = app.buttons["Continue"].firstMatch
+        if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch.exists, tip.exists { tip.tap() }
+        field.typeText(text)
+    }
+
+    // MARK: Seeing a picture
+
+    /// The part of the screen (or of `frame`) that has this picture's colour, 0…1.
+    func share(of picture: TestPicture, in frame: CGRect? = nil) -> Double {
+        ScreenPixels(XCUIScreen.main.screenshot().image, frame: frame, screen: app.frame)?.share { hue, saturation, brightness in
+            let away = abs(hue - picture.hue)
+            return min(away, 360 - away) < 14 && saturation > 0.45 && brightness > 0.12
+        } ?? 0
+    }
+
+    /// The picture itself is drawn, not a grey box or a spinner: at least `least` of the screen (or of
+    /// `element`) has its colour.
+    func see(_ picture: TestPicture, atLeast least: Double, in element: XCUIElement? = nil, timeout: TimeInterval = 40,
+             file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var share = 0.0
+        repeat {
+            share = self.share(of: picture, in: element?.frame)
+            if share >= least { return }
+            Thread.sleep(forTimeInterval: 1)
+        } while Date() < deadline
+        screenshot("FAILED-\(picture.name)")
+        XCTFail(String(format: "Can't see %@: its colour fills %.1f%% of the place, not %.1f%%", picture.name, share * 100, least * 100),
+                file: file, line: line)
+    }
+
+    // MARK: Screenshots
+
+    /// Kept in the result bundle (always) and, in CI, written as a PNG next to the others.
+    func screenshot(_ name: String) {
+        shots += 1
+        let fileName = String(format: "%@-%02d-%@", step, shots, name)
+            .replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "/", with: "-")
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = fileName
+        attachment.lifetime = .keepAlways
+        test.add(attachment)
+        if let dir = E2E.screenshotDir {
+            let url = URL(fileURLWithPath: dir).appendingPathComponent(fileName + ".png")
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? shot.pngRepresentation.write(to: url)
+            // The script sees this picture and writes down what the app is doing (scripts/e2e/lib.sh): keep it open.
+            if name.hasPrefix("FAILED") { Thread.sleep(forTimeInterval: 10) }
+        }
+    }
+
+    // MARK: Setup and interruptions
+
+    /// Setup (notifications only): skip it.
+    func skipSetup() {
+        see(element("setup.continue"), "Setup's Skip for now button")
+        screenshot("setup")
+        tapAway(element("setup.continue"), "Setup's Skip for now button")
+        see(element("tab.home"), above: false, "the tab bar after setup")
+    }
+
+    /// A new badge can open by itself, 1.5 s after the app does. Keeps a picture of it and closes it.
+    /// `wait`: longer on a fresh install, where last week's fake badge is new.
+    func closeNewBadgeIfShown(wait: TimeInterval = 3) {
+        let close = button("Not now")
+        guard close.waitForExistence(timeout: wait) else { return }
+        Thread.sleep(forTimeInterval: 1)   // it springs in
+        screenshot("new-badge")
+        for _ in 0..<4 where close.exists {
+            close.tap()
+            Thread.sleep(forTimeInterval: 1)
+        }
+    }
+
+    // MARK: Tabs, Crews
+
+    func openTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(element("tab.\(label.lowercased())"), above: false, "the \(label) tab", file: file, line: line)
+    }
+
+    /// Picks a Crew by its name on the photo (Home and the Board).
+    func pickCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let names = everything.matching(identifier: "crews.pick.\(name)")
+        XCTAssertTrue(names.firstMatch.waitForExistence(timeout: 30), "\(name) isn't at the top", file: file, line: line)
+        // The other tab's names can still be in the tree.
+        let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
+        if !shown.isHittable { scrollToTop() }
+        tap(shown, "\(name) at the top", file: file, line: line)
+        XCTAssertTrue(shown.isSelected, "\(name) should now be the Crew shown", file: file, line: line)
+    }
+
+    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo".
+    func boardRow(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS %@", ", \(name)")).firstMatch
+    }
+
+    // MARK: Me → Settings → Your Crews
+
+    func openYourCrews() {
+        openTab("Me")
+        tap(element("me.settings"), "the Settings button on Me")
+        tap(element("settings.crews"), "Join or start a Crew")
+        XCTAssertTrue(app.navigationBars["Your Crews"].waitForExistence(timeout: 15), "The Your Crews screen didn't open")
+    }
+
+    func saveName(_ name: String) {
+        type(name, into: element("crews.name"), "the name field")
+        tap(element("crews.saveName"), "Save name")
+        XCTAssertTrue(element("crews.newCrewName").waitForExistence(timeout: 30), "No Start a Crew after saving the name")
+    }
+
+    func createCrew(_ name: String) {
+        type(name, into: element("crews.newCrewName"), "the Crew name field")
+        tap(element("crews.create"), "Create Crew")
+        waitForCrewShown(name, after: element("crews.create"))
+    }
+
+    func joinCrew(code: String, expecting name: String) {
+        type(code, into: element("crews.joinCode"), "the invite code field")
+        tap(element("crews.join"), "Join Crew")
+        waitForCrewShown(name, after: element("crews.join"))
+    }
+
+    /// After Create or Join: the Crew's name appears at the top of Your Crews (the Crew section),
+    /// or the screen's error line explains what went wrong.
+    ///
+    /// On a busy machine the tap itself can get lost (the phone was still busy with the scroll before it), and
+    /// then nothing ever happens. So after a while: if `button` can still be tapped, it is, once. That can't make
+    /// a second Crew: the button is off while the app works on it, and after it worked, when its field is empty.
+    private func waitForCrewShown(_ name: String, after button: XCUIElement, timeout: TimeInterval = 120,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        let shown = everything.matching(NSPredicate(
+            format: "(identifier == 'crews.shown' AND (label CONTAINS %@ OR value == %@)) OR (elementType == \(XCUIElement.ElementType.staticText.rawValue) AND label == %@)",
+            name, name, name)).firstMatch
+        let error = element("crews.error")
+        let deadline = Date().addingTimeInterval(timeout), tapAgain = Date().addingTimeInterval(20)
+        var isTappedAgain = false
+        while Date() < deadline {
+            if error.exists {
+                screenshot("FAILED-crew-error")
+                XCTFail("Your Crews shows an error: \(error.label)", file: file, line: line)
+                return
+            }
+            if shown.exists { return }
+            if !isTappedAgain, Date() > tapAgain, button.exists, button.isEnabled {
+                isTappedAgain = true
+                print("LOST TAP: \(step), the button for \(name) was still waiting; tapping it again")   // lib.sh warns
+                tap(button, "the button for \(name), again")
+            }
+            app.swipeDown(velocity: .fast)   // the Crew section is at the top
+            Thread.sleep(forTimeInterval: 1)
+        }
+        screenshot("FAILED-crew-\(name)")
+        XCTFail("\(name) never showed on Your Crews", file: file, line: line)
+    }
+
+    // MARK: The camera
+
+    /// Opens the camera with the "Snap" button and takes the picture; ends on the post step.
+    func takePhoto() {
+        tap(button("Snap \(E2E.className)"), above: false, "the Snap button")
+        let shutter = see(element("camera.shutter"), "the camera's shutter")
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: shutter)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 15), .completed, "The shutter never became enabled")
+        see(.room, atLeast: 0.3)
+        see(.selfie, atLeast: 0.01)
+        screenshot("camera")
+        shutter.tap()
+        see(element("camera.post"), "the Post photo button")
+        see(.room, atLeast: 0.2)
+        see(.selfie, atLeast: 0.01)
+    }
+
+    func crewChoice(_ name: String) -> XCUIElement { element("camera.crew.\(name)") }
+
+    // MARK: The bet
+
+    /// From the Board to the bet on its paper.
+    func openBet(_ strip: String) {
+        tap(reading(strip, as: .button), "the bet's strip of paper on the Board")
+    }
+
+    /// Draws a zigzag with a finger, signs with it and says yes to "Sign it for good?".
+    func sign(as name: String) {
+        let box = see(reading("Sign here with your finger"), "the box to sign in")
+        let points: [(CGFloat, CGFloat)] = [(0.10, 0.20), (0.28, 0.80), (0.42, 0.25), (0.58, 0.80), (0.80, 0.20)]
+        // Coordinates follow the element, whose name changes with the first stroke: fixed points instead.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let frame = box.frame
+        let spots = points.map { origin.withOffset(CGVector(dx: frame.minX + $0.0 * frame.width, dy: frame.minY + $0.1 * frame.height)) }
+        for (from, to) in zip(spots, spots.dropFirst()) {
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        let drawn = see(reading("Your signature"), timeout: 5, "my signature in the box")
+        XCTAssertEqual(drawn.value as? String, "Drawn", "The finger left no signature")
+        screenshot("signature-drawn")
+
+        let sign = button("Sign it")
+        tap(sign, "the Sign it button")
+        XCTAssertTrue(reading("Sign it for good?").waitForExistence(timeout: 10), "No question before signing for good")
+        Thread.sleep(forTimeInterval: 1)   // it slides in
+        screenshot("sign-for-good")
+        // The question's own button has the same words: the lowest one that a finger can reach.
+        let yes = app.buttons.matching(NSPredicate(format: "label == 'Sign it'")).allElementsBoundByIndex.last { $0.isHittable }
+        (yes ?? sign).tap()
+    }
+}
+
+/// The colours on a screenshot, made small.
+private struct ScreenPixels {
+    private var bytes: [UInt8]
+
+    /// `frame`: only this part, in the screen's points.
+    init?(_ image: UIImage, frame: CGRect?, screen: CGRect) {
+        guard var picture = image.cgImage, screen.width > 0 else { return nil }
+        if let frame {
+            let scale = CGFloat(picture.width) / screen.width
+            let part = frame.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+            guard let cut = picture.cropping(to: part) else { return nil }
+            picture = cut
+        }
+        let width = 120, height = max(1, 120 * picture.height / max(1, picture.width))
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        self.bytes = bytes
+    }
+
+    /// The part of the pixels that match: hue in degrees, saturation and brightness 0…1.
+    func share(_ matches: (Double, Double, Double) -> Bool) -> Double {
+        var count = 0
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            let r = Double(bytes[i]) / 255, g = Double(bytes[i + 1]) / 255, b = Double(bytes[i + 2]) / 255
+            let high = max(r, g, b), spread = high - min(r, g, b)
+            var hue = 0.0
+            if spread > 0 {
+                if high == r { hue = (g - b) / spread } else if high == g { hue = 2 + (b - r) / spread } else { hue = 4 + (r - g) / spread }
+                hue = (hue * 60).truncatingRemainder(dividingBy: 360)
+                if hue < 0 { hue += 360 }
+            }
+            if matches(hue, high > 0 ? spread / high : 0, high) { count += 1 }
+        }
+        return Double(count) / Double(max(1, bytes.count / 4))
+    }
+
+    /// The part of the screen that is darker than this.
+    static func dark(below brightness: Double, _ image: UIImage, screen: CGRect) -> Double {
+        ScreenPixels(image, frame: nil, screen: screen)?.share { $2 < brightness } ?? 1
+    }
+}
+
+extension TendanceApp {
+    /// Nearly all of the screen is black (or the app's own near-black).
+    var isScreenBlack: Bool { ScreenPixels.dark(below: 0.12, XCUIScreen.main.screenshot().image, screen: app.frame) > 0.9 }
+    /// On a screen without a photo: the dark look, not the light one.
+    var isScreenDark: Bool { ScreenPixels.dark(below: 0.3, XCUIScreen.main.screenshot().image, screen: app.frame) > 0.5 }
+}

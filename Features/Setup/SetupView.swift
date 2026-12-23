@@ -40,6 +40,7 @@ struct SetupView: View {
                         Text(notificationsOK ? CrewInvite.setupContinue : CrewInvite.setupSkip)
                     }
                     .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("setup.continue")
                     .listRowBackground(Color.clear)
                 } footer: {
                     Text("You can change this later in the iPhone's Settings.")
