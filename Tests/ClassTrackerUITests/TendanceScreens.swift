@@ -148,6 +148,16 @@ final class TendanceApp {
         element.tap()
     }
 
+    /// Taps a button that goes away when it works. On a busy machine the tap can get lost: if the button is
+    /// still there after 15 s, it's tapped once more (and the run shows a warning).
+    func tapAway(_ button: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(button, what, file: file, line: line)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: button)
+        guard XCTWaiter().wait(for: [gone], timeout: 15) != .completed, button.exists, button.isHittable else { return }
+        print("LOST TAP: \(step), \(what) was still waiting; tapping it again")   // lib.sh warns
+        button.tap()
+    }
+
     /// Only looks: on the screen as it is now, without scrolling.
     func isShowing(_ element: XCUIElement, within timeout: TimeInterval = 0) -> Bool {
         (timeout == 0 ? element.exists : element.waitForExistence(timeout: timeout)) && isInView(element, coveredFrom: coveredFrom)
@@ -236,7 +246,7 @@ final class TendanceApp {
     func skipSetup() {
         see(element("setup.continue"), "Setup's Skip for now button")
         screenshot("setup")
-        element("setup.continue").tap()
+        tapAway(element("setup.continue"), "Setup's Skip for now button")
         see(element("tab.home"), above: false, "the tab bar after setup")
     }
 

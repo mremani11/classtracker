@@ -16,7 +16,7 @@ final class UpdateTests: XCTestCase {
         continueAfterFailure = false
         let old = TendanceApp(self, step: "old", isOldApp: true)
         old.launch(testMode: false)
-        old.tap(old.button("Skip for now"), "the old app's Skip for now")
+        old.tapAway(old.button("Skip for now"), "the old app's Skip for now")
         let recap = old.button("Close recap")
         if recap.waitForExistence(timeout: 6) { recap.tap() }
         old.see(old.button("Home"), above: false, "the old app's tab bar")
