@@ -169,11 +169,15 @@ final class BadgeTests: XCTestCase {
         XCTAssertEqual(badges(resolved, at: at(2026, 11, 9, 9)).filter { $0.kind == .perfectWeek }.count, 1)
     }
 
-    func testPerfectWeekIsPerClass() {
-        let all = [session(at(2026, 11, 2, 10), classID: "bio"),
-                   session(at(2026, 11, 3, 10), present: 0, status: .missed, classID: "chem")]
-        let earned = badges(all).filter { $0.kind == .perfectWeek }
-        XCTAssertEqual(earned.map(\.classID), ["bio"])
+    func testPerfectWeekCountsAllClassesTogether() {
+        let bio = session(at(2026, 11, 2, 10), classID: "bio")
+        let missedChem = session(at(2026, 11, 3, 10), present: 0, status: .missed, classID: "chem")
+        XCTAssertTrue(badges([bio, missedChem]).filter { $0.kind == .perfectWeek }.isEmpty, "every BIO isn't enough")
+
+        let earned = badges([bio, session(at(2026, 11, 3, 10), classID: "chem")]).filter { $0.kind == .perfectWeek }
+        XCTAssertEqual(earned.count, 1, "one for the week, not one per class")
+        XCTAssertEqual(earned.first?.classID, "")
+        XCTAssertFalse(BadgeKind.perfectWeek.isPerClass)
     }
 
     // MARK: Full term

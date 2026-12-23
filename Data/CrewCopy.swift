@@ -174,13 +174,17 @@ enum CrewCopy {
         func name(_ id: String) -> String { id == me ? "You" : (names[id] ?? "Someone") }
         let winners: String
         let crowned = recap.crowned
+        let stake = recap.stake
+        if let stake, ReelCopy.everyoneTied(stake), recap.leaderboard.allSatisfy({ stake.inTheBet.contains($0.memberID) }) {
+            return "Everyone tied. You’re all on the hook"
+        }
         switch crowned.count {
         case 0: return "Nobody wins the week"
         case 1: winners = crowned[0] == me ? "You win." : "\(name(crowned[0])) wins."
         case 2: winners = "\(name(crowned[0])) and \(name(crowned[1])) win."
         default: winners = "\(crowned.count) of you win."
         }
-        guard let stake = recap.stake, !stake.onTheHook.isEmpty, !ReelCopy.everyoneTied(stake) else { return winners }
+        guard let stake, !stake.onTheHook.isEmpty else { return winners }
         let hook = stake.onTheHook
         if hook.count > 1 { return "\(winners) \(hook.count) on the hook" }
         return hook[0] == me ? "\(winners) You’re on the hook" : "\(winners) \(name(hook[0]))’s on the hook"

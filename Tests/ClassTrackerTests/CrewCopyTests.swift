@@ -133,10 +133,12 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.recapTitle(recap(["me"], hook: [], mine: 8), names: names, me: "me"), "You win.")
         XCTAssertEqual(CrewCopy.recapTitle(recap(["me", "jo"], hook: ["me"], mine: 9), names: names, me: "me"),
                        "You and Jo win. You’re on the hook")
-        // As the recap it opens: a tie isn't a win and a loss, and nobody wins a week nobody went.
+        // As the recap it opens: a tie puts the bet on everyone in it, and nobody wins a week nobody went.
         var tied = recap(["me", "jo"], hook: ["jo", "me"], mine: 9)
         tied.stake?.inTheBet = ["me", "jo"]
-        XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "You and Jo win.")
+        XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "You and Jo win. 2 on the hook", "Oscar isn't in the bet")
+        tied.leaderboard = Scoring.rank([line("me", 9, 9), line("jo", 9, 9)])
+        XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "Everyone tied. You’re all on the hook")
         var nobody = recap(["jo"], hook: ["jo"], mine: 0)
         nobody.leaderboard = Scoring.rank([line("me", 0, 9), line("jo", 0, 9)])
         XCTAssertEqual(CrewCopy.recapTitle(nobody, names: names, me: "me"), "Nobody wins the week")
