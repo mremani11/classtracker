@@ -108,7 +108,7 @@ struct CameraCheckInView: View {
                 }
             } else if camera.permission == .denied {
                 CameraMessage(title: "Camera access is off",
-                              detail: "Class photos only come from the camera in the app. Turn on Camera for Tendance in Settings.",
+                              detail: "Class photos only come from the camera in the app. Turn on Camera for Tendance in the iPhone’s Settings.",
                               close: { dismiss() }) {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         Link("Open Settings", destination: url).buttonStyle(PrimaryButtonStyle())

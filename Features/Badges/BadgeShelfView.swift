@@ -57,6 +57,7 @@ struct BadgeShelfView: View {
             .padding(.bottom, 28)
             .frame(maxWidth: .infinity)
         }
+        .coveredStatusBar()
         .overlay(alignment: .topLeading) {
             PlainIconButton(icon: .back, label: "Back", color: Theme.ink) { dismiss() }
                 .padding(.leading, 10)

@@ -85,6 +85,7 @@ ui_test() {
     sleep 20
   done
   kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  grep -o "LOST TAP: .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
   if [ "$status" -ne 0 ]; then
     if [ "$(grep main_thread "$(app_log "$sim")" 2>/dev/null | tail -1 | grep -c main_thread_stuck)" = 1 ]; then
       echo "::error::The app froze and never answered again. Where it is stuck: $name-app-threads-…txt in the logs artifact."

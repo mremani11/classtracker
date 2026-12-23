@@ -293,24 +293,29 @@ final class TendanceApp {
     func createCrew(_ name: String) {
         type(name, into: element("crews.newCrewName"), "the Crew name field")
         tap(element("crews.create"), "Create Crew")
-        waitForCrewShown(name)
+        waitForCrewShown(name, after: element("crews.create"))
     }
 
     func joinCrew(code: String, expecting name: String) {
         type(code, into: element("crews.joinCode"), "the invite code field")
         tap(element("crews.join"), "Join Crew")
-        waitForCrewShown(name)
+        waitForCrewShown(name, after: element("crews.join"))
     }
 
     /// After Create or Join: the Crew's name appears at the top of Your Crews (the Crew section),
     /// or the screen's error line explains what went wrong.
-    private func waitForCrewShown(_ name: String, timeout: TimeInterval = 120,
+    ///
+    /// On a busy machine the tap itself can get lost (the phone was still busy with the scroll before it), and
+    /// then nothing ever happens. So after a while: if `button` can still be tapped, it is, once. That can't make
+    /// a second Crew: the button is off while the app works on it, and after it worked, when its field is empty.
+    private func waitForCrewShown(_ name: String, after button: XCUIElement, timeout: TimeInterval = 120,
                                   file: StaticString = #filePath, line: UInt = #line) {
         let shown = everything.matching(NSPredicate(
             format: "(identifier == 'crews.shown' AND (label CONTAINS %@ OR value == %@)) OR (elementType == \(XCUIElement.ElementType.staticText.rawValue) AND label == %@)",
             name, name, name)).firstMatch
         let error = element("crews.error")
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(timeout), tapAgain = Date().addingTimeInterval(20)
+        var isTappedAgain = false
         while Date() < deadline {
             if error.exists {
                 screenshot("FAILED-crew-error")
@@ -318,6 +323,11 @@ final class TendanceApp {
                 return
             }
             if shown.exists { return }
+            if !isTappedAgain, Date() > tapAgain, button.exists, button.isEnabled {
+                isTappedAgain = true
+                print("LOST TAP: \(step), the button for \(name) was still waiting; tapping it again")   // lib.sh warns
+                tap(button, "the button for \(name), again")
+            }
             app.swipeDown(velocity: .fast)   // the Crew section is at the top
             Thread.sleep(forTimeInterval: 1)
         }

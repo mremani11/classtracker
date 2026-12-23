@@ -12,7 +12,7 @@ import ClassDomain
 /// the others see "went" (`classPhotoTaken`, no photo id) and none of Alex's posts or pins.
 extension SeedData {
     /// - Parameter count: how many Crews (1…10): 2 by default, 10 for the long list.
-    public static func crews(now: Date, calendar: Calendar, weeks: Int = 6, seed: UInt64 = 2026,
+    public static func crews(now: Date, calendar: Calendar, weeks: Int = defaultWeeks, seed: UInt64 = 2026,
                              count: Int = 2) -> [Output] {
         let first = generate(now: now, calendar: calendar, weeks: weeks, seed: seed)
         let others = smallCrews.prefix(max(0, count - 1)).enumerated().map { i, spec in

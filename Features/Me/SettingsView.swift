@@ -58,7 +58,7 @@ struct SettingsView: View {
                     ForEach(social.crewChoices) { crew in
                         crewRow(id: crew.groupID, name: crew.groupName)
                     }
-                    NavigationLink { CircleView() } label: { SettingsRow(title: "Join or start a Crew") }
+                    NavigationLink { CircleView() } label: { SettingsRow(title: CrewInvite.settingsRow) }
                         .accessibilityIdentifier("settings.crews")
                     NavigationLink { SeasonEditorView() } label: { SettingsRow(title: "Season", value: seasonLabel) }
                 }

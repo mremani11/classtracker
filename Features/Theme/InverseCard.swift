@@ -97,15 +97,6 @@ struct BalancedText: Layout {
 }
 
 extension View {
-    /// Keeps scrolling content out from under the clock.
-    func coveredStatusBar() -> some View {
-        overlay(alignment: .top) {
-            Color.clear
-                .frame(height: 0)
-                .background(Theme.background, ignoresSafeAreaEdges: .top)
-        }
-    }
-
     /// `animation`, or a plain fade when Reduce Motion is on.
     func calmAnimation<V: Equatable>(_ value: V, reduceMotion: Bool) -> some View {
         animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.3), value: value)

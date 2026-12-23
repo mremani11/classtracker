@@ -10,6 +10,7 @@ struct BoardTab: View {
     @State private var joining = false
     /// Where the Crew names on the photos end.
     @State private var namesBottom: CGFloat = 0
+    @State private var topPhoto = PhotoUnderStatusBar.atRest
 
     private var social: SocialModel { SocialModel.shared }
 
@@ -22,6 +23,7 @@ struct BoardTab: View {
                 content(now: context.date)
             }
             .background(Theme.background)
+            .coveredStatusBar(over: topPhoto)
             .toolbar(.hidden, for: .navigationBar)
             .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
@@ -46,6 +48,7 @@ struct BoardTab: View {
                                     .onHeight { namesBottom = $0 }
                             }
                         }
+                        .tellsStatusBar($topPhoto)
                     VStack(spacing: 14) {
                         HStack {
                             Text("This week").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.ink)
@@ -78,6 +81,7 @@ struct BoardTab: View {
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { topPhoto = .atRest }
         }
     }
 
@@ -321,22 +325,30 @@ private struct BetStrip: View {
             let text = Self.text(settings)
             VStack(spacing: 10) {
                 Button(action: open) {
-                    Text(text ?? "no bet yet. make one?")
-                        .font(.handwriting(size: 31, relativeTo: .title))
-                        .foregroundStyle(Theme.Bet.pen)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.7)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color(uiColor: UIColor(hex: 0xF6EEDF)), in: RoundedRectangle(cornerRadius: 3))
-                        .shadow(color: .black.opacity(0.28), radius: 6, x: 0, y: 5)
-                        .rotationEffect(.degrees(-1.2))
+                    VStack(spacing: 0) {
+                        // Who it's about, printed as on the paper. A bet that is a sentence of its own says it itself.
+                        if let text, BetWording.finishesTheLine(text) {
+                            Text(BetCopy.line)
+                                .font(.figtree(.footnote))
+                                .foregroundStyle(Theme.Bet.paperMute)
+                        }
+                        Text(text ?? "no bet yet. make one?")
+                            .font(.handwriting(size: 31, relativeTo: .title))
+                            .foregroundStyle(Theme.Bet.pen)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.7)
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Color(uiColor: UIColor(hex: 0xF6EEDF)), in: RoundedRectangle(cornerRadius: 3))
+                    .shadow(color: .black.opacity(0.28), radius: 6, x: 0, y: 5)
+                    .rotationEffect(.degrees(-1.2))
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 10)
-                .accessibilityLabel(text.map { "The bet: \($0)" } ?? "No bet yet")
+                .accessibilityLabel(text.map { "The bet: \(BetCopy.sentence($0))" } ?? "No bet yet")
                 .accessibilityHint("Opens the bet")
                 if let note = waiting(snapshot, settings) {
                     Text(note).font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.accentLine).padding(.top, 4)
