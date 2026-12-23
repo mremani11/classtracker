@@ -124,9 +124,8 @@ enum ReelCopy {
         }
     }
 
-    /// Who the bet is on. `detail` is the bet's own words when they don't fit in the line. Never an icon, and
-    /// never "pays":
-    /// the bet can be anything. When everybody in the bet did equally well the rule makes all of them
+    /// Who the bet is on. `detail` is the bet's own words when they don't fit in the line. Never an icon,
+    /// and never "pays": the bet can be anything. When everybody in the bet did equally well, all of them are
     /// lowest, the winners too: it's on everyone then.
     static func onTheHook(_ story: RecapStory) -> (headline: String, detail: String?)? {
         guard let stake = story.recap.stake, !stake.onTheHook.isEmpty else { return nil }
