@@ -53,6 +53,11 @@ final class RecapCenter {
     /// Call when the circle's snapshot changes or the app comes to the foreground.
     func check(now: Date = .now) {
         let social = SocialModel.shared
+        if DataFlags.showsExamples {   // nobody's week: nothing to celebrate
+            change { $0.update(crewID: nil, lastWeek: Recaps.lastFinishedWeek(before: now, calendar: social.calendar), recap: nil, seen: nil,
+                               isSettled: false) }
+            return
+        }
         let crewID = social.selectedCrewID
         let lastWeek = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
         // Without the reactions and the bet the recap would be wrong; both arrive a moment later.

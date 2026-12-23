@@ -117,8 +117,8 @@ private struct ChoicesCard: View {
             error = nil
             editing = EditedClass(entry: found)
         } else {
-            error = DataFlags.useFakeData ? "This is a made-up class. Your own are in Settings, Timetable."
-                : "This class isn’t in your timetable. A test class is changed in Settings, Test classes."
+            error = DataFlags.useFakeData ? "This is a made-up class. For your own, tap the button at the top right, then Timetable."
+                : "This class isn’t in your timetable. To change a test class, tap the button at the top right, then “Test classes and today’s records”."
         }
     }
 }

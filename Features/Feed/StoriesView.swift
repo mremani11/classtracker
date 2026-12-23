@@ -434,6 +434,7 @@ struct StoriesDone: View {
             .padding(.top, 8)
             .padding(.bottom, 34)
         }
+        .coveredStatusBar(Printed.dark(.background))
         .environment(\.colorScheme, .dark)
     }
 
@@ -446,7 +447,7 @@ struct StoriesDone: View {
     /// Only the Crew on screen has last week loaded.
     private func lastWeek(now: Date) -> Recap? {
         let social = SocialModel.shared
-        guard crewID == nil || crewID == social.selectedCrewID else { return nil }
+        guard !DataFlags.showsExamples, crewID == nil || crewID == social.selectedCrewID else { return nil }
         let week = Recaps.lastFinishedWeek(before: now, calendar: social.calendar)
         return social.recap(.week, containing: week.start, at: now).flatMap { $0.hasActivity ? $0 : nil }
     }

@@ -68,16 +68,12 @@ struct WriteBetView: View {
             case .sign, .signed: sign.transition(.opacity)
             }
         }
+        .coveredStatusBar(Theme.Bet.desk)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
         .tendanceTheme()
         .interactiveDismissDisabled(sending)
-        .confirmationDialog(BetCopy.confirmTitle, isPresented: $confirming, titleVisibility: .visible) {
-            Button("Sign it") { send(signed: true) }
-            Button("Not yet", role: .cancel) {}
-        } message: {
-            Text(BetCopy.confirm(bet, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
-        }
+        .signQuestion(bet, isPresented: $confirming) { send(signed: true) }
         .onAppear { if startedFirst == nil { startedFirst = isFirst } }
         .onChange(of: signers) { _, _ in checkStillFirst() }
     }
@@ -162,7 +158,7 @@ struct WriteBetView: View {
     private var paper: some View {
         Paper {
             VStack(alignment: .leading, spacing: 0) {
-                Text(BetCopy.line)
+                Text(BetCopy.heading(text))
                     .font(.figtree(.callout))
                     .foregroundStyle(Theme.Bet.paperMute)
                 TextField("", text: $text, axis: .vertical)

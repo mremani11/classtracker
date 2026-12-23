@@ -97,7 +97,7 @@ public enum SocialError: Error, Sendable, Hashable {
     public var message: String {
         switch self {
         case .notAMember: return "You're not in this group."
-        case .itemNotInFeed: return "That post is gone: the feed clears every Monday."
+        case .itemNotInFeed: return "That post is gone: photos clear every Sunday night."
         case .invalidEmoji: return "Pick one emoji."
         case .invalidComment(let e): return e.message
         case .invalidCaption(let e):

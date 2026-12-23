@@ -31,6 +31,8 @@ final class AppDataModel {
 
     private(set) var stats: HomeStats?
     private(set) var isFake = DataFlags.useFakeData
+    /// `DataFlags.showsExamples`, as of the last reload.
+    private(set) var showsExamples = DataFlags.showsExamples
     private(set) var group: FriendGroup?
     /// The season the user saved (nil = none set, even when a fake-data sample is shown).
     private(set) var savedSeason: Season?
@@ -67,6 +69,7 @@ final class AppDataModel {
         let calendar = Calendar.current
         let saved = resolutions.all()
         isFake = DataFlags.useFakeData
+        showsExamples = DataFlags.showsExamples
         savedSeason = seasons.get()
 
         let firebase = isFake ? nil : SyncProvider.shared.firebaseSync

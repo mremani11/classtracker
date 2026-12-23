@@ -33,7 +33,7 @@ struct BetPaper<MySpace: View>: View {
         Paper {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(BetWording.finishesTheLine(text) ? BetCopy.line : "The bet")
+                    Text(BetCopy.heading(text))
                         .font(.figtree(.callout))
                         .foregroundStyle(Theme.Bet.paperMute)
                     Handwriting(text: text, size: BetCopy.size(text, largest: 50))
@@ -141,10 +141,30 @@ struct MySignature: View {
     }
 }
 
+extension View {
+    /// "Sign it for good?", with the bet in it. An alert: on iOS 26 a confirmation dialog is a bubble without
+    /// its "Not yet" button, and this can't be undone.
+    func signQuestion(_ bet: String, isPresented: Binding<Bool>, sign: @escaping () -> Void) -> some View {
+        alert(BetCopy.confirmTitle, isPresented: isPresented) {
+            Button("Not yet", role: .cancel) {}
+            Button("Sign it", action: sign)
+        } message: {
+            Text(BetCopy.confirm(bet, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
+        }
+    }
+}
+
 /// The bet's words. Pure, tested.
 enum BetCopy {
     /// Printed at the top of the paper.
     static let line = "Whoever goes to class least"
+
+    /// What's printed above these words: the line they finish, or "The bet" above a sentence of its own.
+    /// An empty page still asks for the end of the line.
+    static func heading(_ text: String) -> String {
+        let isEmpty = text.allSatisfy(\.isWhitespace)
+        return isEmpty || BetWording.finishesTheLine(text) ? line : "The bet"
+    }
 
     /// The chips on the writing screen: a name and what it writes. Never an icon.
     static let ideas: [(label: String, text: String)] = [

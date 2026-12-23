@@ -371,6 +371,9 @@ struct WinnerView: View {
     /// No entrance: for the shared picture.
     var isStill = false
 
+    /// How far down the clock and the Crew's name come, on the 874 pt mockup.
+    private static let header: CGFloat = 146
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var shown = false
@@ -385,10 +388,12 @@ struct WinnerView: View {
                     ScrollView {
                         content
                             .frame(maxWidth: .infinity)
-                            .padding(.top, geo.size.height * 238 / 874)
+                            .padding(.top, geo.size.height * (238 - Self.header) / 874)
                             .padding(.bottom, typeSize.isAccessibilitySize ? 260 : 130)
                     }
                     .scrollBounceBehavior(.basedOnSize)
+                    // Very large text scrolls: not through the clock, the Crew's name and the ✕.
+                    .padding(.top, geo.size.height * Self.header / 874)
                 }
             }
         }

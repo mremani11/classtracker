@@ -100,10 +100,10 @@ struct LocationSettingView: View {
             case .whileUsing:
                 noteText("To check when Tendance is closed, allow location Always.")
                 Button("Allow Always") { TrackingEngine.shared.requestAlwaysUpgrade() }
-                noteText("If no prompt appears, open Settings > Location and pick Always.")
+                noteText("If no prompt appears, open the iPhone's Settings, find Tendance, tap Location and pick Always.")
                 OpenSettingsButton()
             case .notPrecise:
-                noteText("Turn on Precise Location for Tendance in Settings. Class zones don't work without it.")
+                noteText("Turn on Precise Location for Tendance in the iPhone's Settings. Class zones don't work without it.")
                 OpenSettingsButton()
             }
         }
