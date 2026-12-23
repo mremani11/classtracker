@@ -3,7 +3,7 @@ import Foundation
 public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
     /// 10 consecutive attended sessions of one class.
     case tenStreak
-    /// Every counted session of one class in a finished Mon–Sun week attended (≥ 1 session).
+    /// A finished Mon–Sun week with every counted class attended, all courses together (≥ 1 class).
     case perfectWeek
     /// Every counted session of one class in a finished term attended (≥ 1 session).
     case fullTerm
@@ -37,14 +37,14 @@ public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
     /// Per-class badges carry a class; the others are about the whole week or month.
     public var isPerClass: Bool {
         switch self {
-        case .tenStreak, .perfectWeek, .fullTerm: return true
-        case .comeback, .gettingBetter, .eightAMWarrior, .sleepInSpecialist,
+        case .tenStreak, .fullTerm: return true
+        case .perfectWeek, .comeback, .gettingBetter, .eightAMWarrior, .sleepInSpecialist,
              .earlyBird, .fullMonth, .photoStreak, .fullHouse: return false
         }
     }
 }
 
-/// An earned badge. Per-class badges carry the class; the others (comeback, getting better,
+/// An earned badge. Per-class badges carry the class; the others (perfect week, comeback, getting better,
 /// 8 a.m. warrior, sleep-in specialist, early bird, full month, photo streak, full house) have an
 /// empty `classID` and `classLabel`.
 public struct Badge: Codable, Sendable, Hashable, Identifiable {
@@ -121,9 +121,9 @@ public enum Badges {
         var badges: [Badge] = []
         for (classID, classSessions) in byClass {
             badges += tenStreaks(classID: classID, sessions: classSessions, at: now)
-            badges += perfectWeeks(classID: classID, sessions: classSessions, calendar: calendar, at: now)
             badges += fullTerms(classID: classID, sessions: classSessions, terms: terms, at: now)
         }
+        badges += perfectWeeks(mine, calendar: calendar, at: now)
         badges += comebacks(mine, calendar: calendar, at: now)
         badges += earlyClassBadges(mine, calendar: calendar, at: now)
         badges += fullMonths(mine, calendar: calendar, at: now)
@@ -158,15 +158,14 @@ public enum Badges {
         return badges
     }
 
-    static func perfectWeeks(classID: String, sessions: [SessionSummary], calendar: Calendar, at now: Date) -> [Badge] {
-        let byWeek = Dictionary(grouping: sessions) {
+    /// All classes together: one miss in any of them and the week isn't perfect.
+    static func perfectWeeks(_ mine: [SessionSummary], calendar: Calendar, at now: Date) -> [Badge] {
+        let byWeek = Dictionary(grouping: mine) {
             Scoring.weekInterval(containing: $0.scheduledStart, calendar: calendar)
         }
-        return byWeek.compactMap { week, weekSessions in
-            guard week.end <= now,
-                  let label = settledPerfect(weekSessions, at: now) else { return nil }
-            return Badge(kind: .perfectWeek, classID: classID, classLabel: label,
-                         earnedAt: week.end, periodStart: week.start)
+        return byWeek.compactMap { week, sessions in
+            guard week.end <= now, settledPerfect(sessions, at: now) != nil else { return nil }
+            return Badge(kind: .perfectWeek, classID: "", classLabel: "", earnedAt: week.end, periodStart: week.start)
         }
     }
 

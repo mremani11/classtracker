@@ -5,8 +5,7 @@ import Foundation
 public struct BadgeShelf: Sendable, Hashable {
     public struct Earned: Sendable, Hashable, Identifiable {
         public var kind: BadgeKind
-        /// How often: weeks for Perfect week (it's earned per class), otherwise badges. 0: worn, but not
-        /// earned here (in another Crew, or it doesn't count any more).
+        /// How often. 0: worn, but not earned here (in another Crew, or it doesn't count any more).
         public var times: Int
         public var latest: Badge?
 
@@ -59,8 +58,7 @@ public struct BadgeShelf: Sendable, Hashable {
         let byKind = Dictionary(grouping: badges, by: \.kind)
         let earned = order.filter { byKind[$0] != nil || worn.contains($0) }.map { kind -> Earned in
             let all = byKind[kind] ?? []
-            let times = kind == .perfectWeek ? Set(all.map(\.periodStart)).count : all.count
-            return Earned(kind: kind, times: times, latest: all.max { ($0.earnedAt, $0.id) < ($1.earnedAt, $1.id) })
+            return Earned(kind: kind, times: all.count, latest: all.max { ($0.earnedAt, $0.id) < ($1.earnedAt, $1.id) })
         }
         let have = Set(earned.map(\.kind))
         // Nobody should aim for a teasing badge.

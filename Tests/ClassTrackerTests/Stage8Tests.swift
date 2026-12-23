@@ -89,22 +89,22 @@ final class Stage8CopyTests: XCTestCase {
         XCTAssertEqual(ReelCopy.subtitle(back.clips[0], in: back), "You in BIO 201")
     }
 
-    func testTheWinnerAndWhoPays() throws {
+    func testTheWinnerAndWhoTheBetIsOn() throws {
         let story = LabRats.story()
         XCTAssertEqual(ReelCopy.winner(story), "Jo wins the week")
         XCTAssertEqual(ReelCopy.winnerLine(story), "Never missed a class. You were one behind.")
-        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Oscar buys everyone coffee")
-        XCTAssertNil(ReelCopy.payUp(story)?.detail)
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Oscar buys everyone coffee")
+        XCTAssertNil(ReelCopy.onTheHook(story)?.detail)
 
         XCTAssertEqual(ReelCopy.winner(LabRats.story(me: "jo")), "You win the week")
         XCTAssertEqual(ReelCopy.winnerLine(LabRats.story(me: "jo")), "Never missed a class.")
-        let mine = try XCTUnwrap(ReelCopy.payUp(LabRats.story(me: "oscar")))
-        XCTAssertEqual(mine.headline, "You pay up")
+        let mine = try XCTUnwrap(ReelCopy.onTheHook(LabRats.story(me: "oscar")))
+        XCTAssertEqual(mine.headline, "You’re on the hook")
         XCTAssertEqual(mine.detail, "buys everyone coffee")
-        let sentence = try XCTUnwrap(ReelCopy.payUp(LabRats.story(LabRats.snapshot(bet: "Loser brings donuts"))))
-        XCTAssertEqual(sentence.headline, "Oscar pays up")
+        let sentence = try XCTUnwrap(ReelCopy.onTheHook(LabRats.story(LabRats.snapshot(bet: "Loser brings donuts"))))
+        XCTAssertEqual(sentence.headline, "Oscar is on the hook")
         XCTAssertEqual(sentence.detail, "Loser brings donuts")
-        XCTAssertNil(ReelCopy.payUp(LabRats.story(LabRats.snapshot(bet: ""))), "no bet, nobody pays")
+        XCTAssertNil(ReelCopy.onTheHook(LabRats.story(LabRats.snapshot(bet: ""))), "no bet, nobody on the hook")
     }
 
     func testSharedWeeksAndEmptyOnes() {
@@ -125,14 +125,14 @@ final class Stage8CopyTests: XCTestCase {
         var story = LabRats.story()
         let everyone = LabRats.order
         story.recap.stake = .init(text: "buys everyone coffee", inTheBet: everyone, onTheHook: everyone)
-        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Everyone tied")
-        XCTAssertEqual(ReelCopy.payUp(story)?.detail, "buys everyone coffee")
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Everyone tied, so you’re all on the hook")
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.detail, "buys everyone coffee")
         // Leo isn't in the bet.
         let five = everyone.filter { $0 != "leo" }
         story.recap.stake = .init(text: "buys everyone coffee", inTheBet: five, onTheHook: five.reversed())
-        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Everyone in the bet tied")
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Everyone in the bet tied, so it’s on all of them")
         story.recap.stake = .init(text: "buys everyone coffee", inTheBet: five, onTheHook: ["ria", "sam"])
-        XCTAssertEqual(ReelCopy.payUp(story)?.headline, "Ria and Sam pay up")
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Ria and Sam are on the hook")
     }
 
     func testTheRibbonNamesOrCountsEveryWinner() throws {

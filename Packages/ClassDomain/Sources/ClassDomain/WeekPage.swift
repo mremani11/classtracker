@@ -96,7 +96,7 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
     public struct Stake: Codable, Sendable, Hashable {
         /// The bet's text that week.
         public var text: String
-        /// Who had to pay up (names as on the page). Empty: nobody.
+        /// Who the bet was on (names as on the page). Empty: nobody.
         public var losers: [Person]
 
         public init(text: String, losers: [Person]) {

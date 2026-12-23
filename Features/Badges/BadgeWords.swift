@@ -33,7 +33,7 @@ enum BadgeWords {
 
     static func toGet(_ kind: BadgeKind) -> String {
         switch kind {
-        case .perfectWeek: return "Every session of a class, all week"
+        case .perfectWeek: return "Every one of your classes, all week"
         case .earlyBird: return "Every class before 9:00, for a week"
         case .comeback: return "A perfect week right after a rough one"
         case .gettingBetter: return "The Crew’s biggest jump in a week"
@@ -50,7 +50,7 @@ enum BadgeWords {
     /// The big moment: what it's for.
     static func moment(_ badge: ClassDomain.Badge) -> String {
         switch badge.kind {
-        case .perfectWeek: return "Every \(badge.classLabel) class of the week."
+        case .perfectWeek: return "Every one of your classes, all week."
         case .earlyBird: return "Every class before 9:00, all week."
         case .comeback: return "A rough week, then a perfect one."
         case .gettingBetter: return "The Crew’s biggest jump this week."

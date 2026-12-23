@@ -76,6 +76,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - A Crew **can** have a bet. It's optional; a Crew without one is just for fun.
 - It can be **anything you type** (coffee, dishes, karaoke), so the design never depends on a fixed icon. The text shows up in handwriting on a sheet of paper, and everyone who's in signs it with a finger.
+- **Whoever goes to class least is on the hook.** If everyone in the bet ties, it's on everyone. The app never says "pays" itself: the bet may have nothing to do with money.
 - **Members who sign it are "in the bet"**. Non-signers still appear on the board, just not in the bet.
 - Changes need everyone in the bet to agree and take effect the following Monday.
 - Cancellations: if a class is cancelled you can post it so it doesn't count. Anyone can challenge within 48 h and the Crew votes, on a small card on Home that goes away once you vote. It shows who has voted, never which way.
@@ -94,7 +95,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 The recap is the moment people screenshot and share, and it gives the weekly wipe a send-off.
 
-- **Weekly reel (Sunday night):** full screen, tap through the best photo from Monday to Friday, ending on the winner and who has to pay up. Photos are picked by reactions and comments, which is the only place engagement ranking exists; nobody sees "most engaged" labels.
+- **Weekly reel (Sunday night):** full screen, tap through the best photo from Monday to Friday, ending on the winner and who the bet is on. Photos are picked by reactions and comments, which is the only place engagement ranking exists; nobody sees "most engaged" labels.
 - **Weekly yearbook page:** every Sunday adds one page with the photo of the week, the winner and a few awards.
 - **The yearbook (end of semester):** all of it together. A cover, class awards for everyone, your own page with your numbers, every class you went to or missed, field trips, and notes from friends. This matters for keeping people over the summer break.
 - **Monthly recap:** the same idea as the weekly one, bigger. In the earlier plan; not drawn yet.
@@ -104,7 +105,7 @@ The recap is the moment people screenshot and share, and it gives the weekly wip
 - **The gap, not the rank.** Home says "1 class behind Jo · 3 left this week", so nobody feels they're out of it.
 - **Comebacks.** Missing isn't the end: the next class attended after a miss earns comeback credit and a **Comeback badge**.
 - **Streaks** per class, with "Best: 14 · back at it Thursday?" after a break.
-- **Badges are rare, earned and visible to the Crew.** A new one can go on your profile or on the photo that earned it. A shelf shows them all, and you choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week, 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
+- **Badges are rare, earned and visible to the Crew.** A new one can go on your profile or on the photo that earned it. A shelf shows them all, and you choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week (every one of your classes that week, not just one course), 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
 - Weekly, monthly and season boards. The weekly one is loud; the season one is calmer.
 
 ## Notifications
