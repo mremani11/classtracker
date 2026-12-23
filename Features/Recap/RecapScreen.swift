@@ -4,7 +4,7 @@ import ClassDomain
 import ClassSync
 
 /// The weekly recap, full screen (`docs/design/screens/06-*.jpg`): the reel (the best photo of each day,
-/// Monday to Friday), then the winner and who has to pay up, then the weekly page.
+/// Monday to Friday), then the winner and who the bet is on, then the weekly page.
 ///
 /// Tap the right two thirds for the next photo, the left third to go back; nothing moves by itself.
 /// Nobody is told why a photo was picked. Confetti only for the winner; with Reduce Motion they fade in.
@@ -363,7 +363,7 @@ struct PhotoShade: View {
 
 // MARK: - The winner
 
-/// The winner in a gold ring and who has to pay up (`docs/design/screens/06-reel-winner.jpg`).
+/// The winner in a gold ring and who the bet is on (`docs/design/screens/06-reel-winner.jpg`).
 struct WinnerView: View {
     var story: RecapStory
     /// The winner's photo of the week, blurred behind them. Nil: the mockup's blue.
@@ -447,8 +447,8 @@ struct WinnerView: View {
                     .foregroundStyle(Printed.dark(.inkMute))
                     .padding(.top, 6)
             }
-            if let pay = ReelCopy.payUp(story) {
-                payUp(pay).padding(.top, 30)
+            if let hook = ReelCopy.onTheHook(story) {
+                onTheHook(hook).padding(.top, 30)
             }
         }
         .multilineTextAlignment(.center)
@@ -469,9 +469,9 @@ struct WinnerView: View {
         .accessibilityHidden(true)
     }
 
-    private func payUp(_ pay: (headline: String, detail: String?)) -> some View {
+    private func onTheHook(_ hook: (headline: String, detail: String?)) -> some View {
         var losers = Array((story.recap.stake?.onTheHook ?? []).prefix(3))
-        // Everyone tied: nobody to point at.
+        // Everyone tied: it's on all of them, nobody to point at.
         if let stake = story.recap.stake, ReelCopy.everyoneTied(stake) { losers = [] }
         return HStack(spacing: 12) {
             if !losers.isEmpty {
@@ -483,10 +483,10 @@ struct WinnerView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(pay.headline)
+                Text(hook.headline)
                     .font(.figtree(.callout, .semibold))
                     .foregroundStyle(Printed.dark(.ink))
-                if let detail = pay.detail {
+                if let detail = hook.detail {
                     Text(detail)
                         .font(.figtree(.footnote))
                         .foregroundStyle(Printed.dark(.inkSoft))

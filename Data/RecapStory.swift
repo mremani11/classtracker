@@ -124,21 +124,23 @@ enum ReelCopy {
         }
     }
 
-    /// Who has to pay up. `detail` is the bet's own words when they don't fit in the line. Never an icon:
+    /// Who the bet is on. `detail` is the bet's own words when they don't fit in the line. Never an icon, and
+    /// never "pays":
     /// the bet can be anything. When everybody in the bet did equally well the rule makes all of them
-    /// lowest, the winners too: it then says they tied instead of naming the same people twice.
-    static func payUp(_ story: RecapStory) -> (headline: String, detail: String?)? {
+    /// lowest, the winners too: it's on everyone then.
+    static func onTheHook(_ story: RecapStory) -> (headline: String, detail: String?)? {
         guard let stake = story.recap.stake, !stake.onTheHook.isEmpty else { return nil }
         if everyoneTied(stake) {
             let wholeCrew = story.recap.leaderboard.allSatisfy { stake.inTheBet.contains($0.memberID) }
-            return (wholeCrew ? "Everyone tied" : "Everyone in the bet tied", stake.text)
+            return (wholeCrew ? "Everyone tied, so you’re all on the hook"
+                : "Everyone in the bet tied, so it’s on all of them", stake.text)
         }
         let ids = meFirst(stake.onTheHook, story)
         if ids.count == 1, ids[0] != story.me, let ending = BetWording.ending(stake.text) {
             return ("\(name(ids[0], in: story)) \(ending)", nil)
         }
-        let one = ids.count == 1 && ids[0] != story.me
-        return ("\(people(ids, in: story)) \(one ? "pays" : "pay") up", stake.text)
+        if ids == [story.me] { return ("You’re on the hook", stake.text) }
+        return ("\(people(ids, in: story)) \(ids.count == 1 ? "is" : "are") on the hook", stake.text)
     }
 
     static func everyoneTied(_ stake: Recap.Stake) -> Bool {

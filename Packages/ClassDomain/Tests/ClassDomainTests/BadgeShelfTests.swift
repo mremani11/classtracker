@@ -20,11 +20,11 @@ final class BadgeShelfTests: XCTestCase {
     }
 
     func testTheShelfShowsEveryBadgeOnce() {
-        let s = shelf([weekly(.comeback, weeksAgo: 1), weekly(.perfectWeek, weeksAgo: 2, classID: "bio"),
-                       weekly(.perfectWeek, weeksAgo: 1, classID: "bio"), weekly(.perfectWeek, weeksAgo: 1, classID: "econ")],
+        let s = shelf([weekly(.comeback, weeksAgo: 1), weekly(.perfectWeek, weeksAgo: 2),
+                       weekly(.perfectWeek, weeksAgo: 1)],
                       worn: [.gettingBetter])
         XCTAssertEqual(s.earned.map(\.kind), [.perfectWeek, .comeback, .gettingBetter], "in the drawn order")
-        XCTAssertEqual(s.earned.map(\.times), [2, 1, 0], "two weeks, not three classes; worn but from another Crew")
+        XCTAssertEqual(s.earned.map(\.times), [2, 1, 0], "worn but from another Crew")
         XCTAssertEqual(s.earned.first?.latest?.periodStart, monday.adding(hours: -168))
         XCTAssertEqual(s.stillToGet.map(\.kind), [.earlyBird, .fullMonth, .photoStreak, .fullHouse, .tenStreak, .eightAMWarrior, .fullTerm],
                        "nobody is told to get the teasing one")
@@ -74,9 +74,9 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.sleepInSpecialist, weeksAgo: 1)], seen: [], at: now), [])
         // A second comeback is worth it, a second perfect week isn't.
         XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.comeback, weeksAgo: 5), comeback], seen: [], at: now), [comeback])
-        let perfect = weekly(.perfectWeek, weeksAgo: 1, classID: "bio")
-        XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.perfectWeek, weeksAgo: 5, classID: "econ"), perfect], seen: [], at: now), [])
-        XCTAssertEqual(BadgeShelf.toCelebrate([perfect, weekly(.perfectWeek, weeksAgo: 1, classID: "econ")], seen: [], at: now).count, 1)
+        let perfect = weekly(.perfectWeek, weeksAgo: 1)
+        XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.perfectWeek, weeksAgo: 5), perfect], seen: [], at: now), [])
+        XCTAssertEqual(BadgeShelf.toCelebrate([perfect], seen: [], at: now), [perfect])
     }
 
     func testWhoElseHasIt() {
@@ -103,8 +103,9 @@ final class BadgeShelfTests: XCTestCase {
         }
         XCTAssertEqual(photo(weekly(.earlyBird, weeksAgo: 1)), "photo:calc-7")
         XCTAssertEqual(photo(weekly(.comeback, weeksAgo: 1)), "photo:bio-8")
-        XCTAssertEqual(photo(weekly(.perfectWeek, weeksAgo: 1, classID: "calc")), "photo:calc-7")
-        XCTAssertNil(photo(weekly(.perfectWeek, weeksAgo: 1, classID: "econ")))
+        XCTAssertEqual(photo(weekly(.perfectWeek, weeksAgo: 1)), "photo:bio-8", "any class of the week")
+        XCTAssertEqual(photo(weekly(.fullTerm, weeksAgo: 1, classID: "calc")), "photo:calc-7", "only that class")
+        XCTAssertNil(photo(weekly(.fullTerm, weeksAgo: 1, classID: "econ")))
         XCTAssertNil(photo(weekly(.comeback, weeksAgo: 2)))
         XCTAssertNil(photo(weekly(.comeback, weeksAgo: 1), by: "jo"))
         // A streak starts with a class: its photo may be a few minutes early.
