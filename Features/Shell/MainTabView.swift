@@ -60,6 +60,7 @@ struct MainTabView: View {
                 .background { SwipeZone() }   // no swipe starts on the bar
                 .padding(.bottom, FloatingTabBar.bottomGap - inset)
                 .calmAnimation(snapShown, reduceMotion: reduceMotion)
+                .accessibilityHidden(router.stories != nil)   // still there behind them
             }
         }
         .background {

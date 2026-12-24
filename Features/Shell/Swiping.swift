@@ -13,7 +13,9 @@ final class Swiping {
     private(set) var tabShift: CGFloat = 0
     private(set) var crewShift: CGFloat = 0
     /// From the finger's first move until the pages have settled: the ones next to it are drawn too.
-    private(set) var isMovingTabs = false
+    private(set) var isMovingTabs = false {
+        didSet { hideWaitingTabs() }
+    }
     private(set) var isMovingCrews = false
     var width: CGFloat = 0
 
@@ -116,6 +118,23 @@ final class Swiping {
 
     func watch(_ navigation: UINavigationController, on tab: TabRouter.Tab) {
         navigations.setObject(navigation, forKey: NSNumber(value: tab.rawValue))
+        hideWaitingTabs()
+    }
+
+    /// Only the tab on screen is there for VoiceOver, Switch Control and Voice Control, and none of them under
+    /// Stories, which lets the tab show through while it's dragged down.
+    ///
+    /// On the views themselves: a `NavigationStack` is a UIKit controller, and what's in it doesn't hear of the
+    /// `opacity` and `accessibilityHidden` around it. A hidden view stays loaded, scrolled where it was.
+    private func hideWaitingTabs() {
+        for tab in TabRouter.Tab.pages {
+            guard let page = navigations.object(forKey: NSNumber(value: tab.rawValue))?.viewIfLoaded else { continue }
+            let isWaiting = tab != router.tab
+            let isOff = isWaiting && !isMovingTabs
+            if page.isHidden != isOff { page.isHidden = isOff }
+            let isSilent = isWaiting || router.stories != nil
+            if page.accessibilityElementsHidden != isSilent { page.accessibilityElementsHidden = isSilent }
+        }
     }
 
     /// Something was opened from this tab (the bet, a friend, Settings): sideways is for going back.
@@ -200,6 +219,7 @@ final class Swiping {
     /// Another tab, or Stories over it. Not by the finger that's down: what it was moving is gone.
     func screenChanged() {
         if drag?.isUnderWay == true { reset() } else { settleCrew() }
+        hideWaitingTabs()
     }
 
     private func shift(_ target: SwipeTarget, to value: CGFloat) {

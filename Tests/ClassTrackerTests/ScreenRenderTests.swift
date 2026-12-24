@@ -369,6 +369,28 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// The other tabs are made and kept, but nothing of them is there while they wait beside the one on screen.
+    func testWaitingTabsAreHidden() async throws {
+        router.select(.home)
+        let window = show(MainTabView(), style: .dark)
+        defer { hide(window) }
+        func pages(_ view: UIView) -> [UIView] {
+            let own = (view.next as? UINavigationController).map { [$0.view as UIView] } ?? []
+            return own + (own.isEmpty ? view.subviews.flatMap(pages) : [])
+        }
+        for _ in 0..<100 where pages(window).count < 3 { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(300))
+        for tab in [TabRouter.Tab.home, .board, .me, .home] {
+            router.select(tab)
+            try await Task.sleep(for: .milliseconds(300))
+            let all = pages(window), seen = all.filter { !$0.isHidden }
+            XCTAssertEqual(all.count, 3)
+            XCTAssertEqual(seen.count, 1, "\(tab)")
+            XCTAssertEqual(try XCTUnwrap(seen.first).convert(CGPoint.zero, to: nil).x, 0, accuracy: 1, "\(tab) is the one on screen")
+            XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "\(tab) is blank")
+        }
+    }
+
     /// A tab that shows its root, pushes a list, and then has a class start (the Snap button comes up).
     private struct PushingTab: View {
         var snapStarts: Bool

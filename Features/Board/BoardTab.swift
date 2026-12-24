@@ -36,8 +36,9 @@ struct BoardTab: View {
         if !crews.isEmpty {
             let shown = crews.firstIndex { $0.id == swiping.boardCrewID } ?? 0
             ZStack {
-                // The one on screen and its neighbours, for a swipe.
-                ForEach(crews.indices.filter { abs($0 - shown) <= 1 }.map { crews[$0] }) { crew in
+                // The one on screen, and its neighbours only while a finger moves them: a page that waits would
+                // still be read out.
+                ForEach(crews.indices.filter { abs($0 - shown) <= (swiping.isMovingCrews ? 1 : 0) }.map { crews[$0] }) { crew in
                     BoardPage(crew: crew, crews: crews, selected: crews[shown].id, now: now, pick: { pick($0) },
                               openList: { showCrewList = true }, openFriend: { open($0) }, openBet: { open(BetRoute()) })
                         .modifier(SideBySide(row: .crews, place: (crews.firstIndex { $0.id == crew.id } ?? shown) - shown))

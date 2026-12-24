@@ -102,6 +102,36 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(swiping.begin(start(10)), "it's open on another tab")
     }
 
+    /// A waiting tab is really gone: SwiftUI's own hiding doesn't reach into a `NavigationStack`.
+    func testOnlyTheTabOnScreenIsThereToBeRead() {
+        var pages: [TabRouter.Tab: UINavigationController] = [:]
+        for tab in TabRouter.Tab.pages {
+            let page = UINavigationController(rootViewController: UIViewController())
+            page.loadViewIfNeeded()
+            pages[tab] = page
+            swiping.watch(page, on: tab)
+        }
+        func expect(drawn: Set<TabRouter.Tab>, read: Set<TabRouter.Tab>, line: UInt = #line) {
+            XCTAssertEqual(Set(pages.filter { !$0.value.view.isHidden }.keys), drawn, "drawn", line: line)
+            XCTAssertEqual(Set(pages.filter { !$0.value.view.accessibilityElementsHidden }.keys), read, "read out", line: line)
+        }
+        expect(drawn: [.board], read: [.board])
+        router.select(.home)
+        swiping.screenChanged()
+        expect(drawn: [.home], read: [.home])
+        XCTAssertTrue(swiping.begin(start(-10)))
+        swiping.move(0)
+        expect(drawn: [.home, .board, .me], read: [.home])
+        swiping.reset()
+        expect(drawn: [.home], read: [.home])
+        router.openStories()
+        swiping.screenChanged()
+        expect(drawn: [.home], read: [])
+        router.stories = nil
+        swiping.screenChanged()
+        expect(drawn: [.home], read: [.home])
+    }
+
     func testNoSwipeStartsOnTheBar() {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         let bar = SwipeZone.Marker(in: swiping)
