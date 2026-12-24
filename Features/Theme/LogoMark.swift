@@ -7,9 +7,17 @@ import SwiftUI
 /// Drawn in the SVG's own coordinates (viewBox 42 23 157 207) and scaled to fit, centred. The
 /// arcs are sampled into short lines, so there's no arc-direction guesswork.
 struct LogoMark: Shape {
+    /// The seat (`Features/Joining/Seat.swift`) draws the bar alone, with a person in place of the dot.
+    enum Part { case whole, bar }
+
+    var part = Part.whole
+
     private static let viewBox = CGRect(x: 42, y: 23, width: 157, height: 207)
     /// Width ÷ height of the mark.
     static let aspectRatio: CGFloat = 157.0 / 207.0
+    /// The dot's side and top edge, as parts of the mark's width and height. Its left edge is the mark's.
+    static let dotSide: CGFloat = 120.0 / 157.0
+    static let dotTop: CGFloat = 87.0 / 207.0
 
     func path(in rect: CGRect) -> Path {
         let box = Self.viewBox
@@ -31,6 +39,7 @@ struct LogoMark: Shape {
         Self.addArc(&path, center: CGPoint(x: 102, y: 170), radius: 73,
                     from: CGPoint(x: 158.6, y: 216.1), to: CGPoint(x: 157, y: 122), increasing: false, map: map)
         path.closeSubpath()
+        if part == .bar { return path }
 
         // The dot.
         let dotTopLeft = map(CGPoint(x: 42, y: 110))

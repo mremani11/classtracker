@@ -23,6 +23,9 @@ private struct TimetableList: View {
     @State private var addingRing: RingChoice?
     @State private var trackerSummary = ""
     @State private var importing = false
+    /// The first class is being added: then the question about reminders comes, if it never did.
+    @State private var hadNoClasses = false
+    @State private var askingForReminders = false
     /// The class just taken off, shown with an Undo.
     @State private var justOff: ClassOccurrence?
     @State private var errorText: String?
@@ -84,8 +87,11 @@ private struct TimetableList: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $importing, onDismiss: refreshSummary) {
+        .fullScreenCover(isPresented: $importing, onDismiss: cameBack) {
             TimetableImportFlow { importing = false }
+        }
+        .sheet(isPresented: $askingForReminders) {
+            RemindersPage { askingForReminders = false }.tendanceTheme()
         }
         .alert("That didn't work", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("OK", role: .cancel) {}
@@ -136,7 +142,17 @@ private struct TimetableList: View {
                 refreshSummary()
             }
         }
-        .onAppear(perform: refreshSummary)
+        .onAppear(perform: cameBack)
+    }
+
+    /// Opened, or back from the import or the class editor.
+    private func cameBack() {
+        refreshSummary()
+        let isEmpty = !Reminders.hasClasses()
+        let hasFirstClass = hadNoClasses && !isEmpty
+        hadNoClasses = isEmpty
+        guard hasFirstClass else { return }
+        Task { if await Reminders.canAsk() { askingForReminders = true } }
     }
 
     private func row(_ c: TimetableClass, _ index: Int) -> some View {

@@ -243,6 +243,7 @@ typealias CircleMembership = CrewMembership
 struct CircleStore {
     static let membershipKey = "circle.membership"
     static let crewsKey = "crews.list"
+    static let crewStartKey = "crews.starting"
     static let photoCrewChoiceKey = "crews.lastPhotoChoice"
     static let wornBadgesKey = "crews.wornBadges"
     static let displayNameKey = "circle.displayName"
@@ -251,17 +252,26 @@ struct CircleStore {
 
     var defaults: UserDefaults = .standard
 
-    /// My Crews and the one shown. Until first saved, the old single circle (if any).
+    /// My Crews and the one shown. Until first saved, the old single circle (if any). A damaged list is set
+    /// aside before the next save replaces it (`SavedJSON`).
     var crews: CrewList {
         get {
-            if let data = defaults.data(forKey: Self.crewsKey),
-               let list = try? JSONDecoder().decode(CrewList.self, from: data) {
-                return list
-            }
-            return CrewList.migrating(legacy: membership)
+            SavedJSON.read(CrewList.self, key: Self.crewsKey, from: defaults) ?? CrewList.migrating(legacy: membership)
         }
         nonmutating set {
             if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: Self.crewsKey) }
+        }
+    }
+
+    /// A Crew being made that the server hasn't confirmed (`CircleService.create`); nil: none.
+    var crewStart: CrewStart? {
+        get { SavedJSON.read(CrewStart.self, key: Self.crewStartKey, from: defaults) }
+        nonmutating set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                defaults.set(data, forKey: Self.crewStartKey)
+            } else {
+                defaults.removeObject(forKey: Self.crewStartKey)
+            }
         }
     }
 
@@ -288,10 +298,7 @@ struct CircleStore {
 
     /// The old single circle (`circle.membership`). Read for the migration; only tests write it.
     var membership: CircleMembership? {
-        get {
-            guard let data = defaults.data(forKey: Self.membershipKey) else { return nil }
-            return try? JSONDecoder().decode(CircleMembership.self, from: data)
-        }
+        get { SavedJSON.read(CircleMembership.self, key: Self.membershipKey, from: defaults) }
         nonmutating set {
             if let newValue, let data = try? JSONEncoder().encode(newValue) {
                 defaults.set(data, forKey: Self.membershipKey)
@@ -323,9 +330,7 @@ struct CircleStore {
 
     /// The writes a Crew's server hasn't answered yet (`PendingWrites`). No key: none.
     func pending(groupID: String, memberID: String) -> PendingWrites {
-        guard let data = defaults.data(forKey: Self.pendingKeyPrefix + groupID + "." + memberID),
-              let pending = try? JSONDecoder().decode(PendingWrites.self, from: data) else { return PendingWrites() }
-        return pending
+        SavedJSON.read(PendingWrites.self, key: Self.pendingKeyPrefix + groupID + "." + memberID, from: defaults) ?? PendingWrites()
     }
 
     func savePending(_ pending: PendingWrites, groupID: String, memberID: String) {

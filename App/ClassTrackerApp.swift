@@ -13,7 +13,7 @@ struct ClassTrackerApp: App {
     }
 }
 
-/// Setup first; once it is finished the tab shell.
+/// The welcome first; once I'm in a Crew (or looked around) the tab shell.
 ///
 /// Each time the app comes to the foreground: every class that ended since the last run gets a
 /// result (`ResultBackfill`), the class-start reminders are topped up, and writes the Crews' server
@@ -21,22 +21,32 @@ struct ClassTrackerApp: App {
 struct RootView: View {
     @AppStorage(SetupView.doneKey) private var setupDone = false
     @Environment(\.scenePhase) private var scenePhase
+    @State private var wasOnScreen = false
+
+    /// Read itself, not through `setupDone`, which can still hold what it saw before the phone was first
+    /// unlocked; that one is for changes while the app is open.
+    private var first: FirstScreen {
+        .decide(setupDone: setupDone || UserDefaults.standard.bool(forKey: SetupView.doneKey), wasOnScreen: wasOnScreen)
+    }
 
     var body: some View {
         Group {
-            if setupDone {
-                MainTabView()
-            } else {
-                SetupView { setupDone = true }
+            switch first {
+            case .tabs: MainTabView()
+            case .welcome: SetupView { setupDone = true }
+            case .nothingYet: Theme.background.ignoresSafeArea()
             }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
+            wasOnScreen = true
             PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
             let filled = ResultBackfill.run()
             ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
-            if filled > 0 { AppDataModel.shared.reload() }
+            if SyncProvider.shared.readSavedAgain() || filled > 0 { AppDataModel.shared.reload() }
             SyncProvider.shared.settlePendingWrites()
+            // During the welcome its own screens do this (`JoinFlowModel.goOn`), to go on from there.
+            if first == .tabs { Task { await SyncProvider.shared.finishStartedCrew() } }
         }
     }
 }

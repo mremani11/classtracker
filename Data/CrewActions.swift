@@ -1,0 +1,36 @@
+import Foundation
+import ClassDomain
+import ClassSync
+
+/// What the joining screens ask of the Crews' server. The phone's own (`live`), or a stand-in for the
+/// pictures of every screen. **`CrewActions.make` is the one place that decides** (like `CameraSources`).
+@MainActor
+struct CrewActions {
+    static var make: @MainActor () -> CrewActions = { .live }
+
+    /// False: this build has no Firebase settings, so there is nothing to join.
+    var isConnected: Bool
+    var myID: @MainActor () -> String?
+    var myName: @MainActor () -> String
+    var saveName: @MainActor (String) async throws -> Void
+    /// The Crew the code leads to if I'm in it already, nil for one I can join; throws when there is none.
+    var find: @MainActor (_ code: String) async throws -> CrewMembership?
+    var create: @MainActor (_ name: String) async throws -> CrewMembership
+    var join: @MainActor (_ code: String) async throws -> CrewMembership
+    /// A Crew whose answer came after the app was closed.
+    var finishStarted: @MainActor () async -> CrewMembership?
+    var members: @MainActor (_ groupID: String) -> AsyncStream<[Member]>?
+
+    static var live: CrewActions {
+        let provider = SyncProvider.shared
+        return CrewActions(isConnected: provider.isFirebaseConfigured,
+                           myID: { FirebaseIdentity.currentUID },
+                           myName: { provider.displayName },
+                           saveName: { try await provider.saveDisplayName($0) },
+                           find: { try await provider.crewIAmIn(code: $0) },
+                           create: { try await provider.create(groupName: $0) },
+                           join: { try await provider.join(code: $0) },
+                           finishStarted: { await provider.finishStartedCrew() },
+                           members: { provider.observeMembers(of: $0) })
+    }
+}

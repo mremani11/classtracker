@@ -86,6 +86,7 @@ final class UpdateTests: XCTestCase {
         new.screenshot(when)
         XCTAssertFalse(new.isScreenBlack, "The screen is black \(when)")
         XCTAssertFalse(new.element("setup.continue").exists, "It asks for setup again \(when)")
+        XCTAssertFalse(new.element("welcome.title").exists, "It shows the welcome again \(when)")
         XCTAssertTrue(isThere, "No tab bar \(when)")
         new.see(bar, above: false, "the tab bar \(when)")
     }

@@ -3,6 +3,8 @@ import Foundation
 import UIKit
 import FirebaseAuth
 import FirebaseFirestore
+import ClassDomain
+import ClassSync
 
 /// End-to-end test mode, for the two-simulator scenario in CI (`.github/workflows/e2e.yml`,
 /// `Tests/ClassTrackerUITests`). Everything here is inert unless the app is launched with
@@ -14,13 +16,17 @@ import FirebaseFirestore
 /// - The camera is a stand-in (`CameraSources.make`): a teal "room" and a pink "selfie" instead of a
 ///   capture session (simulators have no camera), and no permission question. The tests look for those
 ///   two colours on the screen, to know the pictures really are there.
+/// - "Take my picture" on the joining screens takes a green stand-in at once.
+/// - `-uitest-crews` puts a made-up server behind the joining screens, for their pictures (that build has no
+///   Firebase): every code leads to Lab Rats, except ZZZZZZ, and two friends join a Crew just started.
 /// - Test classes count (`DataFlags.countTestClasses`; off by default in the app).
 /// - `-uitest-class-in-progress` adds a test class that is on right now (`applyLaunchState`).
-/// Notification and location prompts are never triggered by the scenario (setup is skipped and
-/// Location stays off), so no system alert interrupts the tests.
+/// Notification and location prompts are never triggered by the scenario (it adds no classes to the timetable,
+/// and Location stays off), so no system alert interrupts the tests.
 enum UITestHooks {
     static let launchArgument = "-uitest"
     static let classInProgressArgument = "-uitest-class-in-progress"
+    static let madeUpCrewsArgument = "-uitest-crews"
     /// The class the scenario photographs.
     static let className = "E2E Lab"
 
@@ -44,11 +50,38 @@ enum UITestHooks {
     static func applyLaunchState(now: Date = .now) {
         guard isActive else { return }
         CameraSources.make = { UITestCamera() }
+        ProfileCamera.standIn = UITestCamera.picture("Me", color: UIColor(red: 0.36, green: 0.62, blue: 0.16, alpha: 1))
+        if ProcessInfo.processInfo.arguments.contains(madeUpCrewsArgument) { CrewActions.make = { madeUpCrews } }
         DataFlags.countTestClasses = true   // the scenario's class is a test class, and the other phone looks for it
         watchMainThread()
         if ProcessInfo.processInfo.arguments.contains(classInProgressArgument) {
             addClassInProgress(now: now)
         }
+    }
+
+    /// Nothing of it is saved, except my picture.
+    @MainActor
+    private static var madeUpCrews: CrewActions {
+        let labRats = CrewMembership(groupID: "made-up", groupName: "Lab Rats", inviteCode: "K7M4QX")
+        return CrewActions(isConnected: true, myID: { "me" }, myName: { "Ana" }, saveName: { _ in },
+                           find: { code in
+                               if InviteCode.normalize(code) == "ZZZZZZ" { throw CircleError.codeNotFound }
+                               return nil
+                           },
+                           create: { name in CrewMembership(groupID: labRats.groupID, groupName: name, inviteCode: labRats.inviteCode) },
+                           join: { _ in labRats },
+                           finishStarted: { nil },
+                           members: { _ in
+                               AsyncStream { friends in
+                                   let me = Member(id: "me", displayName: "Ana")
+                                   friends.yield([me])
+                                   Task {
+                                       try? await Task.sleep(for: .seconds(8))
+                                       friends.yield([me, Member(id: "ben", displayName: "Ben"), Member(id: "jo", displayName: "Jo")])
+                                       friends.finish()
+                                   }
+                               }
+                           })
     }
 
     /// Writes "uitest.main_thread_stuck" to the log when the app doesn't answer for 3 seconds, and how long
@@ -131,7 +164,7 @@ private final class UITestCamera: CameraSource {
     }
 
     /// One plain colour, upright (3:4), with a word on it.
-    private static func picture(_ word: String, color: UIColor) -> UIImage {
+    static func picture(_ word: String, color: UIColor) -> UIImage {
         let size = CGSize(width: 900, height: 1200)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

@@ -100,7 +100,9 @@ rules before anyone uses the new camera or signs the bet.**
    **Add Firebase config if the secret exists** should print `Firebase project: classtracker-friends`
    (your project name), and **Package ClassTracker.ipa** should print `Firebase config: included`.
 3. Download `ClassTracker-ipa`, install it as usual (SideStore or Sideloadly).
-4. On the phone: **Settings** tab → **Your Crews**. It should ask for your name, not say "Sync not set up".
+4. On the phone: the first screen offers **Start a crew** and **I have a code**. If it only offers
+   **Look around**, the build has no Firebase settings. (Already set up: Me → the button at the top right →
+   **Join or start a Crew**.)
 
 If the build fails at "does not decode to a valid plist", redo steps 6 and 7 (the secret can be overwritten:
 click the secret's pencil icon, paste again, **Update secret**).
@@ -231,9 +233,12 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/FirestoreLayout.swift` | Pure: collection names, doc ids, field mapping, publish ledger, `CircleStore` (Crew list) |
 | `Data/CrewPhotoSharing.swift` | Pure: which Crews got each class photo (from `PhotoStore`) |
 | `Photos/ProfilePicture.swift` | Profile picture: square crop + JPEG ≤ 20 KB, kept in Application Support/Profile |
-| `Sync/CircleNames.swift` | Pure: invite codes, name rules |
+| `ClassDomain/Joining/InviteCode.swift` | Pure: invite codes, name rules |
+| `ClassSync/JoinFlow.swift` | Pure: which joining screen comes next, a Crew being made (`CrewStart`), who sits where |
+| `Data/JoinFlowModel.swift`, `Data/CrewActions.swift` | The joining screens' state, and what they ask of the server |
+| `Features/Joining/` | Welcome, name, code, picture and name, seats, you're in, reminders |
 | `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trips (sessions, photos, social), run by the unit tests |
-| `Features/Circle/CircleView.swift` | Settings → Your Crews |
+| `Features/Circle/CircleView.swift` | Settings → Your Crews: code, members, leaving, and the way into another Crew |
 | `firebase/firestore.rules` | Security rules (pasted by hand, Part A step 5) |
 
 Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
@@ -245,6 +250,18 @@ Crew, 120 in ten). Classes from before this Monday aren't written again only bec
 differently (`CrewFanout.canStay`): friends' photos are shown for this week only, and both forms count the
 same. Any other change to them still goes out, with the right id. Create and join need the network (they
 check the code with the server first).
+
+**Creating twice.** Offline, a write waits in Firestore's queue without an answer, and trying again would make
+a second Crew. So `CircleService.create` saves what it's making first (`crews.starting`: group id, code, name),
+waits 30 s for the answer, and on the next try reads the code from the server: it leads to that group (it
+arrived: done, renamed if another name was typed), or to nothing (the same group is sent again under the same
+id). A Crew that arrived after the app was closed is added when the app comes to the front
+(`SyncProvider.finishStartedCrew`). Joining twice is refused by the rules, and then my own member doc, which
+only a member may read, says that I'm in.
+
+**The saved Crew list** is read again when the app comes to the front and before every change
+(`SyncProvider.readSavedAgain`): the app can start before the phone is first unlocked, when nothing saved can be
+read. Damaged data is copied to `<key>.unreadable` before it's replaced (`SavedJSON`).
 
 ### Social commands: rules run on the phone
 
@@ -521,6 +538,8 @@ per person, far below 20 000.
 Enforced:
 
 - Only signed-in members (a `members/{uid}` doc exists) can read a group and everything under it.
+- A non-member holding a code sees the group id, who made the Crew (a uid) and when; not its name, its
+  members or how many there are. So the app can't show the Crew before joining, nor say that it's full.
 - A non-member can read exactly one `inviteCodes/{code}` doc if they know the code; listing codes or groups
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be

@@ -26,13 +26,28 @@ enum E2E {
     static var screenshotDir: String? { env["E2E_SCREENSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 } }
 }
 
-/// The colours of the simulated camera's two pictures (`UITestCamera`), to find them on a screenshot.
+/// The colours of the simulated camera's pictures (`UITestCamera`), to find them on a screenshot.
 enum TestPicture {
     case room, selfie
+    /// My profile picture (`ProfileCamera.standIn`).
+    case person
 
     /// In degrees. Darkening (the film behind white text) and JPEG keep the hue.
-    var hue: Double { self == .room ? 185 : 316 }
-    var name: String { self == .room ? "the class photo" : "the selfie" }
+    var hue: Double {
+        switch self {
+        case .room: return 185
+        case .selfie: return 316
+        case .person: return 94
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .room: return "the class photo"
+        case .selfie: return "the selfie"
+        case .person: return "my picture"
+        }
+    }
 }
 
 /// The app on one simulated phone.
@@ -58,8 +73,10 @@ final class TendanceApp {
     // MARK: Launch
 
     /// `settings`: values for the app's own switches, for this launch only (`-key value`).
-    func launch(testMode: Bool = true, classInProgress: Bool = false, settings: [String: String] = [:]) {
+    /// `madeUpCrews`: a stand-in behind the joining screens, for a build without Firebase.
+    func launch(testMode: Bool = true, classInProgress: Bool = false, madeUpCrews: Bool = false, settings: [String: String] = [:]) {
         app.launchArguments = (testMode ? ["-uitest"] : []) + (classInProgress ? ["-uitest-class-in-progress"] : [])
+            + (madeUpCrews ? ["-uitest-crews"] : [])
             + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not start")
@@ -242,12 +259,12 @@ final class TendanceApp {
 
     // MARK: Setup and interruptions
 
-    /// Setup (notifications only): skip it.
+    /// The welcome of a build without Firebase, which only offers a look around.
     func skipSetup() {
-        see(element("setup.continue"), "Setup's Skip for now button")
+        see(element("setup.continue"), "the welcome's Look around button")
         screenshot("setup")
-        tapAway(element("setup.continue"), "Setup's Skip for now button")
-        see(element("tab.home"), above: false, "the tab bar after setup")
+        tapAway(element("setup.continue"), "the welcome's Look around button")
+        see(element("tab.home"), above: false, "the tab bar after the welcome")
     }
 
     /// A new badge can open by itself, 1.5 s after the app does. Keeps a picture of it and closes it.
@@ -294,55 +311,87 @@ final class TendanceApp {
         XCTAssertTrue(app.navigationBars["Your Crews"].waitForExistence(timeout: 15), "The Your Crews screen didn't open")
     }
 
-    func saveName(_ name: String) {
-        type(name, into: element("crews.name"), "the name field")
-        tap(element("crews.saveName"), "Save name")
-        XCTAssertTrue(element("crews.newCrewName").waitForExistence(timeout: 30), "No Start a Crew after saving the name")
+    // MARK: Joining
+
+    /// From "Name your crew" to its seats. `me`: my name, when the app doesn't know me yet; then I take my
+    /// picture too.
+    func startCrew(_ name: String, me: String? = nil) {
+        type(name + "\n", into: element("crews.newCrewName"), "the Crew name field")
+        screenshot("name-\(name)")
+        let next = element("crews.create")
+        tap(next, "Next, after the Crew's name")
+        if let me {
+            see(element("crews.name"), "the name field on Who's sitting here")
+            screenshot("your-picture")
+            tapAway(element("join.takePicture"), "Take my picture")
+            see(.person, atLeast: 0.02)
+            type(me + "\n", into: element("crews.name"), "the name field")
+            screenshot("your-picture-taken")
+            let done = element("join.sitDown")
+            tap(done, "Looks good")
+            arrive(at: element("join.seats"), after: done, "\(name)'s seats")
+        } else {
+            arrive(at: element("join.seats"), after: next, "\(name)'s seats")
+        }
+        see(reading("1 seat taken: you"), "me in the first seat")
+        screenshot("save-seats-\(name)")
+        tap(element("join.copyCode"), "the code, to copy it")
+        see(element("join.sent"), "Seats fill up as people join")
+        screenshot("save-seats-sent-\(name)")
+        leaveTimetableForLater()
     }
 
-    func createCrew(_ name: String) {
-        type(name, into: element("crews.newCrewName"), "the Crew name field")
-        tap(element("crews.create"), "Create Crew")
-        waitForCrewShown(name, after: element("crews.create"))
-    }
-
-    func joinCrew(code: String, expecting name: String) {
+    /// Types it, on "Type your code", and looks for the Crew.
+    func typeCode(_ code: String) {
         type(code, into: element("crews.joinCode"), "the invite code field")
-        tap(element("crews.join"), "Join Crew")
-        waitForCrewShown(name, after: element("crews.join"))
+        tap(element("crews.join"), "Find my seat")
     }
 
-    /// After Create or Join: the Crew's name appears at the top of Your Crews (the Crew section),
-    /// or the screen's error line explains what went wrong.
+    /// "Add my classes", and closes the timetable screens again.
+    func leaveTimetableForLater() {
+        tap(element("join.addClasses"), "Add my classes")
+        see(reading("Bring in your timetable"), "the ways to bring in a timetable")
+        tapAway(button("Close"), "Close, on the timetable screens")
+    }
+
+    /// After a button that asks the server: the next screen, or the error that says what went wrong.
     ///
-    /// On a busy machine the tap itself can get lost (the phone was still busy with the scroll before it), and
-    /// then nothing ever happens. So after a while: if `button` can still be tapped, it is, once. That can't make
-    /// a second Crew: the button is off while the app works on it, and after it worked, when its field is empty.
-    private func waitForCrewShown(_ name: String, after button: XCUIElement, timeout: TimeInterval = 120,
-                                  file: StaticString = #filePath, line: UInt = #line) {
+    /// On a busy machine the tap itself can get lost, or the answer can take longer than the app waits. Then
+    /// the button is tapped again, as a person would. That can't make a second Crew: the app sends the same
+    /// one again (`CircleService.create`), and run-scenario.sh counts them.
+    func arrive(at place: XCUIElement, after button: XCUIElement, _ what: String, timeout: TimeInterval = 150,
+                file: StaticString = #filePath, line: UInt = #line) {
+        let error = element("crews.error")
+        let deadline = Date().addingTimeInterval(timeout)
+        var tapAgain = Date().addingTimeInterval(20), triesLeft = 2
+        while Date() < deadline {
+            if place.exists { return }
+            let noAnswer = error.exists && error.label.contains("no answer yet")
+            if error.exists, !noAnswer || triesLeft == 0 {
+                screenshot("FAILED-error-\(what)")
+                XCTFail("On the way to \(what): \(error.label)", file: file, line: line)
+                return
+            }
+            if noAnswer || Date() > tapAgain, triesLeft > 0, button.exists, button.isEnabled, button.isHittable {
+                triesLeft -= 1
+                tapAgain = Date().addingTimeInterval(40)
+                print("LOST TAP: \(step), no answer yet on the way to \(what); tapping again")   // lib.sh warns
+                button.tap()
+            }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        screenshot("FAILED-\(what)")
+        XCTFail("\(what) never came", file: file, line: line)
+    }
+
+    /// The Crew at the top of Your Crews, with its code.
+    func seeCrewShown(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        scrollToTop()
         let shown = everything.matching(NSPredicate(
             format: "(identifier == 'crews.shown' AND (label CONTAINS %@ OR value == %@)) OR (elementType == \(XCUIElement.ElementType.staticText.rawValue) AND label == %@)",
             name, name, name)).firstMatch
-        let error = element("crews.error")
-        let deadline = Date().addingTimeInterval(timeout), tapAgain = Date().addingTimeInterval(20)
-        var isTappedAgain = false
-        while Date() < deadline {
-            if error.exists {
-                screenshot("FAILED-crew-error")
-                XCTFail("Your Crews shows an error: \(error.label)", file: file, line: line)
-                return
-            }
-            if shown.exists { return }
-            if !isTappedAgain, Date() > tapAgain, button.exists, button.isEnabled {
-                isTappedAgain = true
-                print("LOST TAP: \(step), the button for \(name) was still waiting; tapping it again")   // lib.sh warns
-                tap(button, "the button for \(name), again")
-            }
-            app.swipeDown(velocity: .fast)   // the Crew section is at the top
-            Thread.sleep(forTimeInterval: 1)
-        }
-        screenshot("FAILED-crew-\(name)")
-        XCTFail("\(name) never showed on Your Crews", file: file, line: line)
+        see(shown, "\(name) on Your Crews", file: file, line: line)
+        see(element("crews.inviteCode"), "\(name)'s invite code", file: file, line: line)
     }
 
     // MARK: The camera

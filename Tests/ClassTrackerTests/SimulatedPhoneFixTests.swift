@@ -125,18 +125,12 @@ final class CalendarPermissionTests: XCTestCase {
 
 /// Words that send someone somewhere, and the bet's.
 final class WordsThatLeadSomewhereTests: XCTestCase {
-    func testTheInvitationNamesEveryTap() {
-        let text = CrewInvite.text(crew: "Lab Rats", code: "7MBJV4")
-        XCTAssertTrue(text.contains("“Lab Rats”"))
-        XCTAssertTrue(text.contains("7MB-JV4"))
-        let steps = ["“Skip for now”", "right end of the bar", "top right", "“Join or start a Crew”", "“Save name”", "“Join a friend’s Crew”", "“Join Crew”"]
-        var rest = Substring(text)
-        for step in steps {
-            guard let found = rest.range(of: step) else { return XCTFail("\(step) isn't there, or not in this order") }
-            rest = rest[found.upperBound...]
-        }
-        for gone in ["Settings →", "Your Crews", "Feed"] { XCTAssertFalse(text.contains(gone), gone) }
-        XCTAssertEqual(InviteCode.normalize("7MB-JV4"), "7MBJV4", "the code as it's sent can be typed")
+    func testTheInvitation() {
+        let text = CrewInvite.text(from: "Jo", crew: "Lab Rats", code: "7MBJV4")
+        XCTAssertEqual(text, "Jo saved you a seat in Lab Rats. Open Tendance and type 7MB JV4")
+        XCTAssertEqual(InviteCode.find(in: text), "7MBJV4", "the whole message can be pasted")
+        XCTAssertEqual(InviteCode.normalize("7MB JV4"), "7MBJV4", "the code as it's sent can be typed")
+        XCTAssertTrue(CrewInvite.text(from: "", crew: "Lab Rats", code: "7MBJV4").hasPrefix("I saved you a seat"))
     }
 
     func testWhatIsPrintedAboveABet() {

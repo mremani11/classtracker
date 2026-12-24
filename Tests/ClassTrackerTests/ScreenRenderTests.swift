@@ -118,6 +118,15 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// The joining screens, up to the largest text.
+    func testJoining() throws {
+        for flow in JoinFlowModelTests.everyScreen() {
+            let name = "join-\(flow.flow.step.rawValue)"
+            try shoot(name) { JoinFlowView(model: flow, onDone: {}) }
+            try shoot(name + "-large", dark: false) { JoinFlowView(model: flow, onDone: {}).environment(\.dynamicTypeSize, .accessibility5) }
+        }
+    }
+
     // MARK: Real life
 
     /// Last week's photos under the recap: only the first fake Crew has them.
