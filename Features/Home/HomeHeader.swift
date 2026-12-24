@@ -67,11 +67,6 @@ struct HomeHeader: View {
             .id(photo.id)
             .transition(.opacity)
             .onTapGesture { watch(photo) }
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                let dx = drag.translation.width
-                guard abs(dx) > 50, abs(dx) > 1.5 * abs(drag.translation.height) else { return }
-                step(dx < 0 ? 1 : -1, count: photos.count)
-            })
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(photo, extra: position))
             .accessibilityHint("Opens Stories")
@@ -82,7 +77,9 @@ struct HomeHeader: View {
             }
             .onChange(of: router.homeCrewID) { _, _ in index = 0 }
             // Past the last photo (or before the first) a swipe goes on to the next tab.
-            .background { SwipeZone { step in photos.indices.contains(i + step.rawValue) } }
+            .background {
+                SwipeZone(moves: { photos.indices.contains(i + $0.rawValue) }, goes: { step($0.rawValue, count: photos.count) })
+            }
     }
 
     private func step(_ by: Int, count: Int) {
@@ -148,7 +145,7 @@ struct HomeHeader: View {
         let name = crew.memberName(o.memberID)
         let chance = CrewCopy.passedNote(CrewScreens.nextClassNote(o.mine, o.theirs, now: now), left: CrewScreens.upcoming(now: now).count)
         // About these two: the one next to me on the board can be someone else by now.
-        let (mine, theirs) = CrewCopy.percents(o.mine, o.theirs)
+        let mine = crew.percent(o.mine), theirs = crew.percent(o.theirs)
         return HomeTopCard(kicker: "⚡ Just happened", trailing: picked == nil && crews.count > 1 ? crew.name : nil,
                            title: "\(name) just went ahead of you", sub: chance.isEmpty ? "Tap for the board" : "\(chance) · tap for the board",
                            duel: HomeDuel(mine: mine, theirs: theirs, name: name)) {

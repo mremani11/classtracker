@@ -6,6 +6,7 @@ import ClassSync
 /// (only I see it), then my numbers, my badges and finished yearbooks. The timetable and Settings are behind the button at
 /// the top. Every photo I ever took is in the calendar.
 struct MeTab: View {
+    @Environment(\.isPageOnScreen) private var isOnScreen
     enum Span { case week, month }
 
     /// Where a square or a button leads.
@@ -48,7 +49,7 @@ struct MeTab: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: .now, by: isOnScreen ? 60 : 3600)) { context in
                 content(now: context.date)
             }
             .background(Theme.background)
@@ -232,10 +233,10 @@ struct MeTab: View {
         }
     }
 
-    /// "One behind Jo" in the Crew on screen.
+    /// "11% behind Jo" in the Crew on screen.
     private func gap(_ crew: CrewLook?) -> String {
         guard let crew, crew.standing?.neighbor != nil else { return "" }
-        let text = CrewCopy.sentence(crew.standing?.gap, name: crew.neighborName)
+        let text = crew.gapText
         return social.crewChoices.count > 1 && crew.standing?.gap != nil ? "\(text) in \(crew.name)" : text
     }
 

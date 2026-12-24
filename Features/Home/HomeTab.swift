@@ -6,6 +6,7 @@ import ClassSync
 /// friends' pictures, and one card per Crew with my rank and the gap. A cancelled class asks for a
 /// vote on a small card.
 struct HomeTab: View {
+    @Environment(\.isPageOnScreen) private var isOnScreen
     @State private var showCrewList = false
     @State private var joining = false
     /// Vote cards I answered since Home came up: they say so until I leave.
@@ -20,7 +21,7 @@ struct HomeTab: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+            TimelineView(.periodic(from: .now, by: isOnScreen ? 30 : 3600)) { context in
                 content(now: context.date)
             }
             .background(Theme.background)
@@ -255,8 +256,11 @@ private struct CrewCards: View {
     var crews: [CrewLook]
     var isPicked: Bool
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        let columns = isPicked ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+        // Half a screen is too narrow for a % in very large text.
+        let columns = isPicked || textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach(crews) { crew in
                 CrewCard(crew: crew, isWide: isPicked)
@@ -279,7 +283,7 @@ private struct CrewCard: View {
 
     private var spoken: String {
         var parts = [crew.name, crew.standing.map { "you’re number \($0.rank)" }, gap]
-        if let mine = crew.standing?.mine, mine.countedCount > 0 { parts.insert("you \(CrewCopy.percent(mine))", at: 2) }
+        if let mine = crew.standing?.mine, mine.countedCount > 0 { parts.insert("you \(crew.percent(mine))", at: 2) }
         return parts.compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -304,7 +308,7 @@ private struct CrewCard: View {
                 }
                 if let standing = crew.standing {
                     CrewFaces(standing: standing, others: crew.levelWith.isEmpty ? [standing.neighbor?.memberID].compactMap { $0 } : crew.levelWith,
-                              name: crew.memberName, isWide: isWide)
+                              name: crew.memberName, percent: crew.percent, isWide: isWide)
                         .padding(.vertical, 6)
                 }
                 HStack(spacing: 6) {
@@ -368,15 +372,27 @@ private struct CrewFaces: View {
     /// The one next to me, or everyone level with me.
     var others: [String]
     var name: (String) -> String
+    var percent: (ScoreLine) -> String
     var isWide: Bool
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        let theirs = standing.neighbor
-        let numbers = theirs.map { CrewCopy.percents(standing.mine, $0) } ?? (CrewCopy.percent(standing.mine), "")
-        HStack(spacing: isWide ? 18 : 10) {
-            side([standing.mine.memberID], number: numbers.0, tint: Theme.accent)
-            if !others.isEmpty { side(others, number: numbers.1, tint: .white) }
+        if textSize.isAccessibilitySize {
+            // Side by side when that fits at this size, else one under the other: a % is never cut.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) { sides }
+                VStack(alignment: .leading, spacing: 8) { sides }
+            }
+        } else {
+            HStack(spacing: isWide ? 18 : 10) { sides }
         }
+    }
+
+    @ViewBuilder
+    private var sides: some View {
+        side([standing.mine.memberID], number: percent(standing.mine), tint: Theme.accent)
+        if let theirs = standing.neighbor { side(others, number: percent(theirs), tint: .white) }
     }
 
     private func side(_ ids: [String], number: String, tint: Color) -> some View {

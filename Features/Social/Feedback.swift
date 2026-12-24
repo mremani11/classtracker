@@ -1,7 +1,7 @@
 import SwiftUI
 import Observation
 
-/// Says in a few words that something worked, or didn't: a small pill at the top of whatever screen is up,
+/// Says in a few words that something worked, or didn't: a small pill on whatever screen is up, clear of its fixed buttons,
 /// with a haptic, read out by VoiceOver. One at a time; it goes away by itself and never takes a tap.
 ///
 ///     Feedback.shared.done("Photo deleted")
@@ -60,23 +60,47 @@ final class Feedback {
 
 extension View {
     /// On the outermost view of the app's tabs, and of each full screen or sheet that says something while it's open.
-    func showsFeedback() -> some View { modifier(FeedbackHost()) }
+    /// `place`: clear of the buttons that stay put there.
+    func showsFeedback(_ place: FeedbackPlace = .below(0)) -> some View { modifier(FeedbackHost(place: place)) }
+}
+
+/// Where the message goes, in points from the edge of the screen (not of the safe area).
+enum FeedbackPlace: Equatable {
+    case below(CGFloat)
+    case above(CGFloat)
+
+    /// Its distance from the safe area's edge.
+    func gap(safeTop: CGFloat, safeBottom: CGFloat) -> CGFloat {
+        switch self {
+        case .below(let y): return max(6, y - safeTop + 8)
+        case .above(let y): return max(8, y - safeBottom + 10)
+        }
+    }
+
+    var isAtTop: Bool { if case .below = self { true } else { false } }
 }
 
 private struct FeedbackHost: ViewModifier {
+    var place: FeedbackPlace
+
     @State private var id = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .top) {
+            .overlay {
                 let message = Feedback.shared.message(for: id)
-                ZStack {
-                    if let message {
-                        FeedbackPill(message: message)
-                            .id(message.id)
-                            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                GeometryReader { geo in
+                    ZStack {
+                        if let message {
+                            FeedbackPill(message: message)
+                                .id(message.id)
+                                .transition(reduceMotion ? .opacity : .move(edge: place.isAtTop ? .top : .bottom).combined(with: .opacity))
+                        }
                     }
+                    .padding(place.isAtTop ? .top : .bottom,
+                             place.gap(safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: place.isAtTop ? .top : .bottom)
                 }
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.3), value: message)
                 .allowsHitTesting(false)
@@ -109,7 +133,6 @@ private struct FeedbackPill: View {
         .background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 20)
-        .padding(.top, 6)
     }
 }
 

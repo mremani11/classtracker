@@ -105,8 +105,9 @@ Celebrate winners, new badges and milestones only. Nothing happens on a miss. Wi
 
 Decided by the owner in December 2026, after trying the app on a phone. The pictures don't show these.
 
-- **Message pill** (`Feedback`): at the top under the clock, the colours of the question cards (`ink` behind, `background` text), an apricot ✓ or a plain "!", at most a few words, gone after about 2 seconds (longer for a problem). With a haptic and read out by VoiceOver. Slides in; fades with Reduce Motion. A mistake in a field stays next to that field instead.
+- **Message pill** (`Feedback`): clear of the fixed buttons (above the tab bar and Snap; under the ✕ and the bin in Stories and comments), the colours of the question cards (`ink` behind, `background` text), an apricot ✓ or a plain "!", at most a few words, gone after about 2 seconds (longer for a problem). With a haptic and read out by VoiceOver. Slides in; fades with Reduce Motion. A mistake in a field stays next to that field instead.
 - **Pressed:** everything tappable dims to 70% and shrinks to 97% (`.pressable`); it only dims with Reduce Motion.
+- **One way to say it:** percentages in the Board's head to head and rows, on Home, on Me and on a friend's page. Two people who would show the same number without being level get a decimal (88.9% and 89.5%).
 - **Waiting:** the button that started it shows a spinner or says so ("Saving…"), and can't be tapped twice.
 - **Sideways:** Home · Board · Me follow the finger, on the Board the Crews first. What has its own sideways move keeps it: rows of names or faces, and Home's photo until its last one. The first and last page give a little and come back.
 - **Stories:** dragged down it follows the finger, shrinks a little and shows the tab behind it. Past 140 pt or with a flick it closes, else it goes back. A sideways swipe is next or back.
@@ -134,7 +135,7 @@ The Crew names are plain text on the photo with a short line under the selected 
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
 ### Board
-[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. Crews where people take different classes are ranked by %, and the header shows % too. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
+[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. **The header now always shows %**, not classes as drawn. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
 
 ### Me
 [Week](screens/04-me-week.jpg) opens first, [month](screens/04-me-month.jpg) is one tap away.

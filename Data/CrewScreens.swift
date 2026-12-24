@@ -34,6 +34,12 @@ struct CrewLook: Identifiable {
         return [neighbor.memberID] + others.map(\.memberID)
     }
 
+    /// Everyone's % on the board, by member.
+    var percents: [String: String] { CrewCopy.percents(board.map(\.score)) }
+
+    /// This one's, as everywhere else in the Crew.
+    func percent(_ line: ScoreLine) -> String { percents[line.memberID] ?? CrewCopy.percent(line) }
+
     /// Where I stand: "11% behind Jo".
     var gapText: String { CrewCopy.short(standing, name: neighborName, levelWith: levelWith.count) }
 }

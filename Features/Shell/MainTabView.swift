@@ -42,7 +42,7 @@ struct MainTabView: View {
             ZStack {
                 ForEach(TabRouter.Tab.pages, id: \.self) { tab in
                     if made.contains(tab) || tab == router.tab || swiping.isMovingTabs {
-                        page(tab).modifier(SideBySide(row: .tabs, place: tab.page - router.tab.page))
+                        page(tab).environment(\.tabPage, tab).modifier(SideBySide(row: .tabs, place: tab.page - router.tab.page))
                     }
                 }
             }
@@ -57,6 +57,7 @@ struct MainTabView: View {
                     }
                     SwipingTabBar(items: Self.tabs, selection: selection)
                 }
+                .background { SwipeZone() }   // no swipe starts on the bar
                 .padding(.bottom, FloatingTabBar.bottomGap - inset)
                 .calmAnimation(snapShown, reduceMotion: reduceMotion)
             }
@@ -66,6 +67,8 @@ struct MainTabView: View {
                        ends: { moved, speed in swiping.end(moved.x, speed: speed?.x, reduceMotion: reduceMotion) })
         }
         .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
+        .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
+        .onChange(of: router.stories?.id) { _, _ in swiping.screenChanged() }
         .onChange(of: swiping.isMovingTabs) { _, moving in
             if moving { made.formUnion(TabRouter.Tab.pages) }
         }
@@ -78,7 +81,7 @@ struct MainTabView: View {
             StoriesView(request: request)
         }
         .newBadgeMoments()
-        .showsFeedback()
+        .showsFeedback(.above(FloatingTabBar.contentClearance + (snapShown ? SnapButton.height + SnapButton.gap : 0)))
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }
         .onChange(of: router.tab) { _, _ in refresh() }
@@ -86,7 +89,7 @@ struct MainTabView: View {
             if open == nil { refresh() }   // a photo may have been taken
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refresh() }
+            if phase == .active { refresh() } else { swiping.reset() }
         }
     }
 

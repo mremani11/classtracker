@@ -39,16 +39,26 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.you(nil, name: ""), "Just you so far")
     }
 
-    func testTwoPercentagesSideBySide() {
-        func both(_ a: (Int, Int), _ b: (Int, Int)) -> [String] {
-            let (x, y) = CrewCopy.percents(line("me", a.0, a.1), line("jo", b.0, b.1))
-            return [x, y]
+    /// One rule for the rows, the cards and the head to head.
+    func testPercentagesOnABoard() {
+        func shown(_ scores: (Int, Int)...) -> [String] {
+            let lines = scores.enumerated().map { line("\($0.offset)", $0.element.0, $0.element.1) }
+            let all = CrewCopy.percents(lines)
+            return lines.map { all[$0.memberID] ?? "" }
         }
-        XCTAssertEqual(both((4, 5), (5, 6)), ["80%", "83%"])
-        XCTAssertEqual(both((8, 9), (17, 19)), ["88.9%", "89.5%"], "not the same number for one who is behind")
-        XCTAssertEqual(both((4, 8), (3, 6)), ["50%", "50%"])
-        XCTAssertEqual(both((0, 0), (1, 1)), ["–", "100%"])
-        XCTAssertEqual(both((0, 0), (0, 3)), ["–", "0%"])
+        XCTAssertEqual(shown((4, 5), (5, 6)), ["80%", "83%"])
+        XCTAssertEqual(shown((8, 9), (17, 19), (9, 9)), ["88.9%", "89.5%", "100%"], "not the same number for one who is behind")
+        XCTAssertEqual(shown((8, 9), (8, 9), (17, 19)), ["88.9%", "88.9%", "89.5%"], "those who are level still look level")
+        XCTAssertEqual(shown((4, 8), (3, 6)), ["50%", "50%"])
+        XCTAssertEqual(shown((0, 0), (0, 3), (1, 1)), ["–", "0%", "100%"])
+    }
+
+    func testAFriendsPageFromTheirSide() {
+        XCTAssertEqual(CrewCopy.ofYou(line("jo", 9, 9), mine: line("me", 8, 9)), "11% ahead of you")
+        XCTAssertEqual(CrewCopy.ofYou(line("jo", 8, 9), mine: line("me", 9, 9)), "11% behind you")
+        XCTAssertEqual(CrewCopy.ofYou(line("jo", 2, 4), mine: line("me", 1, 2)), "Level with you")
+        XCTAssertEqual(CrewCopy.ofYou(line("jo", 0, 0), mine: line("me", 1, 2)), "No classes counted yet")
+        XCTAssertEqual(CrewCopy.ofYou(line("jo", 1, 1), mine: line("me", 0, 0)), "")
     }
 
     /// Several people with my %: the one next to me first.
@@ -67,11 +77,6 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(look([line("me", 1, 2)]).gapText, "Just you so far")
     }
 
-    func testTheGapOnMe() {
-        XCTAssertEqual(CrewCopy.sentence(.behind(1), name: "Jo"), "One behind Jo")
-        XCTAssertEqual(CrewCopy.sentence(.ahead(12), name: "Jo"), "12 ahead of Jo")
-    }
-
     func testTheNoteBetweenTheTwoPhotos() throws {
         let next = (label: "ECON", when: "at 13:00")
         let behind = try standing(line("me", 8, 9), line("jo", 9, 10))
@@ -80,7 +85,8 @@ final class CrewCopyTests: XCTestCase {
         let perfect = try standing(line("me", 8, 9), line("jo", 9, 9))
         XCTAssertEqual(perfect.gap, .behind(1))
         XCTAssertEqual(CrewCopy.duelNote(perfect, nextClass: next, left: 2), "2 left this week", "no class ties 9 of 9")
-        XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 8, 9), line("priya", 10, 12)), nextClass: next, left: 2), "Goes by %")
+        XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 8, 9), line("priya", 10, 12)), nextClass: next, left: 2),
+                       "2 left this week", "ahead, by %")
         XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 9, 9), line("jo", 7, 9)), nextClass: next, left: 2), "2 left this week")
         XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 0, 0), line("jo", 0, 0)), nextClass: next, left: 2),
                        "Nobody has a class counted yet")

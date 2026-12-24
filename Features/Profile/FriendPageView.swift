@@ -95,16 +95,11 @@ struct FriendPageView: View {
         .padding(.bottom, 24)
     }
 
-    /// "One ahead of you", from their side.
+    /// "11% ahead of you", from their side.
     private func gap(_ member: Member, crew: CrewLook) -> String {
         guard let theirs = crew.board.first(where: { $0.memberID == member.id })?.score,
               let mine = crew.standing?.mine else { return "" }
-        switch Standings.gap(theirs, mine) {
-        case .ahead(let n): return "\(CrewCopy.spelled(n)) ahead of you"
-        case .behind(let n): return "\(CrewCopy.spelled(n)) behind you"
-        case .level: return "Level with you"
-        case nil: return "No classes counted yet"
-        }
+        return CrewCopy.ofYou(theirs, mine: mine)
     }
 
     @ViewBuilder

@@ -6,18 +6,19 @@ import ClassSync
 /// everyone this week, then the bet as a strip of paper. The order is always by attendance %. My Crews are
 /// side by side: a swipe goes to the next one, and past the last one to the next tab (`Swiping`).
 struct BoardTab: View {
+    @Environment(\.isPageOnScreen) private var isOnScreen
     @State private var path = NavigationPath()
     @State private var showCrewList = false
     @State private var joining = false
 
-    private var social: SocialModel { SocialModel.shared }
+    private var swiping: Swiping { Swiping.shared }
 
     /// The bet, opened from its strip of paper.
     private struct BetRoute: Hashable {}
 
     var body: some View {
         NavigationStack(path: $path) {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: .now, by: isOnScreen ? 60 : 3600)) { context in
                 content(now: context.date)
             }
             .background(Theme.background)
@@ -33,12 +34,12 @@ struct BoardTab: View {
     private func content(now: Date) -> some View {
         let crews = CrewScreens.crews(now: now)
         if !crews.isEmpty {
-            let shown = crews.firstIndex { $0.id == social.selectedCrewID } ?? 0
+            let shown = crews.firstIndex { $0.id == swiping.boardCrewID } ?? 0
             ZStack {
                 // The one on screen and its neighbours, for a swipe.
                 ForEach(crews.indices.filter { abs($0 - shown) <= 1 }.map { crews[$0] }) { crew in
                     BoardPage(crew: crew, crews: crews, selected: crews[shown].id, now: now, pick: { pick($0) },
-                              openList: { showCrewList = true }, openFriend: { path.append($0) }, openBet: { path.append(BetRoute()) })
+                              openList: { showCrewList = true }, openFriend: { open($0) }, openBet: { open(BetRoute()) })
                         .modifier(SideBySide(row: .crews, place: (crews.firstIndex { $0.id == crew.id } ?? shown) - shown))
                         .transition(.identity)
                 }
@@ -61,8 +62,13 @@ struct BoardTab: View {
     }
 
     private func pick(_ id: String?) {
-        guard let id, id != social.selectedCrewID else { return }
-        social.selectCrew(id)
+        if let id { swiping.pickCrew(id) }
+    }
+
+    /// These screens are about the Crew that's loaded in full.
+    private func open(_ route: some Hashable) {
+        swiping.settleCrew()
+        path.append(route)
     }
 }
 
@@ -123,6 +129,7 @@ private struct BoardPage: View {
 
     private var rows: some View {
         let inTheBet = Set(crew.snapshot?.inTheBet(at: now) ?? [])
+        let percents = crew.percents
         return VStack(spacing: 6) {
             if crew.snapshot == nil {
                 ProgressView().padding(24)
@@ -137,7 +144,7 @@ private struct BoardPage: View {
                     }
                 } label: {
                     BoardRow(entry: entry, name: crew.memberName(entry.memberID), isMe: isMe,
-                             sub: sub(entry, inTheBet: inTheBet))
+                             shown: percents[entry.memberID] ?? CrewCopy.percent(entry.score), sub: sub(entry, inTheBet: inTheBet))
                 }
                 .buttonStyle(.pressable)
                 .accessibilityHint(isMe ? "Opens your week" : "Opens their week")
@@ -176,6 +183,8 @@ private struct BoardRow: View {
     var entry: LeaderboardEntry
     var name: String
     var isMe: Bool
+    /// Their %, as everywhere else in the Crew.
+    var shown: String
     var sub: String
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -202,7 +211,7 @@ private struct BoardRow: View {
                         Capsule().fill(isMe ? Theme.accentLine : Theme.inkSoft).frame(width: 64 * percent / 100, height: 6)
                     }
             }
-            Text(CrewCopy.percent(entry.score))
+            Text(shown)
                 .titleFont(size: 20, relativeTo: .title3)
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
@@ -220,15 +229,14 @@ private struct BoardRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Number \(entry.rank), \(name)\(isMe ? ", you" : ""), \(CrewCopy.percent(entry.score)), \(sub)")
+        .accessibilityLabel("Number \(entry.rank), \(name)\(isMe ? ", you" : ""), \(shown), \(sub)")
         .accessibilityAddTraits(.isButton)
     }
 }
 
 // MARK: - The head to head
 
-/// Me and the person next to me, half and half, with our numbers: classes when we've had the same
-/// number of them, otherwise %.
+/// Me and the person next to me, half and half, with our percentages.
 private struct DuelHeader: View {
     var crew: CrewLook
     var now: Date
@@ -238,7 +246,6 @@ private struct DuelHeader: View {
     var body: some View {
         let standing = crew.standing
         let neighbor = standing?.neighbor
-        let counts = standing?.countsClasses ?? false
         VStack(spacing: 0) {
             Color.clear.frame(height: max(100, namesBottom + 8))
             Spacer(minLength: 0)
@@ -252,7 +259,7 @@ private struct DuelHeader: View {
             .padding(.bottom, 2)
             .zIndex(1)   // above the film behind the numbers
             HStack(alignment: .bottom, spacing: 8) {
-                side(standing.map { text($0.mine, counts: counts) } ?? "–", name: "You", tint: Theme.accent)
+                side(standing.map { crew.percent($0.mine) } ?? "–", name: "You", tint: Theme.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(note)
                     .font(.figtree(.footnote))
@@ -263,7 +270,7 @@ private struct DuelHeader: View {
                     .layoutPriority(1)
                 Group {
                     if let neighbor {
-                        side(text(neighbor, counts: counts), name: crew.memberName(neighbor.memberID), tint: .white, alignment: .trailing)
+                        side(crew.percent(neighbor), name: crew.memberName(neighbor.memberID), tint: .white, alignment: .trailing)
                     } else {
                         Text(crew.snapshot == nil ? "Loading…" : "Nobody else yet").font(.figtree(.footnote, .semibold))
                     }
@@ -290,10 +297,6 @@ private struct DuelHeader: View {
 
     private func worn(_ id: String?) -> [BadgeKind] { id.map { SocialModel.shared.wornBadges($0) } ?? [] }
 
-    private func text(_ line: ScoreLine, counts: Bool) -> String {
-        counts ? "\(line.attendedCount)" : CrewCopy.percent(line)
-    }
-
     private func side(_ number: String, name: String, tint: Color, alignment: HorizontalAlignment = .leading) -> some View {
         VStack(alignment: alignment, spacing: 0) {
             Text(number)
@@ -317,13 +320,12 @@ private struct DuelHeader: View {
     private var spoken: String {
         guard crew.snapshot != nil else { return "\(crew.name) is loading" }
         guard let standing = crew.standing, let neighbor = standing.neighbor else { return "You’re the only one on this board" }
-        let counts = standing.countsClasses
         func wearing(_ id: String?) -> String {
             let badges = worn(id)
             return badges.isEmpty ? "" : ", wearing \(CancellationPosting.list(badges.map(BadgeWords.title)))"
         }
-        return "You \(text(standing.mine, counts: counts))\(wearing(CrewScreens.myID)), \(crew.memberName(neighbor.memberID)) "
-            + "\(text(neighbor, counts: counts))\(wearing(neighbor.memberID)). \(note)"
+        return "You \(crew.percent(standing.mine))\(wearing(CrewScreens.myID)), \(crew.memberName(neighbor.memberID)) "
+            + "\(crew.percent(neighbor))\(wearing(neighbor.memberID)). \(note)"
     }
 }
 

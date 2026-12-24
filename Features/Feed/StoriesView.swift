@@ -10,6 +10,7 @@ struct StoriesView: View {
     let request: TabRouter.StoriesRequest
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whose photos; nil: all my Crews. Changes when I go on to another Crew at the end.
     @State private var crewID: String?
@@ -73,16 +74,17 @@ struct StoriesView: View {
             }
         }
         .foregroundStyle(.white)
-        .mask { RoundedRectangle(cornerRadius: min(44, dropped), style: .continuous).ignoresSafeArea() }
-        .scaleEffect(reduceMotion ? 1 : 1 - 0.1 * min(1, dropped / height))
-        .offset(y: dropped)
-        // Where I came from shows through behind it.
-        .background { Color.black.opacity(0.6 * max(0, 1 - dropped / height)).ignoresSafeArea() }
-        .presentationBackground(.clear)
+        .modifier(FollowsTheFinger(dropped: dropped, height: height))
         .background { PanWatcher(begins: dragBegins, moves: { if dragsDown { dropped = CloseDrag.offset(finger: $0.y) } }, ends: dragEnds) }
         .onHeight { height = max(1, $0) }
         .accessibilityAction(.escape) { dismiss() }
-        .showsFeedback()
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            // The finger's end may never come.
+            dragsDown = false
+            dropped = 0
+        }
+        .showsFeedback(.below(max(120, headerBottom)))   // under the bin and the ✕
         .preferredColorScheme(.dark)
         // A Crew's reactions and comments stay from its first photo until Stories closes.
         .onChange(of: photo?.crewID, initial: true) { _, id in conversations.hold(id) }
@@ -370,6 +372,24 @@ struct StoriesView: View {
         .accessibilityLabel(emoji == "🔥" ? "React with fire" : "React with laughing")
         .accessibilityIdentifier("feed.react.\(emoji)")
         .accessibilityAddTraits(isMine ? .isSelected : [])
+    }
+}
+
+/// Stories on their way down: smaller, rounded, with the tab they were opened from showing behind them.
+private struct FollowsTheFinger: ViewModifier {
+    var dropped: CGFloat
+    var height: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let part = min(1, dropped / height)
+        content
+            .mask { RoundedRectangle(cornerRadius: min(44, dropped), style: .continuous).ignoresSafeArea() }
+            .scaleEffect(reduceMotion ? 1 : 1 - 0.1 * part)
+            .offset(y: dropped)
+            .background { Color.black.opacity(0.6 * (1 - part)).ignoresSafeArea() }
+            .presentationBackground(.clear)
     }
 }
 

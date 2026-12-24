@@ -10,6 +10,18 @@ extension EnvironmentValues {
     }
 }
 
+extension EnvironmentValues {
+    /// Which tab this is in; nil outside the tabs.
+    var tabPage: TabRouter.Tab? {
+        get { self[TabPageKey.self] }
+        set { self[TabPageKey.self] = newValue }
+    }
+}
+
+private struct TabPageKey: EnvironmentKey {
+    static let defaultValue: TabRouter.Tab? = nil
+}
+
 private struct TabBarClearanceKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -25,27 +37,32 @@ extension View {
 
 private struct ClearsTabBar: ViewModifier {
     @Environment(\.tabBarClearance) private var clearance
+    @Environment(\.tabPage) private var tab
 
     func body(content: Content) -> some View {
-        content.background(NavigationInset(bottom: clearance).accessibilityHidden(true))
+        content.background(NavigationInset(bottom: clearance, tab: tab).accessibilityHidden(true))
     }
 }
 
 private struct NavigationInset: UIViewControllerRepresentable {
     var bottom: CGFloat
+    var tab: TabRouter.Tab?
 
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.bottom = bottom
+        controller.tab = tab
         controller.apply()
     }
 
     final class Controller: UIViewController {
         var bottom: CGFloat = 0
+        var tab: TabRouter.Tab?
 
         /// Nothing until this is inside the navigation controller, so every moment that can happen asks.
         func apply() {
+            if let tab, let navigationController { Swiping.shared.watch(navigationController, on: tab) }
             guard let navigation = navigationController, navigation.additionalSafeAreaInsets.bottom != bottom else { return }
             navigation.additionalSafeAreaInsets.bottom = bottom
         }

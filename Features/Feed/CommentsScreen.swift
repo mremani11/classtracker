@@ -84,7 +84,7 @@ struct CommentsScreen: View {
         .calmAnimation(focused, reduceMotion: reduceMotion)
         .onChange(of: crewID, initial: true) { _, id in conversations.hold(id) }
         .onDisappear { conversations.releaseAll() }
-        .showsFeedback()
+        .showsFeedback(.below(headerBottom))   // under the ✕
     }
 
     // MARK: The photo

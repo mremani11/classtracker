@@ -15,7 +15,7 @@ struct PanWatcher: UIViewRepresentable {
     /// It let go, with this speed (points per second); nil: something else took over.
     var ends: @MainActor (_ moved: CGPoint, _ speed: CGPoint?) -> Void
 
-    func makeUIView(context: Context) -> Anchor { Anchor(pan: context.coordinator.pan) }
+    func makeUIView(context: Context) -> Anchor { Anchor(context.coordinator) }
 
     func updateUIView(_ view: Anchor, context: Context) { context.coordinator.watcher = self }
 
@@ -23,10 +23,10 @@ struct PanWatcher: UIViewRepresentable {
 
     /// Puts the recognizer on the whole screen it's in, and takes it off again.
     final class Anchor: UIView {
-        private let pan: UIPanGestureRecognizer
+        private let coordinator: Coordinator
 
-        init(pan: UIPanGestureRecognizer) {
-            self.pan = pan
+        init(_ coordinator: Coordinator) {
+            self.coordinator = coordinator
             super.init(frame: .zero)
             isUserInteractionEnabled = false
             isAccessibilityElement = false
@@ -36,8 +36,9 @@ struct PanWatcher: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            let pan = coordinator.pan
             pan.view?.removeGestureRecognizer(pan)
-            if window != nil { screen?.addGestureRecognizer(pan) }
+            if window != nil { screen?.addGestureRecognizer(pan) } else { coordinator.lostTheScreen() }
         }
 
         /// The outermost view controller this is in: the app's, or the one presented.
@@ -56,6 +57,8 @@ struct PanWatcher: UIViewRepresentable {
         var watcher: PanWatcher
         let pan = UIPanGestureRecognizer()
         private weak var touched: UIView?
+        /// Between the first move and the end, which is told exactly once.
+        private var isFollowing = false
 
         init(_ watcher: PanWatcher) {
             self.watcher = watcher
@@ -67,16 +70,31 @@ struct PanWatcher: UIViewRepresentable {
 
         @objc private func drag() {
             let moved = pan.translation(in: pan.view)
-            switch pan.state {
+            // It took a few points to be sure: the screen starts moving from here.
+            if pan.state == .began { pan.setTranslation(.zero, in: pan.view) }
+            follow(pan.state, moved: moved, speed: pan.velocity(in: pan.view))
+        }
+
+        func follow(_ state: UIGestureRecognizer.State, moved: CGPoint, speed: CGPoint) {
+            switch state {
             case .began:
-                // It took a few points to be sure: the screen starts moving from here.
-                pan.setTranslation(.zero, in: pan.view)
+                isFollowing = true
                 watcher.moves(.zero)
-            case .changed: watcher.moves(moved)
-            case .ended: watcher.ends(moved, pan.velocity(in: pan.view))
-            case .cancelled, .failed: watcher.ends(moved, nil)
+            case .changed where isFollowing: watcher.moves(moved)
+            case .ended, .cancelled, .failed: end(moved, speed: state == .ended ? speed : nil)
             default: break
             }
+        }
+
+        private func end(_ moved: CGPoint, speed: CGPoint?) {
+            guard isFollowing else { return }
+            isFollowing = false
+            watcher.ends(moved, speed)
+        }
+
+        /// The finger's end may never come any more. Not at once: SwiftUI is in the middle of taking the view away.
+        func lostTheScreen() {
+            DispatchQueue.main.async { self.end(.zero, speed: nil) }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -87,7 +105,7 @@ struct PanWatcher: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             var way = pan.translation(in: pan.view)
             if way == .zero { way = pan.velocity(in: pan.view) }
-            return watcher.begins(PanStart(way: way, touched: touched, pan: pan))
+            return watcher.begins(PanStart(way: way, touched: touched, point: pan.location(in: nil), window: pan.view?.window))
         }
 
         /// A list under the finger waits those few points until it's known whose drag this is.
@@ -103,8 +121,10 @@ struct PanWatcher: UIViewRepresentable {
 struct PanStart {
     /// The first few points.
     var way: CGPoint
-    fileprivate var touched: UIView?
-    fileprivate var pan: UIPanGestureRecognizer
+    var touched: UIView?
+    /// Where the finger is, in the window.
+    var point: CGPoint
+    var window: UIWindow?
 
     var isSideways: Bool { abs(way.x) > 1.2 * abs(way.y) }
     var isDown: Bool { way.y > 1.2 * abs(way.x) }
@@ -132,12 +152,12 @@ struct PanStart {
     /// In a text field, where dragging moves the cursor.
     var isInTextField: Bool { under.contains { $0 is UITextField || $0 is UITextView } }
 
-    /// On a screen opened from a tab: sideways is for going back.
+    /// On a screen opened from another: sideways is for going back.
     var isOnPushedScreen: Bool {
         under.contains { ($0 as? UINavigationController).map { $0.viewControllers.count > 1 } ?? false }
     }
 
     func isInside(_ view: UIView) -> Bool {
-        view.window != nil && view.window === pan.view?.window && view.bounds.contains(pan.location(in: view))
+        window != nil && view.window === window && view.bounds.contains(view.convert(point, from: nil))
     }
 }
