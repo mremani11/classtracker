@@ -94,9 +94,10 @@ final class TendanceApp {
 
     func element(_ id: String) -> XCUIElement { everything.matching(identifier: id).firstMatch }
 
-    /// The first element that reads out all of these words.
+    /// The first element that reads out all of these words. Never the Snap button: while a class is on it floats
+    /// over every tab with the class's name on it, and would be found instead of the class.
     func reading(_ words: String..., as type: XCUIElement.ElementType = .any) -> XCUIElement {
-        let each = words.map { NSPredicate(format: "label CONTAINS %@", $0) }
+        let each = words.map { NSPredicate(format: "label CONTAINS %@", $0) } + [NSPredicate(format: "NOT label BEGINSWITH 'Snap '")]
         return app.descendants(matching: type).matching(NSCompoundPredicate(andPredicateWithSubpredicates: each)).firstMatch
     }
 
