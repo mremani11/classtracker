@@ -15,6 +15,7 @@ final class CalendarReader: @unchecked Sendable {
         var title: String
         /// "iCloud", "Gmail"…
         var account: String
+        var provider: CalendarProvider
         var colour: CGColor?
     }
 
@@ -38,10 +39,25 @@ final class CalendarReader: @unchecked Sendable {
 
     /// Every calendar except birthdays, by account.
     func calendars() -> [Choice] {
-        store.calendars(for: .event)
-            .filter { $0.type != .birthday }
-            .map { Choice(id: $0.calendarIdentifier, title: $0.title, account: $0.source?.title ?? "", colour: $0.cgColor) }
+        let all = store.calendars(for: .event).filter { $0.type != .birthday }
+        let titles = Dictionary(grouping: all) { $0.source?.sourceIdentifier ?? "" }.mapValues { $0.map { $0.title ?? "" } }
+        return all
+            .map { c in
+                let source = c.source, account = source?.title ?? ""
+                return Choice(id: c.calendarIdentifier, title: c.title, account: account,
+                              provider: CalendarProvider(kind: source.map(Self.kind) ?? .other, account: account,
+                                                         calendars: titles[source?.sourceIdentifier ?? ""] ?? []),
+                              colour: c.cgColor)
+            }
             .sorted { ($0.account.lowercased(), $0.title.lowercased()) < ($1.account.lowercased(), $1.title.lowercased()) }
+    }
+
+    private static func kind(_ source: EKSource) -> CalendarProvider.AccountKind {
+        switch source.sourceType {
+        case .calDAV: return .calDAV
+        case .exchange: return .exchange
+        default: return .other
+        }
     }
 
     /// What could be a class in these calendars.

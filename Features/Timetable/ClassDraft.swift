@@ -16,6 +16,9 @@ struct ClassDraft: Equatable {
     /// Minutes after midnight. Nil = not known yet (an import that couldn't read it).
     var startMinute: Int?
     var endMinute: Int?
+    /// Weekdays with another time or room. An empty one is a day the user is about to change. A day that is
+    /// unticked keeps its time here until it's saved, for when it's ticked again.
+    var dayTimes: [Int: DayTime] = [:]
     /// Nil = not answered yet ("How often is BIO lab?").
     var howOften: HowOften?
     /// Every 2 weeks: a day in one of its weeks. Nil = the first one coming up.
@@ -47,6 +50,7 @@ struct ClassDraft: Equatable {
         weekdays = Set(entry.weekdays)
         startMinute = entry.startMinute
         endMinute = entry.endMinute
+        dayTimes = entry.dayTimes
         placeID = entry.placeID
         termStart = entry.termStart
         termEnd = entry.termEnd
@@ -60,6 +64,7 @@ struct ClassDraft: Equatable {
         weekdays = imported.weekdays
         startMinute = imported.startMinute
         endMinute = imported.endMinute
+        dayTimes = imported.dayTimes
         room = imported.room ?? ""
         self.termStart = imported.firstDay?.date(in: calendar) ?? termStart
         self.termEnd = imported.lastDay?.date(in: calendar) ?? termEnd
@@ -78,6 +83,22 @@ struct ClassDraft: Equatable {
             howOften = .exactDays
             dates = Set(days)
         }
+    }
+
+    // MARK: Times
+
+    var times: WeekTimes {
+        get { WeekTimes(startMinute: startMinute, endMinute: endMinute, days: dayTimes) }
+        set {
+            startMinute = newValue.startMinute
+            endMinute = newValue.endMinute
+            dayTimes = newValue.days
+        }
+    }
+
+    /// The weekdays the class is on: with exact days, the ones those fall on.
+    func meetingWeekdays(calendar: Calendar = .current) -> Set<Int> {
+        howOften == .exactDays ? Set(dates.compactMap { $0.weekday(in: calendar) }) : weekdays
     }
 
     // MARK: Which days
@@ -121,7 +142,8 @@ struct ClassDraft: Equatable {
     private func firstOpenDay(now: Date, calendar: Calendar) -> Date {
         let first = calendar.startOfDay(for: termStart), today = calendar.startOfDay(for: now)
         guard first <= today else { return first }
-        if let end = endMinute ?? startMinute, end <= ClassText.minute(of: now, calendar: calendar) {
+        let weekday = calendar.component(.weekday, from: now)
+        if let end = times.end(on: weekday) ?? times.start(on: weekday), end <= ClassText.minute(of: now, calendar: calendar) {
             return calendar.date(byAdding: .day, value: 1, to: today) ?? now
         }
         return today
@@ -138,9 +160,15 @@ struct ClassDraft: Equatable {
         } else if weekdays.isEmpty {
             return "Pick at least one weekday."
         }
-        guard let startMinute else { return "Set when it starts." }
-        guard let endMinute else { return "Set when it ends." }
-        if endMinute <= startMinute { return "The class must end after it starts (same day)." }
+        let days = meetingWeekdays(calendar: calendar)
+        let times = self.times.kept(for: days)
+        guard let start = times.startMinute else { return "Set when it starts." }
+        guard let end = times.endMinute else { return "Set when it ends." }
+        if end <= start { return "The class must end after it starts (same day)." }
+        for weekday in WeekTimes.ordered(days) {
+            guard let start = times.start(on: weekday), let end = times.end(on: weekday) else { return "Set when it ends on \(ClassText.weekday(weekday))." }
+            if end <= start { return "On \(ClassText.weekday(weekday)), the class must end after it starts." }
+        }
         if howOften != .exactDays, calendar.startOfDay(for: termEnd) < calendar.startOfDay(for: termStart) {
             return "The term must end after it starts."
         }
@@ -150,7 +178,12 @@ struct ClassDraft: Equatable {
     /// The timetable entry, or nil while there is a `problem`. Exact days are bounded by the term, so
     /// the term is widened to cover all of them.
     func entry(id: String, now: Date = .now, calendar: Calendar = .current) -> TimetableEntry? {
-        guard problem(calendar: calendar) == nil, let startMinute, let endMinute,
+        // With exact days the class can be on some of its weekdays only. The times of the others stay, for when
+        // it goes back to every week; unless they were never filled in.
+        let meeting = meetingWeekdays(calendar: calendar), usual = meeting.union(weekdays)
+        let all = self.times.tidied(for: usual)
+        let times = all.isComplete(for: usual) ? all : self.times.tidied(for: meeting)
+        guard problem(calendar: calendar) == nil, let startMinute = times.startMinute, let endMinute = times.endMinute,
               let recurrence = recurrence(now: now, calendar: calendar) else { return nil }
         var first = calendar.startOfDay(for: termStart)
         var last = calendar.startOfDay(for: termEnd)
@@ -164,7 +197,7 @@ struct ClassDraft: Equatable {
         }
         return TimetableEntry(id: id, name: name.trimmingCharacters(in: .whitespaces), placeID: placeID,
                               weekdays: days.sorted(), startMinute: startMinute, endMinute: endMinute,
-                              termStart: first, termEnd: last, recurrence: recurrence)
+                              termStart: first, termEnd: last, recurrence: recurrence, dayTimes: times.days)
     }
 }
 
@@ -190,9 +223,7 @@ enum ClassText {
     static func timeRange(_ start: Int, _ end: Int) -> String { "\(time(start)) to \(time(end))" }
 
     /// Monday first.
-    static func ordered(_ weekdays: some Sequence<Int>) -> [Int] {
-        Set(weekdays).sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }
-    }
+    static func ordered(_ weekdays: some Sequence<Int>) -> [Int] { WeekTimes.ordered(weekdays) }
 
     /// "Mon". Calendar weekdays: 1 = Sunday.
     static func shortWeekday(_ weekday: Int) -> String { Calendar.current.shortWeekdaySymbols[(weekday - 1 + 7) % 7] }
@@ -242,23 +273,44 @@ enum ClassText {
         return first.formatted(.dateTime.month(.abbreviated))
     }
 
-    /// "Mon, Wed at 9:00", "Thu every 2 weeks at 14:30", "Jan 7, 21 at 14:30".
+    /// "Mon, Wed at 9:00", "Thu every 2 weeks at 14:30", "Jan 7, 21 at 14:30". With another time on some
+    /// days: "Tue at 8:30 · Fri at 9:30".
     ///
     /// - Parameter showsEnd: "Mon, Wed, 9:00 to 9:50": where the user checks what we read.
     static func summary(_ draft: ClassDraft, showsEnd: Bool = false, calendar: Calendar = .current) -> String {
-        let at: String
-        switch (draft.startMinute, draft.endMinute) {
-        case let (start?, end?) where showsEnd: at = ", \(timeRange(start, end))"
-        case let (nil, end?) where showsEnd: at = ", until \(time(end))"
-        case (nil, nil) where showsEnd: at = ", no time yet"
-        case let (start?, _): at = showsEnd ? ", \(time(start)), no end yet" : " at \(time(start))"
-        default: at = ""
+        let slots = draft.times.slots(for: draft.meetingWeekdays(calendar: calendar))
+        guard slots.count > 1 else {
+            let time = at(slots.first?.startMinute ?? draft.startMinute, slots.isEmpty ? draft.endMinute : slots[0].endMinute, showsEnd: showsEnd)
+            if draft.howOften == .exactDays {
+                return (draft.dates.isEmpty ? "No days yet" : dates(draft.dates, calendar: calendar)) + time
+            }
+            let on = draft.weekdays.isEmpty ? "No day yet" : days(draft.weekdays)
+            return on + (draft.howOften == .everyTwoWeeks ? " every 2 weeks" : "") + time
         }
-        if draft.howOften == .exactDays {
-            return (draft.dates.isEmpty ? "No days yet" : dates(draft.dates, calendar: calendar)) + at
+        let all = slots.map { slot -> String in
+            let on = draft.howOften == .exactDays
+                ? dates(draft.dates.filter { slot.weekdays.contains($0.weekday(in: calendar) ?? 0) }, calendar: calendar) : days(slot.weekdays)
+            return on + at(slot.startMinute, slot.endMinute, showsEnd: showsEnd)
         }
-        let on = draft.weekdays.isEmpty ? "No day yet" : days(draft.weekdays)
-        return on + (draft.howOften == .everyTwoWeeks ? " every 2 weeks" : "") + at
+        return (all + (draft.howOften == .everyTwoWeeks ? ["every 2 weeks"] : [])).joined(separator: " · ")
+    }
+
+    /// " at 9:00", ", 9:00 to 9:50".
+    private static func at(_ start: Int?, _ end: Int?, showsEnd: Bool) -> String {
+        switch (start, end) {
+        case let (start?, end?) where showsEnd: return ", \(timeRange(start, end))"
+        case let (nil, end?) where showsEnd: return ", until \(time(end))"
+        case (nil, nil) where showsEnd: return ", no time yet"
+        case let (start?, _): return showsEnd ? ", \(time(start)), no end yet" : " at \(time(start))"
+        default: return ""
+        }
+    }
+
+    /// "SCI 101", or "SCI 101 · Fri in LAB 2" when a day has a room of its own.
+    static func rooms(_ shared: String?, _ dayTimes: [Int: DayTime]) -> String {
+        let own = ordered(dayTimes.keys).compactMap { day in dayTimes[day]?.room.map { "\(shortWeekday(day)) in \($0)" } }
+        let all = [shared].compactMap { $0 } + own
+        return all.isEmpty ? "No place" : all.joined(separator: " · ")
     }
 
     /// "Jan 11 to Apr 9", with the year when it isn't this one.
