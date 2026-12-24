@@ -14,6 +14,7 @@ import FirebaseFirestore
 /// - The camera is a stand-in (`CameraSources.make`): a teal "room" and a pink "selfie" instead of a
 ///   capture session (simulators have no camera), and no permission question. The tests look for those
 ///   two colours on the screen, to know the pictures really are there.
+/// - Test classes count (`DataFlags.countTestClasses`; off by default in the app).
 /// - `-uitest-class-in-progress` adds a test class that is on right now (`applyLaunchState`).
 /// Notification and location prompts are never triggered by the scenario (setup is skipped and
 /// Location stays off), so no system alert interrupts the tests.
@@ -43,6 +44,7 @@ enum UITestHooks {
     static func applyLaunchState(now: Date = .now) {
         guard isActive else { return }
         CameraSources.make = { UITestCamera() }
+        DataFlags.countTestClasses = true   // the scenario's class is a test class, and the other phone looks for it
         watchMainThread()
         if ProcessInfo.processInfo.arguments.contains(classInProgressArgument) {
             addClassInProgress(now: now)

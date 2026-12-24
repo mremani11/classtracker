@@ -145,8 +145,15 @@ enum TimetableSync {
     /// (which re-registers regions and class-start reminders). Test classes are preserved.
     static func push(_ context: ModelContext) {
         do { try context.save() } catch { TrackingLog.write("timetable.save_failed", ["err": "\(error)"]) }
-        let classes = (try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []
-        let places = (try? context.fetch(FetchDescriptor<TimetablePlace>())) ?? []
+        let classes: [TimetableClass], places: [TimetablePlace]
+        do {
+            classes = try context.fetch(FetchDescriptor<TimetableClass>())
+            places = try context.fetch(FetchDescriptor<TimetablePlace>())
+        } catch {
+            // Not the same as an empty timetable: writing that would wipe the tracker's schedule.
+            TrackingLog.write("timetable.fetch_failed", ["err": "\(error)"])
+            return
+        }
         let schedule = TimetableConversion.schedule(entries: classes.map(\.entry),
                                                     places: places.map(\.watchedPlace),
                                                     preserving: TrackingEngine.shared.schedule,

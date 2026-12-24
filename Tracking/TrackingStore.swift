@@ -28,6 +28,8 @@ enum AppGroup {
 /// log screen shows and what you export after each test.
 enum TrackingLog {
     private static let queue = DispatchQueue(label: "tracking.log")
+    /// The log is cut back to its newest half when it gets this big, so it never fills the phone.
+    static let maxBytes = 4_000_000
     private static var url: URL { AppGroup.containerURL.appendingPathComponent("tracking-log.jsonl") }
 
     static func write(_ event: String, _ fields: [String: Any] = [:]) {
@@ -39,13 +41,24 @@ enum TrackingLog {
             var line = data
             line.append(0x0A)
             if let handle = try? FileHandle(forWritingTo: url) {
-                handle.seekToEndOfFile()
+                let size = handle.seekToEndOfFile()
                 handle.write(line)
                 try? handle.close()
+                if size > UInt64(maxBytes), let all = try? Data(contentsOf: url) {
+                    try? newest(of: all, bytes: maxBytes / 2).write(to: url, options: .atomic)
+                }
             } else {
                 try? line.write(to: url, options: .atomic)
             }
         }
+    }
+
+    /// The last whole lines of `log`, at most `bytes` of them.
+    static func newest(of log: Data, bytes: Int) -> Data {
+        guard log.count > bytes else { return log }
+        let tail = log.suffix(bytes)
+        guard let firstBreak = tail.firstIndex(of: 0x0A) else { return Data() }
+        return Data(tail[tail.index(after: firstBreak)...])
     }
 
     static func exportURL() -> URL { url }

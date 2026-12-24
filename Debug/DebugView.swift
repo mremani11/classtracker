@@ -6,7 +6,7 @@ struct DebugView: View {
     @State private var regions: [String] = []
     @AppStorage(SetupView.doneKey) private var setupDone = true
     @AppStorage(DataFlags.useFakeDataKey) private var useFakeData = true
-    @AppStorage(DataFlags.countTestClassesKey) private var countTestClasses = true
+    @AppStorage(DataFlags.countTestClassesKey) private var countTestClasses = false
 
     var body: some View {
         Form {
@@ -18,7 +18,7 @@ struct DebugView: View {
             } header: {
                 Text("Home data")
             } footer: {
-                Text("Fake data: Home shows a seeded six-week history (you are Alex), plus a sample season tagged FAKE DATA when you haven't set one. Off: your real tracked classes, with your real Crews if you joined one (Me, the button at the top right, “Join or start a Crew”), otherwise next to fake friends. Count test classes: a home/library test class shows up in your stats (turn off for real bets).")
+                Text("Fake data: Home shows a seeded six-week history (you are Alex), plus a sample season tagged FAKE DATA when you haven't set one. Off: your real tracked classes, with your real Crews if you joined one (Me, the button at the top right, “Join or start a Crew”), otherwise next to fake friends. Count test classes: a home/library test class counts like a real one, also on your Crews’ boards. Leave it off for real bets.")
             }
             .cardRows()
 

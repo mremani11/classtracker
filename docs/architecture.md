@@ -1,0 +1,22 @@
+# How Tendance works
+
+![Screens, stores and sync on the phone, Firebase in the middle, friends' phones on the other side](architecture.svg)
+
+The thick line is how a class you photographed reaches your friends' boards.
+
+## Follow one class photo
+
+1. The camera saves the photo to `PhotoStore`. From here the class counts, even offline.
+2. `SessionAdapter` combines the timetable, class results and photos into your sessions.
+3. `AppDataModel` updates your stats and publishes changed results to every Crew.
+4. If you tap **Post photo**, `SocialModel` sends a small copy only to the Crews you ticked.
+5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
+6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.
+
+## Not in the picture
+
+- **No server code.** Firebase stores data and checks who may read or write it; every score is worked out on the phones.
+- **Fake data** (Debug settings) puts `FakeSync` in the place of `FirebaseSync`. The screens don't change.
+- **Class-start reminders** are scheduled on the phone from the timetable. Tapping one opens the camera.
+- **What stays on the phone:** location, places, original photos and the full timetable. Crews see the names and times of classes that have a result or are marked "Not on this week".
+- **Builds:** GitHub Actions makes an unsigned `.ipa`; SideStore signs and installs it. The Firestore rules are pasted by hand ([firebase.md](firebase.md), step 5).

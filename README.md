@@ -8,6 +8,7 @@ The app is now called **Tendance** (this repo keeps its old name).
 
 - [Product and rules](docs/PRODUCT.md)
 - [Design, with every screen](docs/design/README.md)
+- [How it works, in one picture](docs/architecture.md)
 - [Build plan](docs/BUILD-PLAN.md)
 - [Constraints and history](docs/HANDOFF.md)
 - [Firebase](docs/firebase.md)
