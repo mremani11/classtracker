@@ -160,6 +160,21 @@ extension GroupSnapshot {
         return item
     }
 
+    /// Removes a member's own photo: its post, any pin on it, and its id from their summaries, which go on
+    /// saying there is a class photo. No-op when it isn't there. Reactions and comments are left alone: they
+    /// are other people's, and without the post nothing shows them.
+    public mutating func deletePhoto(_ photoID: String, by memberID: String) throws {
+        let itemID = FeedItem.photoID(photoID)
+        if let post = posts.first(where: { $0.id == itemID }), post.memberID != memberID { throw SocialError.notYourPhoto }
+        posts.removeAll { $0.id == itemID }
+        for i in summaries.indices where summaries[i].memberID == memberID && summaries[i].photoID == photoID {
+            summaries[i] = CrewFanout.summary(summaries[i], photoVisible: false)
+        }
+        for i in members.indices where members[i].id == memberID {
+            members[i].pinnedPhotos.removeAll { $0.photoID == photoID }
+        }
+    }
+
     /// Adds a reaction (no-op if present). Returns the reaction added, or nil.
     @discardableResult
     public mutating func react(_ emoji: String, to itemID: String, by memberID: String,

@@ -95,10 +95,10 @@ final class PhotoFirstTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         XCTAssertFalse(LocationSetting.value(in: defaults), "off by default")
-        XCTAssertTrue(LocationSetting.migrateIfNeeded(setupDone: true, authorization: .authorizedAlways, in: defaults))
+        XCTAssertEqual(LocationSetting.migrateIfNeeded(setupDone: true, authorization: .authorizedAlways, in: defaults), true)
         // The user turns it off; a later launch with location still allowed keeps their choice.
         LocationSetting.set(false, in: defaults)
-        XCTAssertFalse(LocationSetting.migrateIfNeeded(setupDone: true, authorization: .authorizedAlways, in: defaults))
+        XCTAssertEqual(LocationSetting.migrateIfNeeded(setupDone: true, authorization: .authorizedAlways, in: defaults), false)
     }
 
     // MARK: Health: no "Tracking needs a fix" with location off

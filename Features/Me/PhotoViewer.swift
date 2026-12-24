@@ -60,6 +60,11 @@ private struct PhotoPage: View {
     @State private var image: UIImage?
     @State private var selfie: UIImage?
     @State private var commenting: StoryPhoto?
+    /// While it asks whether to delete the photo from my Crews.
+    @State private var deleting: SocialModel.PhotoToDelete?
+    @State private var isDeleting = false
+    /// What became of that.
+    @State private var deleted: String?
     /// Where the selfie is on the page.
     @State private var selfieFrame: CGRect?
 
@@ -72,6 +77,7 @@ private struct PhotoPage: View {
 
     var body: some View {
         let story = findStory()
+        let posted = SocialModel.shared.photoToDelete(story: story, record: record)
         ZStack(alignment: .topLeading) {
             Color.clear
                 .overlay {
@@ -125,7 +131,20 @@ private struct PhotoPage: View {
                     Text("\(story?.caption == nil ? CrewCopy.time(record?.takenAt ?? item.start) : item.label), \(proof)")
                         .font(.figtree(.subheadline))
                         .foregroundStyle(PhotoText.soft)
-                    if let story { commentsButton(story) }
+                    // Side by side, or below each other with large text.
+                    if story != nil || posted != nil {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { buttons(story, posted) }
+                            VStack(alignment: .leading, spacing: 4) { buttons(story, posted) }
+                        }
+                    }
+                    if let deleted {
+                        Text(deleted)
+                            .font(.figtree(.footnote))
+                            .foregroundStyle(PhotoText.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("photo.deleted")
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -142,6 +161,38 @@ private struct PhotoPage: View {
             if record.selfieBytes != nil { selfie = await PhotoFiles.image(at: store.selfieURL(for: record)) }
         }
         .fullScreenCover(item: $commenting) { CommentsScreen(photo: $0) }
+        .deletePhotoQuestion($deleting, delete: delete)
+    }
+
+    @ViewBuilder
+    private func buttons(_ story: StoryPhoto?, _ posted: SocialModel.PhotoToDelete?) -> some View {
+        if let story { commentsButton(story) }
+        if let posted {
+            Button { deleting = posted } label: { pill("Delete from Crews") }
+                .buttonStyle(.plain)
+                .disabled(isDeleting)
+                .padding(.top, 4)
+                .accessibilityIdentifier("photo.delete")
+        }
+    }
+
+    private func pill(_ words: String) -> some View {
+        Text(words)
+            .font(.figtree(size: 16, .bold, relativeTo: .callout))
+            .padding(.horizontal, 20)
+            .frame(minHeight: 44)
+            .background(.white.opacity(0.2), in: Capsule())
+            .contentShape(Capsule())
+    }
+
+    private func delete(_ photo: SocialModel.PhotoToDelete) {
+        isDeleting = true
+        Task {
+            let problem = await SocialModel.shared.deletePhoto(photo.copies)
+            isDeleting = false
+            deleted = problem ?? "Deleted from your Crews. Now it’s only in your calendar."
+            if problem == nil { Haptics.success() } else { Haptics.warning() }
+        }
     }
 
     /// A photo of a class that didn't count proves nothing.
@@ -156,12 +207,7 @@ private struct PhotoPage: View {
         let known = crews.allSatisfy { CrewScreens.conversationsLoaded($0.crewID) }
         let count = known ? crews.reduce(0) { $0 + (CrewScreens.entry($1)?.messageCount ?? 0) } : 0
         return Button { commenting = story } label: {
-            Text(count == 0 ? "Comments" : "\(count) \(count == 1 ? "comment" : "comments")")
-                .font(.figtree(size: 16, .bold, relativeTo: .callout))
-                .padding(.horizontal, 20)
-                .frame(minHeight: 44)
-                .background(.white.opacity(0.2), in: Capsule())
-                .contentShape(Capsule())
+            pill(count == 0 ? "Comments" : "\(count) \(count == 1 ? "comment" : "comments")")
         }
         .buttonStyle(.plain)
         .padding(.top, 4)

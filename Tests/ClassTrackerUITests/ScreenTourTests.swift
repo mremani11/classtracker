@@ -138,6 +138,20 @@ final class ScreenTourTests: XCTestCase {
             t.screenshot("me-class-coming-up")
             t.tap(coming, "the class again, to close its card")
         }
+        // Early in the week there may be none yet.
+        let mine = t.reading("went, with a photo")
+        if mine.waitForExistence(timeout: 3) {
+            t.tap(mine, "a class with my photo")
+            let delete = t.element("photo.delete")
+            t.see(delete, "Delete from Crews, on my photo")
+            t.screenshot("me-photo")
+            t.tap(delete, "Delete from Crews")
+            let question = t.app.alerts.firstMatch
+            t.see(question, "the question before deleting")
+            t.screenshot("me-photo-delete-question")
+            t.tap(question.buttons["Cancel"].firstMatch, "Cancel")
+            t.tap(t.button("Close"), "the photo's close button")
+        }
         t.tap(t.button("Month"), "Month")
         t.see(t.reading("Only you see this"), "the month")
         t.screenshot("me-month")

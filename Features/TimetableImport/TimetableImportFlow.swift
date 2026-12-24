@@ -12,11 +12,12 @@ struct TimetableImportFlow: View {
     var onClose: () -> Void
 
     var body: some View {
-        NavigationStack {
-            ImportStartView(onClose: onClose)
+        TimetableGate(onClose: onClose) {
+            NavigationStack {
+                ImportStartView(onClose: onClose)
+            }
         }
         .tendanceTheme()
-        .modelContainer(TimetableStore.container)
     }
 }
 
