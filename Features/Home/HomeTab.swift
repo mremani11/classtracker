@@ -376,20 +376,23 @@ private struct CrewFaces: View {
     var isWide: Bool
 
     var body: some View {
-        // Side by side when that fits, else one under the other: a % is never cut.
+        // Side by side, with smaller numbers if needed (what fits is measured without shrinking), else one under
+        // the other: a % is never cut.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: isWide ? 18 : 10) { sides }
-            VStack(alignment: .leading, spacing: 6) { sides }
+            HStack(spacing: isWide ? 18 : 10) { sides(1) }
+            HStack(spacing: isWide ? 18 : 10) { sides(0.88) }
+            HStack(spacing: isWide ? 14 : 8) { sides(0.77) }   // 13 pt: nothing smaller is readable
+            VStack(alignment: .leading, spacing: 6) { sides(1) }
         }
     }
 
     @ViewBuilder
-    private var sides: some View {
-        side([standing.mine.memberID], number: percent(standing.mine), tint: Theme.accent)
-        if let theirs = standing.neighbor { side(others, number: percent(theirs), tint: .white) }
+    private func sides(_ scale: CGFloat) -> some View {
+        side([standing.mine.memberID], number: percent(standing.mine), tint: Theme.accent, scale: scale)
+        if let theirs = standing.neighbor { side(others, number: percent(theirs), tint: .white, scale: scale) }
     }
 
-    private func side(_ ids: [String], number: String, tint: Color) -> some View {
+    private func side(_ ids: [String], number: String, tint: Color, scale: CGFloat) -> some View {
         let size: CGFloat = isWide ? 36 : 28
         return HStack(spacing: isWide ? 8 : 5) {
             HStack(spacing: -size * 0.45) {
@@ -400,7 +403,7 @@ private struct CrewFaces: View {
                 }
             }
             Text(number)
-                .titleFont(size: isWide ? 22 : 17, relativeTo: .headline)
+                .titleFont(size: (isWide ? 22 : 17) * scale, relativeTo: .headline)
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)

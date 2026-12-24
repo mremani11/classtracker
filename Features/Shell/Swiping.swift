@@ -167,9 +167,11 @@ final class Swiping {
             switch drag.target {
             case .content: break
             case .crew:
+                endEditing()
                 tabShift = 0
                 isMovingCrews = true
             case .tab, .end:
+                if drag.page.hasPage { endEditing() }
                 crewShift = 0
                 isMovingTabs = true
             }
@@ -218,8 +220,14 @@ final class Swiping {
 
     /// Another tab, or Stories over it. Not by the finger that's down: what it was moving is gone.
     func screenChanged() {
+        endEditing()
         if drag?.isUnderWay == true { reset() } else { settleCrew() }
         hideWaitingTabs()
+    }
+
+    /// The keyboard goes down: its field is on a page that leaves the screen. What was typed stays in it.
+    private func endEditing() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func shift(_ target: SwipeTarget, to value: CGFloat) {
