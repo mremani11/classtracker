@@ -549,9 +549,15 @@ private struct HowOftenCard: View {
 
     /// "Thursday, 14:30 to 16:30".
     private var when: String {
+        let slots = draft.times.slots(for: draft.weekdays)
+        if slots.count > 1 {
+            var weekly = draft
+            weekly.howOften = .weekly
+            return ClassText.summary(weekly, showsEnd: true)
+        }
         let days = draft.weekdays.isEmpty ? "No day yet" : ClassText.longDays(draft.weekdays)
-        guard let start = draft.startMinute else { return days }
-        guard let end = draft.endMinute else { return "\(days), \(ClassText.time(start)), no end yet" }
+        guard let start = slots.first?.startMinute ?? draft.startMinute else { return days }
+        guard let end = slots.isEmpty ? draft.endMinute : slots[0].endMinute else { return "\(days), \(ClassText.time(start)), no end yet" }
         return "\(days), \(ClassText.timeRange(start, end))"
     }
 }

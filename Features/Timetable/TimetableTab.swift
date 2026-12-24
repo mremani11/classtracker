@@ -244,6 +244,10 @@ private struct TimetableList: View {
 
     /// The room when there is one, else the watched building, else "No place".
     private func placeText(_ c: TimetableClass) -> String {
+        ClassText.rooms(sharedPlaceText(c), c.entry.dayTimes)
+    }
+
+    private func sharedPlaceText(_ c: TimetableClass) -> String {
         let room = ClassRoomStore.room(for: c.classID)
         if !room.isEmpty { return room }
         guard c.placeID != ClassMeeting.noPlaceID else { return "No place" }

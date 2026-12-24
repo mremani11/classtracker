@@ -17,6 +17,8 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     public var startMinute: Int?
     public var endMinute: Int?
     public var room: String?
+    /// Weekdays with another time or room.
+    public var dayTimes: [Int: DayTime] = [:]
     /// Nil = we have to ask "How often is …?" (a lab, "Week A", a class seen only once).
     public var recurrence: MeetingRecurrence?
     /// Days a repeating class is not in the calendar although it should be: a break, or a deleted class.
@@ -58,13 +60,15 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
         self.notes = notes
     }
 
+    public var times: WeekTimes { WeekTimes(startMinute: startMinute, endMinute: endMinute, days: dayTimes) }
+
     /// What the user has to fill in before this can be saved.
     public var missing: [ImportGap] {
         var out: [ImportGap] = []
         if name.trimmingCharacters(in: .whitespaces).isEmpty { out.append(.name) }
         if weekdays.isEmpty && recurrence?.isExactDates != true { out.append(.day) }
         if startMinute == nil { out.append(.start) }
-        if endMinute == nil { out.append(.end) }
+        if endMinute == nil || times.missesEnd(for: weekdays) { out.append(.end) }
         if recurrence == nil { out.append(.howOften) }
         if asksLastDay && lastDay == nil { out.append(.lastDay) }
         return out
@@ -222,22 +226,27 @@ public struct ExistingClass: Sendable, Hashable, Identifiable {
     public var weekdays: Set<Int>
     public var startMinute: Int
     public var endMinute: Int
+    /// Weekdays with another time.
+    public var dayTimes: [Int: DayTime]
     public var recurrence: MeetingRecurrence
     /// Its term.
     public var firstDay: CalendarDay
     public var lastDay: CalendarDay
 
-    public init(id: String, name: String, weekdays: Set<Int>, startMinute: Int, endMinute: Int,
+    public init(id: String, name: String, weekdays: Set<Int>, startMinute: Int, endMinute: Int, dayTimes: [Int: DayTime] = [:],
                 recurrence: MeetingRecurrence = .weekly, firstDay: CalendarDay, lastDay: CalendarDay) {
         self.id = id
         self.name = name
         self.weekdays = weekdays
         self.startMinute = startMinute
         self.endMinute = endMinute
+        self.dayTimes = dayTimes
         self.recurrence = recurrence
         self.firstDay = firstDay
         self.lastDay = lastDay
     }
+
+    public var times: WeekTimes { WeekTimes(startMinute: startMinute, endMinute: endMinute, days: dayTimes) }
 
     /// The days it meets from `from` to `to`, both included.
     public func days(from: CalendarDay, to: CalendarDay, calendar: Calendar) -> [CalendarDay] {
@@ -275,9 +284,8 @@ public enum TimetableImport {
         let days = imported.recurrence?.dateWeekdays(calendar: calendar) ?? imported.weekdays
         let sameSlot = sameName.filter { e in
             let existingDays = e.recurrence.dateWeekdays(calendar: calendar) ?? e.weekdays
-            return e.startMinute == imported.startMinute
-                && (imported.endMinute == nil || e.endMinute == imported.endMinute)
-                && !days.isEmpty && days == existingDays
+            return !days.isEmpty && days == existingDays
+                && days.allSatisfy { sameTime(imported.times, e.times, on: $0) }
                 && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
         }
         if let same = sameSlot.first(where: { sameDates(imported, $0, knowsFirstDay: knowsFirstDay, knowsLastDay: knowsLastDay, calendar: calendar) }) {
@@ -289,26 +297,36 @@ public enum TimetableImport {
         return closest.map { .differs(existingID: $0.id) } ?? .new
     }
 
+    /// An end that couldn't be read is the one we have.
+    private static func sameTime(_ found: WeekTimes, _ saved: WeekTimes, on weekday: Int) -> Bool {
+        let end = found.end(on: weekday)
+        return found.start(on: weekday) == saved.start(on: weekday) && (end == nil || end == saved.end(on: weekday))
+    }
+
+    /// Do they overlap on this weekday? One whose end isn't known is there for a minute.
+    private static func overlap(_ a: WeekTimes, _ b: WeekTimes, on weekday: Int?) -> Bool {
+        guard let startA = a.start(on: weekday), let startB = b.start(on: weekday) else { return false }
+        return startA < max(b.end(on: weekday) ?? 0, startB + 1) && startB < max(a.end(on: weekday) ?? 0, startA + 1)
+    }
+
     /// Classes in the timetable that are on at the same time as this one, whatever they're called: the same
     /// class under another name, or two classes at once.
     public static func clashes(_ imported: ImportedClass, with existing: [ExistingClass], calendar: Calendar) -> [ExistingClass] {
-        guard let start = imported.startMinute else { return [] }
-        let end = max(imported.endMinute ?? start + 1, start + 1)
-        return existing.filter { e in
-            guard e.startMinute < end, start < e.endMinute else { return false }
+        existing.filter { e in
+            // Most classes are at other times: no need to go through their days.
+            guard (1...7).contains(where: { overlap(imported.times, e.times, on: $0) }) else { return false }
             let from = max(imported.firstDay ?? e.firstDay, e.firstDay)
             // A term is long enough to meet once in every rhythm; exact days can be further away.
             let to = min(imported.lastDay ?? e.lastDay, e.lastDay)
             let theirs = Set(e.days(from: from, to: to, calendar: calendar))
-            return !theirs.isDisjoint(with: ClassDays.all(weekdays: imported.weekdays, recurrence: imported.recurrence ?? .weekly,
-                                                          from: from, to: to, calendar: calendar))
+            return ClassDays.all(weekdays: imported.weekdays, recurrence: imported.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
+                .contains { theirs.contains($0) && overlap(imported.times, e.times, on: $0.weekday(in: calendar)) }
         }
     }
 
     /// Are two imported classes ever on at the same time? One that isn't known to stop goes on.
     public static func meetTogether(_ a: ImportedClass, _ b: ImportedClass, calendar: Calendar) -> Bool {
-        guard let startA = a.startMinute, let startB = b.startMinute,
-              startA < max(b.endMinute ?? 0, startB + 1), startB < max(a.endMinute ?? 0, startA + 1),
+        guard (1...7).contains(where: { overlap(a.times, b.times, on: $0) }),
               let from = [a.firstDay, b.firstDay].compactMap({ $0 }).max(), let first = from.date(in: calendar) else { return false }
         // Long enough for every rhythm.
         let later = calendar.date(byAdding: .day, value: 366, to: first).map { CalendarDay($0, calendar: calendar) } ?? from
@@ -316,7 +334,8 @@ public enum TimetableImport {
         func days(_ c: ImportedClass) -> [CalendarDay] {
             ClassDays.all(weekdays: c.weekdays, recurrence: c.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
         }
-        return !Set(days(a)).isDisjoint(with: days(b))
+        let both = Set(days(a)).intersection(days(b))
+        return Set(both.compactMap { $0.weekday(in: calendar) }).contains { overlap(a.times, b.times, on: $0) }
     }
 
     /// Do their terms have a day in common?
@@ -338,7 +357,9 @@ public enum TimetableImport {
     }
 
     private static func overlap(_ e: ExistingClass, _ days: Set<Int>, _ i: ImportedClass) -> Int {
-        e.weekdays.intersection(days).count * 2 + (e.startMinute == i.startMinute ? 1 : 0)
+        let common = e.weekdays.intersection(days)
+        let sameStart = e.startMinute == i.startMinute || common.contains { e.times.start(on: $0) == i.times.start(on: $0) }
+        return common.count * 2 + (sameStart ? 1 : 0)
     }
 
     /// A class whose rhythm we still have to ask about matches any rhythm.
@@ -380,12 +401,10 @@ public enum TimetableImport {
     }
 
     static func clash(_ a: ImportedClass, _ b: ImportedClass) -> Bool {
-        guard let s1 = a.startMinute, let s2 = b.startMinute, !a.weekdays.isDisjoint(with: b.weekdays),
-              a.recurrence?.isExactDates != true, b.recurrence?.isExactDates != true,
+        guard a.recurrence?.isExactDates != true, b.recurrence?.isExactDates != true,
               // One stops before the other starts: a class that got another time during the term.
               !isOver(a, before: b), !isOver(b, before: a) else { return false }
-        let e1 = a.endMinute ?? s1 + 1, e2 = b.endMinute ?? s2 + 1
-        return s1 < e2 && s2 < e1
+        return a.weekdays.intersection(b.weekdays).contains { overlap(a.times, b.times, on: $0) }
     }
 
     private static func isOver(_ a: ImportedClass, before b: ImportedClass) -> Bool {

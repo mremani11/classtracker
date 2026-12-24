@@ -9,7 +9,9 @@ struct TimetableGate<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        if let container = TimetableStore.shared.container {
+        if TimetableStore.shared.cannotReadDayTimes {
+            DayTimesUnreadableView(onClose: onClose)
+        } else if let container = TimetableStore.shared.container {
             content().modelContainer(container)
         } else {
             TimetableUnavailableView(onClose: onClose)
@@ -55,6 +57,40 @@ struct TimetableUnavailableView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             TimetableStore.shared.retry()
+        }
+    }
+}
+
+/// The timetable is there, but not the times of days that differ from the rest of their class. Shown instead
+/// of a timetable with wrong times; the tracker goes on with the right ones it has.
+struct DayTimesUnreadableView: View {
+    var onClose: (() -> Void)?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Some of your classes have a different time on one day, and those times can’t be read right now. Your reminders and results still use the right ones.")
+                    Button("Try again") { TimetableStore.shared.retry() }
+                        .buttonStyle(PrimaryButtonStyle())
+                    Text("Does it stay like this? Then set those times again. Until you do, each class has one time for all its days.")
+                        .padding(.top, 8)
+                    Button("Set them again") { TimetableStore.shared.forgetDayTimes() }
+                        .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.ink, border: Theme.line))
+                }
+                .font(.figtree(.body))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .background(Theme.background)
+            .navigationTitle("Timetable")
+            .toolbar {
+                if let onClose {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close", action: onClose) }
+                }
+            }
         }
     }
 }

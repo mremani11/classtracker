@@ -152,7 +152,13 @@ struct ExactDaysView: View {
 
     private var footerTitle: String {
         let name = draft.name.isEmpty ? "This class" : draft.name
-        guard let start = draft.startMinute, let end = draft.endMinute else { return name }
+        let days = Set(picked.compactMap { $0.weekday(in: calendar) })
+        let slots = draft.times.slots(for: days.isEmpty ? draft.weekdays : days)
+        if slots.count > 1 {
+            // "BIO, Tue 8:30, Fri 9:30"
+            return ([name] + slots.compactMap { slot in slot.startMinute.map { "\(ClassText.days(slot.weekdays)) \(ClassText.time($0))" } }).joined(separator: ", ")
+        }
+        guard let start = slots.first?.startMinute ?? draft.startMinute, let end = slots.first?.endMinute ?? draft.endMinute else { return name }
         return "\(name), \(ClassText.timeRange(start, end))"
     }
 }

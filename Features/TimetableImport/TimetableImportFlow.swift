@@ -24,8 +24,8 @@ struct TimetableImportFlow: View {
 private struct ImportStartView: View {
     /// Where to go from here.
     enum Step: Hashable {
-        case accountHelp(CalendarAccount)
-        case calendars
+        /// Nil = every calendar on this iPhone.
+        case calendars(CalendarAccount?)
         case typeIn
         /// With the picture it was read from, which goes when this step does.
         case check(TimetableImportResult, UIImage?)
@@ -52,9 +52,9 @@ private struct ImportStartView: View {
                 .disabled(reading)
                 .accessibilityLabel(reading ? "Reading your screenshot" : "Use a screenshot, from your school’s site or anywhere else")
                 VStack(spacing: 0) {
-                    row("Google Calendar", "Pick which events are classes", "calendar") { step = .accountHelp(.google) }
-                    row("Apple Calendar", "Already on this phone", "calendar") { step = .calendars }
-                    row("Outlook", "For school accounts", "calendar") { step = .accountHelp(.outlook) }
+                    row("Google Calendar", "Pick which events are classes", "calendar") { step = .calendars(.google) }
+                    row("Apple Calendar", "Already on this phone", "calendar") { step = .calendars(nil) }
+                    row("Outlook", "For school accounts", "calendar") { step = .calendars(.outlook) }
                     row("Type them in", "One class at a time", "pencil") { step = .typeIn }
                 }
                 Text("Your screenshot and calendars are read on this phone and never uploaded. The names and times of the classes you save are shown to your Crews.")
@@ -75,10 +75,8 @@ private struct ImportStartView: View {
         }
         .navigationDestination(item: $step) { step in
             switch step {
-            case .accountHelp(let account):
-                CalendarAccountHelpView(account: account, onDone: onClose)
-            case .calendars:
-                CalendarImportView(onDone: onClose)
+            case .calendars(let account):
+                CalendarImportView(account: account, onDone: onClose)
             case .typeIn:
                 ClassEditorView(existing: nil, onSaved: onClose)
             case .check(let result, let picture):

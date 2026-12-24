@@ -38,17 +38,21 @@ final class TimetableClass {
         archivedAt = entry.archivedAt
         self.createdAt = createdAt
         TimetableRecurrenceStore.set(entry.recurrence, for: entry.id)
+        TimetableDayTimesStore.set(entry.dayTimes, for: entry.id, row: .init(entry))
     }
 
-    /// The recurrence lives in `TimetableRecurrenceStore`, not in this model, so the SwiftData
-    /// schema (and every saved timetable) stays exactly as it was.
+    /// The recurrence and the days with a time of their own live in `TimetableRecurrenceStore` and
+    /// `TimetableDayTimesStore`, not in this model, so the SwiftData schema (and every saved timetable)
+    /// stays exactly as it was.
     var entry: TimetableEntry {
         TimetableEntry(id: classID, name: name, placeID: placeID, weekdays: weekdays,
                        startMinute: startMinute, endMinute: endMinute, termStart: termStart, termEnd: termEnd,
                        revision: revision, effectiveFrom: effectiveFrom,
                        retired: (try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)) ?? [],
                        archivedAt: archivedAt,
-                       recurrence: TimetableRecurrenceStore.recurrence(for: classID))
+                       recurrence: TimetableRecurrenceStore.recurrence(for: classID),
+                       dayTimes: TimetableDayTimesStore.days(for: classID, row: .init(revision: revision, weekdays: weekdays,
+                                                                                      startMinute: startMinute, endMinute: endMinute)))
     }
 
     func update(from e: TimetableEntry) {
@@ -64,6 +68,7 @@ final class TimetableClass {
         retiredMeetingsData = (try? JSONEncoder().encode(e.retired)) ?? Data()
         archivedAt = e.archivedAt
         TimetableRecurrenceStore.set(e.recurrence, for: classID)
+        TimetableDayTimesStore.set(e.dayTimes, for: classID, row: .init(e))
     }
 }
 
@@ -136,6 +141,9 @@ final class TimetableStore {
     static var container: ModelContainer? { shared.container }
 
     private(set) var container: ModelContainer?
+    /// The days with a time of their own are there but can't be read (`TimetableDayTimesStore`). Then the
+    /// timetable isn't shown or changed either: it would have wrong times.
+    private(set) var cannotReadDayTimes = false
     @ObservationIgnored private let open: @MainActor () throws -> ModelContainer
 
     /// `open`: replaceable for tests.
@@ -149,6 +157,7 @@ final class TimetableStore {
     /// Opens the timetable if it isn't open yet. True when it is.
     @discardableResult
     func retry() -> Bool {
+        cannotReadDayTimes = TimetableDayTimesStore.isUnreadable()
         guard container == nil else { return true }
         do {
             container = try self.open()
@@ -157,6 +166,13 @@ final class TimetableStore {
             TrackingLog.write("timetable.store_failed", ["err": "\(error)"])
             return false
         }
+    }
+
+    /// The user goes on without the times that can't be read: every class has one time for all its days until
+    /// they are set again. A copy of what was there is kept.
+    func forgetDayTimes() {
+        TimetableDayTimesStore.forgetUnreadable()
+        retry()
     }
 }
 
@@ -171,7 +187,11 @@ enum TimetableSync {
                      read: @MainActor (ModelContext) throws -> (classes: [TimetableClass], places: [TimetablePlace]) = {
                          (classes: try $0.fetch(FetchDescriptor<TimetableClass>()), places: try $0.fetch(FetchDescriptor<TimetablePlace>()))
                      }) {
-        do { try context.save() } catch { TrackingLog.write("timetable.save_failed", ["err": "\(error)"]) }
+        var isSaved = true
+        do { try context.save() } catch {
+            isSaved = false
+            TrackingLog.write("timetable.save_failed", ["err": "\(error)"])
+        }
         let classes: [TimetableClass], places: [TimetablePlace]
         do {
             let found = try read(context)
@@ -181,6 +201,15 @@ enum TimetableSync {
             // Not the same as an empty timetable: writing that would wipe the tracker's schedule.
             TrackingLog.write("timetable.fetch_failed", ["err": "\(error)"])
             return
+        }
+        guard !TimetableDayTimesStore.isUnreadable() else {
+            // The same: the tracker keeps the right times it has.
+            TrackingLog.write("timetable.day_times_unreadable")
+            return
+        }
+        if isSaved {
+            let rows = classes.filter { $0.archivedAt == nil }.map { ($0.classID, TimetableDayTimesStore.Row($0.entry)) }
+            TimetableDayTimesStore.keepOnly(Dictionary(rows, uniquingKeysWith: { first, _ in first }))
         }
         let schedule = TimetableConversion.schedule(entries: classes.map(\.entry),
                                                     places: places.map(\.watchedPlace),

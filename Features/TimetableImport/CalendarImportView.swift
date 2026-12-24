@@ -5,7 +5,12 @@ import ClassDomain
 
 /// Classes from the phone's calendars: which calendars, which dates (the next 2 weeks at first), and which
 /// of the events are classes. The choice goes on to the check screen.
+///
+/// Opened for Google or Outlook, it only shows the calendars of those accounts. When the phone has none, it
+/// says so and how to add one (`CalendarAccountHelpView`): never other calendars as if they were Google's.
 struct CalendarImportView: View {
+    /// Nil = every calendar on this iPhone.
+    var account: CalendarAccount?
     /// Closes the whole import, once it's saved.
     var onDone: () -> Void
 
@@ -15,7 +20,10 @@ struct CalendarImportView: View {
     @State private var tries = 0
     /// From when access is allowed.
     @State private var reader: CalendarReader?
+    /// The ones to choose from: of `account`, when there is one.
     @State private var calendars: [CalendarReader.Choice] = []
+    /// There are others on this iPhone.
+    @State private var hasOthers = false
     @State private var chosen: Set<String> = []
     @State private var from = Calendar.current.startOfDay(for: .now)
     /// The last day looked at.
@@ -31,20 +39,52 @@ struct CalendarImportView: View {
     var body: some View {
         ZStack {   // not a Group: that would run `task` again for every page
             switch permission.page {
-            case .allowed: form
+            case .allowed:
+                if reader == nil {
+                    CalendarsWaiting(isSlow: false) {}
+                } else if let account, calendars.isEmpty {
+                    CalendarAccountHelpView(account: account) {
+                        if hasOthers { everyCalendar }
+                    }
+                } else {
+                    form
+                }
             case .refused: refused
             case .waiting(let isSlow): CalendarsWaiting(isSlow: isSlow) { tries += 1 }
             }
         }
         .background(Theme.background)
-        .navigationTitle("Your calendars")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $found) { ImportCheckView(result: $0, onDone: onDone) }
         .task(id: tries) { await permission.find() }
         .onChange(of: permission.page, initial: true) { _, _ in load() }
         // The first look can come before iOS has its calendars ready, and accounts can be added meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in permission.look() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            permission.look()
+            // Back from Settings, maybe with the account.
+            if account != nil, calendars.isEmpty { refresh() }
+        }
+    }
+
+    private var title: String {
+        guard let account else { return "Your calendars" }
+        // The page that says there is none has a title of its own.
+        return permission.page == .allowed && calendars.isEmpty ? "" : account.title
+    }
+
+    /// For an account under a name we don't know, and to look anyway.
+    private var everyCalendar: some View {
+        NavigationLink {
+            CalendarImportView(onDone: onDone)
+        } label: {
+            Text("See all calendars on this iPhone")
+                .font(.figtree(size: 16, .bold, relativeTo: .body))
+                .foregroundStyle(Theme.accentLine)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
     }
 
     // MARK: No access
@@ -66,6 +106,9 @@ struct CalendarImportView: View {
 
     private var form: some View {
         Form {
+            // Whose calendars these are comes first when that was the question.
+            if account != nil { calendarsSection }
+
             Section {
                 if searching && candidates.isEmpty {
                     HStack(spacing: 12) {
@@ -97,19 +140,7 @@ struct CalendarImportView: View {
             }
             .cardRows()
 
-            Section {
-                if calendars.isEmpty {
-                    Text("There are no calendars on this iPhone.").foregroundStyle(Theme.inkMute)
-                }
-                ForEach(calendars) { c in
-                    TickRow(title: c.title, detail: c.account, ticked: chosen.contains(c.id), dot: c.colour) {
-                        if chosen.contains(c.id) { chosen.remove(c.id) } else { chosen.insert(c.id) }
-                    }
-                }
-            } header: {
-                Text("Calendars")
-            }
-            .cardRows()
+            if account == nil { calendarsSection }
         }
         .themedList()
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -125,6 +156,23 @@ struct CalendarImportView: View {
             if to < new { to = new } else { search() }
         }
         .onChange(of: to) { _, _ in search() }
+    }
+
+    private var calendarsSection: some View {
+        Section {
+            if calendars.isEmpty {
+                Text("There are no calendars on this iPhone.").foregroundStyle(Theme.inkMute)
+            }
+            ForEach(calendars) { c in
+                TickRow(title: c.title, detail: c.account, ticked: chosen.contains(c.id), dot: c.colour) {
+                    if chosen.contains(c.id) { chosen.remove(c.id) } else { chosen.insert(c.id) }
+                }
+            }
+            if account != nil, hasOthers { everyCalendar }
+        } header: {
+            Text(account.map { "Your \($0.name) calendars" } ?? "Calendars")
+        }
+        .cardRows()
     }
 
     private var picked: [CalendarCandidate] { candidates.filter { ticked.contains($0.id) } }
@@ -146,7 +194,9 @@ struct CalendarImportView: View {
     private func refresh() {
         guard let reader else { return }
         let known = Set(calendars.map(\.id))
-        calendars = reader.calendars()
+        let all = reader.calendars()
+        calendars = all.filter { account == nil || $0.provider == account?.provider }
+        hasOthers = calendars.count < all.count
         chosen.formUnion(calendars.map(\.id).filter { !known.contains($0) })
         search()
     }

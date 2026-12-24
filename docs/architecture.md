@@ -19,6 +19,7 @@ Unreadable is never the same as empty: nothing may be saved over it.
 
 - **Timetable:** no container (`TimetableStore`), so no screen can change it. `TimetableGate` says so and tries again.
 - **App started before the first unlock after a restart:** saved settings read as if they were never saved. `TrackingEngine.isSavedDataUnread` holds back location, reminders and results until they can be read.
+- **Days with another time than the rest of their class** (`timetable.dayTimes.v1` in the App Group, `TimetableDayTimesStore`): the timetable isn't shown or changed, and the tracker keeps the times it has. Going on without them is the user's choice; a copy is kept.
 - **Photo list and saved JSON that make no sense:** a copy is kept before anything new is saved (`PhotoStore.recoverIndex`, `SavedJSON`).
 
 ## Not in the picture

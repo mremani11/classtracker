@@ -199,7 +199,10 @@ public enum CalendarRepetition {
     private static func union(_ a: [CalendarDay], _ b: [CalendarDay]) -> [CalendarDay] { Array(Set(a + b)).sorted() }
 
     private static func sameClass(_ a: ImportedClass, _ b: ImportedClass, _ calendar: Calendar) -> Bool {
-        guard a.startMinute == b.startMinute, a.endMinute == b.endMinute else { return false }
+        a.startMinute == b.startMinute && a.endMinute == b.endMinute && sameRhythmAndDates(a, b, calendar)
+    }
+
+    static func sameRhythmAndDates(_ a: ImportedClass, _ b: ImportedClass, _ calendar: Calendar) -> Bool {
         guard let ra = a.recurrence, let rb = b.recurrence else {
             // One question for both, if they were seen in the same week.
             guard a.recurrence == nil, b.recurrence == nil, a.notes == b.notes, a.lastDay == b.lastDay,
