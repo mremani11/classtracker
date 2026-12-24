@@ -57,6 +57,8 @@ final class PhotoStore: ObservableObject {
     let directory: URL
     private var indexURL: URL { directory.appendingPathComponent("photos.json") }
     private let write: (Data, URL) throws -> Void
+    /// The list is on disk but couldn't be read (`recoverIndex`). Until it was, nothing may replace it.
+    private var isIndexUnread = false
 
     /// `write`: replaceable for tests.
     init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true),
@@ -70,7 +72,36 @@ final class PhotoStore: ObservableObject {
             library = decoded
         } else {
             library = PhotoLibrary()
+            isIndexUnread = FileManager.default.fileExists(atPath: index.path)
+            if isIndexUnread { TrackingLog.write("photo.index_unread") }
         }
+    }
+
+    /// Tries again to read a list that couldn't be read when the app started: iOS can start the app in the
+    /// background after a restart, before the phone is first unlocked, and files can't be opened then.
+    /// Without this the next photo would replace the whole list with just itself.
+    ///
+    /// A list that opens but makes no sense is kept next to the new one (`photos-unreadable-….json`).
+    /// Runs before every change and when the app comes to the front; free when all is well.
+    func recoverIndex() {
+        guard isIndexUnread else { return }
+        guard FileManager.default.fileExists(atPath: indexURL.path) else {
+            isIndexUnread = false   // gone meanwhile: nothing left to protect
+            return
+        }
+        guard let data = try? Data(contentsOf: indexURL) else { return }
+        if let decoded = try? JSONDecoder().decode(PhotoLibrary.self, from: data) {
+            // Photos taken since are only in memory: their save was refused.
+            let known = Set(decoded.photos.map(\.id))
+            let since = library.photos.filter { !known.contains($0.id) }
+            library = decoded
+            library.photos += since
+        } else {
+            let copy = directory.appendingPathComponent("photos-unreadable-\(UUID().uuidString).json")
+            guard (try? data.write(to: copy, options: .atomic)) != nil else { return }
+            TrackingLog.write("photo.index_set_aside", ["file": copy.lastPathComponent, "bytes": data.count])
+        }
+        isIndexUnread = false
     }
 
     // MARK: Reading
@@ -123,6 +154,7 @@ final class PhotoStore: ObservableObject {
     @discardableResult
     func add(_ photo: ProcessedPhoto, occurrence: ClassOccurrence, takenAt: Date = .now,
              selfie: Data? = nil) throws -> PhotoRecord {
+        recoverIndex()
         let keptSelfie = selfie.flatMap { $0.isEmpty || $0.count > PhotoBudget.maxSelfieBytes ? nil : $0 }
         let record = PhotoRecord(id: UUID().uuidString, occurrenceID: occurrence.id, classID: occurrence.meeting.id,
                                  className: occurrence.meeting.className, takenAt: takenAt,
@@ -153,6 +185,7 @@ final class PhotoStore: ObservableObject {
     /// kept; nil, an empty or a too large one (`PhotoBudget.maxSelfieBytes`) only writes the list.
     @discardableResult
     func addSelfie(_ selfie: Data?, to id: String) throws -> PhotoRecord {
+        recoverIndex()
         guard let index = library.photos.firstIndex(where: { $0.id == id }) else { throw StoreError.writeFailed }
         do {
             if library.photos[index].selfieBytes == nil, let selfie, !selfie.isEmpty,
@@ -170,6 +203,7 @@ final class PhotoStore: ObservableObject {
 
     /// Remembers a photo's id in a Crew once it was posted there.
     func markShared(_ id: String, photoID: String, groupID: String) {
+        recoverIndex()
         guard let index = library.photos.firstIndex(where: { $0.id == id }) else { return }
         if library.photos[index].sharedPhotoID == nil { library.photos[index].sharedPhotoID = photoID }
         var crews = library.photos[index].sharedCrewPhotoIDs ?? [:]
@@ -181,6 +215,7 @@ final class PhotoStore: ObservableObject {
     /// The Crew's server refused the photo for good: it no longer counts as posted there, so my summary
     /// in that Crew stops pointing at it.
     func markNotShared(photoID: String, groupID: String) {
+        recoverIndex()
         guard let index = library.photos.firstIndex(where: { $0.sharedCrewPhotoIDs?[groupID] == photoID }) else { return }
         library.photos[index].sharedCrewPhotoIDs?[groupID] = nil
         if library.photos[index].sharedPhotoID == photoID {
@@ -210,6 +245,7 @@ final class PhotoStore: ObservableObject {
     /// Pins if the weekly cap allows; returns the decision either way.
     @discardableResult
     func pin(_ id: String, now: Date = .now, calendar: Calendar = .current) -> PinPolicy.Decision {
+        recoverIndex()
         let decision = pinDecision(for: id, now: now, calendar: calendar)
         guard case .allowed = decision, let index = library.photos.firstIndex(where: { $0.id == id }) else { return decision }
         library.photos[index].pinned = true
@@ -222,6 +258,7 @@ final class PhotoStore: ObservableObject {
 
     /// Unpinning never gives the week's slot back.
     func unpin(_ id: String) {
+        recoverIndex()
         guard let index = library.photos.firstIndex(where: { $0.id == id }), library.photos[index].pinned else { return }
         library.photos[index].pinned = false
         library.photos[index].pinnedAt = nil
@@ -230,6 +267,7 @@ final class PhotoStore: ObservableObject {
     }
 
     private func save() throws {
+        guard !isIndexUnread else { throw StoreError.writeFailed }
         let data = try JSONEncoder().encode(library)
         try data.write(to: indexURL, options: .atomic)
     }

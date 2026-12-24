@@ -26,9 +26,9 @@ enum DataFlags {
     }
 
     /// On: test classes (home, library) count in my live stats, so a test class shows up on Home.
-    /// Default ON in this test build. Real bets must run with it off.
+    /// Default OFF: what counts here also counts on my Crews' boards, and a bet must not turn on a made-up class.
     static var countTestClasses: Bool {
-        get { UserDefaults.standard.object(forKey: countTestClassesKey) as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: countTestClassesKey) as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: countTestClassesKey) }
     }
 }
