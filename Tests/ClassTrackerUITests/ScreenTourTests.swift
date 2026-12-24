@@ -338,28 +338,35 @@ final class ScreenTourTests: XCTestCase {
 
         t.tap(t.button("Bring in more classes"), "Bring in more classes")
         t.tap(t.reading("Google Calendar", as: .button), "Google Calendar")
-        t.see(t.button("Choose your calendars"), "the help for Google Calendar")
-        t.screenshot("timetable-import-google")
-        t.app.navigationBars.buttons.firstMatch.tap()
-        t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar")
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
         if allow.waitForExistence(timeout: 10) {
             t.screenshot("timetable-import-calendar-question")
             allow.tap()
             // It once stayed empty here until it was opened again.
-            if !t.reading("Which events are classes?").waitForExistence(timeout: 60) {
+            if !t.reading("find a Google account").waitForExistence(timeout: 60) {
                 t.screenshot("calendars-stay-empty")
                 print("Your calendars stayed empty for 60 s after allowing it")
                 t.app.navigationBars.buttons.firstMatch.tap()
-                t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar, again")
+                t.tap(t.reading("Google Calendar", as: .button), "Google Calendar, again")
             }
         }
+        // This phone only has Apple's own calendars: never shown as Google's.
+        t.see(t.reading("find a Google account"), "that no Google account was found")
+        t.screenshot("timetable-import-google")
+        t.app.navigationBars.buttons.firstMatch.tap()
+        t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar")
         t.see(t.reading("Which events are classes?"), "my calendars")
         t.screenshot("timetable-import-apple-calendar")
         t.app.navigationBars.buttons.firstMatch.tap()
         t.tap(t.reading("Type them in", as: .button), "Type them in")
         t.see(t.app.navigationBars["Add class"], "a new class")
         t.screenshot("timetable-type-in")
+        t.tap(t.button("Tuesday"), "Tuesday")
+        t.tap(t.button("Friday"), "Friday")
+        t.tap(t.button("Different time on one day"), "Different time on one day")
+        t.tap(t.button("On Friday"), "On Friday, in the menu")
+        t.see(t.button("Friday: same as the other days"), "a time of its own for Friday")
+        t.screenshot("timetable-different-day")
     }
 
     /// The system's photo picker is another process, but its pictures are in the tree. The phone's own

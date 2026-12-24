@@ -31,6 +31,8 @@ struct ImportReview: Equatable {
         var asksLastDay = false
         /// Codes to choose from: one is the class, the other its room.
         var nameChoices: [String] = []
+        /// Found at different times on different days and taken as one class: what it was made of.
+        var joined: [ImportedClass] = []
 
         var match: ImportMatch = .new
         var decision: Decision?
@@ -142,7 +144,9 @@ struct ImportReview: Equatable {
         termEnd = known.map { calendar.startOfDay(for: $0) }
         termEndIsFromClasses = known != nil
         unplaced = result.unplaced
-        for c in result.classes {
+        // The same class at other times on other days is one class.
+        let current = active.map(plainExisting).filter { e in e.lastDay >= today && !followed.contains { $0.addedID == e.id } }
+        for c in TimetableImport.joinedByDay(result.classes, existing: current, calendar: calendar) {
             if let last = Self.over(c, today: today, calendar: calendar) {
                 let text = last.date(in: calendar).map(ClassText.shortDay) ?? ""
                 leftOut.append(LeftOut(id: "over-\(c.id)", imported: c, reason: "It’s over: the last one was on \(text)", canAdd: false))
@@ -174,13 +178,14 @@ struct ImportReview: Equatable {
            let old = existing.first(where: { TimetableImport.nameKey($0.name) == TimetableImport.nameKey(c.name) && days($0, from, from) == [from] }) {
             c = ImportedClass(id: found.id, name: old.name, weekdays: Set(old.weekdays), startMinute: old.startMinute, endMinute: old.endMinute,
                               recurrence: old.recurrence)
+            c.dayTimes = old.dayTimes
             c.moves = [ImportedMove(from: from, to: to, startMinute: start, endMinute: found.endMinute, room: found.room)]
         }
         var draft = ClassDraft(imported: c, termStart: termStart, termEnd: termEnd ?? ClassDraft.defaultTermEnd(now: now, calendar: calendar),
                                calendar: calendar)
         draft.termStart = max(draft.termStart, calendar.startOfDay(for: now))
         return Item(id: c.id, draft: draft, asksHowOften: c.recurrence == nil, notes: c.notes.filter { if case .sameTime = $0 { return false } else { return true } }, source: c, hasOwnStart: c.firstDay != nil,
-                    hasOwnEnd: c.lastDay != nil, asksLastDay: c.asksLastDay && c.lastDay == nil, nameChoices: c.nameChoices)
+                    hasOwnEnd: c.lastDay != nil, asksLastDay: c.asksLastDay && c.lastDay == nil, nameChoices: c.nameChoices, joined: c.parts)
     }
 
     // MARK: Compared with the timetable
@@ -192,7 +197,7 @@ struct ImportReview: Equatable {
     }
 
     private func plainExisting(_ e: TimetableEntry) -> ExistingClass {
-        ExistingClass(id: e.id, name: e.name, weekdays: Set(e.weekdays), startMinute: e.startMinute, endMinute: e.endMinute,
+        ExistingClass(id: e.id, name: e.name, weekdays: Set(e.weekdays), startMinute: e.startMinute, endMinute: e.endMinute, dayTimes: e.dayTimes,
                       recurrence: e.recurrence, firstDay: CalendarDay(e.termStart, calendar: calendar), lastDay: CalendarDay(e.termEnd, calendar: calendar))
     }
 
@@ -261,6 +266,7 @@ struct ImportReview: Equatable {
         let name = item.sameAs.flatMap { id in existing.first { $0.id == id }?.name } ?? item.draft.name
         var c = ImportedClass(id: item.id, name: name, weekdays: item.draft.weekdays, startMinute: item.draft.startMinute,
                               endMinute: item.draft.endMinute, recurrence: item.draft.recurrence(now: now, calendar: calendar))
+        c.dayTimes = item.draft.dayTimes
         c.firstDay = max(CalendarDay(item.draft.termStart, calendar: calendar), today)
         c.lastDay = lastDay(item)
         return c
@@ -321,14 +327,20 @@ struct ImportReview: Equatable {
     }
 
     private func isOver(_ e: TimetableEntry, on day: CalendarDay) -> Bool {
-        day < today || (day == today && e.endMinute <= ClassText.minute(of: now, calendar: calendar))
+        day < today || (day == today && (e.times.end(on: day.weekday(in: calendar)) ?? e.endMinute) <= ClassText.minute(of: now, calendar: calendar))
     }
 
     /// Can still be marked: not over, and not marked yet.
     private func canMark(_ item: Item, _ day: CalendarDay) -> Bool {
         if day < today { return false }
-        if day == today, let end = item.draft.endMinute ?? item.draft.startMinute, end <= ClassText.minute(of: now, calendar: calendar) { return false }
+        if day == today, let end = usualEnd(item, day), end <= ClassText.minute(of: now, calendar: calendar) { return false }
         return !(item.existingID.map { marked[$0, default: []].contains(day) } ?? false)
+    }
+
+    /// When the class ends on that day, as far as it's known.
+    private func usualEnd(_ item: Item, _ day: CalendarDay) -> Int? {
+        let weekday = day.weekday(in: calendar)
+        return item.draft.times.end(on: weekday) ?? item.draft.times.start(on: weekday)
     }
 
     /// Days the calendar says are cancelled, and days it doesn't have. Also for a class that is already in
@@ -357,7 +369,7 @@ struct ImportReview: Equatable {
             // The day we have for it, when the calendar has another one now.
             let replaces = link.flatMap { $0.to == m.to && $0.startMinute == m.startMinute && $0.endMinute == m.endMinute ? nil : $0 }
             let isThere = existing.contains { e in
-                e.id != replaces?.addedID && names.contains(TimetableImport.nameKey(e.name)) && e.startMinute == m.startMinute && days(e, m.to, m.to) == [m.to]
+                e.id != replaces?.addedID && names.contains(TimetableImport.nameKey(e.name)) && e.times.start(on: m.to.weekday(in: calendar)) == m.startMinute && days(e, m.to, m.to) == [m.to]
             }
             let isOver = m.to < today || (m.to == today && (m.endMinute ?? m.startMinute) <= ClassText.minute(of: now, calendar: calendar))
             var move = Move(move: m, needsMark: canMark(item, m.from) && isOn(item, m.from), needsClass: !isThere && !isOver, replaces: replaces)
@@ -384,7 +396,7 @@ struct ImportReview: Equatable {
         guard let name = entry(link.addedID)?.name, let weekday = link.from.weekday(in: calendar) else { return false }
         return items.first {
             TimetableImport.nameKey($0.draft.name) == TimetableImport.nameKey(name) && $0.draft.weekdays.contains(weekday)
-                && $0.draft.startMinute == link.usualStart
+                && $0.draft.times.start(on: weekday) == link.usualStart
         }?.id == item.id
     }
 
@@ -397,11 +409,11 @@ struct ImportReview: Equatable {
         return links(item).compactMap { link in
             // Still moved, or on that day as a plain event.
             guard !all.contains(where: { c in
-                c.moves.contains { $0.from == link.from } || c.replaces == link.from || (c.startMinute == link.startMinute && c.seenDays.contains(link.to))
+                c.moves.contains { $0.from == link.from } || c.replaces == link.from || (c.times.start(on: link.to.weekday(in: calendar)) == link.startMinute && c.seenDays.contains(link.to))
             }) else { return nil }
             if item.source.seenDays.contains(link.from) {
                 let isMarked = [link.classID, item.existingID].contains { $0.map { marked[$0, default: []].contains(link.from) } ?? false }
-                let isPast = link.from < today || (link.from == today && (item.draft.endMinute ?? link.usualStart) <= ClassText.minute(of: now, calendar: calendar))
+                let isPast = link.from < today || (link.from == today && (usualEnd(item, link.from) ?? link.usualStart) <= ClassText.minute(of: now, calendar: calendar))
                 return TakenBack(link: link, reason: .putBack, unmarks: isMarked && !isPast)
             }
             if item.source.cancelledDays.contains(link.from) { return TakenBack(link: link, reason: .cancelled, unmarks: false) }
@@ -429,6 +441,7 @@ struct ImportReview: Equatable {
         if draft.name != old.name { items[i].nameChoices = [] }
         items[i].draft = draft
         items[i].notes = []
+        items[i].joined = []   // they said what it is
         rematch()
     }
 
@@ -480,6 +493,14 @@ struct ImportReview: Equatable {
         }
     }
 
+    /// "They’re different classes": a lecture and its lab can have the same name.
+    mutating func keepApart(_ id: String) {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].joined.count > 1 else { return }
+        let apart: [Item] = items[i].joined.map { item($0) }
+        items.replaceSubrange(i...i, with: apart)
+        rematch()
+    }
+
     /// Both codes are classes, at the same time.
     mutating func chooseAllNames(_ id: String) {
         guard let i = items.firstIndex(where: { $0.id == id }), let first = items[i].nameChoices.first else { return }
@@ -527,13 +548,13 @@ struct ImportReview: Equatable {
     }
 
     /// Classes that have a start but no end.
-    var withoutEnd: [Item] { items.filter { !$0.isSkipped && $0.draft.startMinute != nil && $0.draft.endMinute == nil } }
+    var withoutEnd: [Item] { items.filter { !$0.isSkipped && $0.draft.times.missesEnd(for: $0.draft.meetingWeekdays(calendar: calendar)) } }
 
     /// "How long are your classes?": one answer for all that miss their end.
     mutating func setLength(_ minutes: Int) {
         for id in withoutEnd.map(\.id) {
-            guard let i = items.firstIndex(where: { $0.id == id }), let start = items[i].draft.startMinute else { continue }
-            items[i].draft.endMinute = min(start + minutes, 24 * 60 - 1)
+            guard let i = items.firstIndex(where: { $0.id == id }) else { continue }
+            items[i].draft.times.fillEnds(length: minutes)
         }
         rematch()
     }
@@ -650,6 +671,7 @@ struct ImportReview: Equatable {
                 var draft = item.draft
                 draft.name = name
                 draft.placeID = old?.placeID ?? placeID
+                draft.dayTimes = [:]
                 draft.startMinute = moves[0].startMinute
                 draft.endMinute = moves[0].endMinute ?? min(moves[0].startMinute + 50, 24 * 60 - 1)
                 draft.howOften = .exactDays
@@ -664,7 +686,7 @@ struct ImportReview: Equatable {
                     // A class that changes later on is two: the one that is on that day.
                     let isSecond = ids.count > 1 && m.from >= CalendarDay(item.draft.termStart, calendar: calendar)
                     guard let id = isSecond ? ids[1] : ids.first else { continue }
-                    out.links.append(FollowedMove(classID: id, from: m.from, usualStart: item.source.startMinute ?? item.draft.startMinute ?? 0, to: m.to,
+                    out.links.append(FollowedMove(classID: id, from: m.from, usualStart: usualStart(item, m.from), to: m.to,
                                                   startMinute: m.startMinute, endMinute: m.endMinute, addedID: entry.id))
                 }
             }
@@ -684,9 +706,18 @@ struct ImportReview: Equatable {
         return out
     }
 
+    private func usualStart(_ item: Item, _ day: CalendarDay) -> Int {
+        let weekday = day.weekday(in: calendar)
+        return item.source.times.start(on: weekday) ?? item.draft.times.start(on: weekday) ?? 0
+    }
+
     /// "Change mine". Past classes stay as they were in every case (`TimetableConversion.applyEdit`).
     private func replace(_ old: TimetableEntry, with draft: ClassDraft, _ item: Item, _ makeID: () -> String) -> Plan? {
         var draft = draft
+        // What was found says nothing about a room we have: it stays, like the class's own.
+        for (weekday, day) in old.dayTimes where day.room != nil && draft.dayTimes[weekday]?.room == nil {
+            draft.dayTimes[weekday, default: DayTime()].room = day.room
+        }
         if case .otherDates = item.match {
             // Only its dates change.
             var entry = old

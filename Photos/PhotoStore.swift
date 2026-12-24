@@ -59,6 +59,8 @@ final class PhotoStore: ObservableObject {
     private let write: (Data, URL) throws -> Void
     /// The list is on disk but couldn't be read (`recoverIndex`). Until it was, nothing may replace it.
     private var isIndexUnread = false
+    /// Photos that are only in memory: writing the list failed.
+    private var unsaved: Set<String> = []
 
     /// `write`: replaceable for tests.
     init(directory: URL = AppGroup.containerURL.appendingPathComponent("Photos", isDirectory: true),
@@ -121,6 +123,11 @@ final class PhotoStore: ObservableObject {
         library.photos.filter { $0.occurrenceID == occurrenceID }.sorted { $0.takenAt < $1.takenAt }
     }
 
+    /// The classes with a photo that is really on disk: after "Couldn't save the photo" there is still one to take.
+    var savedOccurrenceIDs: Set<String> {
+        Set(library.photos.filter { !unsaved.contains($0.id) }.map(\.occurrenceID))
+    }
+
     func hasPhoto(occurrenceID: String) -> Bool { library.photos.contains { $0.occurrenceID == occurrenceID } }
 
     func fileURL(for record: PhotoRecord, variant: Variant) -> URL {
@@ -173,7 +180,12 @@ final class PhotoStore: ObservableObject {
             throw StoreError.writeFailed
         }
         library.photos.append(record)
-        try save()
+        do {
+            try save()
+        } catch {
+            unsaved.insert(record.id)
+            throw error
+        }
         ClassReminders.clear(occurrenceID: occurrence.id)
         TrackingLog.write("photo.saved", ["class": occurrence.meeting.className, "occurrence": occurrence.id,
                                           "archiveBytes": photo.archive.count, "shareBytes": photo.share.count])
@@ -274,5 +286,6 @@ final class PhotoStore: ObservableObject {
         guard !isIndexUnread else { throw StoreError.writeFailed }
         let data = try JSONEncoder().encode(library)
         try data.write(to: indexURL, options: .atomic)
+        unsaved = []
     }
 }

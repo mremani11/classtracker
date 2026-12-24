@@ -4,7 +4,8 @@ import ClassDomain
 
 /// One class in the user's timetable, as a plain value (the SwiftData `TimetableClass` mirrors it).
 ///
-/// A class meets on one or more weekdays at the same time, in one place, during one term.
+/// A class meets on one or more weekdays, in one place, during one term: at one time, but for the weekdays
+/// in `dayTimes`.
 /// It becomes one `ClassMeeting` per weekday. "Edits apply from the next session that hasn't
 /// started": when a class that already had sessions is edited, its old meetings are kept in
 /// `retired`, and new meetings (a new `revision`, so new meeting ids) start on the cutover day:
@@ -33,7 +34,10 @@ struct TimetableEntry: Equatable {
     /// Which weeks it meets (stage 7): weekly (default, and every class saved before), every two
     /// weeks from an anchor week, or exact dates (then the dates' weekdays replace `weekdays`).
     var recurrence: MeetingRecurrence = .weekly
+    /// Weekdays with another time or room than the rest. Empty for most classes.
+    var dayTimes: [Int: DayTime] = [:]
 
+    var times: WeekTimes { WeekTimes(startMinute: startMinute, endMinute: endMinute, days: dayTimes) }
     var isArchived: Bool { archivedAt != nil }
     var hasPlace: Bool { placeID != ClassMeeting.noPlaceID }
 }
@@ -73,9 +77,22 @@ enum TimetableConversion {
         return weekdays.sorted().map { weekday in
             ClassMeeting(id: meetingID(classID: entry.id, revision: entry.revision, weekday: weekday),
                          className: entry.name, placeID: entry.placeID, weekday: weekday,
-                         startMinute: entry.startMinute, endMinute: entry.endMinute,
+                         startMinute: entry.times.start(on: weekday) ?? entry.startMinute,
+                         endMinute: entry.times.end(on: weekday) ?? entry.endMinute,
                          termStart: start, termEnd: end, isTest: false, recurrence: recurrence)
         }
+    }
+
+    /// The days of a class that have a time of their own, from the meetings the tracker has: for when what the
+    /// timetable itself has about them can't be read. Without rooms, which the tracker doesn't know.
+    static func dayTimes(of entry: TimetableEntry, in schedule: Schedule) -> [Int: DayTime] {
+        var out: [Int: DayTime] = [:]
+        for m in schedule.meetings where !m.isTest && m.id == meetingID(classID: entry.id, revision: entry.revision, weekday: m.weekday) {
+            if m.startMinute != entry.startMinute || m.endMinute != entry.endMinute {
+                out[m.weekday] = DayTime(startMinute: m.startMinute, endMinute: m.endMinute)
+            }
+        }
+        return out
     }
 
     /// Retired plus current meetings.
@@ -144,8 +161,10 @@ enum TimetableConversion {
         result.retired = old.retired
         result.archivedAt = old.archivedAt
 
+        // Every day the class can be on. Another room on a day isn't another class.
+        let days = Set(edited.weekdays).union(edited.recurrence.dateWeekdays(calendar: calendar) ?? [])
         let schedulingChanged = Set(old.weekdays) != Set(edited.weekdays)
-            || old.startMinute != edited.startMinute || old.endMinute != edited.endMinute
+            || !old.times.isSame(as: edited.times, on: days)
             || old.placeID != edited.placeID
             || !calendar.isDate(old.termStart, inSameDayAs: edited.termStart)
             || !calendar.isDate(old.termEnd, inSameDayAs: edited.termEnd)

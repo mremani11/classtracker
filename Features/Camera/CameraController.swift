@@ -106,6 +106,13 @@ final class CameraController: ObservableObject {
         source.start(mainSide)
     }
 
+    /// A tap on the big live picture. False when there is none to focus.
+    func focus(at point: CGPoint) -> Bool {
+        guard canTake, mainPreview != nil else { return false }
+        source.focus(mainSide, at: point)
+        return true
+    }
+
     func take(_ done: @escaping (Shot) -> Void) {
         guard canTake else { return }
         isTaking = true

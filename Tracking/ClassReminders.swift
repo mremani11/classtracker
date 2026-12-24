@@ -54,7 +54,7 @@ enum ClassReminders {
     /// Replaces every pending class reminder with the plan for the next `daysAhead` days.
     @MainActor
     static func reschedule(schedule: Schedule, now: Date = .now) {
-        let photographed = Set(PhotoStore.shared.library.photos.map(\.occurrenceID))
+        let photographed = PhotoStore.shared.savedOccurrenceIDs
         let planned = plan(schedule.occurrences(from: now, days: daysAhead), now: now, photographed: photographed)
         let requests = planned.map(request(for:))
         let prefixes = [identifierPrefix] + legacyPrefixes

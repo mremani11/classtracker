@@ -11,17 +11,20 @@ final class ImportSaverTests: XCTestCase {
     private var schedule = Schedule()
     private var recurrences: Data?
     private var moves: Data?
+    private var dayTimes: Data?
 
     override func setUp() async throws {
         schedule = TrackingEngine.shared.schedule
         recurrences = AppGroup.defaults.data(forKey: TimetableRecurrenceStore.key)
         moves = AppGroup.defaults.data(forKey: FollowedMoveStore.key)
+        dayTimes = AppGroup.defaults.data(forKey: TimetableDayTimesStore.key)
     }
 
     override func tearDown() async throws {
         TrackingEngine.shared.schedule = schedule
         AppGroup.defaults.set(recurrences, forKey: TimetableRecurrenceStore.key)
         AppGroup.defaults.set(moves, forKey: FollowedMoveStore.key)
+        AppGroup.defaults.set(dayTimes, forKey: TimetableDayTimesStore.key)
         for id in ["saver-bio", "saver-lab"] { ClassRoomStore.set("", for: id) }
     }
 
@@ -71,6 +74,30 @@ final class ImportSaverTests: XCTestCase {
         _ = try ImportSaver.save(ImportReview.Plan(inserts: plan.inserts, updates: plan.updates), in: context, push: { _ in })
         XCTAssertEqual(try saved(context).map(\.startMinute), [600, 540])
         XCTAssertEqual(ClassRoomStore.room(for: "saver-lab"), "SCI 1")
+    }
+
+    func testAFailedSaveKeepsTheTimesOfEachDay() throws {
+        AppGroup.defaults.removeObject(forKey: TimetableDayTimesStore.key)
+        let context = try context()
+        var old = entry("saver-bio", "BIO 201")
+        old.dayTimes = [6: DayTime(startMinute: 600, endMinute: 650)]
+        context.insert(TimetableClass(entry: old))
+        try context.save()
+        XCTAssertEqual(try saved(context), [old])
+
+        var changed = old
+        changed.dayTimes = [6: DayTime(startMinute: 700, endMinute: 750)]
+        let plan = ImportReview.Plan(updates: [.init(entry: changed, room: "")])
+        XCTAssertThrowsError(try ImportSaver.save(plan, in: context, commit: { _ in throw NoSpace() }, push: { _ in }))
+        XCTAssertEqual(try saved(context), [old])
+        _ = try ImportSaver.save(plan, in: context, push: { _ in })
+        XCTAssertEqual(try saved(context).map { $0.times.start(on: 6) }, [700])
+
+        // Times that can't be read: nothing is saved over them.
+        AppGroup.defaults.set(Data("?".utf8), forKey: TimetableDayTimesStore.key)
+        defer { AppGroup.defaults.removeObject(forKey: TimetableDayTimesStore.key + ".unreadable") }
+        XCTAssertThrowsError(try ImportSaver.save(plan, in: context, push: { _ in }))
+        XCTAssertEqual(AppGroup.defaults.data(forKey: TimetableDayTimesStore.key), Data("?".utf8))
     }
 
     func testAClassDeletedMeanwhileFailsTheWholeImport() throws {

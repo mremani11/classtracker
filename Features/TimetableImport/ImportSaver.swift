@@ -16,10 +16,13 @@ enum ImportSaver {
                      push: @MainActor (ModelContext) -> Void = { TimetableSync.push($0) }) throws -> [ImportReview.Plan.Mark] {
         // What others changed goes first, so undoing ours can't undo theirs.
         if context.hasChanges { try commit(context) }
+        guard !TimetableDayTimesStore.isUnreadable() else { throw Problem.dayTimesUnreadable }
         let classes = try context.fetch(FetchDescriptor<TimetableClass>())
 
-        // Writing a class also writes its rhythm, which isn't in SwiftData (`TimetableRecurrenceStore`).
+        // Writing a class also writes its rhythm and the days that differ, which aren't in SwiftData
+        // (`TimetableRecurrenceStore`, `TimetableDayTimesStore`).
         let recurrences = AppGroup.defaults.data(forKey: TimetableRecurrenceStore.key)
+        let dayTimes = AppGroup.defaults.data(forKey: TimetableDayTimesStore.key)
         var added: [TimetableClass] = [], changed: [(model: TimetableClass, before: TimetableEntry)] = []
         do {
             for change in plan.inserts {
@@ -50,6 +53,7 @@ enum ImportSaver {
             for model in added { context.delete(model) }
             context.rollback()
             AppGroup.defaults.set(recurrences, forKey: TimetableRecurrenceStore.key)
+            AppGroup.defaults.set(dayTimes, forKey: TimetableDayTimesStore.key)
             TrackingLog.write("timetable.import_failed", ["added": plan.inserts.count, "changed": plan.updates.count, "err": "\(type(of: error))"])
             throw error
         }
@@ -68,6 +72,7 @@ enum ImportSaver {
     private enum Problem: Error {
         /// Deleted while the check screen was open.
         case classIsGone
+        case dayTimesUnreadable
     }
 
     /// False when that class isn't there or is over.

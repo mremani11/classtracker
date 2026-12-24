@@ -57,10 +57,15 @@ final class PhotoRouter: ObservableObject {
 @MainActor
 struct CameraRouting: ViewModifier {
     @ObservedObject var router = PhotoRouter.shared
+    @State private var classEnds = ClassEndWatcher()
+    private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     func body(content: Content) -> some View {
         content.fullScreenCover(item: $router.cameraRequest) { request in
             CameraCheckInView(occurrenceID: request.occurrenceID)
+        }
+        .onReceive(tick) { _ in
+            if classEnds.check() { AppDataModel.shared.reload() }
         }
     }
 }

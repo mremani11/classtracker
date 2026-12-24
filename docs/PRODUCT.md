@@ -63,6 +63,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - Import it from a **screenshot, Google Calendar, Apple Calendar or Outlook**, or type it in. The user checks the result before it's saved.
 - Labs can run every week or every 2 weeks. For awkward schedules, tap the exact days on a month calendar; the time is filled in from the timetable.
+- A class can have a **different time (and room) on some of its days**: 8:30 on Tuesdays, 9:30 on Fridays. It stays one class.
 - A single class can be marked **"Not on this week"**. Crews can see that you changed it.
 
 ## Crews
@@ -132,7 +133,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 ## Platform and system
 
 - **iPhone.** Frame 402 × 874 pt. The app also supports iOS 17.
-- **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar.
+- **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar until that class has its photo.
 - **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Board · Me, and on the Board through the Crews first. Stories opens over everything, so a swipe goes past it; dragging it down closes it.
 - **Every action answers** (owner's decision, December 2026): a short message with a haptic when something worked or didn't, and something to see while it's under way.
 
