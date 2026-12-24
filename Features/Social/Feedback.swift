@@ -1,8 +1,8 @@
 import SwiftUI
 import Observation
 
-/// Says in a few words that something worked, or didn't: a small pill on whatever screen is up, clear of its fixed buttons,
-/// with a haptic, read out by VoiceOver. One at a time; it goes away by itself and never takes a tap.
+/// Says in a few words that something worked, or didn't: a small pill on whatever screen is up, clear of
+/// its fixed buttons, with a haptic, read out by VoiceOver. One at a time; it goes away by itself and never takes a tap.
 ///
 ///     Feedback.shared.done("Photo deleted")
 ///     Feedback.shared.result(of: problem, done: "Comment posted")
@@ -86,6 +86,11 @@ private struct FeedbackHost: ViewModifier {
     @State private var id = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var slide: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return AnyTransition.move(edge: place.isAtTop ? .top : .bottom).combined(with: .opacity)
+    }
+
     func body(content: Content) -> some View {
         content
             .overlay {
@@ -95,7 +100,7 @@ private struct FeedbackHost: ViewModifier {
                         if let message {
                             FeedbackPill(message: message)
                                 .id(message.id)
-                                .transition(reduceMotion ? .opacity : .move(edge: place.isAtTop ? .top : .bottom).combined(with: .opacity))
+                                .transition(slide)
                         }
                     }
                     .padding(place.isAtTop ? .top : .bottom,

@@ -31,7 +31,7 @@ enum CrewCopy {
     static func you(_ standing: CrewStanding?, name: String, levelWith: Int = 1) -> String {
         let text = short(standing, name: name, levelWith: levelWith)
         guard let standing, let theirs = standing.neighbor, standing.mine.countedCount > 0, theirs.countedCount > 0 else { return text }
-        return "You’re " + (text.first?.isNumber == true ? text : text.prefix(1).lowercased() + text.dropFirst())
+        return "You’re \(text.prefix(1).lowercased())\(text.dropFirst())"
     }
 
     /// Everyone's % as shown on a board: "89%" and "100%". Those who would show the same number without being

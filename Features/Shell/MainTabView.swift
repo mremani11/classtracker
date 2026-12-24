@@ -81,7 +81,7 @@ struct MainTabView: View {
             StoriesView(request: request)
         }
         .newBadgeMoments()
-        .showsFeedback(.above(FloatingTabBar.contentClearance + (snapShown ? SnapButton.height + SnapButton.gap : 0)))
+        .showsFeedback(.above(FloatingTabBar.contentClearance + snapRoom))
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }
         .onChange(of: router.tab) { _, _ in refresh() }
@@ -106,6 +106,8 @@ struct MainTabView: View {
     static func clearance(inset: CGFloat, snapShown: Bool) -> CGFloat {
         max(0, FloatingTabBar.contentClearance - inset) + 12 + (snapShown ? SnapButton.height + SnapButton.gap : 0)
     }
+
+    private var snapRoom: CGFloat { snapShown ? SnapButton.height + SnapButton.gap : 0 }
 
     private var snapShown: Bool { gate.occurrence != nil }
 

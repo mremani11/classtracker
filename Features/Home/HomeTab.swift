@@ -375,17 +375,11 @@ private struct CrewFaces: View {
     var percent: (ScoreLine) -> String
     var isWide: Bool
 
-    @Environment(\.dynamicTypeSize) private var textSize
-
     var body: some View {
-        if textSize.isAccessibilitySize {
-            // Side by side when that fits at this size, else one under the other: a % is never cut.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 18) { sides }
-                VStack(alignment: .leading, spacing: 8) { sides }
-            }
-        } else {
+        // Side by side when that fits, else one under the other: a % is never cut.
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: isWide ? 18 : 10) { sides }
+            VStack(alignment: .leading, spacing: 6) { sides }
         }
     }
 

@@ -52,17 +52,18 @@ private struct NavigationInset: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.bottom = bottom
-        controller.tab = tab
+        controller.appTab = tab
         controller.apply()
     }
 
     final class Controller: UIViewController {
         var bottom: CGFloat = 0
-        var tab: TabRouter.Tab?
+        /// Not `tab`: that's UIKit's own since iOS 18.
+        var appTab: TabRouter.Tab?
 
         /// Nothing until this is inside the navigation controller, so every moment that can happen asks.
         func apply() {
-            if let tab, let navigationController { Swiping.shared.watch(navigationController, on: tab) }
+            if let appTab, let navigationController { Swiping.shared.watch(navigationController, on: appTab) }
             guard let navigation = navigationController, navigation.additionalSafeAreaInsets.bottom != bottom else { return }
             navigation.additionalSafeAreaInsets.bottom = bottom
         }

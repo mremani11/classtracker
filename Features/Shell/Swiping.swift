@@ -52,7 +52,7 @@ final class Swiping {
          selectedCrewID: @escaping @MainActor () -> String? = { SocialModel.shared.selectedCrewID },
          selectCrew: @escaping @MainActor (String) -> Void = { SocialModel.shared.selectCrew($0) },
          pause: Duration = .milliseconds(800)) {
-        self.router = router ?? .shared
+        self.router = router ?? TabRouter.shared
         self.crewIDs = crewIDs
         self.selectedCrewID = selectedCrewID
         self.selectCrew = selectCrew
@@ -82,6 +82,13 @@ final class Swiping {
         let shown = boardCrewID
         passing = nil
         if let shown, shown != selectedCrewID() { selectCrew(shown) }
+    }
+
+    /// Opens something about the Crew on the Board (its bet, a friend in it): that Crew is the one selected
+    /// before it opens, or I'd sign another Crew's bet.
+    func openFromBoard(_ open: () -> Void) {
+        settleCrew()
+        open()
     }
 
     /// Picked by its name.
@@ -232,7 +239,8 @@ struct SideBySide: ViewModifier {
         let shift = row == .tabs ? swiping.tabShift : swiping.crewShift
         let moving = row == .tabs ? swiping.isMovingTabs : swiping.isMovingCrews
         content
-            .environment(\.isPageOnScreen, isAroundOnScreen && place == 0)
+            // A tab that's being dragged in is up to date too.
+            .environment(\.isPageOnScreen, isAroundOnScreen && (place == 0 || (row == .tabs && moving)))
             .offset(x: (CGFloat(place) + shift) * swiping.width)
             .opacity(place == 0 || moving ? 1 : 0)
             .allowsHitTesting(place == 0)
@@ -257,10 +265,10 @@ struct SwipeZone: UIViewRepresentable {
         var moves: @MainActor (PageStep) -> Bool = { _ in true }
         var goes: (@MainActor (PageStep) -> Void)?
 
-        init(in swiping: Swiping = .shared) {
+        init(in swiping: Swiping? = nil) {
             super.init(frame: .zero)
             isUserInteractionEnabled = false
-            swiping.add(self)
+            (swiping ?? Swiping.shared).add(self)
         }
 
         @available(*, unavailable) required init?(coder: NSCoder) { nil }

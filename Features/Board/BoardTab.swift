@@ -65,10 +65,8 @@ struct BoardTab: View {
         if let id { swiping.pickCrew(id) }
     }
 
-    /// These screens are about the Crew that's loaded in full.
     private func open(_ route: some Hashable) {
-        swiping.settleCrew()
-        path.append(route)
+        swiping.openFromBoard { path.append(route) }
     }
 }
 

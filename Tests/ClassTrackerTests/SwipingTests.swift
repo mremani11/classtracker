@@ -133,10 +133,16 @@ final class SwipingTests: XCTestCase {
         XCTAssertEqual(swiping.boardCrewID, "c")
     }
 
-    func testSomethingAboutTheCrewOpens() {
+    /// The bet's page signs for the selected Crew: it has to be the one on the Board, also right after a swipe.
+    func testTheBetAndFriendsOpenForTheCrewShown() async throws {
         swipe(-300)
-        swiping.settleCrew()
-        XCTAssertEqual(loaded, ["b"], "its bet, not the last one's")
+        XCTAssertEqual(selected, "a", "not loaded in full yet")
+        var whenOpened: String?
+        swiping.openFromBoard { whenOpened = selected }
+        XCTAssertEqual(whenOpened, "b", "selected before it opens")
+        XCTAssertEqual(swiping.boardCrewID, "b")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(loaded, ["b"], "and only once")
     }
 
     func testAnotherCrewPickedMeanwhileWins() {

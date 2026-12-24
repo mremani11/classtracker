@@ -38,11 +38,11 @@ struct PanWatcher: UIViewRepresentable {
             super.didMoveToWindow()
             let pan = coordinator.pan
             pan.view?.removeGestureRecognizer(pan)
-            if window != nil { screen?.addGestureRecognizer(pan) } else { coordinator.lostTheScreen() }
+            if window != nil { outermostView?.addGestureRecognizer(pan) } else { coordinator.lostTheScreen() }
         }
 
         /// The outermost view controller this is in: the app's, or the one presented.
-        private var screen: UIView? {
+        private var outermostView: UIView? {
             var next: UIResponder? = self
             while let here = next {
                 if let controller = here as? UIViewController, controller.parent == nil { return controller.view }
