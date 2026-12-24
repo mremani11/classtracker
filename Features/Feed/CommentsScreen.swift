@@ -28,8 +28,6 @@ struct CommentsScreen: View {
     @State private var mode: Mode = .comment
     /// Under the field: the server refused what I sent.
     @State private var fieldError: String?
-    /// Under the list: a reaction, delete or report didn't go through.
-    @State private var listError: String?
     @State private var sending = false
     @State private var choosingEmoji = false
     @FocusState private var focused: Bool
@@ -86,6 +84,7 @@ struct CommentsScreen: View {
         .calmAnimation(focused, reduceMotion: reduceMotion)
         .onChange(of: crewID, initial: true) { _, id in conversations.hold(id) }
         .onDisappear { conversations.releaseAll() }
+        .showsFeedback()
     }
 
     // MARK: The photo
@@ -124,7 +123,7 @@ struct CommentsScreen: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("comments.done")
                 }
@@ -162,7 +161,6 @@ struct CommentsScreen: View {
                         .tint(Theme.inkMute)
                         .foregroundStyle(Theme.inkMute)
                 }
-                InlineError(message: listError).padding(.top, 12)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
@@ -198,7 +196,7 @@ struct CommentsScreen: View {
                                 }
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .accessibilityLabel("Comments in \(crew.groupName)")
                         .accessibilityAddTraits(on ? .isSelected : [])
                         .accessibilityIdentifier("comments.crew.\(crew.groupName)")
@@ -218,7 +216,6 @@ struct CommentsScreen: View {
         Haptics.tap()
         if mode != .comment { stopEditing() }
         fieldError = nil
-        listError = nil
         choosingEmoji = false
         crewID = id
         picked(id)
@@ -240,7 +237,7 @@ struct CommentsScreen: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel(choosingEmoji ? "Close reactions" : "Add a reaction")
                     .accessibilityIdentifier("feed.addReaction")
                 }
@@ -254,7 +251,7 @@ struct CommentsScreen: View {
                         } label: {
                             Text(emoji).font(.system(size: 24)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .accessibilityIdentifier("feed.react.\(emoji)")
                     }
                 }
@@ -292,7 +289,7 @@ struct CommentsScreen: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .contextMenu { Text("\(count.emoji) \(names)") }
         .accessibilityLabel("\(count.emoji), \(names)")
         .accessibilityIdentifier("feed.reactionChip")
@@ -353,7 +350,7 @@ struct CommentsScreen: View {
                             .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("Reply to \(name)")
                 }
             }
@@ -441,7 +438,7 @@ struct CommentsScreen: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     private var field: some View {
@@ -478,15 +475,17 @@ struct CommentsScreen: View {
                     .foregroundStyle(draft.isOverLimit ? Theme.accentLine : Theme.inkMute)
                     .accessibilityLabel("\(draft.wordCount) of \(draft.limit) words")
                 Button(action: send) {
-                    SVGIcon.arrowUp.stroked(size: 22, lineWidth: 2.2)
+                    ZStack {
+                        if sending { ProgressView().tint(Theme.onAccent) } else { SVGIcon.arrowUp.stroked(size: 22, lineWidth: 2.2) }
+                    }
                         .foregroundStyle(Theme.onAccent)
                         .frame(width: 44, height: 44)
                         .background(Theme.accent, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .disabled(!draft.canSend || sending)
-                .opacity(draft.canSend && !sending ? 1 : 0.45)
-                .accessibilityLabel(mode == .comment ? "Send" : "Save")
+                .opacity(draft.canSend || sending ? 1 : 0.45)
+                .accessibilityLabel(sending ? "Sending" : (mode == .comment ? "Send" : "Save"))
                 .accessibilityIdentifier("comments.send")
             }
         }
@@ -530,19 +529,19 @@ struct CommentsScreen: View {
     private func delete(_ comment: Comment) {
         if case .edit(let c) = mode, c.id == comment.id { stopEditing() }
         let crewID = self.crewID
-        run { await social.deleteComment(comment.id, in: crewID) }
+        run(done: "Comment deleted") { await social.deleteComment(comment.id, in: crewID) }
     }
 
     private func report(_ comment: Comment) {
         let crewID = self.crewID
-        run { await social.reportComment(comment.id, in: crewID) }
+        run(done: "Reported") { await social.reportComment(comment.id, in: crewID) }
     }
 
-    private func run(_ action: @escaping () async -> String?) {
+    /// `done`: what to say when it worked; nil when the screen shows it itself.
+    private func run(done: String? = nil, _ action: @escaping () async -> String?) {
         Task {
-            let message = await action()
-            withAnimation(.easeInOut(duration: 0.2)) { listError = message }
-            if message != nil { Haptics.warning() }
+            let problem = await action()
+            if let problem { Feedback.shared.problem(problem) } else if let done { Feedback.shared.done(done) }
         }
     }
 
@@ -563,7 +562,11 @@ struct CommentsScreen: View {
                 Haptics.warning()
             } else {
                 stopEditing()
-                Haptics.success()
+                switch mode {
+                case .comment: Feedback.shared.done("Comment posted")
+                case .reply: Feedback.shared.done("Reply posted")
+                case .edit: Feedback.shared.done("Comment changed")
+                }
             }
         }
     }

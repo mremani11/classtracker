@@ -102,7 +102,7 @@ The recap is the moment people screenshot and share, and it gives the weekly wip
 
 ## Motivation
 
-- **The gap, not the rank.** Home says "1 class behind Jo · 3 left this week", so nobody feels they're out of it.
+- **The gap, not the rank.** Home says "11% behind Jo", in the Board's own percentages, next to both pictures (owner's decision, December 2026; it used to count classes), so nobody feels they're out of it.
 - **Comebacks.** Missing isn't the end: the next class attended after a miss earns comeback credit and a **Comeback badge**.
 - **Streaks** per class, with "Best: 14 · back at it Thursday?" after a break.
 - **Badges are rare, earned and visible to the Crew.** A new one can go on your profile or on the photo that earned it. A shelf shows them all, and you choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week (every one of your classes that week, not just one course), 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
@@ -133,6 +133,8 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 - **iPhone.** Frame 402 × 874 pt. The app also supports iOS 17.
 - **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar.
+- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Board · Me, and on the Board through the Crews first. Stories opens over everything, so a swipe goes past it; dragging it down closes it.
+- **Every action answers** (owner's decision, December 2026): a short message with a haptic when something worked or didn't, and something to see while it's under way.
 
 ## Visual style
 
@@ -147,7 +149,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 ## Screen by screen
 
-**Home.** The newest unseen photo fills the top. Crew names (All / Lab Rats / Roomies) run along the top as plain text to switch Crews; with many Crews they slide sideways and an arrow opens the full list. Below: friends' pictures, then two Crew cards with your rank and the gap. Small cards appear here for a cancelled-class vote or a friend asking you to confirm them. On Sunday the recap takes over the top.
+**Home.** The newest unseen photo fills the top. Crew names (All / Lab Rats / Roomies) run along the top as plain text to switch Crews; with many Crews they slide sideways and an arrow opens the full list. Below: friends' pictures, then two Crew cards with your rank, your % next to the picture and % of the person beside you, and the gap. Small cards appear here for a cancelled-class vote or a friend asking you to confirm them. On Sunday the recap takes over the top.
 
 **Stories.** Tap through one friend after another. Comment bar and two quick reactions at the bottom.
 

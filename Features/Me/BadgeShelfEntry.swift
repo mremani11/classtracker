@@ -25,7 +25,7 @@ struct BadgeShelfEntry: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityHint("Opens all your badges")
         .accessibilityIdentifier("me.badges")
     }

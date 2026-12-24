@@ -19,6 +19,7 @@ final class ScreenTourTests: XCTestCase {
         t.skipSetup()
         t.closeNewBadgeIfShown(wait: 10)
         homeScreens(t)
+        swiping(t)
         stories(t)
         board(t)
         me(t)
@@ -132,6 +133,41 @@ final class ScreenTourTests: XCTestCase {
         t.pickCrew("All")
     }
 
+    /// With a finger: Home's photos, then Home, the Board's Crews, Me and all the way back.
+    @MainActor
+    private func swiping(_ t: TendanceApp) {
+        func crew(_ name: String) {
+            let shown = t.app.buttons.matching(identifier: "crews.pick.\(name)").allElementsBoundByIndex.first { $0.isHittable }
+            XCTAssertEqual(shown?.isSelected, true, "\(name) should be the Crew on the Board")
+        }
+        t.swipe(next: true, at: 0.3, to: "home")
+        t.screenshot("swipe-home-next-photo")
+        t.scrollToEnd()
+        t.swipe(next: true, to: "board")
+        crew("Lab Rats")   // picked on Home before, and the last of the two
+        t.swipe(next: true, to: "me")
+        t.screenshot("swipe-me")
+        t.swipe(next: false, to: "board")
+        crew("Lab Rats")
+        t.swipe(next: false, to: "board")
+        crew("Front Row Club")
+        t.screenshot("swipe-board-other-crew")
+        t.swipe(next: true, to: "board")
+        crew("Lab Rats")
+        t.swipe(next: false, to: "board")
+        t.swipe(next: false, to: "home")
+        t.screenshot("swipe-back-home")
+        t.scrollToTop()
+
+        t.openTab("Stories")
+        t.see(t.element("feed.comments"), "Stories")
+        t.drag(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.5, dy: 0.46), velocity: .slow)
+        XCTAssertTrue(t.element("feed.comments").exists, "Let go early, Stories stay")
+        t.drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.8))
+        t.seeGone(t.element("feed.comments"), "Stories, dragged down")
+        t.screenshot("stories-dragged-down")
+    }
+
     @MainActor
     private func stories(_ t: TendanceApp) {
         t.openTab("Stories")
@@ -144,6 +180,9 @@ final class ScreenTourTests: XCTestCase {
         t.element("comments.field").tap()
         t.element("comments.field").typeText("Nice one, save me a seat")
         t.screenshot("comments-typing")
+        t.tap(t.element("comments.send"), "Send")
+        t.see(t.reading("You’ve commented"), "that I commented")
+        t.screenshot("comments-posted")
         t.tap(t.element("comments.done"), "the comments' close button")
         t.tap(t.element("stories.close"), "Stories' close button")
     }

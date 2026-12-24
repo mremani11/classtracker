@@ -37,7 +37,7 @@ struct PillButtonStyle: ButtonStyle {
             .background(fill, in: Capsule())
             .overlay(Capsule().strokeBorder(border, lineWidth: 2))
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .pressed(configuration.isPressed)
     }
 }
 

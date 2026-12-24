@@ -46,7 +46,7 @@ struct PhotoViewer: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Close")
             .padding(.trailing, 10)
         }
@@ -168,8 +168,8 @@ private struct PhotoPage: View {
     private func buttons(_ story: StoryPhoto?, _ posted: SocialModel.PhotoToDelete?) -> some View {
         if let story { commentsButton(story) }
         if let posted {
-            Button { deleting = posted } label: { pill("Delete from Crews") }
-                .buttonStyle(.plain)
+            Button { deleting = posted } label: { pill(isDeleting ? "Deleting…" : "Delete from Crews") }
+                .buttonStyle(.pressable)
                 .disabled(isDeleting)
                 .padding(.top, 4)
                 .accessibilityIdentifier("photo.delete")
@@ -191,7 +191,9 @@ private struct PhotoPage: View {
             let problem = await SocialModel.shared.deletePhoto(photo.copies)
             isDeleting = false
             deleted = problem ?? "Deleted from your Crews. Now it’s only in your calendar."
+            // What became of it stays on the page: read out here, not shown twice.
             if problem == nil { Haptics.success() } else { Haptics.warning() }
+            if let deleted { AccessibilityNotification.Announcement(deleted).post() }
         }
     }
 
@@ -209,7 +211,7 @@ private struct PhotoPage: View {
         return Button { commenting = story } label: {
             pill(count == 0 ? "Comments" : "\(count) \(count == 1 ? "comment" : "comments")")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(.top, 4)
     }
 

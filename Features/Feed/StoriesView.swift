@@ -4,7 +4,8 @@ import ClassSync
 
 /// Stories (`docs/design/screens/02-stories.jpg`): one friend after another, unseen first. Tap the right
 /// side for next, the left for back; nothing moves on its own. It covers the whole screen and looks the
-/// same in light and dark. Watching a photo marks it as seen on this phone.
+/// same in light and dark. Watching a photo marks it as seen on this phone. Dragging it down closes it, and a
+/// sideways swipe goes to the next or the last photo.
 struct StoriesView: View {
     let request: TabRouter.StoriesRequest
 
@@ -17,7 +18,6 @@ struct StoriesView: View {
     @State private var commenting: StoryPhoto?
     @State private var recap: ShownRecap?
     @State private var hasSelfie = false
-    @State private var error: String?
     /// My photo, while it asks whether to delete it.
     @State private var deleting: SocialModel.PhotoToDelete?
     /// Photos in several Crews: the Crew picked under Comments, by photo. The bar here goes with it.
@@ -25,6 +25,12 @@ struct StoriesView: View {
     @State private var conversations = ConversationHolder()
     /// Where the name and class on the photo end; the selfie and the tapping start below.
     @State private var headerBottom: CGFloat = 0
+    /// How far it's dragged down.
+    @State private var dropped: CGFloat = 0
+    @State private var dragsDown = false
+    /// When the last drag let go: what's under the finger then wasn't tapped.
+    @State private var draggedAt = Date.distantPast
+    @State private var height: CGFloat = 800
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(request: TabRouter.StoriesRequest) {
@@ -67,6 +73,16 @@ struct StoriesView: View {
             }
         }
         .foregroundStyle(.white)
+        .mask { RoundedRectangle(cornerRadius: min(44, dropped), style: .continuous).ignoresSafeArea() }
+        .scaleEffect(reduceMotion ? 1 : 1 - 0.1 * min(1, dropped / height))
+        .offset(y: dropped)
+        // Where I came from shows through behind it.
+        .background { Color.black.opacity(0.6 * max(0, 1 - dropped / height)).ignoresSafeArea() }
+        .presentationBackground(.clear)
+        .background { PanWatcher(begins: dragBegins, moves: { if dragsDown { dropped = CloseDrag.offset(finger: $0.y) } }, ends: dragEnds) }
+        .onHeight { height = max(1, $0) }
+        .accessibilityAction(.escape) { dismiss() }
+        .showsFeedback()
         .preferredColorScheme(.dark)
         // A Crew's reactions and comments stay from its first photo until Stories closes.
         .onChange(of: photo?.crewID, initial: true) { _, id in conversations.hold(id) }
@@ -83,7 +99,6 @@ struct StoriesView: View {
         .deletePhotoQuestion($deleting, delete: delete)
         .onChange(of: run.current?.id, initial: true) { _, id in
             if let id { SeenPhotosStore.shared.mark(id) }
-            error = nil
         }
         .fullScreenCover(item: $commenting) { photo in
             CommentsScreen(photo: run.photo(photo.id) ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
@@ -96,6 +111,41 @@ struct StoriesView: View {
                 })
             }
         }
+    }
+
+    // MARK: Dragging
+
+    private func dragBegins(_ start: PanStart) -> Bool {
+        dragsDown = start.isDown && !start.isOnScrolledList
+        return dragsDown || (start.isSideways && !start.isOnSidewaysScroller)
+    }
+
+    private func dragEnds(_ moved: CGPoint, speed: CGPoint?) {
+        draggedAt = .now
+        guard dragsDown else {
+            guard let speed else { return }
+            let step = PageStep(finger: moved.x)
+            if PageDrag(step: step, hasPage: true).lands(finger: moved.x, speed: speed.x, width: 160) {
+                if step == .next { go { $0.next() } } else { go { $0.back() } }
+            }
+            return
+        }
+        if let speed, CloseDrag.closes(finger: moved.y, speed: speed.y) {
+            withAnimation(.easeOut(duration: 0.2)) { dropped = height * 1.1 } completion: {
+                // It's already off the screen: no second slide.
+                var still = Transaction()
+                still.disablesAnimations = true
+                withTransaction(still) { dismiss() }
+            }
+        } else {
+            withAnimation(reduceMotion ? .linear(duration: 0.1) : .snappy(duration: 0.25)) { dropped = 0 }
+        }
+    }
+
+    /// A tap on the photo.
+    private func tapped(_ move: (inout StoryRun) -> Void) {
+        guard Date.now.timeIntervalSince(draggedAt) > 0.15, dropped == 0 else { return }
+        go(move)
     }
 
     /// Watched here is watched: Home doesn't offer it again.
@@ -118,8 +168,7 @@ struct StoriesView: View {
     private func delete(_ photo: SocialModel.PhotoToDelete) {
         Task {
             let message = await social.deletePhoto(photo.copies)
-            error = message
-            if message == nil { Haptics.success() } else { Haptics.warning() }
+            Feedback.shared.result(of: message, done: "Photo deleted")
         }
     }
 
@@ -168,11 +217,11 @@ struct StoriesView: View {
     private var tapZones: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
-                Button { go { $0.back() } } label: { Color.clear.contentShape(Rectangle()) }
+                Button { tapped { $0.back() } } label: { Color.clear.contentShape(Rectangle()) }
                     .frame(width: geo.size.width * 0.33)
                     .accessibilityLabel("Back")
                     .accessibilityIdentifier("stories.back")
-                Button { go { $0.next() } } label: { Color.clear.contentShape(Rectangle()) }
+                Button { tapped { $0.next() } } label: { Color.clear.contentShape(Rectangle()) }
                     .accessibilityLabel("Next")
                     .accessibilityIdentifier("stories.next")
             }
@@ -201,7 +250,7 @@ struct StoriesView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Delete photo")
                 .accessibilityIdentifier("stories.delete")
             }
@@ -210,7 +259,7 @@ struct StoriesView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("stories.close")
         }
@@ -279,17 +328,11 @@ struct StoriesView: View {
                         .background(Theme.bar, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityIdentifier("feed.comments")
                 ForEach(["🔥", "😂"], id: \.self) { emoji in
                     reaction(emoji, photo: photo)
                 }
-            }
-            if let error {
-                Text(error)
-                    .font(.figtree(.caption))
-                    .foregroundStyle(Theme.accentLine)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal, 14)
@@ -309,8 +352,7 @@ struct StoriesView: View {
             Haptics.tap()
             Task {
                 let message = await social.toggleReaction(emoji, on: entry, in: photo.crewID)
-                error = message
-                if message != nil { Haptics.warning() }
+                if let message { Feedback.shared.problem(message) }
             }
         } label: {
             Text(emoji)
@@ -318,9 +360,11 @@ struct StoriesView: View {
                 .frame(width: 52, height: 52)
                 .background(isMine ? Theme.raised : Theme.bar, in: Circle())
                 .overlay(Circle().strokeBorder(isMine ? Theme.accentLine : .clear, lineWidth: 2))
+                .scaleEffect(isMine && !reduceMotion ? 1.08 : 1)
+                .animation(.snappy(duration: 0.25), value: isMine)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .disabled(!loaded)
         .opacity(loaded ? 1 : 0.5)
         .accessibilityLabel(emoji == "🔥" ? "React with fire" : "React with laughing")
@@ -421,7 +465,7 @@ struct StoriesDone: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("Back to the last photo")
                     .accessibilityIdentifier("stories.back")
                     .padding(.leading, -6)
@@ -437,12 +481,12 @@ struct StoriesDone: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("Close")
                 }
                 if let next, let photo = next.photos.first {
                     Button { watch(next.id) } label: { nextCard(next, photo: photo) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .accessibilityLabel("\(next.name), \(next.unseen) new")
                     Button("Watch \(next.name)") { watch(next.id) }
                         .buttonStyle(PrimaryButtonStyle())

@@ -92,7 +92,7 @@ struct MeTab: View {
             .calmAnimation(selectedID, reduceMotion: reduceMotion)
             .calmAnimation(span == .week, reduceMotion: reduceMotion)
         }
-        .refreshable { model.reload() }
+        .refreshable { await PullToRefresh.run() }
     }
 
     // MARK: Header
@@ -114,12 +114,12 @@ struct MeTab: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Change your name and picture")
             Spacer(minLength: 0)
             Button { route = .settings } label: { RoundIcon(icon: .settings) }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Settings and timetable")
                 .accessibilityIdentifier("me.settings")
         }
@@ -179,7 +179,7 @@ struct MeTab: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -206,7 +206,7 @@ struct MeTab: View {
                         }
                     }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c))")
             .accessibilityHint(hint(c.mark))
             .accessibilityIdentifier("me.class")
@@ -320,7 +320,7 @@ struct MeTab: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)

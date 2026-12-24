@@ -42,7 +42,7 @@ struct FriendPageView: View {
 
     private var back: some View {
         Button { dismiss() } label: { RoundIcon(icon: .chevronLeft, lineWidth: 2.4) }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Back")
     }
 
@@ -115,7 +115,7 @@ struct FriendPageView: View {
                     SharedPhotoView(photoID: photoID, label: c.label, crewID: crew.id, crop: .square)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityHint("Opens the photo")
         } else {
             CalendarSquare(state: state(c.mark), className: c.shortLabel)

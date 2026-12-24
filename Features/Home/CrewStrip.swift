@@ -55,12 +55,13 @@ struct CrewStrip: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("See all Crews")
             .accessibilityIdentifier("crews.switcher")
         }
         .padding(.horizontal, 8)
         .foregroundStyle(.white)
+        .background { SwipeZone() }
     }
 
     private func names(_ list: [Item]) -> some View {
@@ -89,7 +90,7 @@ struct CrewStrip: View {
                     }
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel(item.hasNew && !on ? "\(item.name), new photos" : item.name)
             .accessibilityAddTraits(on ? .isSelected : [])
             .accessibilityIdentifier("crews.pick.\(item.name)")
@@ -124,7 +125,7 @@ struct CrewListSheet: View {
                     }
                     ForEach(crews) { crew in
                         row(id: crew.id, title: crew.name,
-                            note: (crew.snapshot == nil ? "Loading…" : CrewCopy.short(crew.standing, name: crew.neighborName))
+                            note: (crew.snapshot == nil ? "Loading…" : crew.gapText)
                                 + (crew.unseen > 0 ? " · \(crew.unseen) new" : ""),
                             rank: crew.standing?.rank, people: crew.memberIDs)
                     }
@@ -168,7 +169,7 @@ struct CrewListSheet: View {
             .background(on ? Theme.raised : Color.clear, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(on ? .isSelected : [])
     }

@@ -30,6 +30,7 @@ private struct PrimaryButtonBody: View {
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 52)
             .background(Theme.accent, in: Capsule())
             .contentShape(Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .opacity(isEnabled ? 1 : 0.45)
+            .pressed(configuration.isPressed)
     }
 }

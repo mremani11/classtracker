@@ -293,6 +293,19 @@ final class TendanceApp {
         tap(element("tab.\(label.lowercased())"), above: false, "the \(label) tab", file: file, line: line)
     }
 
+    /// One finger over the screen, between two points of it (0…1).
+    func drag(from: CGVector, to: CGVector, velocity: XCUIGestureVelocity = .default) {
+        app.coordinate(withNormalizedOffset: from)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: velocity, thenHoldForDuration: 0.1)
+        Thread.sleep(forTimeInterval: 1)
+    }
+
+    /// Swipes to the page to the right (or to the left), and looks at the tab bar.
+    func swipe(next: Bool, at y: CGFloat = 0.66, to tab: String, file: StaticString = #filePath, line: UInt = #line) {
+        drag(from: CGVector(dx: next ? 0.9 : 0.1, dy: y), to: CGVector(dx: next ? 0.1 : 0.9, dy: y))
+        XCTAssertTrue(element("tab.\(tab)").isSelected, "The swipe should end on \(tab)", file: file, line: line)
+    }
+
     /// Picks a Crew by its name on the photo (Home and the Board).
     func pickCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let names = everything.matching(identifier: "crews.pick.\(name)")

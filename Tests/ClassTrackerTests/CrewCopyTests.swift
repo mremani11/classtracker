@@ -20,14 +20,56 @@ final class CrewCopyTests: XCTestCase {
         try XCTUnwrap(Standings.standing(of: mine.memberID, in: Scoring.rank([mine, theirs])))
     }
 
-    func testTheGapAsDrawn() {
-        XCTAssertEqual(CrewCopy.short(.behind(1), name: "Jo"), "1 behind Jo")
-        XCTAssertEqual(CrewCopy.short(.ahead(2), name: "Sam"), "2 ahead")
-        XCTAssertEqual(CrewCopy.short(.level, name: "Jo"), "Level with Jo")
+    /// A Crew card: the Board's own percentages.
+    func testTheGapOnACrewCard() throws {
+        func card(_ mine: (Int, Int), _ jo: (Int, Int), levelWith: Int = 1) throws -> [String] {
+            let s = try standing(line("me", mine.0, mine.1), line("jo", jo.0, jo.1))
+            return [CrewCopy.short(s, name: "Jo", levelWith: levelWith), CrewCopy.you(s, name: "Jo", levelWith: levelWith)]
+        }
+        XCTAssertEqual(try card((8, 9), (9, 9)), ["11% behind Jo", "You’re 11% behind Jo"])
+        XCTAssertEqual(try card((4, 5), (5, 6)), ["3% behind Jo", "You’re 3% behind Jo"], "80% and 83%, as shown")
+        XCTAssertEqual(try card((9, 9), (7, 9)), ["22% ahead of Jo", "You’re 22% ahead of Jo"])
+        XCTAssertEqual(try card((8, 9), (8, 9)), ["Level with Jo", "You’re level with Jo"])
+        XCTAssertEqual(try card((4, 8), (3, 6), levelWith: 3), ["Level with Jo and 2 more", "You’re level with Jo and 2 more"])
+        XCTAssertEqual(try card((8, 9), (17, 19)), ["Just behind Jo", "You’re just behind Jo"], "both 89%")
+        XCTAssertEqual(try card((17, 19), (8, 9)), ["Just ahead of Jo", "You’re just ahead of Jo"])
+        XCTAssertEqual(try card((0, 0), (0, 0)), ["No classes yet", "No classes yet"])
+        XCTAssertEqual(try card((0, 0), (2, 2)), ["No class counted for you yet", "No class counted for you yet"])
+        XCTAssertEqual(try card((2, 2), (0, 0)), ["Jo has no classes yet", "Jo has no classes yet"])
+        XCTAssertEqual(CrewCopy.you(nil, name: ""), "Just you so far")
+    }
+
+    func testTwoPercentagesSideBySide() {
+        func both(_ a: (Int, Int), _ b: (Int, Int)) -> [String] {
+            let (x, y) = CrewCopy.percents(line("me", a.0, a.1), line("jo", b.0, b.1))
+            return [x, y]
+        }
+        XCTAssertEqual(both((4, 5), (5, 6)), ["80%", "83%"])
+        XCTAssertEqual(both((8, 9), (17, 19)), ["88.9%", "89.5%"], "not the same number for one who is behind")
+        XCTAssertEqual(both((4, 8), (3, 6)), ["50%", "50%"])
+        XCTAssertEqual(both((0, 0), (1, 1)), ["–", "100%"])
+        XCTAssertEqual(both((0, 0), (0, 3)), ["–", "0%"])
+    }
+
+    /// Several people with my %: the one next to me first.
+    @MainActor
+    func testWhoImLevelWith() {
+        func look(_ lines: [ScoreLine]) -> CrewLook {
+            let board = Scoring.rank(lines)
+            return CrewLook(id: "a", name: "A", snapshot: nil, sessions: [], board: board, standing: Standings.standing(of: "me", in: board),
+                            photos: [], unseen: 0)
+        }
+        let tied = look([line("me", 2, 2), line("jo", 4, 4), line("ria", 3, 3), line("sam", 1, 2)])
+        XCTAssertEqual(Set(tied.levelWith), ["jo", "ria"])
+        XCTAssertEqual(tied.levelWith.first, tied.standing?.neighbor?.memberID)
+        XCTAssertEqual(look([line("me", 1, 2), line("jo", 2, 2), line("ria", 2, 2)]).levelWith, [])
+        XCTAssertEqual(look([line("me", 1, 2)]).levelWith, [])
+        XCTAssertEqual(look([line("me", 1, 2)]).gapText, "Just you so far")
+    }
+
+    func testTheGapOnMe() {
         XCTAssertEqual(CrewCopy.sentence(.behind(1), name: "Jo"), "One behind Jo")
         XCTAssertEqual(CrewCopy.sentence(.ahead(12), name: "Jo"), "12 ahead of Jo")
-        XCTAssertEqual(CrewCopy.you(.behind(1), name: "Jo"), "You’re 1 behind Jo")
-        XCTAssertEqual(CrewCopy.you(nil, name: "Jo"), "No classes counted yet")
     }
 
     func testTheNoteBetweenTheTwoPhotos() throws {
@@ -54,13 +96,6 @@ final class CrewCopyTests: XCTestCase {
     func testAPhotoWhoseClassIsntKnown() {
         XCTAssertEqual(CrewCopy.place("Jo", course: "BIO 201"), "Jo in BIO 201")
         XCTAssertEqual(CrewCopy.place("Jo", course: nil), "Jo, in class")
-    }
-
-    func testACrewOfOne() throws {
-        let alone = try XCTUnwrap(Standings.standing(of: "me", in: Scoring.rank([line("me", 3, 4)])))
-        XCTAssertEqual(CrewCopy.short(alone, name: ""), "Just you so far")
-        XCTAssertEqual(CrewCopy.short(try standing(line("me", 8, 9), line("jo", 9, 10)), name: "Jo"), "1 behind Jo")
-        XCTAssertEqual(CrewCopy.short(try standing(line("me", 0, 0), line("jo", 0, 0)), name: "Jo"), "No classes yet")
     }
 
     func testTheMonthHeadline() {
