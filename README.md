@@ -12,3 +12,4 @@ The app is now called **Tendance** (this repo keeps its old name).
 - [Build plan](docs/BUILD-PLAN.md)
 - [Constraints and history](docs/HANDOFF.md)
 - [Firebase](docs/firebase.md)
+- [Who does what: President, VP, Chairs, workers](CLAUDE.md)
