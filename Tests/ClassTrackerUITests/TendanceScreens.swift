@@ -159,6 +159,12 @@ final class TendanceApp {
         guard element.exists else { return }
         // A moment after it's drawn, a slow machine may still be opening the screen.
         for _ in 0..<10 where !element.isHittable { Thread.sleep(forTimeInterval: 1) }
+        // Scrolled a little too far: it's behind the title bar. Back down a bit.
+        let title = app.navigationBars.firstMatch
+        if !element.isHittable, title.exists, element.frame.minY < title.frame.maxY {
+            scroll(down: false)
+            see(element, timeout: timeout, above: bars, what, file: file, line: line)
+        }
         if !element.isHittable {
             screenshot("FAILED-tap-\(what)")
             XCTFail("\(what) can't be tapped: something is over it", file: file, line: line)
