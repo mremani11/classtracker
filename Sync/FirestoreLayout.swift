@@ -19,7 +19,7 @@ enum FirestoreLayout {
     static let photos = "photos"
 
     /// Largest JPEG accepted inside a photo doc (the rules allow up to 150 000 bytes;
-    /// `PhotoProcessing` aims for ~60 KB). Firestore's hard limit is 1 MiB per document.
+    /// `PhotoProcessing` makes at most 110 KB). Firestore's hard limit is 1 MiB per document.
     static let maxPhotoBytes = 150_000
     /// Largest selfie JPEG inside a photo doc (`selfie`, stage 5): the rules allow 40 000 bytes; the
     /// app aims for ~20 KB.

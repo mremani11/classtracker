@@ -57,7 +57,12 @@ final class SocialModel {
     @ObservationIgnored private var observeTask: Task<Void, Never>?
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
-    @ObservationIgnored private let images = NSCache<NSString, UIImage>()
+    /// Shared photos and selfies, the most recent ones: decoded, a photo is about 3.5 MB.
+    @ObservationIgnored private let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 40
+        return cache
+    }()
     /// My own photos from the archive, for full-size views. A few: decoded, one can be 20 MB.
     @ObservationIgnored private let sharpImages: NSCache<NSString, SharpImage> = {
         let cache = NSCache<NSString, SharpImage>()
@@ -498,7 +503,7 @@ final class SocialModel {
         var failure: String?
     }
 
-    /// Posts a photo's ~60 KB share variant, with an optional one-line caption, to the feed of each
+    /// Posts a photo's share variant (up to 110 KB), with an optional one-line caption, to the feed of each
     /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`). The
     /// photo's selfie, if it has one (`PhotoStore.add(_:occurrence:takenAt:selfie:)`), goes with it.
     func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
