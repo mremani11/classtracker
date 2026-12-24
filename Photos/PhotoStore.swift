@@ -212,15 +212,19 @@ final class PhotoStore: ObservableObject {
         try? save()
     }
 
-    /// The Crew's server refused the photo for good: it no longer counts as posted there, so my summary
-    /// in that Crew stops pointing at it.
+    /// I deleted the photo from that Crew, or its server refused it for good: it no longer counts as posted
+    /// there, so my summary in that Crew stops pointing at it. The photo itself stays in the archive.
     func markNotShared(photoID: String, groupID: String) {
         recoverIndex()
-        guard let index = library.photos.firstIndex(where: { $0.sharedCrewPhotoIDs?[groupID] == photoID }) else { return }
-        library.photos[index].sharedCrewPhotoIDs?[groupID] = nil
+        guard let index = library.photos.firstIndex(where: { r in
+            // From before several Crews: only its id is known, and it was posted once.
+            r.sharedCrewPhotoIDs.map { $0[groupID] == photoID } ?? (r.sharedPhotoID == photoID)
+        }) else { return }
+        var crews = library.photos[index].sharedCrewPhotoIDs ?? [:]
+        crews[groupID] = nil
+        library.photos[index].sharedCrewPhotoIDs = crews
         if library.photos[index].sharedPhotoID == photoID {
-            let left = library.photos[index].sharedCrewPhotoIDs ?? [:]
-            library.photos[index].sharedPhotoID = left.keys.sorted().first.flatMap { left[$0] }
+            library.photos[index].sharedPhotoID = crews.keys.sorted().first.flatMap { crews[$0] }
         }
         try? save()
     }

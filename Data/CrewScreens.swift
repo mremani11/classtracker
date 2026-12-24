@@ -122,6 +122,9 @@ enum CrewScreens {
         return live?.shown(in: crewID) ?? photo.shown(in: crewID)
     }
 
+    /// The posts each Crew has right now, for `StoryPhoto.kept(in:)`. A Crew that hasn't loaded isn't in it.
+    static var postIDs: [String: Set<String>] { social.crewSnapshots.mapValues { Set($0.posts.map(\.id)) } }
+
     /// The Crews that have the photo, in the order of the names on Home.
     static func crewsWith(_ photo: StoryPhoto) -> [CrewMembership] {
         social.crewChoices.filter { crew in photo.copies.contains { $0.crewID == crew.groupID } }
@@ -200,6 +203,7 @@ enum FakePreview {
     static let unsureKey = "debug.fakeUnsureClass"
     static let oldClassKey = "debug.fakeClassWithoutResult"
     static let whitePhotosKey = "debug.fakeWhitePhotos"
+    static let semesterOverKey = "debug.fakeSemesterOver"
 
     enum Home: String, CaseIterable, Identifiable {
         case automatic, newPhoto, caughtUp, passed, recap
@@ -226,6 +230,9 @@ enum FakePreview {
 
     /// My first class of the week is from before the timetable was added: it has no result.
     static var classWithoutResult: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: oldClassKey) }
+
+    /// A whole made-up semester has just ended: every fake Crew has its yearbook.
+    static var semesterOver: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: semesterOverKey) }
 
     /// Every made-up photo is pure white: the hardest one to read text on.
     static var whitePhotos: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: whitePhotosKey) }

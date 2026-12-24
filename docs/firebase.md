@@ -305,6 +305,18 @@ at most twice; a flag is forgotten by the publish ledger, so the next reload sen
 still refused, it stops counting as posted to that Crew, and my summary there points at another photo of the
 class the Crew has, or says `hasClassPhoto`. The JPEG comes from the phone's archive.
 
+**Deleting a photo.** `SocialModel.deletePhoto` asks each of my Crews that has the photo, one by one
+(`FirebaseSync.deletePhoto`), so one that fails keeps its copy and can be tried again. Per Crew it deletes
+`feed/{id}` and `photos/{id}` (the selfie is in that doc) as two writes: the rules refuse deleting a doc that
+isn't there. The deletion is kept in `PendingWrites` until the server has neither doc, also across a relaunch,
+and is never given up. It takes the place of a post of that photo still waiting there, so a retried post
+can't bring it back. The photo then no longer counts as posted (`PhotoStore.markNotShared`), and the next
+reload publishes my summary with `hasClassPhoto: true` instead of the photo's id, or with another photo of that class the
+Crew still has. The archive keeps the photo and its selfie. Friends' phones drop the post when the feed
+listener reports it gone, together with their downloaded copy (`SharedPhotoCache`). Reactions and comments by
+others stay in Firestore, as only their authors may touch them, but no screen shows them without the post. A
+weekly page a friend's phone already saved keeps its photo of the week. No rule had to change.
+
 **"Not on this week".** The mark is kept on the phone, inside the tracker's schedule
 (`Schedule.notOn`). My summary for that class is published at once, flagged, to every Crew, also when
 the class is still ahead. Undoing it before the class ends deletes that summary from every Crew on the

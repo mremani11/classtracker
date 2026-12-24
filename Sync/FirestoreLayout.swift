@@ -70,7 +70,8 @@ enum FirestoreLayout {
         Member(id: id, displayName: fields["displayName"] as? String ?? "Someone",
                pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]),
                profilePicture: profilePicture(fields[profilePictureField]),
-               wornBadges: wornBadges(fields[wornBadgesField]))
+               wornBadges: wornBadges(fields[wornBadgesField]),
+               joinedAt: fields["joinedAt"] as? Date)
     }
 
     /// The badges I wear on my picture (stage 8): a list of at most 3 `BadgeKind` raw values on my

@@ -41,6 +41,15 @@ final class SharedPhotoCache: @unchecked Sendable {
         }
     }
 
+    /// The photo was deleted.
+    func remove(_ photoID: String) {
+        guard let url = fileURL(photoID) else { return }
+        lock.withLock {
+            memory.removeObject(forKey: photoID as NSString)
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     func removeAll() {
         memory.removeAllObjects()
         lock.withLock { try? FileManager.default.removeItem(at: directory) }

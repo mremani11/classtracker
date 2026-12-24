@@ -94,8 +94,16 @@ struct CommentsScreen: View {
         let name = CrewScreens.name(photo.memberID)
         let crews = self.crews
         let place = "\(CrewScreens.label(photo)), \(CrewCopy.time(photo.createdAt))"
-        return SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments,
-                               badge: SharedPhotoView.Sticker(photo.item, size: 72, top: headerBottom, bottom: Self.photoHeight - Self.sheetTop))
+        // Deleted while I have it open: the picture goes at once.
+        let isGone = opened.kept(in: CrewScreens.postIDs) == nil
+        return ZStack {
+            if isGone {
+                Theme.raised
+            } else {
+                SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments,
+                                badge: SharedPhotoView.Sticker(photo.item, size: 72, top: headerBottom, bottom: Self.photoHeight - Self.sheetTop))
+            }
+        }
             .frame(height: Self.photoHeight)
             .overlay(alignment: .top) {
                 HStack(spacing: 10) {
@@ -147,7 +155,7 @@ struct CommentsScreen: View {
                     reactions(entry)
                     comments(entry)
                 } else if isLoaded {
-                    Text("That photo is gone: photos clear every Sunday night.")
+                    Text("That photo is gone. Photos clear every Sunday night, and people can delete their own.")
                         .foregroundStyle(Theme.inkMute)
                 } else {
                     ProgressView("Loading the comments in \(CrewScreens.crewName(crewID))…")

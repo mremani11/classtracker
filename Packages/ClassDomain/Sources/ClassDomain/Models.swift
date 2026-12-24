@@ -136,19 +136,22 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
     /// Up to 3 badge kinds the member wears on their profile picture (`WornBadges`), in the order
     /// they chose. Shared with every Crew they're in. Empty = none.
     public var wornBadges: [BadgeKind]
+    /// When they joined this Crew, by the server's clock. Nil: not known (yet).
+    public var joinedAt: Date?
 
     public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = [], profilePicture: Data? = nil,
-                wornBadges: [BadgeKind] = []) {
+                wornBadges: [BadgeKind] = [], joinedAt: Date? = nil) {
         self.id = id
         self.displayName = displayName
         self.pinnedPhotos = pinnedPhotos
         self.profilePicture = profilePicture
         self.wornBadges = wornBadges
+        self.joinedAt = joinedAt
     }
 
     /// `optedOutOfMissedPosts` is gone (missed classes are no longer posted). Documents that
     /// still carry it decode fine: unknown keys are ignored.
-    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture, wornBadges }
+    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture, wornBadges, joinedAt }
 
     /// Tolerates documents written before pins, pictures or worn badges existed (missing key =
     /// none), and badge kinds from a newer app (skipped).
@@ -159,6 +162,7 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
         pinnedPhotos = try c.decodeIfPresent([PinnedPhoto].self, forKey: .pinnedPhotos) ?? []
         profilePicture = try c.decodeIfPresent(Data.self, forKey: .profilePicture)
         wornBadges = WornBadges.kinds(from: (try? c.decodeIfPresent([String].self, forKey: .wornBadges)) ?? [])
+        joinedAt = try c.decodeIfPresent(Date.self, forKey: .joinedAt)
     }
 }
 

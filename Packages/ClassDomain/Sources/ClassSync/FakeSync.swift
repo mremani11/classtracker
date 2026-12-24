@@ -78,6 +78,13 @@ public actor FakeSync: SyncService {
         return id
     }
 
+    public func deletePhoto(_ photoID: String) async throws {
+        try state.deletePhoto(photoID, by: meID)
+        photos[photoID] = nil
+        selfies[photoID] = nil
+        broadcast()
+    }
+
     public func observeGroup() async -> AsyncStream<GroupSnapshot> {
         let (stream, continuation) = AsyncStream.makeStream(of: GroupSnapshot.self,
                                                             bufferingPolicy: .bufferingNewest(1))

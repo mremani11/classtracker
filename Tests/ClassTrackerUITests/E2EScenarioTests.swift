@@ -13,6 +13,8 @@ import XCTest
 /// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, and once the class's
 ///    photo window has closed, the Board there says she went.
 /// 6. B: opens A's page from the Board and sees the class's photo there.
+/// 7. A: deletes the photo in Stories; her class still has it on Me. The script then checks Firestore.
+/// 8. B: the photo is gone, and the Board still says A went.
 ///
 /// The tests are not independent: run them through the script, not all at once.
 final class E2EScenarioTests: XCTestCase {
@@ -272,5 +274,60 @@ final class E2EScenarioTests: XCTestCase {
         b.see(b.reading(E2E.caption), "the photo, opened from Ana's page")
         b.see(.room, atLeast: 0.3)
         b.screenshot("ana-photo-from-her-page")
+    }
+
+    // MARK: 7. A deletes the photo
+
+    @MainActor
+    func test7_A_deletePhoto() {
+        prepare()
+        let a = TendanceApp(self, step: "7-A")
+        a.launch()
+        a.closeNewBadgeIfShown()
+        a.openTab("Stories")
+        a.see(a.reading(E2E.caption), "my photo in Stories")
+        a.screenshot("stories-my-photo")
+        a.tap(a.element("stories.delete"), "Delete photo")
+        let question = a.app.alerts.firstMatch
+        a.see(question, "the question before deleting")
+        XCTAssertTrue(a.reading("It disappears from \(E2E.crewA)").exists, "The question should name the Crew that has the photo")
+        a.screenshot("delete-photo-question")
+        a.tap(question.buttons["Delete"].firstMatch, "Delete")
+        a.seeGone(a.reading(E2E.caption), "my photo in Stories, after deleting it")
+        a.see(a.reading("No photos yet this week"), "Stories without photos")
+        a.screenshot("stories-after-deleting")
+        a.tap(a.button("Close"), "Stories' close button")
+
+        a.pickCrew(E2E.crewA)
+        a.see(a.reading("No photos yet this week"), "Home in Lab Rats without the photo")
+        a.openTab("Me")
+        let square = a.see(a.reading(E2E.className, "went, with a photo"), "the class, still with my own copy")
+        a.see(.room, atLeast: 0.3, in: square)
+        a.screenshot("me-class-still-with-photo")
+        a.letWritesReachTheServer()
+    }
+
+    // MARK: 8. B doesn't see it any more
+
+    @MainActor
+    func test8_B_photoIsGone() {
+        prepare()
+        let b = TendanceApp(self, step: "8-B")
+        b.launch()
+        b.closeNewBadgeIfShown()
+        b.seeGone(b.reading(E2E.caption), timeout: 60, "Ana's photo on Home")
+        b.screenshot("home-photo-gone")
+        b.openTab("Stories")
+        b.see(b.reading("No photos yet this week"), timeout: 60, "Stories without Ana's photo")
+        b.screenshot("stories-photo-gone")
+        b.tap(b.button("Close"), "Stories' close button")
+        b.openTab("Board")
+        let ana = b.boardRow(E2E.studentA)
+        b.see(ana, "Ana's row on the Board")
+        XCTAssertTrue(ana.label.contains("1 of 1"), "Ana still went (\(ana.label))")
+        b.tap(ana, "Ana's row on the Board")
+        b.see(b.reading(E2E.className, "went"), "the class on Ana's page")
+        XCTAssertFalse(b.reading(E2E.className, "with a photo").exists, "Her page must not show the photo")
+        b.screenshot("ana-page-without-photo")
     }
 }

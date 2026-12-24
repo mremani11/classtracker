@@ -194,6 +194,24 @@ final class RefusedPhotoTests: XCTestCase {
         store.markNotShared(photoID: "uidA_2", groupID: "g2")
         XCTAssertEqual(store.record(id: record.id)?.sharedCrewPhotoIDs, [:], "posted nowhere, not a photo from before Crews")
         XCTAssertNil(store.record(id: record.id)?.sharedPhotoID)
+        XCTAssertEqual(store.data(for: after, variant: .archive), Data([1]), "my own copy stays")
+        XCTAssertEqual(store.photos.map(\.id), [record.id])
+    }
+
+    /// A photo from before several Crews knows only its id.
+    func testAPhotoFromBeforeSeveralCrewsCanStopCountingToo() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ct-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = PhotoRecord(id: "old", occurrenceID: "o", classID: "c", className: "Bio", takenAt: Date(timeIntervalSince1970: 1_768_298_400),
+                              archiveBytes: 1, shareBytes: 1, sharedPhotoID: "uidA_0")
+        try JSONEncoder().encode(PhotoLibrary(photos: [old])).write(to: dir.appendingPathComponent("photos.json"))
+        let store = PhotoStore(directory: dir)
+        XCTAssertEqual(CrewPhotoSharing.copies(of: old, legacyGroupID: "g1"), ["g1": "uidA_0"])
+        store.markNotShared(photoID: "uidA_0", groupID: "g1")
+        let after = try XCTUnwrap(PhotoStore(directory: dir).record(id: "old"))
+        XCTAssertNil(after.sharedPhotoID)
+        XCTAssertEqual(CrewPhotoSharing.copies(of: after, legacyGroupID: "g1"), [:])
     }
 }
 

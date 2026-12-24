@@ -132,11 +132,13 @@ final class PendingWriteTests: XCTestCase {
             XCTAssertGreaterThan(seen.counts.saves, before, "\(what) saves something")
             XCTAssertEqual(seen.counts.stuck, 0, what)
         }
+        var posted = ""
         try await check("posting a photo") {
-            _ = try await sync.publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(sessionID: "s", takenAt: now, caption: "hi"))
+            posted = try await sync.publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(sessionID: "s", takenAt: now, caption: "hi"))
         }
         try await check("sending a class") { try await sync.publish([flagged]) }
         try await check("taking a class back") { try await sync.unpublish([flagged.id]) }
+        try await check("deleting a photo") { try await sync.deletePhoto(posted) }
         await check("asking the server again") { _ = await relaunched.settlePending() }
         sync.markLeft()
         try await launch().publish([flagged])
@@ -239,6 +241,78 @@ final class PendingWriteTests: XCTestCase {
         let photos = await lost.photos
         XCTAssertEqual(photos, [id])
         XCTAssertTrue(pending.isEmpty)
+    }
+
+    // MARK: Deleting a photo
+
+    /// Offline, before the photo itself was sent, and with the app closed in between: it never comes back.
+    func testADeletedPhotoIsNotPostedByWhatWasStillWaiting() async throws {
+        let lost = Lost(), sync = launch(lost: lost)
+        let id = try await sync.publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(sessionID: "s", takenAt: now, caption: "hi"))
+        try await sync.deletePhoto(id)
+        XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.deletionID(id)], "the post isn't waiting any more")
+        var photos = await lost.photos
+        XCTAssertEqual(photos, [id], "my archive knows it isn't posted there")
+        XCTAssertNil(cache.data(for: id))
+        XCTAssertNil(cache.data(for: FirestoreLayout.selfieCacheKey(id)))
+
+        // The answer to the post comes now, and it's no: nothing is sent again.
+        let refused = PendingWrite(photoID: id, metadata: PhotoMetadata(sessionID: "s", takenAt: now, caption: "hi"), hasPost: true)
+        sync.answer(to: refused, uid: me)(Self.denied)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(pending.entries.map(\.id), [PendingWrite.deletionID(id)])
+
+        _ = await launch(server: nil, lost: lost).settlePending()
+        XCTAssertFalse(pending.isEmpty, "offline: it goes on waiting")
+        _ = await launch(server: [:], lost: lost).settlePending()
+        XCTAssertTrue(pending.isEmpty)
+        photos = await lost.photos
+        XCTAssertEqual(photos, [id, id], "told again, in case the app was closed before it heard")
+        for path in ["photos/\(id)", "feed/\(id)"] {
+            let fields = await read(path)
+            XCTAssertNil(fields, path)
+        }
+    }
+
+    func testADeleteTheServerDidntTakeIsSentAgain() async throws {
+        write("photos/uidA_old", ["memberId": me, "jpeg": jpeg, "takenAt": now])
+        write("feed/uidA_old", ["authorId": me, "type": "photo", "photoId": "uidA_old", "createdAt": now])
+        try await launch().deletePhoto("uidA_old")
+        // As if it had never been queued.
+        write("photos/uidA_old", ["memberId": me, "jpeg": jpeg, "takenAt": now])
+        write("feed/uidA_old", ["authorId": me, "type": "photo", "photoId": "uidA_old", "createdAt": now])
+        _ = await launch(server: ["still": true]).settlePending()
+        for path in ["photos/uidA_old", "feed/uidA_old"] {
+            let fields = await read(path)
+            XCTAssertNil(fields, path)
+        }
+        XCTAssertEqual(pending.entry(PendingWrite.deletionID("uidA_old"))?.tries, 2, "remembered until it's gone")
+    }
+
+    func testOnlyMyOwnPhotoCanBeDeleted() async throws {
+        write("feed/uidB_1", ["authorId": "uidB", "type": "photo", "photoId": "uidB_1", "createdAt": now])
+        do {
+            try await launch().deletePhoto("uidB_1")
+            XCTFail("should throw")
+        } catch { XCTAssertEqual(error as? SocialError, .notYourPhoto) }
+        XCTAssertTrue(pending.isEmpty)
+        let post = await read("feed/uidB_1")
+        XCTAssertNotNil(post)
+    }
+
+    /// A friend deleted theirs: the copy this phone downloaded goes too, not only the post.
+    func testAFriendsDeletedPhotoLeavesThisPhone() async throws {
+        write("feed/uidB_1", ["authorId": "uidB", "type": "photo", "photoId": "uidB_1", "createdAt": now])
+        for id in ["uidB_1", "uidB_2", FirestoreLayout.selfieCacheKey("uidB_1")] { cache.store(jpeg, for: id) }
+        let sync = launch()
+        sync.useListenerSet(.light)
+        _ = try await snapshot(sync) { !$0.posts.isEmpty }
+        ref("feed/uidB_1").delete(completion: { _ in })
+        _ = try await snapshot(sync) { $0.posts.isEmpty }
+        for _ in 0..<100 where cache.data(for: "uidB_1") != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertNil(cache.data(for: "uidB_1"))
+        XCTAssertNil(cache.data(for: FirestoreLayout.selfieCacheKey("uidB_1")))
+        XCTAssertNotNil(cache.data(for: "uidB_2"))
     }
 
     // MARK: Not allowed to look
