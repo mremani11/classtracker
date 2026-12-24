@@ -3,7 +3,7 @@ import UIKit
 import ClassDomain
 
 /// The weekly yearbook page, full screen (`docs/design/screens/06-week-page.jpg`), with its buttons.
-/// The page itself is `WeekPageSheet`, which the yearbook (stage 10) can reuse.
+/// The page itself is `WeekPageSheet`, on its own to share it.
 struct WeekPageScreen: View {
     let page: WeekPage
     /// The photo of the week if it's loaded already; otherwise the saved one, or it's loaded here.
@@ -13,6 +13,7 @@ struct WeekPageScreen: View {
 
     @State private var loaded: UIImage?
     @State private var shareImage: Image?
+    @State private var yearbook: YearbookCenter.Entry?
 
     private var shownPhoto: UIImage? { photo ?? loaded }
 
@@ -36,9 +37,15 @@ struct WeekPageScreen: View {
             render()
         }
         .onChange(of: photo) { _, _ in render() }
+        .fullScreenCover(item: $yearbook) { YearbookScreen(entry: $0) }
     }
 
-    /// "See the yearbook" is drawn here; until there is one (stage 10) the board takes its place.
+    /// The finished yearbook this week is in.
+    private var finishedBook: YearbookCenter.Entry? {
+        YearbookCenter.shared.entry(crewID: page.crewID, week: DateInterval(start: page.weekStart, end: max(page.weekStart, page.weekEnd)))
+    }
+
+    /// "See the yearbook" is drawn here; until the semester is over and there is one, the board takes its place.
     private var buttons: some View {
         HStack(spacing: 10) {
             if let shareImage {
@@ -47,8 +54,10 @@ struct WeekPageScreen: View {
                 }
                 .buttonStyle(WidePillStyle(fill: Printed.pageInk, text: Printed.page))
             }
-            Button("See the board", action: onSeeBoard)
-                .buttonStyle(WidePillStyle(fill: .clear, text: Printed.pageInk, outline: Printed.pageInk))
+            Button(finishedBook == nil ? "See the board" : "See the yearbook") {
+                if let book = finishedBook { yearbook = book } else { onSeeBoard() }
+            }
+            .buttonStyle(WidePillStyle(fill: .clear, text: Printed.pageInk, outline: Printed.pageInk))
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)

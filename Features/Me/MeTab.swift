@@ -3,7 +3,7 @@ import ClassDomain
 import ClassSync
 
 /// Me (`docs/design/screens/04-me-week.jpg`): my week as a calendar of squares, the month one tap away
-/// (only I see it), then my numbers and my badges. The timetable and Settings are behind the button at
+/// (only I see it), then my numbers, my badges and finished yearbooks. The timetable and Settings are behind the button at
 /// the top. Every photo I ever took is in the calendar.
 struct MeTab: View {
     enum Span { case week, month }
@@ -26,6 +26,7 @@ struct MeTab: View {
     @State private var selectedID: String?
     @State private var viewing: PhotoViewerRequest?
     @State private var day: MonthDay?
+    @State private var yearbook: YearbookCenter.Entry?
     /// "The class is cancelled", open here and not in the class's card (`ClassCard.tellCrews`).
     @State private var cancelling: Cancelling?
 
@@ -66,6 +67,9 @@ struct MeTab: View {
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .background {
             Color.clear.sheet(item: $day) { DaySheet(day: $0) }
+        }
+        .background {
+            Color.clear.fullScreenCover(item: $yearbook) { YearbookScreen(entry: $0) }
         }
         .background {
             Color.clear.sheet(item: $cancelling) { PostCancellationView(request: $0.request) }
@@ -224,6 +228,7 @@ struct MeTab: View {
                 .padding(.top, 22)
             BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
                 .padding(.top, 22)
+            YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
         }
     }
 
@@ -305,6 +310,7 @@ struct MeTab: View {
             .padding(.top, 2)
         BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
             .padding(.top, 22)
+        YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
     }
 
     private func arrow(_ icon: SVGIcon, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {

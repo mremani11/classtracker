@@ -52,6 +52,7 @@ final class RecapCenter {
 
     /// Call when the circle's snapshot changes or the app comes to the foreground.
     func check(now: Date = .now) {
+        YearbookCenter.shared.check(now: now)
         let social = SocialModel.shared
         if DataFlags.showsExamples {   // nobody's week: nothing to celebrate
             change { $0.update(crewID: nil, lastWeek: Recaps.lastFinishedWeek(before: now, calendar: social.calendar), recap: nil, seen: nil,
@@ -149,7 +150,8 @@ final class RecapCenter {
         if let saved, !WeekPages.mayReplace(saved, with: page, memberIDs: snapshot.group.memberIDs, hasPosts: hasPosts) {
             page = saved   // its picture may still be missing
         } else {
-            pages.save(page, fake: fake)
+            // The saved one is there but can't be read now: it may be the better one. Later.
+            guard pages.save(page, fake: fake) else { return }
         }
         let id = "\(fake)|\(page.id)"
         newest[id] = page
