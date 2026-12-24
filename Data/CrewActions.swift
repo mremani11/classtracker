@@ -22,6 +22,10 @@ struct CrewActions {
     var members: @MainActor (_ groupID: String) -> AsyncStream<[Member]>?
     /// The Crew that `finishStarted`, whoever called it, found since the last `create`.
     var finished: @MainActor () -> CrewMembership? = { nil }
+    /// Gives a Crew I made another name, here and on the server.
+    var rename: @MainActor (_ crew: CrewMembership, _ name: String) -> CrewMembership = { crew, name in
+        CrewMembership(groupID: crew.groupID, groupName: name, inviteCode: crew.inviteCode)
+    }
 
     static var live: CrewActions { of(.shared) }
 
@@ -35,6 +39,7 @@ struct CrewActions {
                            join: { try await provider.join(code: $0) },
                            finishStarted: { await provider.finishStartedCrew() },
                            members: { provider.observeMembers(of: $0) },
-                           finished: { provider.finishedCrew })
+                           finished: { provider.finishedCrew },
+                           rename: { provider.rename($0, to: $1) })
     }
 }

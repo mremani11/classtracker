@@ -129,10 +129,15 @@ enum CircleService {
         var crew = start.membership
         guard crew.groupName != name else { return crew }
         crew.groupName = name
-        db.collection(FirestoreLayout.groups).document(start.groupID).updateData(["name": name]) { error in
+        sendName(name, groupID: start.groupID)
+        return crew
+    }
+
+    /// Offline-first, like `leave`. Only for the Crew's creator.
+    static func sendName(_ name: String, groupID: String) {
+        db.collection(FirestoreLayout.groups).document(groupID).updateData(["name": name]) { error in
             if let error { _ = SyncTrouble.explain(error, what: "rename Crew") }
         }
-        return crew
     }
 
     /// Waits for the server's answer to a write, but not forever: offline it never comes.
@@ -209,13 +214,15 @@ enum CircleService {
     }
 
     /// Members of one Crew as they change (Your Crews screen). Small: one doc per person.
-    static func observeMembers(groupID: String) -> AsyncStream<[Member]> {
+    static func observeMembers(groupID: String, failed: @escaping @MainActor (SyncProblem) -> Void) -> AsyncStream<[Member]> {
         let (stream, continuation) = AsyncStream.makeStream(of: [Member].self, bufferingPolicy: .bufferingNewest(1))
         let listener = db.collection(FirestoreLayout.groups).document(groupID)
             .collection(FirestoreLayout.members).addSnapshotListener { snap, error in
                 if let error {
                     TrackingLog.write("sync.listen_failed", ["what": "members", "err": "\(error)"])
-                    _ = SyncTrouble.explain(error, what: "reading members")
+                    if let problem = SyncTrouble.explain(error, what: "reading members") as? SyncProblem {
+                        Task { @MainActor in failed(problem) }
+                    }
                     return
                 }
                 guard let snap else { return }

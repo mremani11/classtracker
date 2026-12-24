@@ -46,6 +46,7 @@ final class SyncProvider {
     private let store: CircleStore
     private let makeCrew: (_ groupName: String, _ displayName: String, _ store: CircleStore) async throws -> CircleMembership
     private let hasArrived: (CrewStart) async -> Bool
+    private let sendName: (_ groupID: String, _ name: String) -> Void
     private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
     private let currentUID: () -> String?
     /// The waiting writes were checked in this run (`settlePendingWritesAtLaunch`).
@@ -75,13 +76,15 @@ final class SyncProvider {
          makeCrew: @escaping (_ groupName: String, _ displayName: String, _ store: CircleStore) async throws -> CircleMembership = {
              try await CircleService.create(groupName: $0, displayName: $1, store: $2)
          },
-         hasArrived: @escaping (CrewStart) async -> Bool = { await CircleService.hasArrived($0) }) {
+         hasArrived: @escaping (CrewStart) async -> Bool = { await CircleService.hasArrived($0) },
+         sendName: @escaping (_ groupID: String, _ name: String) -> Void = { CircleService.sendName($1, groupID: $0) }) {
         self.isFirebaseConfigured = isFirebaseConfigured
         self.store = store
         self.currentUID = currentUID
         self.makeSync = makeSync
         self.makeCrew = makeCrew
         self.hasArrived = hasArrived
+        self.sendName = sendName
         crews = store.crews
         displayName = store.displayName
         wornBadges = store.wornBadges
@@ -287,6 +290,21 @@ final class SyncProvider {
         return start.membership
     }
 
+    /// Another name for a Crew I made. Shown at once; the server gets it when it can.
+    func rename(_ crew: CircleMembership, to name: String) -> CircleMembership {
+        readSavedAgain()
+        var list = crews
+        list.rename(crew.groupID, to: name)
+        crews = list
+        store.crews = list
+        sendName(crew.groupID, name)
+        var renamed = crew
+        renamed.groupName = name
+        if finishedCrew?.groupID == crew.groupID { finishedCrew = renamed }
+        AppDataModel.shared.reload()
+        return renamed
+    }
+
     /// Checks a code before anything else is asked: the Crew it leads to when I'm in it already (it's shown
     /// then), nil for one I can join. Throws when there is none, or when I can't join any more.
     func crewIAmIn(code: String) async throws -> CircleMembership? {
@@ -339,9 +357,11 @@ final class SyncProvider {
     }
 
     /// Members of one of my Crews (default: the one on screen).
-    func observeMembers(of groupID: String? = nil) -> AsyncStream<[Member]>? {
+    /// `failed`: told when they can't be read.
+    func observeMembers(of groupID: String? = nil,
+                        failed: @escaping @MainActor (SyncProblem) -> Void = { _ in }) -> AsyncStream<[Member]>? {
         guard isFirebaseConfigured, let id = groupID ?? crews.selectedID else { return nil }
-        return CircleService.observeMembers(groupID: id)
+        return CircleService.observeMembers(groupID: id, failed: failed)
     }
 
     /// Sends my profile picture (nil: removes it) to every Crew I'm in.

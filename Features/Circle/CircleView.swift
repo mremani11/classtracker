@@ -9,6 +9,8 @@ struct CircleView: View {
     private var provider: SyncProvider { SyncProvider.shared }
 
     @State private var members: [Member] = []
+    /// Why they can't be shown.
+    @State private var membersProblem: String?
     @State private var busy = false
     @State private var errorText: String?
     @State private var confirmLeave = false
@@ -52,7 +54,11 @@ struct CircleView: View {
         }
         .task(id: provider.membership?.groupID) {
             members = []
-            guard let stream = provider.observeMembers() else { return }
+            membersProblem = nil
+            let id = provider.membership?.groupID
+            guard let stream = provider.observeMembers(failed: { problem in
+                if provider.membership?.groupID == id { membersProblem = problem.message }
+            }) else { return }
             for await list in stream { members = list }
         }
         // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
@@ -116,7 +122,7 @@ struct CircleView: View {
     private var membersSection: some View {
         Section("Members (\(members.count))") {
             if members.isEmpty {
-                Text("Loading…").foregroundStyle(Theme.inkMute)
+                Text(membersProblem ?? "Loading…").foregroundStyle(Theme.inkMute)
             }
             ForEach(members) { member in
                 HStack {

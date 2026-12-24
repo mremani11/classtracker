@@ -167,6 +167,11 @@ final class SnapshotHub: @unchecked Sendable {
         receive(snapshot)
     }
 
+    /// The attached listeners were refused before they brought `parts`. An old copy that has them will do.
+    func needsNewListeners(for parts: SnapshotParts) -> Bool {
+        lock.withLock { problem != nil && !(latest?.loaded.isSuperset(of: parts) ?? false) }
+    }
+
     /// A listener of set `attachment` that a snapshot can't do without was refused.
     func fail(_ problem: SyncProblem, attachment: Int) {
         lock.withLock {

@@ -41,7 +41,7 @@ struct YouPage: View {
         } buttons: {
             buttons
         }
-        .onChange(of: name) { _, _ in model.say(nil) }
+        .onChange(of: name) { _, new in model.typing(new) }
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Task { await use(item) }

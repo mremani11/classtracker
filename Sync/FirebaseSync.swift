@@ -619,7 +619,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         let me = try await identity()
         if parts.contains(.bet), listenerSet == .light { throw SocialError.notLoaded }
         // A listener that was refused never answers again: try with new ones.
-        if hub.current == nil, hub.failure != nil { hub.detachListeners() }
+        if hub.needsNewListeners(for: parts) { hub.detachListeners() }
         if parts.contains(.conversations) { holdConversations() }
         defer { if parts.contains(.conversations) { releaseConversations() } }
         startListening()

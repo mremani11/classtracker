@@ -129,7 +129,7 @@ private struct NameCrewPage: View {
             }
         }
         .onAppear { if name.isEmpty { name = model.flow.crewName } }
-        .onChange(of: name) { _, _ in model.say(nil) }
+        .onChange(of: name) { _, new in model.typing(new) }
     }
 }
 

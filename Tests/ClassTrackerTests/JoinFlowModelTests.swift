@@ -1,4 +1,5 @@
 import XCTest
+import FirebaseFirestore
 import ClassDomain
 import ClassSync
 @testable import ClassTracker
@@ -172,6 +173,103 @@ final class JoinFlowModelTests: XCTestCase {
             next.name("Roomies")
             try await settled(next)
             XCTAssertEqual(made, 2)
+        }
+    }
+
+    /// The real provider, with a server that takes the Crew but loses every answer. Trying again sends the same one.
+    @MainActor
+    private final class LostAnswers {
+        let store: CircleStore
+        var isThere = false
+        var made: [String] = []
+        var sentNames: [String] = []
+        private(set) var provider: SyncProvider!
+
+        init(_ defaults: UserDefaults, db: Firestore) {
+            store = CircleStore(defaults: defaults)
+            store.displayName = "Ana"
+            provider = SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { "ana" },
+                                    makeSync: { FirebaseSync(groupID: $0, fallbackDisplayName: $1, db: db, store: $2, identity: { "ana" }) },
+                                    makeCrew: { [unowned self] name, _, store in
+                                        if store.crewStart == nil {
+                                            made.append(name)
+                                            store.crewStart = CrewStart(groupID: "crew\(made.count)", memberID: "ana", groupName: name, inviteCode: "K7M4QX")
+                                        }
+                                        throw CircleError.noAnswer
+                                    },
+                                    hasArrived: { [unowned self] _ in isThere },
+                                    sendName: { [unowned self] _, name in sentNames.append(name) })
+        }
+
+        func screen(_ defaults: UserDefaults) -> JoinFlowModel {
+            JoinFlowModel(.start, actions: CrewActions.of(provider), defaults: defaults, picture: { Data([1]) },
+                          hasClasses: { false }, canAskForReminders: { false })
+        }
+    }
+
+    private func withLostAnswers(_ body: (LostAnswers) async throws -> Void) async throws {
+        let fakeData = UserDefaults.standard.object(forKey: DataFlags.useFakeDataKey)
+        defer { UserDefaults.standard.set(fakeData, forKey: DataFlags.useFakeDataKey) }
+        try await body(LostAnswers(defaults(), db: await FirestoreSelfTest.offlineFirestore()))
+    }
+
+    private func submit(_ name: String, _ screen: JoinFlowModel) async throws {
+        screen.typing(name)
+        screen.name(name)
+        try await settled(screen)
+    }
+
+    /// "Lab Rats" is on its way, then I send "Roomies", then "Lab Rats" turns up.
+    func testALateCrewGetsTheNameSentLast() async throws {
+        try await withLostAnswers { server in
+            let open = server.screen(defaults())
+            try await submit("Lab Rats", open)
+            try await submit("Roomies", open)
+            server.isThere = true
+            await server.provider.finishStartedCrew()
+            await open.goOn()
+            XCTAssertEqual(open.flow.step, .seats)
+            XCTAssertEqual(open.flow.crew?.groupID, "crew1")
+            XCTAssertEqual(open.flow.crew?.groupName, "Roomies")
+            XCTAssertEqual(server.provider.crews.crews.map(\.groupName), ["Roomies"])
+            XCTAssertEqual(server.store.crews.crews.map(\.groupName), ["Roomies"])
+            XCTAssertEqual(server.sentNames, ["Roomies"])
+            XCTAssertEqual(server.made, ["Lab Rats"])
+        }
+    }
+
+    /// I'm still typing the other name when I come back to the app: it waits for my tap.
+    func testANameBeingTypedIsNotDropped() async throws {
+        try await withLostAnswers { server in
+            let open = server.screen(defaults())
+            try await submit("Lab Rats", open)
+            open.typing("Roomies")
+            server.isThere = true
+            await open.goOn()
+            open.pickUpFinished()
+            XCTAssertEqual(open.flow.step, .nameCrew, "nothing moves under my fingers")
+            XCTAssertNil(open.flow.crew)
+            try await submit("Roomies", open)
+            XCTAssertEqual(open.flow.crew?.groupID, "crew1")
+            XCTAssertEqual(open.flow.crew?.groupName, "Roomies")
+            XCTAssertEqual(server.sentNames, ["Roomies"])
+            XCTAssertEqual(server.made, ["Lab Rats"], "one Crew")
+        }
+    }
+
+    /// The first screen was closed and another one opened while the Crew was still on its way.
+    func testASecondScreensNameCounts() async throws {
+        try await withLostAnswers { server in
+            try await submit("Lab Rats", server.screen(defaults()))
+            let second = server.screen(defaults())
+            try await submit("Roomies", second)
+            server.isThere = true
+            await server.provider.finishStartedCrew()
+            second.pickUpFinished()
+            XCTAssertEqual(second.flow.step, .seats)
+            XCTAssertEqual(second.flow.crew?.groupName, "Roomies")
+            XCTAssertEqual(server.provider.crews.crews.map(\.groupName), ["Roomies"])
+            XCTAssertEqual(server.made, ["Lab Rats"])
         }
     }
 

@@ -139,6 +139,21 @@ final class SyncTroubleTests: XCTestCase {
         XCTAssertNil(hub.failure, "from listeners that are gone")
     }
 
+    /// An old copy is on screen, but not with what a command needs: listen once more, for that command only.
+    func testAnOldCopyWithoutThePartsNeedsNewListeners() {
+        let hub = SnapshotHub(), refused = SyncProblem(domain: SyncProblem.databaseDomain, code: 7)
+        let first = hub.claimAttachment()!
+        hub.receive(GroupSnapshot(group: FriendGroup(id: "g", name: "G", memberIDs: [], agreement: ""), members: [],
+                                  summaries: [], loaded: []), attachment: first)
+        XCTAssertFalse(hub.needsNewListeners(for: .conversations), "still coming")
+        hub.fail(refused, attachment: first)
+        XCTAssertTrue(hub.needsNewListeners(for: .conversations))
+        XCTAssertFalse(hub.needsNewListeners(for: []), "the old copy will do")
+        hub.detachListeners()
+        _ = hub.claimAttachment()
+        XCTAssertFalse(hub.needsNewListeners(for: .conversations), "asked again, no answer yet")
+    }
+
     // MARK: Every social command
 
     @MainActor

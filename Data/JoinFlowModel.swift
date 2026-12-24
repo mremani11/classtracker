@@ -27,6 +27,7 @@ final class JoinFlowModel {
     let actions: CrewActions
     /// This screen asked the server for a Crew. One that turns up later is then the one being made here.
     @ObservationIgnored private var hasSentCrew = false
+    @ObservationIgnored private var typed: String?
     /// Found before this screen opened: not the one being made here.
     @ObservationIgnored private let foundEarlier: String?
     @ObservationIgnored private let defaults: UserDefaults
@@ -64,14 +65,32 @@ final class JoinFlowModel {
         guard isWaitingForCrew, !isBusy else { return }
         let found = await actions.finishStarted()
         // Busy by now: `enter` picks it up.
-        guard isWaitingForCrew, !isBusy, let crew = found ?? foundCrew else { return }
-        change { $0.entered(crew) }
+        guard isWaitingForCrew, !isBusy, !hasUnsentName, let crew = found ?? foundCrew else { return }
+        enter(found: crew)
     }
 
     /// Somebody else found it (`RootView` looks too): this screen goes on with it.
     func pickUpFinished() {
-        guard isWaitingForCrew, !isBusy, let crew = foundCrew else { return }
-        change { $0.entered(crew) }
+        guard isWaitingForCrew, !isBusy, !hasUnsentName, let crew = foundCrew else { return }
+        enter(found: crew)
+    }
+
+    /// Under the name sent last, like `CircleService.create`: the one that arrived can be from an earlier try.
+    private func enter(found crew: CrewMembership) {
+        let name = flow.crewName
+        let named = name.isEmpty || name == crew.groupName ? crew : actions.rename(crew, name)
+        change { $0.entered(named) }
+    }
+
+    /// Something else is in the field than what was sent. Then nothing moves by itself: the button does, and
+    /// takes it along.
+    private var hasUnsentName: Bool {
+        guard let typed else { return false }
+        switch flow.step {
+        case .nameCrew: return CircleNames.groupName(typed) ?? "" != flow.crewName
+        case .you: return CircleNames.displayName(typed) ?? "" != actions.myName()
+        default: return false
+        }
     }
 
     private var foundCrew: CrewMembership? {
@@ -134,6 +153,12 @@ final class JoinFlowModel {
 
     func say(_ words: String?) { problem = words }
 
+    /// The name in this screen's field changed.
+    func typing(_ name: String) {
+        typed = name
+        problem = nil
+    }
+
     func inviteSent() { change { $0.inviteSent() } }
 
     /// The timetable screens closed; or "Done", when my classes are in already.
@@ -153,7 +178,7 @@ final class JoinFlowModel {
         } else {
             // It got there between the last try and this one: never a second Crew.
             if isWaitingForCrew, let crew = foundCrew {
-                change { $0.entered(crew) }
+                enter(found: crew)
                 return
             }
             hasSentCrew = true
@@ -186,6 +211,7 @@ final class JoinFlowModel {
         if next.step != flow.step {
             problem = nil
             canTryAgain = false
+            typed = nil
         }
         flow = next
         save()
