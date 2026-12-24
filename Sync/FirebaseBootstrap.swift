@@ -9,7 +9,7 @@ import FirebaseFirestore
 /// stays off, the app uses `FakeSync`, and Settings → Your circle says "Sync not set up".
 enum FirebaseBootstrap {
     static let plistName = "GoogleService-Info"
-    /// Firestore's on-device cache (offline persistence). Plenty for a week of summaries and ~60 KB photos.
+    /// Firestore's on-device cache (offline persistence). Plenty for a week of summaries and photos of up to 110 KB.
     static let cacheBytes: Int64 = 100 * 1024 * 1024
 
     /// Main-thread only (called from `AppDelegate`), read anywhere after launch.

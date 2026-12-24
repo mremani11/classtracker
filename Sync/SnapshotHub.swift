@@ -106,6 +106,8 @@ enum SnapshotHubError: Error, LocalizedError {
 final class SnapshotHub: @unchecked Sendable {
     private let lock = NSLock()
     private var latest: GroupSnapshot?
+    /// Why the attached listeners can't bring a snapshot.
+    private var problem: SyncProblem?
     private var observers: [UUID: AsyncStream<GroupSnapshot>.Continuation] = [:]
     private var started = false
     private var stopper: (() -> Void)?
@@ -113,6 +115,7 @@ final class SnapshotHub: @unchecked Sendable {
     private var attachment = 0
 
     var current: GroupSnapshot? { lock.withLock { latest } }
+    var failure: SyncProblem? { lock.withLock { problem } }
     var observerCount: Int { lock.withLock { observers.count } }
     var isStarted: Bool { lock.withLock { started } }
 
@@ -124,6 +127,7 @@ final class SnapshotHub: @unchecked Sendable {
         lock.withLock {
             if started { return nil }
             started = true
+            problem = nil
             attachment += 1
             return attachment
         }
@@ -151,7 +155,7 @@ final class SnapshotHub: @unchecked Sendable {
     /// delivers (from the cache, at once, for a Crew this phone has synced before).
     func detachListeners() {
         let stop: (() -> Void)? = lock.withLock {
-            defer { stopper = nil; started = false; latest = nil; attachment += 1 }
+            defer { stopper = nil; started = false; latest = nil; problem = nil; attachment += 1 }
             return stopper
         }
         stop?()
@@ -161,6 +165,19 @@ final class SnapshotHub: @unchecked Sendable {
     func receive(_ snapshot: GroupSnapshot, attachment: Int) {
         guard isCurrent(attachment) else { return }
         receive(snapshot)
+    }
+
+    /// The attached listeners were refused before they brought `parts`. An old copy that has them will do.
+    func needsNewListeners(for parts: SnapshotParts) -> Bool {
+        lock.withLock { problem != nil && !(latest?.loaded.isSuperset(of: parts) ?? false) }
+    }
+
+    /// A listener of set `attachment` that a snapshot can't do without was refused.
+    func fail(_ problem: SyncProblem, attachment: Int) {
+        lock.withLock {
+            guard self.attachment == attachment, started else { return }
+            self.problem = problem
+        }
     }
 
     /// Removes the listeners and ends every stream.
@@ -200,11 +217,12 @@ final class SnapshotHub: @unchecked Sendable {
     }
 
     /// The latest snapshot, waiting up to `timeout` for the first one that has `parts`.
+    /// Nil at once when the listeners were refused (`failure`).
     func firstSnapshot(timeout: TimeInterval, with parts: SnapshotParts = []) async -> GroupSnapshot? {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             if let s = current, s.loaded.isSuperset(of: parts) { return s }
-            if Date() >= deadline || Task.isCancelled { return nil }
+            if failure != nil || Date() >= deadline || Task.isCancelled { return nil }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
     }

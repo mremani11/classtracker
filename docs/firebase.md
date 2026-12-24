@@ -35,6 +35,7 @@ Friends never make an account: each phone signs in invisibly.
 
 1. Left menu: **Build** (or **Security**) → **Authentication** → **Get started**.
 2. Tab **Sign-in method** → **Anonymous** → switch **Enable** on → **Save**.
+3. Tab **Settings** → **User actions** → **Enable create (sign-up)** must be on (it is by default). → **Save**.
 
 ### 4. Create the database
 
@@ -106,6 +107,32 @@ rules before anyone uses the new camera or signs the bet.**
 
 If the build fails at "does not decode to a valid plist", redo steps 6 and 7 (the secret can be overwritten:
 click the secret's pencil icon, paste again, **Update secret**).
+
+### If starting or joining a Crew doesn't work
+
+**"This operation is restricted to administrators only"** (older builds) or **"Crews aren't switched on yet"**
+(newer ones): Firebase refuses to make the phone's invisible account. Two settings can do this, both under
+**Authentication**. Check both:
+
+1. **Sign-in method** → **Anonymous** → **Enable** on → **Save**.
+2. **Settings** → **User actions** → **Enable create (sign-up)** on → **Save**.
+
+Make sure it's the project the app uses: its name is in the build (step 8). Then tap the button again. No new
+build, reinstall or restart is needed, and what was typed is still there. If it still says so after a minute,
+the API key may be refused: see "SideStore and the bundle id" below.
+
+What the app says, and where to look:
+
+| On the phone | Look at |
+| --- | --- |
+| Crews aren't switched on yet | The two settings above; the API key; the Firestore database (step 4) |
+| The server didn't allow that | The rules: paste them again (step 5) |
+| You're offline, or the server can't be reached | The phone's connection. If that's fine: the database may be missing (step 4) or today's free limit may be used up. Firestore often reports both as "can't be reached" |
+| Today's free limit is used up | Wait until midnight Pacific time |
+| Too many tries from this network | Firebase limits new accounts per network and hour. Wait, or use mobile data |
+
+Once you're past the joining screens, **Debug settings → Last Crew problem** has the exact code
+(`AUTH-17085` is the message above; `-KEY` at the end means a refused API key) and what to do.
 
 ### Is the plist a secret? (honest answer)
 
@@ -227,6 +254,8 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/SnapshotHub.swift` | Pure: `SnapshotAssembler` (joins the listeners) and `SnapshotHub` (latest snapshot, observers, commands) |
 | `Sync/FirestoreSocialLayout.swift` | Pure: social doc ids, field mapping, minimal updates |
 | `Sync/CircleService.swift` | Create / join / leave / rename; members listener |
+| `ClassSync/SyncProblem.swift` | Pure: an error's code → the kind of problem, the words for it, and the owner's hint |
+| `Sync/SyncTrouble.swift` | Every error on its way to a screen goes through here; keeps the last one's code for Debug; signs in once at a time (`SignIn`) |
 | `Sync/SyncProvider.swift` | Which sync to use; one `FirebaseSync` per Crew; Crew state for the UI |
 | `Sync/CrewListenerPlan.swift` | Pure: full vs light listener sets and their time bounds |
 | `ClassSync/PendingWrites.swift` | Pure: writes the server hasn't answered yet, and what to do with a refused one |
@@ -259,6 +288,14 @@ arrived: done, renamed if another name was typed), or to nothing (the same group
 id). A Crew that arrived after the app was closed is added when the app comes to the front
 (`SyncProvider.finishStartedCrew`). Joining twice is refused by the rules, and then my own member doc, which
 only a member may read, says that I'm in.
+
+**Signing in failed.** That comes before anything is saved or sent, so there is no half-made Crew, and the next
+try asks Firebase afresh. Two calls at the same moment share one sign-in (`SignIn`), so a phone can't become two
+people.
+
+**Errors in words.** `SyncTrouble` turns every error from Firebase or the system into a `SyncProblem`; the whole
+error only goes to the log on the phone. Social commands don't wait for the server, so a write it refuses later
+can't be said on the screen it came from: it is logged and shows under "Last Crew problem".
 
 **The saved Crew list** is read again when the app comes to the front and before every change
 (`SyncProvider.readSavedAgain`): the app can start before the phone is first unlocked, when nothing saved can be

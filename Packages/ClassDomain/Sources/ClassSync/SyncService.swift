@@ -212,7 +212,7 @@ public protocol SyncService: Sendable {
 
     // MARK: Photos and profile
 
-    /// The bytes of a shared photo (the ~60 KB variant), or nil when this service can't fetch it
+    /// The bytes of a shared photo (the share variant, up to 110 KB), or nil when this service can't fetch it
     /// (unknown id, seeded fake photo, or an implementation that doesn't download yet).
     func photoData(_ photoID: String) async throws -> Data?
 

@@ -39,6 +39,7 @@ struct JoinFlowView: View {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .active { Task { await model.goOn() } }
             }
+            .onChange(of: model.actions.finished()?.groupID) { _, _ in model.pickUpFinished() }
     }
 
     @ViewBuilder
@@ -128,7 +129,7 @@ private struct NameCrewPage: View {
             }
         }
         .onAppear { if name.isEmpty { name = model.flow.crewName } }
-        .onChange(of: name) { _, _ in model.say(nil) }
+        .onChange(of: name) { _, new in model.typing(new) }
     }
 }
 
