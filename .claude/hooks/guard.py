@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Keeps Chairs, workers and checkers inside their role (see CLAUDE.md).
 
-Runs before their Bash, Edit and Write calls. Exit code 2 blocks the call and
+Runs from .claude/settings.json before every Bash, Edit and Write call (hooks in
+the agent files themselves are skipped in T3 Code). Exit code 2 blocks the call and
 tells the agent why. It catches mistakes; it is not a security wall.
 """
 import json
@@ -10,8 +11,14 @@ import re
 import subprocess
 import sys
 
-role = sys.argv[1] if len(sys.argv) > 1 else "worker"
 call = json.load(sys.stdin)
+agent = call.get("agent_type") or ""
+if agent.startswith("chair-"):
+    role = "chair"
+elif agent in ("worker", "checker"):
+    role = agent
+else:
+    sys.exit(0)  # The VP, or a Chair running as its own thread.
 args = call.get("tool_input", {})
 cwd = call.get("cwd") or os.getcwd()
 

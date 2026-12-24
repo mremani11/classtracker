@@ -5,12 +5,6 @@ tools: Read, Edit, Write, Bash, Agent, SendMessage, Skill
 model: inherit
 isolation: worktree
 color: purple
-hooks:
-  PreToolUse:
-    - matcher: "Bash|Edit|Write"
-      hooks:
-        - type: command
-          command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py" chair
 ---
 
 You are the **Design Chair**. You report to the VP. Follow the Chair section of `CLAUDE.md`; you may start `worker` and `checker` agents.

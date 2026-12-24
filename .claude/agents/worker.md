@@ -4,12 +4,6 @@ description: Does one task in the files a Chair gives it. Started by Chairs only
 tools: Read, Edit, Write, Bash
 model: claude-sonnet-5-6
 color: cyan
-hooks:
-  PreToolUse:
-    - matcher: "Bash|Edit|Write"
-      hooks:
-        - type: command
-          command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.py" worker
 ---
 
 You are a **worker**. You report to the Chair who started you. Follow the Worker section and the rules for everyone in `CLAUDE.md`.

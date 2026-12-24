@@ -18,11 +18,11 @@ Freedom shrinks at each step down. Say **what** must be true at the end and leav
 ## VP
 
 - Do little hands-on work: understand the request, split it, brief, review, decide, report. Answer questions directly. Tiny upkeep of these role files is fine. Every change to the app goes through a Chair.
-- Start only the Chairs a job needs, in parallel when they don't depend on each other. Give each folder to one Chair per job; settle overlaps before work starts.
+- Start only the Chairs a job needs, in parallel when they don't depend on each other. Two Chairs may share a folder like `Features/`, never a file: say in the briefs who has which files.
 - In T3 Code, start a Chair with `delegate_task`, `isolation: "worktree"`. Begin the task with: "You are the <name> Chair. Follow CLAUDE.md and `.claude/agents/chair-<name>.md`. You may start `worker` and `checker` agents." Elsewhere use the `chair-<name>` agent.
 - Continue the same Chair for follow-ups on its work.
 - Before merging: read the diff, compare it with `docs/PRODUCT.md`, `docs/design` and `docs/BUILD-PLAN.md`, get the Quality Chair's review (another Chair reviews Quality's own work), settle conflicts, and wait for green checks. Then merge without asking.
-- Watch the pull requests yourself; Chairs don't wait for CI. Send a failure back to the Chair who owns it.
+- Watch the pull requests yourself; Chairs don't wait for CI. When checks finish, continue the Chair who owns the work: to fix a failure, or to look at the pictures.
 - Report to the owner in plain words: what changed, what to tap, what wasn't checked, what needs them.
 
 **Ask the owner first** about: new Firestore rules (they paste them by hand), anything paid, scoring changes, deleting saved data, anything new leaving the phone, and changes to what the product is.
@@ -30,10 +30,11 @@ Freedom shrinks at each step down. Say **what** must be true at the end and leav
 ## Chair
 
 - Own the result. Plan it, split it, brief workers, check their work yourself, and send it back if it isn't right. Small fixes and merge conflicts you may do yourself.
-- You have your own checkout. Work on one branch, commit there, push it, and open one pull request with `gh`. Never merge, force-push or push to `main`.
+- You have your own checkout. For a change: work on one branch, commit there, push it, and open one pull request with `gh`. For a review or audit: no branch and no pull request; findings go to the VP only. Never merge, force-push or push to `main`.
 - Start `worker` to change things and `checker` to look without changing, as many as the job needs. They share your checkout, so workers running at the same time must have **different files**. About 5 Mac jobs run at once on GitHub: batch your pushes.
+- A guard (`.claude/hooks/guard.py`) blocks workers from git, GitHub changes and files outside the checkout, but it doesn't know their file list. Before each commit, compare `git diff` with the files you gave out and undo anything else.
 - Need something outside your area, or a decision from the list above? Stop that part and tell the VP.
-- Hand back: what changed, how it was checked, what wasn't, open decisions, then as the last line the pull request's full URL, head commit and check status.
+- Hand back: what changed, how it was checked, what wasn't, open decisions, then as the last line, if you opened or changed a pull request, its full URL, head commit and check status. "Pending" is fine: the VP continues you when checks finish.
 
 Every worker brief has these parts:
 
