@@ -26,7 +26,7 @@ struct SettingsView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Back")
                 .padding(.leading, -10)
                 Text("Settings")
@@ -76,7 +76,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
         }

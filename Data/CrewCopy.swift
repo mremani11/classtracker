@@ -8,49 +8,57 @@ enum CrewCopy {
     /// "Jo in BIO 201"; "Jo, in class" while the class isn't known.
     static func place(_ name: String, course: String?) -> String { course.map { "\(name) in \($0)" } ?? "\(name), in class" }
 
-    /// On a Crew card and in the list of Crews. Nobody else in it: nobody to be behind.
-    static func short(_ standing: CrewStanding?, name: String) -> String {
-        standing?.neighbor == nil ? "Just you so far" : short(standing?.gap, name: name)
-    }
-
-    /// On a Crew card: "1 behind Jo", "2 ahead", "Level with Jo".
-    static func short(_ gap: ClassGap?, name: String) -> String {
-        switch gap {
-        case .behind(let n): return "\(n) behind \(name)"
-        case .ahead(let n): return "\(n) ahead"
-        case .level: return "Level with \(name)"
-        case nil: return "No classes yet"
+    /// On a Crew card and in the list of Crews, in the Board's own numbers: "11% behind Jo", "Level with Jo".
+    ///
+    /// - Parameter levelWith: how many have the same % as me; more than one: "Level with Jo and 2 more".
+    static func short(_ standing: CrewStanding?, name: String, levelWith: Int = 1) -> String {
+        guard let standing, let theirs = standing.neighbor else { return "Just you so far" }
+        switch (standing.mine.countedCount > 0, theirs.countedCount > 0) {
+        case (false, false): return "No classes yet"
+        case (false, true): return "No class counted for you yet"
+        case (true, false): return "\(name) has no classes yet"
+        case (true, true): break
+        }
+        let points = abs(shownPercent(standing.mine) - shownPercent(theirs))
+        switch standing.gap {
+        case .behind: return points == 0 ? "Just behind \(name)" : "\(points)% behind \(name)"
+        case .ahead: return points == 0 ? "Just ahead of \(name)" : "\(points)% ahead of \(name)"
+        case .level, nil: return "Level with \(name)" + (levelWith > 1 ? " and \(levelWith - 1) more" : "")
         }
     }
 
-    /// On Me: "One behind Jo", "Two ahead of Sam".
-    static func sentence(_ gap: ClassGap?, name: String) -> String {
-        switch gap {
-        case .behind(let n): return "\(spelled(n)) behind \(name)"
-        case .ahead(let n): return "\(spelled(n)) ahead of \(name)"
-        case .level: return "Level with \(name)"
-        case nil: return "No classes counted yet"
-        }
+    /// On one Crew's wide card: "You’re 11% behind Jo".
+    static func you(_ standing: CrewStanding?, name: String, levelWith: Int = 1) -> String {
+        let text = short(standing, name: name, levelWith: levelWith)
+        guard let standing, let theirs = standing.neighbor, standing.mine.countedCount > 0, theirs.countedCount > 0 else { return text }
+        return "You’re \(text.prefix(1).lowercased())\(text.dropFirst())"
     }
 
-    /// On one Crew's wide card: "You’re 1 behind Jo".
-    static func you(_ gap: ClassGap?, name: String) -> String {
-        switch gap {
-        case .behind(let n): return "You’re \(n) behind \(name)"
-        case .ahead(let n): return "You’re \(n) ahead"
-        case .level: return "You’re level with \(name)"
-        case nil: return "No classes counted yet"
+    /// Everyone's % as shown on a board: "89%" and "100%". Those who would show the same number without being
+    /// level get a decimal, so the order never looks wrong. The same for the cards and the head to head.
+    static func percents(_ board: [ScoreLine]) -> [String: String] {
+        var out: [String: String] = [:]
+        for line in board {
+            let hides = board.contains {
+                $0.countedCount > 0 && line.countedCount > 0 && shownPercent($0) == shownPercent(line) && Standings.gap(line, $0) != .level
+            }
+            out[line.memberID] = hides ? String(format: "%.1f%%", line.attendancePercent ?? 0) : percent(line)
         }
+        return out
     }
 
-    static func spelled(_ n: Int) -> String {
-        let words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
-        return words.indices.contains(n) ? words[n] : "\(n)"
+    private static func shownPercent(_ line: ScoreLine) -> Int { Int((line.attendancePercent ?? 0).rounded()) }
+
+    /// On a friend's page, from their side: "11% ahead of you".
+    static func ofYou(_ theirs: ScoreLine, mine: ScoreLine) -> String {
+        guard theirs.countedCount > 0, mine.countedCount > 0 else { return theirs.countedCount > 0 ? "" : "No classes counted yet" }
+        let standing = CrewStanding(rank: 1, neighbor: mine, mine: theirs, gap: Standings.gap(theirs, mine))
+        return short(standing, name: "you")
     }
 
     // MARK: The Board
 
-    /// Under the two photos: "ECON at 13:00 ties it", "Goes by %".
+    /// Under the two photos: "ECON at 13:00 ties it", "2 left this week".
     ///
     /// - Parameters:
     ///   - nextClass: my next class this week and when it is ("at 13:00", "on Friday").
@@ -58,7 +66,6 @@ enum CrewCopy {
     static func duelNote(_ standing: CrewStanding, nextClass: (label: String, when: String)?, left: Int) -> String {
         guard let neighbor = standing.neighbor else { return "" }
         guard standing.gap != nil else { return "Nobody has a class counted yet" }
-        guard standing.countsClasses else { return "Goes by %" }
         switch standing.gap {
         case .behind:
             guard let nextClass, let does = Standings.nextClass(for: standing.mine, against: neighbor) else { return leftNote(left) }

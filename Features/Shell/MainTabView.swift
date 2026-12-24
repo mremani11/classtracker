@@ -3,19 +3,23 @@ import SwiftUI
 /// App shell after setup: Home, Stories, Board and Me in the floating pill. Each tab's root view lives
 /// in its own feature folder; the timetable, Settings and the test screens are under Me.
 ///
-/// The system tab bar is hidden and `FloatingTabBar` sits over the tabs, 24 pt from the bottom.
-/// Stories isn't a page under the bar: it opens over the whole screen (`TabRouter.stories`).
+/// The tabs are side by side and follow the finger sideways (`Swiping`); each stays as it was left.
+/// `FloatingTabBar` sits over them, 24 pt from the bottom. Stories isn't a page under the bar: it opens over
+/// the whole screen (`TabRouter.stories`).
 ///
 /// While a class is on (camera window open) "Snap <class>" sits just above the bar and opens the
 /// camera.
 struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Tabs that were on screen, or soon can be: made once, then kept.
+    @State private var made: Set<TabRouter.Tab> = []
     @State private var gate: CheckInGate.Result = .refused(.noClassNow)
     @ObservedObject private var camera = PhotoRouter.shared
     private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     private var router: TabRouter { TabRouter.shared }
+    private var swiping: Swiping { Swiping.shared }
 
     private static let tabs = [
         TabBarItem(id: TabRouter.Tab.home.rawValue, label: "Home", systemImage: "house", icon: .home),
@@ -35,17 +39,15 @@ struct MainTabView: View {
         GeometryReader { geo in
             // The pill sits 24 pt from the bottom edge of the screen, over the home indicator's area.
             let inset = geo.safeAreaInsets.bottom
-            TabView(selection: selection) {
-                HomeTab()
-                    .toolbar(.hidden, for: .tabBar)
-                    .tag(TabRouter.Tab.home.rawValue)
-                BoardTab()
-                    .toolbar(.hidden, for: .tabBar)
-                    .tag(TabRouter.Tab.board.rawValue)
-                MeTab()
-                    .toolbar(.hidden, for: .tabBar)
-                    .tag(TabRouter.Tab.me.rawValue)
+            ZStack {
+                ForEach(TabRouter.Tab.pages, id: \.self) { tab in
+                    if made.contains(tab) || tab == router.tab || swiping.isMovingTabs {
+                        page(tab).environment(\.tabPage, tab).modifier(SideBySide(row: .tabs, place: tab.page - router.tab.page))
+                    }
+                }
             }
+            .background(Theme.background.ignoresSafeArea())
+            .onChange(of: geo.size.width, initial: true) { _, width in swiping.width = width }
             .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown))
             .overlay(alignment: .bottom) {
                 VStack(spacing: SnapButton.gap) {
@@ -53,16 +55,34 @@ struct MainTabView: View {
                         SnapButton(className: occurrence.meeting.className) { camera.show(occurrenceID: occurrence.id) }
                             .transition(.opacity)
                     }
-                    FloatingTabBar(items: Self.tabs, selection: selection)
+                    SwipingTabBar(items: Self.tabs, selection: selection)
                 }
+                .background { SwipeZone() }   // no swipe starts on the bar
                 .padding(.bottom, FloatingTabBar.bottomGap - inset)
                 .calmAnimation(snapShown, reduceMotion: reduceMotion)
+                .accessibilityHidden(router.stories != nil)   // still there behind them
             }
+        }
+        .background {
+            PanWatcher(begins: { swiping.begin($0) }, moves: { swiping.move($0.x) },
+                       ends: { moved, speed in swiping.end(moved.x, speed: speed?.x, reduceMotion: reduceMotion) })
+        }
+        .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
+        .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
+        .onChange(of: router.stories?.id) { _, _ in swiping.screenChanged() }
+        .onChange(of: swiping.isMovingTabs) { _, moving in
+            if moving { made.formUnion(TabRouter.Tab.pages) }
+        }
+        .task {
+            // Not while the app opens: a moment later, so that the first swipe has them ready.
+            try? await Task.sleep(for: .seconds(1.5))
+            made.formUnion(TabRouter.Tab.pages)
         }
         .fullScreenCover(item: Binding(get: { router.stories }, set: { router.stories = $0 })) { request in
             StoriesView(request: request)
         }
         .newBadgeMoments()
+        .showsFeedback(.above(FloatingTabBar.contentClearance + snapRoom))
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }
         .onChange(of: router.tab) { _, _ in refresh() }
@@ -70,7 +90,16 @@ struct MainTabView: View {
             if open == nil { refresh() }   // a photo may have been taken
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refresh() }
+            if phase == .active { refresh() } else { swiping.reset() }
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ tab: TabRouter.Tab) -> some View {
+        switch tab {
+        case .board: BoardTab()
+        case .me: MeTab()
+        case .home, .stories: HomeTab()
         }
     }
 
@@ -78,6 +107,8 @@ struct MainTabView: View {
     static func clearance(inset: CGFloat, snapShown: Bool) -> CGFloat {
         max(0, FloatingTabBar.contentClearance - inset) + 12 + (snapShown ? SnapButton.height + SnapButton.gap : 0)
     }
+
+    private var snapRoom: CGFloat { snapShown ? SnapButton.height + SnapButton.gap : 0 }
 
     private var snapShown: Bool { gate.occurrence != nil }
 
@@ -97,6 +128,16 @@ struct MainTabView: View {
         TrackingEngine.shared.runHealthCheck()
         AppDataModel.shared.reload()
         RecapCenter.shared.check()
+    }
+}
+
+/// The bar on its own, so that a moving finger redraws only this.
+private struct SwipingTabBar: View {
+    var items: [TabBarItem]
+    @Binding var selection: Int
+
+    var body: some View {
+        FloatingTabBar(items: items, selection: $selection, shown: Swiping.shared.tabShown.rawValue)
     }
 }
 

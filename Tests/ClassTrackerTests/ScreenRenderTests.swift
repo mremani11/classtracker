@@ -378,6 +378,80 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// Typing the reason on a vote card, then swiping away: the keyboard goes, the words stay.
+    func testSwipingAwayFromAFieldEndsTyping() async throws {
+        await FakeMoments.undoubtedCancellation()
+        let crew = try XCTUnwrap(CrewScreens.crew("circle-1", now: .now))
+        let open = try XCTUnwrap(crew.snapshot?.cancellations.first { $0.challenge == nil })
+        let window = show(VoteCard(cancellation: open, crew: crew, now: .now, answered: .constant(false), asking: true).padding(12), style: .dark)
+        let before = window.windowScene?.keyWindow
+        window.makeKeyAndVisible()
+        defer {
+            hide(window)
+            before?.makeKey()
+        }
+        func fields(_ view: UIView) -> [UITextField] { ((view as? UITextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        for _ in 0..<50 where fields(window).isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let field = try XCTUnwrap(fields(window).first, "the reason's field")
+
+        let router = TabRouter(myCrewIDs: { ["a", "b"] })
+        let swiping = Swiping(router: router, crewIDs: { ["a", "b"] }, selectedCrewID: { "a" }, selectCrew: { _ in })
+        swiping.width = 400
+        func type(_ text: String) async throws {
+            XCTAssertTrue(field.becomeFirstResponder())
+            field.insertText(text)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertTrue(field.isFirstResponder)
+        }
+        func expectDone(_ text: String, _ why: String) async throws {
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertFalse(field.isFirstResponder, why)
+            XCTAssertEqual(field.text, text, why)
+        }
+        let toTheLeft = PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)
+
+        try await type("Saw")
+        XCTAssertTrue(swiping.begin(toTheLeft))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(field.isFirstResponder, "nothing moves yet")
+        swiping.move(0)
+        try await expectDone("Saw", "a swipe to the next tab")
+        swiping.reset()
+
+        try await type(" him")
+        router.select(.board)
+        swiping.screenChanged()
+        try await expectDone("Saw him", "the tab changed by a tap")
+
+        try await type(" there")
+        XCTAssertTrue(swiping.begin(toTheLeft))
+        swiping.move(0)
+        XCTAssertTrue(swiping.isMovingCrews)
+        try await expectDone("Saw him there", "a swipe to the next Crew")
+    }
+
+    /// The other tabs are made and kept, but nothing of them is there while they wait beside the one on screen.
+    func testWaitingTabsAreHidden() async throws {
+        router.select(.home)
+        let window = show(MainTabView(), style: .dark)
+        defer { hide(window) }
+        func pages(_ view: UIView) -> [UIView] {
+            let own = (view.next as? UINavigationController).map { [$0.view as UIView] } ?? []
+            return own + (own.isEmpty ? view.subviews.flatMap(pages) : [])
+        }
+        for _ in 0..<100 where pages(window).count < 3 { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(300))
+        for tab in [TabRouter.Tab.home, .board, .me, .home] {
+            router.select(tab)
+            try await Task.sleep(for: .milliseconds(300))
+            let all = pages(window), seen = all.filter { !$0.isHidden }
+            XCTAssertEqual(all.count, 3)
+            XCTAssertEqual(seen.count, 1, "\(tab)")
+            XCTAssertEqual(try XCTUnwrap(seen.first).convert(CGPoint.zero, to: nil).x, 0, accuracy: 1, "\(tab) is the one on screen")
+            XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "\(tab) is blank")
+        }
+    }
+
     /// A tab that shows its root, pushes a list, and then has a class start (the Snap button comes up).
     private struct PushingTab: View {
         var snapStarts: Bool

@@ -29,6 +29,8 @@ enum SVGIconData: Hashable {
 struct FloatingTabBar: View {
     var items: [TabBarItem]
     @Binding var selection: Int
+    /// While a swipe is under way: the tab that fills most of the screen. Nil: the selected one.
+    var shown: Int?
 
     static let height: CGFloat = 60
     static let bottomGap: CGFloat = 24
@@ -38,8 +40,9 @@ struct FloatingTabBar: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(items) { item in
-                let selected = item.id == selection
+                let selected = item.id == (shown ?? selection)
                 Button {
+                    Haptics.tap()
                     selection = item.id
                 } label: {
                     TabBarIcon(item: item)
@@ -49,12 +52,13 @@ struct FloatingTabBar: View {
                         .contentShape(Capsule())
                         .padding(.horizontal, 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel(item.label)
                 .accessibilityIdentifier("tab.\(item.label.lowercased())")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .animation(.easeOut(duration: 0.15), value: shown ?? selection)
         .padding(.horizontal, 6)
         .frame(height: Self.height)
         .frame(maxWidth: CGFloat(items.count) * 72 + 12)

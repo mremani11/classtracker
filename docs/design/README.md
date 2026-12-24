@@ -101,6 +101,17 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 
 Celebrate winners, new badges and milestones only. Nothing happens on a miss. With Reduce Motion on, use fades. Stories and the reel advance on tap; don't put a visible countdown on them.
 
+## Feedback and swiping
+
+Decided by the owner in December 2026, after trying the app on a phone. The pictures don't show these.
+
+- **Message pill** (`Feedback`): clear of the fixed buttons (above the tab bar and Snap; under the ✕ and the bin in Stories and comments), the colours of the question cards (`ink` behind, `background` text), an apricot ✓ or a plain "!", at most a few words, gone after about 2 seconds (longer for a problem). With a haptic and read out by VoiceOver. Slides in; fades with Reduce Motion. A mistake in a field stays next to that field instead.
+- **Pressed:** everything tappable dims to 70% and shrinks to 97% (`.pressable`); it only dims with Reduce Motion.
+- **One way to say it:** percentages in the Board's head to head and rows, on Home, on Me and on a friend's page. Two people who would show the same number without being level get a decimal (88.9% and 89.5%).
+- **Waiting:** the button that started it shows a spinner or says so ("Saving…"), and can't be tapped twice.
+- **Sideways:** Home · Board · Me follow the finger, on the Board the Crews first. What has its own sideways move keeps it: rows of names or faces, and Home's photo until its last one. The first and last page give a little and come back.
+- **Stories:** dragged down it follows the finger, shrinks a little and shows the tab behind it. Past 140 pt or with a flick it closes, else it goes back. A sideways swipe is next or back.
+
 ## Screens
 
 ### Home
@@ -109,11 +120,13 @@ Celebrate winners, new badges and milestones only. Nothing happens on a miss. Wi
 | [01-home](screens/01-home.jpg) | Newest unseen photo on top, friends, one card per Crew, "Snap BIO 201" only while a class is on |
 | [01-home-lab-rats](screens/01-home-lab-rats.jpg), [01-home-roomies](screens/01-home-roomies.jpg) | One Crew picked: only its photos and people |
 | [01-home-all-caught-up](screens/01-home-all-caught-up.jpg) | Nothing unseen: the most-reacted photo of the day |
-| [01-home-someone-passes-you](screens/01-home-someone-passes-you.jpg) | A friend just passed you |
+| [01-home-someone-passes-you](screens/01-home-someone-passes-you.jpg) | A friend just passed you. **Now differs:** both pictures fill the top, half and half as on the Board, with percentages instead of 9 and 8 |
 | [01-home-sunday-recap](screens/01-home-sunday-recap.jpg) | Sunday night: the recap takes the top |
 | [01-home-ten-crews](screens/01-home-ten-crews.jpg), [list](screens/01-home-ten-crews-list.jpg) | Many Crews: names slide sideways, the arrow opens the list |
 | [08-cancelled-vote](screens/08-cancelled-vote.jpg), [done](screens/08-cancelled-vote-done.jpg) | Vote card. Shows how many voted, never which way |
 | [07-friend-confirms](screens/07-friend-confirms.jpg), [done](screens/07-friend-confirms-done.jpg) | A friend asks you to confirm they were there |
+
+**The Crew cards now differ from the pictures** (owner's decision, December 2026): under the name stand my picture and % and those of the person next to me, then "11% behind Jo" instead of "1 behind Jo". Level with several: their pictures over each other. Alone in a Crew: only me.
 
 The Crew names are plain text on the photo with a short line under the selected one. No pills, no bar. An apricot dot means unseen photos.
 
@@ -122,7 +135,7 @@ The Crew names are plain text on the photo with a short line under the selected 
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
 ### Board
-[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. Crews where people take different classes are ranked by %, and the header shows % too. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
+[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. **The header now always shows %**, not classes as drawn. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
 
 ### Me
 [Week](screens/04-me-week.jpg) opens first, [month](screens/04-me-month.jpg) is one tap away.
