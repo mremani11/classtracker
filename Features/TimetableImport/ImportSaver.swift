@@ -58,9 +58,8 @@ enum ImportSaver {
             throw error
         }
 
-        for change in plan.inserts + plan.updates {
-            let room = change.room.isEmpty ? change.roomFrom.map { ClassRoomStore.room(for: $0) } ?? "" : change.room
-            if !room.isEmpty { ClassRoomStore.set(room, for: change.entry.id) }
+        for change in plan.inserts + plan.updates where !change.room.isEmpty {
+            ClassRoomStore.set(change.room, for: change.entry.id)
         }
         FollowedMoveStore.update(adding: plan.links, removing: plan.unlinks, now: now, calendar: calendar)
         push(context)

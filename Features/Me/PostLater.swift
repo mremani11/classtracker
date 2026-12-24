@@ -17,11 +17,13 @@ enum PostLater {
     /// Photos on their way to a Crew right now. That goes on when the screen is closed (another class's reminder).
     static var sending: Set<String> = []
 
-    /// The Crews I'm in that have it, as far as my archive knows and as far as the Crews' feeds show: one of the two can miss a post (the list
-    /// couldn't be written, or the Crew hasn't loaded).
+    /// The Crews I'm in that have it, or will: as far as my archive knows, the Crews' feeds show, and posts are still
+    /// waiting for the server. Each of them alone can miss one (the app was closed right after posting, the list
+    /// couldn't be written, the Crew hasn't loaded).
     static func crewsHaving(_ record: PhotoRecord) -> Set<String> {
         crewsHaving(record, legacyGroupID: SyncProvider.shared.legacyGroupID, me: CrewScreens.myID,
                     posts: social.crewSnapshots.mapValues(\.posts))
+            .union(SyncProvider.shared.crewsAwaitingPhoto(takenAt: record.takenAt))
             .intersection(social.crewChoices.map(\.groupID))
     }
 

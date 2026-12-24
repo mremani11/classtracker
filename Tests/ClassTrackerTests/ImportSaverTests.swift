@@ -140,6 +140,53 @@ final class ImportSaverTests: XCTestCase {
         XCTAssertEqual(FollowedMoveStore.all().filter { $0.addedID == "saver-lab" }, [])
     }
 
+    /// Saved as one class with two times; the day that changes is "Not on" next time and was moved after that.
+    func testAChangedDayKeepsItsMarkItsMoveAndItsClass() throws {
+        TrackingEngine.shared.schedule = Schedule()
+        AppGroup.defaults.removeObject(forKey: TimetableDayTimesStore.key)
+        let context = try context(), calendar = Calendar.current
+        func weekday(_ offset: Int) -> Int { day(offset).weekday(in: calendar)! }
+        // Today + 2 and + 9 are the changing days, + 4 the other one.
+        var bio = entry("saver-bio", "BIO 201")
+        bio.weekdays = [weekday(2), weekday(4)].sorted()
+        bio.dayTimes = [weekday(2): DayTime(startMinute: 600, endMinute: 650)]
+        bio.termStart = calendar.date(byAdding: .day, value: -21, to: bio.termStart)!
+        let extra = entry("saver-lab", "BIO 201", .exactDates([day(10)]))
+        let push: @MainActor (ModelContext) -> Void = { context in
+            let entries = ((try? context.fetch(FetchDescriptor<TimetableClass>())) ?? []).map(\.entry)
+            TrackingEngine.shared.schedule = TimetableConversion.schedule(entries: entries, places: [], preserving: TrackingEngine.shared.schedule,
+                                                                          calendar: .current)
+        }
+        let link = FollowedMove(classID: "saver-bio", from: day(9), usualStart: 600, to: day(10), startMinute: 540, endMinute: 590, addedID: "saver-lab")
+        let marks = [2, 9].map { ImportReview.Plan.Mark(day: day($0), classIDs: ["saver-bio"], name: "BIO 201") }
+        XCTAssertEqual(try ImportSaver.save(ImportReview.Plan(inserts: [.init(entry: bio, room: ""), .init(entry: extra, room: "")], marks: marks, links: [link]),
+                                            in: context, push: push), [])
+
+        func found(_ offset: Int, _ start: Int) -> ImportedClass {
+            ImportedClass(name: "BIO 201", weekdays: [weekday(offset)], startMinute: start, endMinute: start + 50, recurrence: .weekly)
+        }
+        var review = ImportReview(result: TimetableImportResult(classes: TimetableImport.ordered([found(2, 840), found(4, 540)])),
+                                  existing: try saved(context), marked: ["saver-bio": [day(2), day(9)]], followed: [link])
+        XCTAssertEqual(review.items.map(\.match), [.differs(existingID: "saver-bio")])
+        XCTAssertFalse(review.canKeepApart(review.items[0]))
+        review.change(review.items[0].id) { $0.decision = .replace }
+        XCTAssertEqual(try ImportSaver.save(try XCTUnwrap(review.plan()), in: context, push: push), [])
+
+        let after = try saved(context)
+        XCTAssertEqual(after.map(\.id), ["saver-bio", "saver-lab"], "the same classes, so the same streak")
+        XCTAssertEqual(after[0].times.start(on: weekday(2)), 840)
+        XCTAssertEqual(after[0].times.start(on: weekday(4)), 540)
+        XCTAssertEqual(FollowedMoveStore.all().filter { $0.addedID == "saver-lab" }, [link])
+        let schedule = TrackingEngine.shared.schedule
+        let off = schedule.notOn?.entries ?? []
+        XCTAssertEqual(off.map { CalendarDay($0.scheduledStart, calendar: calendar) }, [day(2), day(9)])
+        XCTAssertEqual(off.map { ClassText.minute(of: $0.scheduledStart, calendar: calendar) }, [840, 840], "with the new time")
+        // The weeks before have one class a day, at the old time.
+        let past = schedule.occurrences(from: calendar.date(byAdding: .day, value: -14, to: .now)!, days: 14, calendar: calendar)
+        XCTAssertEqual(past.count, 4)
+        XCTAssertEqual(Set(past.map { ClassText.minute(of: $0.start, calendar: calendar) }), [600, 540])
+    }
+
     func testMarksThatDontWorkAreReported() throws {
         let context = try context()
         let bio = entry("saver-bio", "BIO 201")

@@ -159,7 +159,7 @@ struct ImportCheckView: View {
     /// The questions about it, and the days it isn't on.
     @ViewBuilder
     private func details(_ item: ImportReview.Item, _ review: ImportReview) -> some View {
-        if item.joined.count > 1 && !item.isSkipped {
+        if review.canKeepApart(item) {
             JoinedNote(text: "\(item.draft.name) has different times: \(ClassText.summary(item.draft, showsEnd: true)). We took it as one class.") {
                 self.review?.keepApart(item.id)
             }
@@ -210,7 +210,10 @@ struct ImportCheckView: View {
                 Found: \(ClassText.summary(item.draft, showsEnd: true))
                 """) {
                 ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
-                ChoicePill(title: "Keep both", selected: item.decision == .keepBoth, wraps: true) { change(item) { $0.decision = .keepBoth } }
+                // The same class with the same days: a second one would only be there twice.
+                if !review.isSavedAsOne(item) {
+                    ChoicePill(title: "Keep both", selected: item.decision == .keepBoth, wraps: true) { change(item) { $0.decision = .keepBoth } }
+                }
                 ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
             }
         case .otherDates:

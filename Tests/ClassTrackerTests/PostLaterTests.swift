@@ -54,6 +54,32 @@ final class PostLaterTests: XCTestCase {
         XCTAssertEqual(try having(store, id, posts: posts), ["lab"])
     }
 
+    /// The app was closed right after the post was saved for sending, before my archive heard of it.
+    func testAPostStillOnItsWayStopsASecondOne() throws {
+        let suite = "later-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let wasFake = UserDefaults.standard.object(forKey: DataFlags.useFakeDataKey)
+        DataFlags.useFakeData = false
+        defer { UserDefaults.standard.set(wasFake, forKey: DataFlags.useFakeDataKey) }
+
+        let store = CircleStore(defaults: defaults)
+        store.crews = CrewList(crews: ["lab", "room"].map { CrewMembership(groupID: $0, groupName: $0, inviteCode: "K7M4QX") })
+        func waiting(_ date: Date) -> Set<String> {
+            SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { "me" }).crewsAwaitingPhoto(takenAt: date)
+        }
+        XCTAssertEqual(waiting(taken), [])
+        var pending = PendingWrites()
+        pending.put(PendingWrite(photoID: "me_1", metadata: PhotoMetadata(takenAt: taken), hasPost: true))
+        store.savePending(pending, groupID: "lab", memberID: "me")
+        XCTAssertEqual(waiting(taken), ["lab"])
+        XCTAssertEqual(waiting(taken.addingTimeInterval(60)), [], "another photo")
+        // Deleted before it was sent: it never goes there, so it can be posted again.
+        pending.put(PendingWrite(deletingPhotoID: "me_1"))
+        store.savePending(pending, groupID: "lab", memberID: "me")
+        XCTAssertEqual(waiting(taken), [])
+    }
+
     func testAPhotoFromBeforeSeveralCrews() {
         let old = PhotoRecord(id: "p", occurrenceID: "o", classID: "bio", className: "Bio", takenAt: taken, archiveBytes: 1, shareBytes: 1,
                               sharedPhotoID: "me_1")

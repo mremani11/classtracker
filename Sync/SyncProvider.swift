@@ -113,6 +113,18 @@ final class SyncProvider {
     /// Where photos shared before several Crews went (see `CircleStore.legacyGroupID`).
     var legacyGroupID: String? { store.legacyGroupID }
 
+    /// The Crews whose server hasn't answered yet about a photo of mine taken at this moment (by the second, as in
+    /// Stories). It's on its way there, also when the app was closed before the archive heard that it was posted.
+    func crewsAwaitingPhoto(takenAt: Date) -> Set<String> {
+        guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = currentUID() else { return [] }
+        return Set(crews.groupIDs.filter { id in
+            store.pending(groupID: id, memberID: uid).entries.contains {
+                guard case .photo(let metadata, _) = $0.payload else { return false }
+                return Int(metadata.takenAt.timeIntervalSince1970) == Int(takenAt.timeIntervalSince1970)
+            }
+        })
+    }
+
     var status: Status {
         guard isFirebaseConfigured else { return .notSetUp }
         if let membership { return .inCircle(membership) }
