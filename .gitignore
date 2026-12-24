@@ -26,3 +26,7 @@ GoogleService-Info*.plist
 # OS
 .DS_Store
 Thumbs.db
+
+# Claude Code: personal settings and temporary checkouts
+.claude/settings.local.json
+.claude/worktrees/
