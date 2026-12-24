@@ -75,6 +75,8 @@ struct HomeTopCard<Art: View>: View {
     var trailing: String?
     var title: String
     var sub: String
+    /// Me and someone else, over their pictures.
+    var duel: HomeDuel?
     @ViewBuilder var art: Art
 
     @Environment(\.crewNamesBottom) private var namesBottom
@@ -87,6 +89,7 @@ struct HomeTopCard<Art: View>: View {
             Color.clear.frame(height: max(108, namesBottom + 12))
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 6) {
+                if let duel { duel.padding(.bottom, 8) }
                 HStack(alignment: .firstTextBaseline) {
                     Text(kicker)
                     Spacer(minLength: 12)
@@ -122,5 +125,28 @@ struct HomeTopCard<Art: View>: View {
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
+    }
+}
+
+/// "89% You" and "100% Jo", each on their own half, as on the Board.
+struct HomeDuel: View {
+    var mine: String
+    var theirs: String
+    var name: String
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            side(mine, name: "You", tint: Theme.accent, alignment: .leading)
+            Spacer(minLength: 0)
+            side(theirs, name: name, tint: .white, alignment: .trailing)
+        }
+    }
+
+    private func side(_ number: String, name: String, tint: Color, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(number).titleFont(size: 52, relativeTo: .largeTitle).foregroundStyle(tint)
+                .lineLimit(1).minimumScaleFactor(0.3)
+            Text(name).font(.figtree(.footnote, .semibold)).lineLimit(1)
+        }
     }
 }

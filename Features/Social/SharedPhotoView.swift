@@ -16,6 +16,7 @@ struct SharedPhotoView: View {
 
     @State private var image: UIImage?
     @State private var loadedID: String?
+    @Environment(\.isPageOnScreen) private var isOnScreen
 
     /// A photo's badge, and what's drawn around it here.
     struct Sticker {
@@ -71,19 +72,26 @@ struct SharedPhotoView: View {
                     .allowsHitTesting(false)
                 }
             }
-            .task(id: photoID) {
+            .task(id: PhotoWish(photoID: photoID, isOnScreen: isOnScreen)) {
+                if image != nil, loadedID == photoID { return }
                 image = nil
                 var failed = 0
                 while !Task.isCancelled {
                     image = await SocialModel.shared.image(photoID, in: crewID)
                     loadedID = photoID
                     // A made-up photo has no picture to wait for.
-                    if image != nil || SocialModel.shared.isFake { return }
+                    if image != nil || SocialModel.shared.isFake || !isOnScreen { return }
                     try? await Task.sleep(for: .seconds(RetryDelay.seconds(after: failed)))
                     failed += 1
                 }
             }
     }
+}
+
+/// A photo to load. On a page beside the one on screen it's asked for once; coming on screen asks again.
+private struct PhotoWish: Hashable {
+    var photoID: String
+    var isOnScreen: Bool
 }
 
 /// My own photos as small pictures for the calendar, decoded once and off the main thread.
@@ -160,6 +168,7 @@ struct PhotoSelfie: View {
     var onLoad: (Bool) -> Void = { _ in }
 
     @State private var selfie: UIImage?
+    @Environment(\.isPageOnScreen) private var isOnScreen
 
     var body: some View {
         ZStack {
@@ -167,7 +176,7 @@ struct PhotoSelfie: View {
                 SelfieInset(selfie, height: height).transition(.opacity)
             }
         }
-        .task(id: photoID) {
+        .task(id: PhotoWish(photoID: photoID, isOnScreen: isOnScreen)) {
             let social = SocialModel.shared
             selfie = social.cachedImage("\(photoID)|selfie")
             onLoad(selfie != nil)
@@ -177,7 +186,7 @@ struct PhotoSelfie: View {
                 let photoIsHere = social.isFake || social.cachedImage(photoID) != nil
                 selfie = await social.selfie(photoID, in: crewID)
                 onLoad(selfie != nil)
-                if selfie != nil || photoIsHere { return }
+                if selfie != nil || photoIsHere || !isOnScreen { return }
                 try? await Task.sleep(for: .seconds(RetryDelay.seconds(after: failed)))
                 failed += 1
             }

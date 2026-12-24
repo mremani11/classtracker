@@ -13,6 +13,8 @@ struct ProfilePictureEditor: View {
     @State private var pickerItem: PhotosPickerItem?
     @State private var takingPhoto = false
     @State private var errorText: String?
+    /// The picked photo is on its way (it can be in iCloud).
+    @State private var loading = false
 
     private var store: ProfilePictureStore { ProfilePictureStore.shared }
 
@@ -24,15 +26,22 @@ struct ProfilePictureEditor: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     PhotosPicker(selection: $pickerItem, matching: .images) {
-                        Label("Choose a photo", systemImage: "photo.on.rectangle")
+                        HStack(spacing: 8) {
+                            Label(loading ? "Getting your photo…" : "Choose a photo", systemImage: "photo.on.rectangle")
+                            if loading { ProgressView() }
+                        }
                     }
+                    .disabled(loading)
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         Button { takingPhoto = true } label: {
                             Label("Take a photo", systemImage: "camera")
                         }
                     }
                     if store.data != nil {
-                        Button(role: .destructive) { SocialModel.shared.setProfilePicture(nil) } label: {
+                        Button(role: .destructive) {
+                            SocialModel.shared.setProfilePicture(nil)
+                            Feedback.shared.done("Picture removed")
+                        } label: {
                             Label("Remove picture", systemImage: "trash")
                         }
                     }
@@ -45,8 +54,10 @@ struct ProfilePictureEditor: View {
         .padding(.vertical, 4)
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
+            loading = true
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
+                loading = false
                 pickerItem = nil
                 use(data.flatMap { UIImage(data: $0) })
             }
@@ -63,11 +74,12 @@ struct ProfilePictureEditor: View {
     private func use(_ image: UIImage?) {
         guard let image, let jpeg = ProfilePicture.make(from: image) else {
             errorText = "That picture couldn't be used. Try another one."
+            Haptics.warning()
             return
         }
         errorText = nil
         SocialModel.shared.setProfilePicture(jpeg)
-        Haptics.success()
+        Feedback.shared.done("New picture saved")
     }
 }
 

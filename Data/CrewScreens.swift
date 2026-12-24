@@ -24,6 +24,24 @@ struct CrewLook: Identifiable {
 
     /// The one next to me on the board.
     var neighborName: String { standing?.neighbor.map { memberName($0.memberID) } ?? "" }
+
+    /// Everyone with the same % as me, the one next to me first. Empty when nobody is level.
+    var levelWith: [String] {
+        guard let standing, standing.gap == .level, let neighbor = standing.neighbor else { return [] }
+        let others = board.map(\.score).filter {
+            $0.memberID != standing.mine.memberID && $0.memberID != neighbor.memberID && Standings.gap(standing.mine, $0) == .level
+        }
+        return [neighbor.memberID] + others.map(\.memberID)
+    }
+
+    /// Everyone's % on the board, by member.
+    var percents: [String: String] { CrewCopy.percents(board.map(\.score)) }
+
+    /// This one's, as everywhere else in the Crew.
+    func percent(_ line: ScoreLine) -> String { percents[line.memberID] ?? CrewCopy.percent(line) }
+
+    /// Where I stand: "11% behind Jo".
+    var gapText: String { CrewCopy.short(standing, name: neighborName, levelWith: levelWith.count) }
 }
 
 /// Reads the models for the four tabs. Everything goes through observed properties, so a view that

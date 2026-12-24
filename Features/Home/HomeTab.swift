@@ -6,6 +6,7 @@ import ClassSync
 /// friends' pictures, and one card per Crew with my rank and the gap. A cancelled class asks for a
 /// vote on a small card.
 struct HomeTab: View {
+    @Environment(\.isPageOnScreen) private var isOnScreen
     @State private var showCrewList = false
     @State private var joining = false
     /// Vote cards I answered since Home came up: they say so until I leave.
@@ -20,7 +21,7 @@ struct HomeTab: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+            TimelineView(.periodic(from: .now, by: isOnScreen ? 30 : 3600)) { context in
                 content(now: context.date)
             }
             .background(Theme.background)
@@ -90,7 +91,7 @@ struct HomeTab: View {
             }
         }
         .ignoresSafeArea(edges: .top)
-        .refreshable { AppDataModel.shared.reload() }
+        .refreshable { await PullToRefresh.run() }
         .sheet(isPresented: $showCrewList) {
             CrewListSheet(crews: crews, showsAll: true, selected: router.homeCrewID, pick: { router.pickOnHome($0) })
         }
@@ -132,7 +133,7 @@ struct ExamplesLine: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(.vertical, -8)
         .accessibilityIdentifier("home.examples")
     }
@@ -185,6 +186,7 @@ private struct FriendsRow: View {
                 }
                 .padding(.horizontal, 20)
             }
+            .background { SwipeZone() }
             .padding(.horizontal, -12)
         } else if !list.isEmpty {
             HStack(alignment: .top, spacing: 10) {
@@ -224,11 +226,11 @@ private struct FriendsRow: View {
             } label: {
                 label(friend)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel(friend.name + (friend.isNew ? ", new photos" : ", photos seen"))
         } else {
             NavigationLink(value: FriendRoute(memberID: friend.id, crewID: friend.crewID)) { label(friend) }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("\(friend.name), no photos this week")
         }
     }
@@ -254,8 +256,11 @@ private struct CrewCards: View {
     var crews: [CrewLook]
     var isPicked: Bool
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     var body: some View {
-        let columns = isPicked ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
+        // Half a screen is too narrow for a % in very large text.
+        let columns = isPicked || textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach(crews) { crew in
                 CrewCard(crew: crew, isWide: isPicked)
@@ -270,14 +275,16 @@ private struct CrewCard: View {
 
     private var gap: String {
         guard crew.snapshot != nil else { return "Loading…" }
-        guard isWide, crew.standing?.neighbor != nil else { return CrewCopy.short(crew.standing, name: crew.neighborName) }
+        guard isWide, crew.standing?.neighbor != nil else { return crew.gapText }
         let photos = crew.photos.count
-        return CrewCopy.you(crew.standing?.gap, name: crew.neighborName)
+        return CrewCopy.you(crew.standing, name: crew.neighborName, levelWith: crew.levelWith.count)
             + (photos > 0 ? " · \(photos) \(photos == 1 ? "photo" : "photos") so far" : "")
     }
 
     private var spoken: String {
-        [crew.name, crew.standing.map { "you’re number \($0.rank)" }, gap].compactMap { $0 }.joined(separator: ", ")
+        var parts = [crew.name, crew.standing.map { "you’re number \($0.rank)" }, gap]
+        if let mine = crew.standing?.mine, mine.countedCount > 0 { parts.insert("you \(crew.percent(mine))", at: 2) }
+        return parts.compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
@@ -299,7 +306,15 @@ private struct CrewCard: View {
                         Text("#\(rank)").titleFont(size: 22, relativeTo: .title3)
                     }
                 }
-                Text(gap).font(.figtree(.caption)).foregroundStyle(PhotoText.soft).lineLimit(2)
+                if let standing = crew.standing {
+                    CrewFaces(standing: standing, others: crew.levelWith.isEmpty ? [standing.neighbor?.memberID].compactMap { $0 } : crew.levelWith,
+                              name: crew.memberName, percent: crew.percent, isWide: isWide)
+                        .padding(.vertical, 6)
+                }
+                HStack(spacing: 6) {
+                    if crew.snapshot == nil { ProgressView().controlSize(.mini).tint(.white) }
+                    Text(gap).font(.figtree(.caption)).foregroundStyle(PhotoText.soft).lineLimit(2)
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
@@ -308,7 +323,7 @@ private struct CrewCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .photoScrim(.bottom, fade: 44)
             .padding(.top, 36)
-            .frame(maxWidth: .infinity, minHeight: 128, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: 160, alignment: .bottomLeading)
             .background {
                 ZStack {
                     Theme.background
@@ -318,7 +333,7 @@ private struct CrewCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel(spoken)
         .accessibilityHint(crew.photos.isEmpty ? "Opens the board" : "Plays this week’s photos")
     }
@@ -350,6 +365,52 @@ private struct CrewCard: View {
     }
 }
 
+/// Who the gap is about: my picture and %, and theirs. Level with several: their pictures over each other.
+/// Alone in the Crew: just me. Before anyone's first class: the pictures, and a line instead of a %.
+private struct CrewFaces: View {
+    var standing: CrewStanding
+    /// The one next to me, or everyone level with me.
+    var others: [String]
+    var name: (String) -> String
+    var percent: (ScoreLine) -> String
+    var isWide: Bool
+
+    var body: some View {
+        // Side by side, with smaller numbers if needed (what fits is measured without shrinking), else one under
+        // the other: a % is never cut.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: isWide ? 18 : 10) { sides(1) }
+            HStack(spacing: isWide ? 18 : 10) { sides(0.88) }
+            HStack(spacing: isWide ? 14 : 8) { sides(0.77) }   // 13 pt: nothing smaller is readable
+            VStack(alignment: .leading, spacing: 6) { sides(1) }
+        }
+    }
+
+    @ViewBuilder
+    private func sides(_ scale: CGFloat) -> some View {
+        side([standing.mine.memberID], number: percent(standing.mine), tint: Theme.accent, scale: scale)
+        if let theirs = standing.neighbor { side(others, number: percent(theirs), tint: .white, scale: scale) }
+    }
+
+    private func side(_ ids: [String], number: String, tint: Color, scale: CGFloat) -> some View {
+        let size: CGFloat = isWide ? 36 : 28
+        return HStack(spacing: isWide ? 8 : 5) {
+            HStack(spacing: -size * 0.45) {
+                ForEach(Array(ids.prefix(isWide ? 4 : 2).enumerated()), id: \.element) { i, id in
+                    MemberAvatar(memberID: id, name: name(id), size: size)
+                        .overlay(Circle().strokeBorder(tint, lineWidth: 1.5))
+                        .zIndex(Double(-i))
+                }
+            }
+            Text(number)
+                .titleFont(size: (isWide ? 22 : 17) * scale, relativeTo: .headline)
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+    }
+}
+
 // MARK: - System posts
 
 /// The week's latest change that isn't a photo (a new bet, a cancelled class), as one small line.
@@ -375,7 +436,7 @@ private struct SystemPostLine: View {
                     .padding(.horizontal, 8)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityHint("Opens the board")
         }
     }

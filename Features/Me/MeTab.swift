@@ -6,6 +6,7 @@ import ClassSync
 /// (only I see it), then my numbers, my badges and finished yearbooks. The timetable and Settings are behind the button at
 /// the top. Every photo I ever took is in the calendar.
 struct MeTab: View {
+    @Environment(\.isPageOnScreen) private var isOnScreen
     enum Span { case week, month }
 
     /// Where a square or a button leads.
@@ -48,7 +49,7 @@ struct MeTab: View {
 
     var body: some View {
         NavigationStack {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: .now, by: isOnScreen ? 60 : 3600)) { context in
                 content(now: context.date)
             }
             .background(Theme.background)
@@ -92,7 +93,7 @@ struct MeTab: View {
             .calmAnimation(selectedID, reduceMotion: reduceMotion)
             .calmAnimation(span == .week, reduceMotion: reduceMotion)
         }
-        .refreshable { model.reload() }
+        .refreshable { await PullToRefresh.run() }
     }
 
     // MARK: Header
@@ -114,12 +115,12 @@ struct MeTab: View {
                     }
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Change your name and picture")
             Spacer(minLength: 0)
             Button { route = .settings } label: { RoundIcon(icon: .settings) }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Settings and timetable")
                 .accessibilityIdentifier("me.settings")
         }
@@ -179,7 +180,7 @@ struct MeTab: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -206,7 +207,7 @@ struct MeTab: View {
                         }
                     }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c))")
             .accessibilityHint(hint(c.mark))
             .accessibilityIdentifier("me.class")
@@ -232,10 +233,10 @@ struct MeTab: View {
         }
     }
 
-    /// "One behind Jo" in the Crew on screen.
+    /// "11% behind Jo" in the Crew on screen.
     private func gap(_ crew: CrewLook?) -> String {
         guard let crew, crew.standing?.neighbor != nil else { return "" }
-        let text = CrewCopy.sentence(crew.standing?.gap, name: crew.neighborName)
+        let text = crew.gapText
         return social.crewChoices.count > 1 && crew.standing?.gap != nil ? "\(text) in \(crew.name)" : text
     }
 
@@ -320,7 +321,7 @@ struct MeTab: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)

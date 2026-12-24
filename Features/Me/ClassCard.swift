@@ -70,6 +70,7 @@ private struct ChoicesCard: View {
                         Button("It’s not on this week", action: markOff)
                             .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
                             .disabled(busy)
+                            .opacity(busy ? 0.45 : 1)
                     }
                     if PostCancellationView.canPost(item.cancellation, now: now) {
                         Button("The class \(item.end > now ? "is" : "was") cancelled") { tellCrews(item.cancellation) }
@@ -108,6 +109,7 @@ private struct ChoicesCard: View {
         Task {
             error = await NotOnThisWeekStore.set(true, for: item.id)
             busy = false
+            if error == nil { Feedback.shared.done("\(item.shortLabel) is off this week") } else { Haptics.warning() }
         }
     }
 
@@ -167,9 +169,11 @@ private struct QuietNote: View {
                     Task {
                         error = await NotOnThisWeekStore.set(false, for: item.id)
                         busy = false
+                        if error == nil { Feedback.shared.done("\(item.shortLabel) is back on") } else { Haptics.warning() }
                     }
                 }
                 .disabled(busy)
+                .opacity(busy ? 0.45 : 1)
             }
             InlineError(message: error)
         }
@@ -187,7 +191,7 @@ private struct QuietNote: View {
                 .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(.top, 6)
     }
 
@@ -327,7 +331,7 @@ private struct UnsureCard: View {
         if AppDataModel.shared.session(id: item.id) == nil { ResultBackfill.run() }
         TrackingLog.write("session.resolve", ["id": item.id])
         AppDataModel.shared.reload()
-        Haptics.success()
+        Feedback.shared.done("\(item.shortLabel) counts")
         close()
     }
 }
