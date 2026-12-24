@@ -1,9 +1,10 @@
 import UIKit
+import ImageIO
 import ClassDomain
 
 /// The two JPEGs kept for every photo.
 struct ProcessedPhoto {
-    /// ~200 KB, for the private archive and the full-screen view.
+    /// At most 800 KB, for the private archive and the full-screen view.
     var archive: Data
     /// ~60 KB, for the Firebase friends week (photos live inside Firestore docs there) and thumbnails.
     var share: Data
@@ -12,14 +13,28 @@ struct ProcessedPhoto {
 /// Cropping and compression. No UI state, safe off the main thread. Nothing is drawn on the picture:
 /// the class and the time are kept in `PhotoRecord`, and screens show them (docs/design/README.md).
 enum PhotoProcessing {
-    static let archiveTargetBytes = 200_000
-    static let archiveMaxDimension: CGFloat = 1600
+    /// The archive never leaves this iPhone. A photo fills the screen there, up to 2868 pixels high: at 1600
+    /// pixels it was stretched to almost twice its size. Four classes a day come to about 16 MB a week.
+    static let archiveTargetBytes = 800_000
+    static let archiveMaxDimension: CGFloat = 2560
     static let shareTargetBytes = 60_000
     static let shareMaxDimension: CGFloat = 720
     /// The selfie is only ever a small inset (108 pt high at most), so this is sharp at 3x.
     static let selfieMaxDimension: CGFloat = 400
     /// Width ÷ height of the inset (`SelfieInset`).
     static let selfieAspect: CGFloat = 3.0 / 4.0
+
+    /// The camera's file as a picture, upright and no bigger than the archive keeps, without ever holding
+    /// the full one in memory.
+    static func keepable(_ data: Data) -> UIImage? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceShouldCacheImmediately: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: Int(archiveMaxDimension)]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return UIImage(data: data) }
+        return UIImage(cgImage: image)
+    }
 
     /// Resizes and compresses to both sizes.
     static func process(_ image: UIImage) -> ProcessedPhoto? {
@@ -65,7 +80,8 @@ enum PhotoProcessing {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+        return UIGraphicsImageRenderer(size: target, format: format).image { context in
+            context.cgContext.interpolationQuality = .high
             image.draw(in: CGRect(origin: .zero, size: target))
         }
     }

@@ -30,16 +30,19 @@ enum CheckInGate {
         Attendance.isInPhotoWindow(now, scheduledStart: occ.start, scheduledEnd: occ.end)
     }
 
-    /// Why the camera is closed. Only time can close it.
+    /// Why the camera is closed. For a class asked for by its id only time can close it.
     enum Refusal: String, Equatable, CaseIterable {
         case noClassNow
         case notThisClass
+        /// Every class on now has its photo: nothing left to snap.
+        case photoTaken
 
         /// Short reason, for the button caption and the camera screen title.
         var message: String {
             switch self {
             case .noClassNow: return "No class right now"
             case .notThisClass: return "This class isn't on right now"
+            case .photoTaken: return "You have your photo"
             }
         }
 
@@ -48,6 +51,7 @@ enum CheckInGate {
             switch self {
             case .noClassNow: return "Check-in photos work only during a class, from 5 minutes before it starts to 5 minutes after it ends."
             case .notThisClass: return "Photos can only be taken for the class that's on now."
+            case .photoTaken: return "This class already counts as going."
             }
         }
     }
@@ -94,8 +98,11 @@ enum CheckInGate {
         schedule.occurrences(on: now, calendar: calendar).filter { isInCameraWindow($0, now: now) }
     }
 
-    /// Finds the occurrence and checks it. `occurrenceID == nil` means "whichever class is on now".
+    /// Finds the occurrence and checks it. `occurrenceID == nil` means "the class to snap now": one that's
+    /// on and not in `photographed` (the Snap button). A class asked for by its id stays open with a photo:
+    /// that's the camera itself, where the selfie or another try may still be to come.
     static func evaluate(occurrenceID: String?, schedule: Schedule, records: [String: VisitRecord],
+                         photographed: Set<String> = [],
                          now: Date, calendar: Calendar) -> Result {
         let current = currentOccurrences(schedule: schedule, now: now, calendar: calendar)
         guard !current.isEmpty else {
@@ -107,7 +114,9 @@ enum CheckInGate {
             return evaluate(occurrence: occ, record: records[occ.id], now: now, trackable: schedule.canTrack(occ))
         }
         // Overlapping classes: prefer the one location confirms, then one you were seen arriving at.
-        let results = current.map {
+        let unsnapped = current.filter { !photographed.contains($0.id) }
+        guard !unsnapped.isEmpty else { return .refused(.photoTaken) }
+        let results = unsnapped.map {
             evaluate(occurrence: $0, record: records[$0.id], now: now, trackable: schedule.canTrack($0))
         }
         return results.first(where: { $0.location == .confirmed })
@@ -136,8 +145,24 @@ enum CheckInGate {
 /// Live gate for screens: reads the tracker's schedule and visit records (screens never touch CoreLocation).
 @MainActor
 enum CheckInStatus {
+    /// Classes whose photo is being saved right now. It goes on when the camera is closed meanwhile, and
+    /// the Snap button shouldn't come back for that moment.
+    static var beingSaved: Set<String> = []
+
+    /// Classes that have a photo in my archive, posted or not. Deleting one from my Crews leaves it there.
+    static var photographed: Set<String> {
+        Set(PhotoStore.shared.library.photos.map(\.occurrenceID)).union(beingSaved)
+    }
+
+    /// The classes on now that have their photo.
+    static func photographedNow(_ now: Date = .now) -> Set<String> {
+        let on = CheckInGate.currentOccurrences(schedule: TrackingEngine.shared.schedule, now: now, calendar: .current)
+        return photographed.intersection(on.map(\.id))
+    }
+
+    /// No id: the class to snap now, so none once it has its photo.
     static func current(occurrenceID: String? = nil, now: Date = .now) -> CheckInGate.Result {
         CheckInGate.evaluate(occurrenceID: occurrenceID, schedule: TrackingEngine.shared.schedule,
-                             records: VisitStore.all(), now: now, calendar: .current)
+                             records: VisitStore.all(), photographed: photographed, now: now, calendar: .current)
     }
 }

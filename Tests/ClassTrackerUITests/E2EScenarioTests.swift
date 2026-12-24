@@ -122,6 +122,7 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("post-to-lab-rats-only")
         a.tap(a.element("camera.post"), "Post photo")
         a.seeGone(a.element("camera.post"), "the post screen (Post didn't finish)")
+        a.seeGone(a.element("home.snap"), "the Snap button, now that the class has its photo")
 
         a.pickCrew(E2E.crewA)
         a.see(a.reading(E2E.caption), "my photo on Home in Lab Rats")

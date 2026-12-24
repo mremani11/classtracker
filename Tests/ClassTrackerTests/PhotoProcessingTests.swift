@@ -50,6 +50,21 @@ final class PhotoProcessingTests: XCTestCase {
         XCTAssertLessThan(archive.size.width, archive.size.height, "portrait stays portrait")
     }
 
+    func testACameraFileComesInUprightAndNoBiggerThanTheArchive() throws {
+        // A sensor lies on its side: a 12 megapixel file says how to turn it.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 4032, height: 3024), format: format).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 4032, height: 3024))
+        }
+        let sideways = UIImage(cgImage: try XCTUnwrap(wide.cgImage), scale: 1, orientation: .right)
+        let kept = try XCTUnwrap(PhotoProcessing.keepable(try XCTUnwrap(sideways.jpegData(compressionQuality: 0.8))))
+        XCTAssertEqual(kept.imageOrientation, .up)
+        XCTAssertEqual(PhotoProcessing.pixelSize(kept), CGSize(width: 1920, height: 2560))
+        XCTAssertNil(PhotoProcessing.keepable(Data([1, 2, 3])))
+    }
+
     func testSmallSimpleImageKeepsSizeAndQuality() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

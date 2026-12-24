@@ -132,13 +132,50 @@ final class CheckInGateTests: XCTestCase {
         XCTAssertEqual(result.location, .staleLocation)
     }
 
+    // MARK: The Snap button (no id: the class to snap now)
+
+    func testAClassWithItsPhotoIsNotSnappedAgain() {
+        func snap(_ photographed: Set<String>, at now: Date, id: String? = nil) -> CheckInGate.Result {
+            CheckInGate.evaluate(occurrenceID: id, schedule: schedule, records: [:], photographed: photographed, now: now, calendar: calendar)
+        }
+        let now = date(13, 10, 10)
+        XCTAssertEqual(snap([], at: now).occurrence, occurrence)
+        XCTAssertEqual(snap([occurrence.id], at: now), .refused(.photoTaken))
+        XCTAssertNil(snap([occurrence.id], at: now).occurrence, "no occurrence: no button")
+        XCTAssertEqual(snap(["bio:20260106"], at: now).occurrence, occurrence, "last week's photo says nothing about today")
+        XCTAssertEqual(snap([occurrence.id], at: now, id: occurrence.id).occurrence, occurrence,
+                       "the open camera goes on: the selfie, or another try")
+        XCTAssertEqual(snap([occurrence.id], at: date(13, 11, 30)), .refused(.noClassNow))
+        XCTAssertEqual(snap([occurrence.id], at: date(20, 10, 10)).occurrence?.start, date(20, 10), "back a week later")
+    }
+
+    func testTheNextClassIsSnappedAsSoonAsItsWindowOpens() {
+        // Chem starts when Bio ends: for ten minutes both windows are open.
+        var both = schedule
+        var chem = both.meetings[0]
+        chem.id = "chem"
+        chem.className = "Chem 1"
+        chem.startMinute = 650
+        chem.endMinute = 700
+        both.meetings.append(chem)
+        func snap(_ photographed: Set<String>, at now: Date) -> String? {
+            CheckInGate.evaluate(occurrenceID: nil, schedule: both, records: [:], photographed: photographed, now: now,
+                                 calendar: calendar).occurrence?.meeting.id
+        }
+        XCTAssertNil(snap([occurrence.id], at: date(13, 10, 44)))
+        XCTAssertEqual(snap([occurrence.id], at: date(13, 10, 45)), "chem")
+        XCTAssertEqual(snap([], at: date(13, 10, 45)), "bio", "Bio first while it has none")
+        let chemID = both.occurrences(on: date(13, 9), calendar: calendar).first { $0.meeting.id == "chem" }!.id
+        XCTAssertNil(snap([occurrence.id, chemID], at: date(13, 10, 50)))
+    }
+
     func testEveryStateExplainsItself() {
         for refusal in CheckInGate.Refusal.allCases {
             XCTAssertFalse(refusal.message.isEmpty)
             XCTAssertFalse(refusal.detail.isEmpty)
         }
         for check in CheckInGate.LocationCheck.allCases { XCTAssertFalse(check.message.isEmpty) }
-        XCTAssertEqual(CheckInGate.Refusal.allCases, [.noClassNow, .notThisClass], "location never refuses")
+        XCTAssertEqual(CheckInGate.Refusal.allCases, [.noClassNow, .notThisClass, .photoTaken], "location never refuses")
         XCTAssertEqual(CheckInGate.Refusal.noClassNow.message, "No class right now")
         XCTAssertEqual(CheckInGate.opensBefore, 5 * 60)
         XCTAssertEqual(CheckInGate.closesAfter, 5 * 60)
