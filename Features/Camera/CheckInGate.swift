@@ -177,8 +177,9 @@ final class ClassEndWatcher {
         last = now
         guard before < now else { return false }
         let schedule = TrackingEngine.shared.schedule
-        let days = calendar.isDate(before, inSameDayAs: now) ? [now] : [before, now]
-        let hasEnded = days.flatMap { schedule.occurrences(on: $0, calendar: calendar) }.contains {
+        // From the day before: the camera of a class that ends just before midnight closes after it.
+        let days = Backfill.daysToWalk(lastRun: before, now: now, calendar: calendar, maxDays: ResultBackfill.maxDays)
+        let hasEnded = schedule.occurrences(from: days.first, days: days.count, calendar: calendar).contains {
             // As `Backfill` sees it: due from the moment the camera closes.
             let end = Attendance.photoWindow(scheduledStart: $0.start, scheduledEnd: $0.end).end
             return end > before && end <= now

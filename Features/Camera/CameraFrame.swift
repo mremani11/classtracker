@@ -72,7 +72,7 @@ struct CameraFrame<Photo: View, Selfie: View, Bottom: View>: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel(leading.label)
             .padding(.leading, 10)
         }
@@ -94,8 +94,8 @@ struct CameraLeadingButton {
     var label: String
     var action: () -> Void
 
-    static func close(_ action: @escaping () -> Void) -> CameraLeadingButton {
-        CameraLeadingButton(icon: "xmark", label: "Close camera", action: action)
+    static func close(_ label: String = "Close camera", _ action: @escaping () -> Void) -> CameraLeadingButton {
+        CameraLeadingButton(icon: "xmark", label: label, action: action)
     }
 
     static func retake(_ action: @escaping () -> Void) -> CameraLeadingButton {
@@ -135,7 +135,7 @@ struct CameraMessage<Action: View>: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Close camera")
             .padding(.leading, 10)
         }

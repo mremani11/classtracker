@@ -119,7 +119,7 @@ struct ImportCheckView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .foregroundStyle(Theme.accentLine)
                 .padding(.horizontal, 4)
 
@@ -291,7 +291,7 @@ struct ImportCheckView: View {
                             .foregroundStyle(Theme.accentLine)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressable)
                             .accessibilityLabel("Add \(out.imported.name)")
                     }
                 }
@@ -365,9 +365,16 @@ struct ImportCheckView: View {
         do {
             let failed = try ImportSaver.save(plan, in: context)
             // Saved: the button stays off, also while the alert is up.
-            if failed.isEmpty { onDone() } else { failure = .notMarked(failed) }
+            if failed.isEmpty {
+                Feedback.shared.done(plan.doneText)
+                onDone()
+            } else {
+                failure = .notMarked(failed)
+                Haptics.warning()
+            }
         } catch {
             saving = false
+            Haptics.warning()
             failure = .notSaved
         }
     }
@@ -487,7 +494,7 @@ private struct EditButton: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel(name.isEmpty ? "Edit this class" : "Edit \(name)")
     }
 }
@@ -539,7 +546,7 @@ private struct HowOftenCard: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityHint("Opens a month calendar")
             .padding(.top, 4)
             .padding(.bottom, -8)
@@ -664,7 +671,7 @@ private struct DayQuestion: View {
                         .foregroundStyle(Theme.accentLine)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                 } else {
                     ViewThatFits(in: .horizontal) {
                         HStack {
@@ -692,7 +699,7 @@ private struct DayQuestion: View {
         .foregroundStyle(Theme.accentLine)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("\(title): set the day")
     }
 }
@@ -710,7 +717,7 @@ private struct JoinedNote: View {
                 .foregroundStyle(Theme.accentLine)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
         }
         .padding(.leading, 28)
     }

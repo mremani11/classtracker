@@ -95,6 +95,13 @@ enum TimetableConversion {
         return out
     }
 
+    /// The classes `dayTimes(of:in:)` can't speak for: the tracker doesn't have all of their meetings under these
+    /// ids (the class was changed, and the tracker never got it). They may have had a day with its own time.
+    static func unknownTimes(_ entries: [TimetableEntry], in schedule: Schedule, calendar: Calendar) -> [TimetableEntry] {
+        let known = Set(schedule.meetings.map(\.id))
+        return entries.filter { currentMeetings($0, calendar: calendar).contains { !known.contains($0.id) } }
+    }
+
     /// Retired plus current meetings.
     static func allMeetings(_ entry: TimetableEntry, calendar: Calendar) -> [ClassMeeting] {
         entry.retired + currentMeetings(entry, calendar: calendar)

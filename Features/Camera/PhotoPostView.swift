@@ -6,25 +6,46 @@ import ClassSync
 /// After the shot (docs/design/screens/05-camera-post*.jpg, 20-light-camera-post.jpg): the photo with its
 /// selfie, the caption typed on it, who sees it, and "Post photo". The photo is already saved and counts;
 /// this only decides whether and where it is posted. Without a Crew there is nothing to choose.
+///
+/// The same screen posts a photo later, from Me (`PostLater`): then there is no camera to go back to.
 struct PhotoPostView: View {
     let record: PhotoRecord
     let photo: UIImage?
     let selfie: UIImage?
-    /// Back to the camera for another try. Offered until something was sent.
-    var retake: () -> Void
+    /// Back to the camera for another try. Offered until something was sent. Nil: opened later, from Me.
+    var retake: (() -> Void)?
+    /// At least one Crew got it.
+    var onPosted: () -> Void
     var close: () -> Void
+    /// The Crews that had it when this opened.
+    private let hadIt: Set<String>
 
     @State private var caption = CaptionDraft()
     /// The Crews picked here (`PhotoAudience.picked`); nil until changed: the remembered choice.
     @State private var picked: [String]?
-    /// Crews this photo already went to (a post to several where some failed).
-    @State private var posted: Set<String> = []
+    /// Crews that have this photo: from before, or since a post to several where some failed.
+    @State private var posted: Set<String>
     @State private var posting = false
     @State private var failure: String?
     @State private var showsList = false
     @FocusState private var typing: Bool
 
+    init(record: PhotoRecord, photo: UIImage?, selfie: UIImage?, alreadyIn: Set<String> = [], retake: (() -> Void)? = nil,
+         onPosted: @escaping () -> Void = {}, close: @escaping () -> Void) {
+        self.record = record
+        self.photo = photo
+        self.selfie = selfie
+        self.retake = retake
+        self.onPosted = onPosted
+        self.close = close
+        hadIt = alreadyIn
+        _posted = State(initialValue: alreadyIn)
+    }
+
     private var social: SocialModel { SocialModel.shared }
+    private var isLater: Bool { retake == nil }
+    /// Nothing was sent from here yet.
+    private var isUnsent: Bool { failure == nil && posted == hadIt }
 
     var body: some View {
         GeometryReader { safe in
@@ -71,9 +92,8 @@ struct PhotoPostView: View {
 
     /// Back to the camera; once something was sent (or failed), out of it.
     private var leading: CameraLeadingButton {
-        posted.isEmpty && failure == nil
-            ? .retake { if !posting { retake() } }
-            : .close { if !posting { close() } }
+        if let retake, isUnsent { return .retake { if !posting { retake() } } }
+        return .close(isLater ? "Close" : "Close camera") { if !posting { close() } }
     }
 
     /// One line, ≤ 10 words (emoji free), no links: the same rules as comments.
@@ -134,7 +154,7 @@ struct PhotoPostView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityIdentifier("camera.post")
-            .disabled(posting || (willPost && !caption.isValid))
+            .disabled(posting || (willPost ? !caption.isValid : isLater && isUnsent))
             .padding(.horizontal, 20)
             .padding(.top, 24)
         }
@@ -192,6 +212,7 @@ struct PhotoPostView: View {
     private var audience: PhotoAudience {
         let crews = social.crewChoices.map { PhotoAudience.Crew(id: $0.groupID, name: $0.groupName) }
         if let picked { return PhotoAudience(crews: crews, picked: picked, posted: posted) }
+        if !hadIt.isEmpty { return PhotoAudience(crews: crews, alreadyIn: posted) }
         let last = social.photoCrewChoice()
         return PhotoAudience(crews: crews, picked: last.isAll ? [] : last.chosen)
     }
@@ -207,20 +228,29 @@ struct PhotoPostView: View {
     private var willPost: Bool { social.inGroup && !audience.chosen.isEmpty }
 
     private var buttonTitle: String {
-        if !willPost { return "Done" }
-        return failure == nil && posted.isEmpty ? "Post photo" : "Try again"
+        if isUnsent, isLater || willPost { return "Post photo" }
+        return willPost ? "Try again" : "Done"
     }
 
     // MARK: Posting
 
     /// Posts to the chosen Crews, then closes. When some fail the screen stays, says which, and leaves
     /// those ticked: the button tries them again, or closes once they are unticked.
+    ///
+    /// Never twice to one Crew: what has it is looked up again here, whatever the buttons say.
     private func finish() {
+        guard !posting else { return }
         guard willPost else {
             close()
             return
         }
         let audience = self.audience
+        let having = PostLater.crewsHaving(record)
+        let crewIDs = audience.chosen.filter { !having.contains($0) }
+        if isLater, let problem = PostLater.problem(record, to: crewIDs) {
+            fail(problem)
+            return
+        }
         if posted.isEmpty {
             social.rememberPhotoCrewChoice(PhotoCrewChoice(crewIDs: audience.crews.map(\.id),
                                                            remembered: audience.isEveryone ? nil : audience.picked))
@@ -228,33 +258,42 @@ struct PhotoPostView: View {
         posting = true
         failure = nil
         Task {
-            let result = await social.publishPhoto(record, caption: caption.caption, to: audience.chosen)
+            var result = SocialModel.PhotoPostResult()
+            if !crewIDs.isEmpty { result = await social.publishPhoto(record, caption: caption.caption, to: crewIDs) }
             posting = false
             var next = audience
-            next.markPosted(result.posted)
+            next.markPosted(result.posted + audience.chosen.filter(having.contains))
             picked = next.picked
             posted = next.posted
-            if !result.posted.isEmpty, !social.isFake { ClassPhotoChoice.posted(record) }
+            if !result.posted.isEmpty {
+                onPosted()
+                if !social.isFake { ClassPhotoChoice.posted(record) }
+            }
             if let message = result.failure {
-                failure = message
-                Haptics.warning()
-                UIAccessibility.post(notification: .announcement, argument: message)
+                fail(message)
             } else {
-                Haptics.success()
+                Feedback.shared.done(PhotoPosting.done(audience.crews.filter { audience.chosen.contains($0.id) }.map(\.name)))
                 close()
             }
         }
+    }
+
+    private func fail(_ message: String) {
+        failure = message
+        Haptics.warning()
+        UIAccessibility.post(notification: .announcement, argument: message)
     }
 }
 
 /// A retake leaves the first try in my private archive (nothing I took is ever deleted), and a class's
 /// photo is its first one. When only a later one was posted, that one becomes the class's photo, so my
-/// Crews' calendars show it.
+/// Crews' calendars show it. Never for a class that is over and that no photo counts: posting changes no score.
 @MainActor
 enum ClassPhotoChoice {
     static func posted(_ record: PhotoRecord) {
         let all = PhotoStore.shared.photos(forOccurrence: record.occurrenceID)
         guard needsChoosing(record.id, among: all) else { return }
+        if let session = AppDataModel.shared.session(id: record.occurrenceID), session.photoID == nil { return }
         ResolutionStore.shared.attachPhoto(record.id, to: record.occurrenceID)
         AppDataModel.shared.reload()
     }
@@ -283,7 +322,7 @@ private struct CrewButton: View {
                 .accessibilityIdentifier("camera.crew.\(button.title)")
         } else {
             Button(action: action) { pill }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel(button.title)
                 .accessibilityAddTraits(button.isSelected ? .isSelected : [])
                 .accessibilityHint(button.opensList ? "Opens the list of your crews" : "")

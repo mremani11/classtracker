@@ -15,7 +15,8 @@
 //       are compressed and saved to `PhotoStore.shared` at once (`ClassPhotoSave`; one after the other:
 //       the photo at the first tap, the selfie added later), so the class counts from then on. Then
 //       `PhotoPostView`: caption, which Crews, "Post photo" (through `SocialModel`).
-//       "Back" there takes another photo; the first stays in the private archive.
+//       "Back" there takes another photo; the first stays in the private archive. A photo that wasn't
+//       posted can still be, from Me (`PostLater`); closing the camera says so.
 //
 //   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason);
 //                                                                   no id: the class still to snap
@@ -57,6 +58,8 @@ struct CameraCheckInView: View {
     @State private var shot: (occurrence: ClassOccurrence, takenAt: Date)?
     /// The photo being saved. It keeps the pictures when that fails.
     @State private var save: ClassPhotoSave?
+    /// A Crew got a photo while this was open.
+    @State private var hasPosted = false
     /// Where I just tapped to focus.
     @State private var focused: FocusSpot?
 
@@ -77,7 +80,10 @@ struct CameraCheckInView: View {
                                                   "gate": gate.refusal?.rawValue ?? "open",
                                                   "location": gate.location?.rawValue ?? "-"])
             }
-            .onDisappear { camera.stop() }
+            .onDisappear {
+                camera.stop()
+                if !hasPosted { PostLater.cameraClosed(occurrenceID: occurrenceID) }
+            }
             .onReceive(tick) { _ in
                 guard case .live = phase else { return }
                 // Not during a shot: the class may end in between. The camera itself must stay on.
@@ -105,7 +111,7 @@ struct CameraCheckInView: View {
             .accessibilityElement(children: .combine)
         case .post(let saved):
             PhotoPostView(record: saved.record, photo: saved.photo, selfie: saved.selfie, retake: retake,
-                          close: { dismiss() })
+                          onPosted: { hasPosted = true }, close: { dismiss() })
                 .id(saved.record.id)
         case .failed(let problem):
             failedScreen(problem)
@@ -167,7 +173,7 @@ struct CameraCheckInView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 }
             }
         }
@@ -243,7 +249,7 @@ struct CameraCheckInView: View {
             .opacity(camera.canTake ? 1 : 0.4)
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .disabled(!camera.canTake)
         .accessibilityLabel(camera.firstShot == nil ? "Take photo" : "Take selfie")
         .accessibilityIdentifier("camera.shutter")
@@ -275,7 +281,7 @@ struct CameraCheckInView: View {
                 .background(isOn ? Theme.ink : Theme.bar, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     /// Only with one camera at a time: the photo is in, the selfie isn't.
@@ -292,7 +298,7 @@ struct CameraCheckInView: View {
                 .background(Theme.bar, in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .disabled(camera.isTaking)
         .accessibilityLabel("Skip the selfie")
     }

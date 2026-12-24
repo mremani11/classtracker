@@ -135,6 +135,29 @@ final class ReconcileTests: XCTestCase {
         XCTAssertFalse(watcher.check(now: after.addingTimeInterval(15)), "once")
     }
 
+    /// Until 23:58 yesterday: its camera closes at 0:03 today.
+    func testAClassThatEndsJustBeforeMidnightGetsItsResult() throws {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+        let meeting = ClassMeeting(id: "late", className: "Late", placeID: ClassMeeting.noPlaceID, weekday: calendar.component(.weekday, from: yesterday),
+                                   startMinute: 1380, endMinute: 1438, termStart: .distantPast, termEnd: .distantFuture)
+        let schedule = Schedule(places: [], meetings: [meeting])
+        let occ = try XCTUnwrap(schedule.occurrences(on: yesterday).first)
+        let defaults = AppGroup.defaults
+        for before in [-180, 60] as [TimeInterval] {   // the look before was yesterday, or already today
+            defaults.set(try JSONEncoder().encode(schedule), forKey: "schedule.v1")
+            defaults.removeObject(forKey: "visits.v1")
+            defaults.set(["late": yesterday.addingTimeInterval(-7 * 86_400).timeIntervalSince1970], forKey: ResultBackfill.meetingsKey)
+            defaults.set(occ.start.timeIntervalSince1970, forKey: ResultBackfill.lastRunKey)
+            LocationSetting.set(false)
+            let watcher = ClassEndWatcher(since: today.addingTimeInterval(before))
+            XCTAssertFalse(watcher.check(now: today.addingTimeInterval(120)))
+            XCTAssertNil(VisitStore.get(occ.id))
+            XCTAssertTrue(watcher.check(now: today.addingTimeInterval(190)), "since \(before)")
+            XCTAssertEqual(VisitStore.get(occ.id)?.status, .unverified)
+        }
+    }
+
     func testARecordTheTrackerAlreadyHadIsAlwaysFlagged() throws {
         for locationOn in [false, true] {
             let late = try lateClass(locationOn: locationOn)

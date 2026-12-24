@@ -219,7 +219,7 @@ struct ChoicePill: View {
                 .overlay(Capsule().strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 2))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -303,7 +303,7 @@ struct WeekdayPicker: View {
                 .padding(.horizontal, 1)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel(Self.full(day))
         .accessibilityAddTraits(on ? .isSelected : [])
     }

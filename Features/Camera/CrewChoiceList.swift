@@ -60,7 +60,7 @@ struct CrewChoiceList: View {
             } label: {
                 rowLabel(crew, isPosted: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(audience.isTicked(crew.id) ? .isSelected : [])
             .accessibilityIdentifier("camera.crew.\(crew.name)")
