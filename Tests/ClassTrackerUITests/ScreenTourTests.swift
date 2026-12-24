@@ -304,7 +304,7 @@ final class ScreenTourTests: XCTestCase {
             t.screenshot("timetable-import-calendar-question")
             allow.tap()
             // It once stayed empty here until it was opened again.
-            if !t.reading("no Google account").waitForExistence(timeout: 60) {
+            if !t.reading("find a Google account").waitForExistence(timeout: 60) {
                 t.screenshot("calendars-stay-empty")
                 print("Your calendars stayed empty for 60 s after allowing it")
                 t.app.navigationBars.buttons.firstMatch.tap()
@@ -312,7 +312,7 @@ final class ScreenTourTests: XCTestCase {
             }
         }
         // This phone only has Apple's own calendars: never shown as Google's.
-        t.see(t.reading("no Google account"), "that there is no Google account on this iPhone")
+        t.see(t.reading("find a Google account"), "that no Google account was found")
         t.screenshot("timetable-import-google")
         t.app.navigationBars.buttons.firstMatch.tap()
         t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar")

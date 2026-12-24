@@ -83,6 +83,18 @@ enum TimetableConversion {
         }
     }
 
+    /// The days of a class that have a time of their own, from the meetings the tracker has: for when what the
+    /// timetable itself has about them can't be read. Without rooms, which the tracker doesn't know.
+    static func dayTimes(of entry: TimetableEntry, in schedule: Schedule) -> [Int: DayTime] {
+        var out: [Int: DayTime] = [:]
+        for m in schedule.meetings where !m.isTest && m.id == meetingID(classID: entry.id, revision: entry.revision, weekday: m.weekday) {
+            if m.startMinute != entry.startMinute || m.endMinute != entry.endMinute {
+                out[m.weekday] = DayTime(startMinute: m.startMinute, endMinute: m.endMinute)
+            }
+        }
+        return out
+    }
+
     /// Retired plus current meetings.
     static func allMeetings(_ entry: TimetableEntry, calendar: Calendar) -> [ClassMeeting] {
         entry.retired + currentMeetings(entry, calendar: calendar)

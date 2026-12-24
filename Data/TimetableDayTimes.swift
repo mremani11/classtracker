@@ -69,9 +69,9 @@ enum TimetableDayTimesStore {
         if kept != map { write(kept, defaults) }
     }
 
-    /// Only when the user says so. `SavedJSON` has kept a copy.
-    static func forgetUnreadable(_ defaults: UserDefaults = AppGroup.defaults) {
-        if isUnreadable(defaults) { defaults.removeObject(forKey: key) }
+    /// In place of what can't be read, in one write. Only when the user says so; `SavedJSON` has kept a copy.
+    static func replaceUnreadable(with map: [String: [Version]], defaults: UserDefaults = AppGroup.defaults) {
+        if isUnreadable(defaults) { write(map, defaults) }
     }
 
     private static func write(_ map: [String: [Version]], _ defaults: UserDefaults) {

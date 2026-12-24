@@ -12,6 +12,8 @@ struct ClassFormSections: View {
     private var shared: [Int] { weekdays.filter { draft.dayTimes[$0] == nil } }
     private var differing: [Int] { weekdays.filter { draft.dayTimes[$0] != nil } }
     private var weekdays: [Int] { ClassText.ordered(draft.meetingWeekdays()) }
+    /// Not when every day has a time of its own: then nothing uses the shared one.
+    private var showsShared: Bool { differing.isEmpty || !shared.isEmpty }
 
     var body: some View {
         Section("Class") {
@@ -20,30 +22,10 @@ struct ClassFormSections: View {
         }
         .cardRows()
 
-        Section("When") {
-            if draft.howOften != .exactDays {
-                WeekdayPicker(selection: Binding(get: { draft.weekdays }, set: { draft.pick(weekdays: $0) }))
-                    .listRowSeparator(.hidden)
-                    // Seven buttons of 44 pt need the width, also on the smallest phone.
-                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-            }
-            if !differing.isEmpty {
-                Text(ClassText.longDays(shared)).font(.figtree(.body, .bold))
-            }
-            TimeRow(title: "Starts", minute: $draft.startMinute, suggestion: 9 * 60)
-            TimeRow(title: "Ends", minute: $draft.endMinute, suggestion: (draft.startMinute ?? 9 * 60) + 50)
-            if let start = draft.startMinute, let end = draft.endMinute, end > start {
-                LabeledContent("Length", value: "\(end - start) min")
-            }
-            // One day always stays at the shared time.
-            if shared.count > 1, draft.startMinute != nil {
-                anotherTime
-            }
-        }
-        .cardRows()
+        if showsShared || draft.howOften != .exactDays { when }
 
         ForEach(differing, id: \.self) { day in
-            DifferentDaySection(draft: $draft, weekday: day)
+            DifferentDaySection(draft: $draft, weekday: day, hasOthers: !shared.isEmpty)
         }
 
         Section("How often") {
@@ -61,6 +43,32 @@ struct ClassFormSections: View {
                         Text(ClassText.dates(draft.dates)).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                     }
                 }
+            }
+        }
+        .cardRows()
+    }
+
+    private var when: some View {
+        Section("When") {
+            if draft.howOften != .exactDays {
+                WeekdayPicker(selection: $draft.weekdays)
+                    .listRowSeparator(.hidden)
+                    // Seven buttons of 44 pt need the width, also on the smallest phone.
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            }
+            if showsShared {
+                if !differing.isEmpty {
+                    Text(ClassText.longDays(shared)).font(.figtree(.body, .bold))
+                }
+                TimeRow(title: "Starts", minute: $draft.startMinute, suggestion: 9 * 60)
+                TimeRow(title: "Ends", minute: $draft.endMinute, suggestion: (draft.startMinute ?? 9 * 60) + 50)
+                if let start = draft.startMinute, let end = draft.endMinute, end > start {
+                    LabeledContent("Length", value: "\(end - start) min")
+                }
+            }
+            // One day always stays at the shared time.
+            if shared.count > 1, draft.startMinute != nil {
+                anotherTime
             }
         }
         .cardRows()
@@ -89,6 +97,8 @@ extension ClassFormSections {
 private struct DifferentDaySection: View {
     @Binding var draft: ClassDraft
     var weekday: Int
+    /// There are days at the shared time to be the same as.
+    var hasOthers: Bool
 
     var body: some View {
         Section(ClassText.weekday(weekday)) {
@@ -104,11 +114,13 @@ private struct DifferentDaySection: View {
                 get: { draft.dayTimes[weekday]?.room ?? "" },
                 set: { draft.dayTimes[weekday]?.room = $0.isEmpty ? nil : $0 }
             ))
-            Button("Same as the other days") { draft.dayTimes[weekday] = nil }
-                .font(.figtree(size: 16, .bold, relativeTo: .body))
-                .foregroundStyle(Theme.accentLine)
-                .frame(minHeight: 44)
-                .accessibilityLabel("\(ClassText.weekday(weekday)): same as the other days")
+            if hasOthers {
+                Button("Same as the other days") { draft.dayTimes[weekday] = nil }
+                    .font(.figtree(size: 16, .bold, relativeTo: .body))
+                    .foregroundStyle(Theme.accentLine)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("\(ClassText.weekday(weekday)): same as the other days")
+            }
         }
         .cardRows()
     }

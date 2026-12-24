@@ -5,7 +5,9 @@ extension TimetableImport {
     ///
     /// Only when nothing speaks against it: the same name, rhythm and dates, and each weekday once. With two
     /// times on one weekday it isn't clear which belong together, so then they all stay apart, and so do
-    /// classes that the timetable already has apart.
+    /// classes that the timetable already has apart. What was joined is in `parts`, to take it apart again.
+    ///
+    /// - Parameter existing: the saved classes that count, so without the days added for a class that was moved.
     public static func joinedByDay(_ classes: [ImportedClass], existing: [ExistingClass] = [], calendar: Calendar) -> [ImportedClass] {
         var families: [[Int]] = []
         for i in classes.indices {
@@ -19,17 +21,18 @@ extension TimetableImport {
         for family in families where family.count > 1 {
             let members = family.map { classes[$0] }
             guard Set(members.flatMap(\.weekdays)).count == members.reduce(0, { $0 + $1.weekdays.count }),
-                  Set(members.compactMap { saved($0, in: existing) }).count < 2 else { continue }
+                  Set(members.compactMap { saved($0, in: existing, calendar) }).count < 2 else { continue }
             joined[family[0]] = join(members)
             gone.formUnion(family.dropFirst())
         }
         return classes.indices.filter { !gone.contains($0) }.map { joined[$0] ?? classes[$0] }
     }
 
-    /// The saved class of that name on one of these weekdays. Not one for certain days only: those were added
-    /// for a class that was moved.
-    private static func saved(_ c: ImportedClass, in existing: [ExistingClass]) -> String? {
-        existing.first { nameKey($0.name) == nameKey(c.name) && !$0.recurrence.isExactDates && !$0.weekdays.isDisjoint(with: c.weekdays) }?.id
+    /// The saved class of that name on one of these weekdays.
+    private static func saved(_ c: ImportedClass, in existing: [ExistingClass], _ calendar: Calendar) -> String? {
+        existing.first {
+            nameKey($0.name) == nameKey(c.name) && !($0.recurrence.dateWeekdays(calendar: calendar) ?? $0.weekdays).isDisjoint(with: c.weekdays)
+        }?.id
     }
 
     /// The same class but for its weekday and time.
@@ -55,6 +58,7 @@ extension TimetableImport {
         var out = main
         out.id = all[0].id
         out.notes = []
+        out.parts = all
         for c in all {
             for weekday in c.weekdays {
                 var day = c.dayTimes[weekday] ?? DayTime()

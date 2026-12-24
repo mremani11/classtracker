@@ -66,6 +66,8 @@ struct TimetableUnavailableView: View {
 struct DayTimesUnreadableView: View {
     var onClose: (() -> Void)?
 
+    @State private var failed = false
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -73,10 +75,13 @@ struct DayTimesUnreadableView: View {
                     Text("Some of your classes have a different time on one day, and those times can’t be read right now. Your reminders and results still use the right ones.")
                     Button("Try again") { TimetableStore.shared.retry() }
                         .buttonStyle(PrimaryButtonStyle())
-                    Text("Does it stay like this? Then set those times again. Until you do, each class has one time for all its days.")
+                    Text("Does it stay like this? Then bring the times back from your reminders. Only the rooms you gave to single days are lost.")
                         .padding(.top, 8)
-                    Button("Set them again") { TimetableStore.shared.forgetDayTimes() }
-                        .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.ink, border: Theme.line))
+                    if failed { Text("That didn’t work. Nothing has changed. Try again in a moment.") }
+                    Button("Bring the times back") {
+                        failed = !TimetableStore.shared.restoreDayTimes(from: TrackingEngine.shared.schedule)
+                    }
+                    .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.ink, border: Theme.line))
                 }
                 .font(.figtree(.body))
                 .foregroundStyle(Theme.ink)

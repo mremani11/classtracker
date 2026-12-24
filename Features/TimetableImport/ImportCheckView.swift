@@ -159,6 +159,11 @@ struct ImportCheckView: View {
     /// The questions about it, and the days it isn't on.
     @ViewBuilder
     private func details(_ item: ImportReview.Item, _ review: ImportReview) -> some View {
+        if item.joined.count > 1 && !item.isSkipped {
+            JoinedNote(text: "\(item.draft.name) has different times: \(ClassText.summary(item.draft, showsEnd: true)). We took it as one class.") {
+                self.review?.keepApart(item.id)
+            }
+        }
         if !item.nameChoices.isEmpty {
             NameCard(choices: item.nameChoices) { self.review?.chooseName(item.id, $0) } onAll: { self.review?.chooseAllNames(item.id) }
         }
@@ -689,6 +694,25 @@ private struct DayQuestion: View {
         .contentShape(Rectangle())
         .buttonStyle(.plain)
         .accessibilityLabel("\(title): set the day")
+    }
+}
+
+/// One name at several times: taken as one class, which a lecture and its lab aren't.
+private struct JoinedNote: View {
+    var text: String
+    var onKeepApart: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(text).font(.figtree(.subheadline)).foregroundStyle(Theme.inkSoft)
+            Button("Keep them apart", action: onKeepApart)
+                .font(.figtree(size: 16, .bold, relativeTo: .body))
+                .foregroundStyle(Theme.accentLine)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+        }
+        .padding(.leading, 28)
     }
 }
 

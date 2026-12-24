@@ -131,6 +131,12 @@ public struct WeekTimes: Sendable, Hashable {
         weekdays.allSatisfy { start(on: $0) == other.start(on: $0) && end(on: $0) == other.end(on: $0) }
     }
 
+    /// Every time is known and ends after it starts, the shared one too.
+    public func isComplete(for weekdays: Set<Int>) -> Bool {
+        guard let startMinute, let endMinute, endMinute > startMinute else { return false }
+        return weekdays.allSatisfy { day in (end(on: day) ?? 0) > (start(on: day) ?? 0) }
+    }
+
     /// Something has a start but no end.
     public func missesEnd(for weekdays: Set<Int>) -> Bool {
         if weekdays.isEmpty { return startMinute != nil && endMinute == nil }

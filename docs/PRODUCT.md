@@ -63,6 +63,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - Import it from a **screenshot, Google Calendar, Apple Calendar or Outlook**, or type it in. The user checks the result before it's saved.
 - Labs can run every week or every 2 weeks. For awkward schedules, tap the exact days on a month calendar; the time is filled in from the timetable.
+- A class can have a **different time (and room) on some of its days**: 8:30 on Tuesdays, 9:30 on Fridays. It stays one class.
 - A single class can be marked **"Not on this week"**. Crews can see that you changed it.
 
 ## Crews

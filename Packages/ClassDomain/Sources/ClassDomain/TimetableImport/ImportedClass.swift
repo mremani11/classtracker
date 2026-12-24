@@ -42,6 +42,8 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     /// empty until then).
     public var nameChoices: [String] = []
     public var notes: [ImportNote]
+    /// The classes this one was made of, when it was found at several times (`TimetableImport.joinedByDay`).
+    public var parts: [ImportedClass] = []
 
     /// A day it was seen on: the week to suggest when it turns out to be every two weeks.
     public var seenOn: CalendarDay? { seenDays.min() }

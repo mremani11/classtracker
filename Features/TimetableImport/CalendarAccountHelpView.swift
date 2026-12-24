@@ -14,11 +14,18 @@ enum CalendarAccount: Hashable {
         }
     }
 
-    /// "There’s no … account on this iPhone yet".
+    /// "We couldn’t find a Google account on this iPhone", "an Outlook account".
     var name: String {
         switch self {
         case .google: return "Google"
         case .outlook: return "Outlook"
+        }
+    }
+
+    var withArticle: String {
+        switch self {
+        case .google: return "a Google account"
+        case .outlook: return "an Outlook account"
         }
     }
 
@@ -45,20 +52,21 @@ enum CalendarAccount: Hashable {
         }
     }
 
-    /// Settings moved in iOS 18.
+    /// From "Open Settings", which can only open Tendance's own page there. Settings moved in iOS 18.
     var steps: [String] {
-        let open: String
+        let way: String
         if #available(iOS 18, *) {
-            open = "Open the Settings app, then Apps, Calendar and Calendar Accounts."
+            way = "There, tap Apps, Calendar and Calendar Accounts."
         } else {
-            open = "Open the Settings app, then Calendar and Accounts."
+            way = "There, tap Calendar and Accounts."
         }
-        return [open, "Tap Add Account and choose \(settingsName). Is it there already? Then open it.",
+        return ["Tap Open Settings. It opens on Tendance’s page: go back to the first page of Settings.", way,
+                "Tap Add Account and choose \(settingsName). Is it there already? Then open it.",
                 "Sign in and leave Calendars switched on.", "Come back here. Your \(name) calendars show up by themselves."]
     }
 }
 
-/// There is no Google or Outlook account on this iPhone: says so, and how to add it. `CalendarImportView`
+/// No Google or Outlook account was found on this iPhone: says so, and how to add it. `CalendarImportView`
 /// shows this instead of somebody's Apple calendars, and goes on as soon as the account is there.
 struct CalendarAccountHelpView<Others: View>: View {
     var account: CalendarAccount
@@ -68,7 +76,7 @@ struct CalendarAccountHelpView<Others: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("There’s no \(account.name) account on this iPhone yet")
+                Text("We couldn’t find \(account.withArticle) on this iPhone")
                     .titleFont(size: 36, relativeTo: .largeTitle)
                     .accessibilityAddTraits(.isHeader)
                 Text(account.appNote)

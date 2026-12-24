@@ -24,6 +24,8 @@ struct CalendarImportView: View {
     @State private var calendars: [CalendarReader.Choice] = []
     /// There are others on this iPhone.
     @State private var hasOthers = false
+    /// iOS has had the time to load its calendars: what isn't there now isn't on this iPhone.
+    @State private var settled = false
     @State private var chosen: Set<String> = []
     @State private var from = Calendar.current.startOfDay(for: .now)
     /// The last day looked at.
@@ -40,9 +42,9 @@ struct CalendarImportView: View {
         ZStack {   // not a Group: that would run `task` again for every page
             switch permission.page {
             case .allowed:
-                if reader == nil {
+                if reader == nil || (isMissing && !settled) {
                     CalendarsWaiting(isSlow: false) {}
-                } else if let account, calendars.isEmpty {
+                } else if let account, isMissing {
                     CalendarAccountHelpView(account: account) {
                         if hasOthers { everyCalendar }
                     }
@@ -59,19 +61,27 @@ struct CalendarImportView: View {
         .navigationDestination(item: $found) { ImportCheckView(result: $0, onDone: onDone) }
         .task(id: tries) { await permission.find() }
         .onChange(of: permission.page, initial: true) { _, _ in load() }
+        .task(id: permission.page) {
+            guard permission.page == .allowed, !settled else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { settled = true }
+        }
         // The first look can come before iOS has its calendars ready, and accounts can be added meanwhile.
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: RunLoop.main)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             permission.look()
             // Back from Settings, maybe with the account.
-            if account != nil, calendars.isEmpty { refresh() }
+            if isMissing { refresh() }
         }
     }
+
+    /// Opened for Google or Outlook, and there is no calendar of it (yet).
+    private var isMissing: Bool { account != nil && calendars.isEmpty }
 
     private var title: String {
         guard let account else { return "Your calendars" }
         // The page that says there is none has a title of its own.
-        return permission.page == .allowed && calendars.isEmpty ? "" : account.title
+        return permission.page == .allowed && isMissing && settled ? "" : account.title
     }
 
     /// For an account under a name we don't know, and to look anyway.

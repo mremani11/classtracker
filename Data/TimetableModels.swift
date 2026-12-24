@@ -168,11 +168,21 @@ final class TimetableStore {
         }
     }
 
-    /// The user goes on without the times that can't be read: every class has one time for all its days until
-    /// they are set again. A copy of what was there is kept.
-    func forgetDayTimes() {
-        TimetableDayTimesStore.forgetUnreadable()
-        retry()
+    /// Takes the times that can't be read from the tracker's `schedule`, which has the right one under the id
+    /// of every meeting. They have to be the same: those ids are also those of past classes, so another time
+    /// would change what has been. Rooms of single days are lost. A copy of what was there is kept.
+    ///
+    /// - Returns: false when the timetable can't be read either. Nothing has changed.
+    @discardableResult
+    func restoreDayTimes(from schedule: Schedule) -> Bool {
+        guard let container, let classes = try? container.mainContext.fetch(FetchDescriptor<TimetableClass>()) else { return false }
+        var map: [String: [TimetableDayTimesStore.Version]] = [:]
+        for entry in classes.map(\.entry) where !entry.isArchived {
+            let days = TimetableConversion.dayTimes(of: entry, in: schedule)
+            if !days.isEmpty { map[entry.id] = [.init(row: .init(entry), days: days)] }
+        }
+        TimetableDayTimesStore.replaceUnreadable(with: map)
+        return retry()
     }
 }
 
@@ -182,13 +192,14 @@ enum TimetableSync {
     /// Saves the context, converts the whole timetable and writes `TrackingEngine.shared.schedule`
     /// (which re-registers regions and class-start reminders). Test classes are preserved.
     ///
-    /// `read`: replaceable for tests.
+    /// `save`, `read`: replaceable for tests.
     static func push(_ context: ModelContext,
+                     save: @MainActor (ModelContext) throws -> Void = { try $0.save() },
                      read: @MainActor (ModelContext) throws -> (classes: [TimetableClass], places: [TimetablePlace]) = {
                          (classes: try $0.fetch(FetchDescriptor<TimetableClass>()), places: try $0.fetch(FetchDescriptor<TimetablePlace>()))
                      }) {
         var isSaved = true
-        do { try context.save() } catch {
+        do { try save(context) } catch {
             isSaved = false
             TrackingLog.write("timetable.save_failed", ["err": "\(error)"])
         }

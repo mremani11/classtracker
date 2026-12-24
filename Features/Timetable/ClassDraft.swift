@@ -16,7 +16,8 @@ struct ClassDraft: Equatable {
     /// Minutes after midnight. Nil = not known yet (an import that couldn't read it).
     var startMinute: Int?
     var endMinute: Int?
-    /// Weekdays with another time or room. An empty one is a day the user is about to change.
+    /// Weekdays with another time or room. An empty one is a day the user is about to change. A day that is
+    /// unticked keeps its time here until it's saved, for when it's ticked again.
     var dayTimes: [Int: DayTime] = [:]
     /// Nil = not answered yet ("How often is BIO lab?").
     var howOften: HowOften?
@@ -100,12 +101,6 @@ struct ClassDraft: Equatable {
         howOften == .exactDays ? Set(dates.compactMap { $0.weekday(in: calendar) }) : weekdays
     }
 
-    /// Another choice of weekdays. A day that goes takes its own time with it.
-    mutating func pick(weekdays new: Set<Int>) {
-        weekdays = new
-        times = times.kept(for: new)
-    }
-
     // MARK: Which days
 
     /// Nil while it isn't clear yet: no answer, or no exact day picked.
@@ -183,7 +178,11 @@ struct ClassDraft: Equatable {
     /// The timetable entry, or nil while there is a `problem`. Exact days are bounded by the term, so
     /// the term is widened to cover all of them.
     func entry(id: String, now: Date = .now, calendar: Calendar = .current) -> TimetableEntry? {
-        let times = self.times.tidied(for: meetingWeekdays(calendar: calendar))
+        // With exact days the class can be on some of its weekdays only. The times of the others stay, for when
+        // it goes back to every week; unless they were never filled in.
+        let meeting = meetingWeekdays(calendar: calendar), usual = meeting.union(weekdays)
+        let all = self.times.tidied(for: usual)
+        let times = all.isComplete(for: usual) ? all : self.times.tidied(for: meeting)
         guard problem(calendar: calendar) == nil, let startMinute = times.startMinute, let endMinute = times.endMinute,
               let recurrence = recurrence(now: now, calendar: calendar) else { return nil }
         var first = calendar.startOfDay(for: termStart)
@@ -308,9 +307,10 @@ enum ClassText {
     }
 
     /// "SCI 101", or "SCI 101 · Fri in LAB 2" when a day has a room of its own.
-    static func rooms(_ shared: String, _ dayTimes: [Int: DayTime]) -> String {
+    static func rooms(_ shared: String?, _ dayTimes: [Int: DayTime]) -> String {
         let own = ordered(dayTimes.keys).compactMap { day in dayTimes[day]?.room.map { "\(shortWeekday(day)) in \($0)" } }
-        return ([shared] + own).joined(separator: " · ")
+        let all = [shared].compactMap { $0 } + own
+        return all.isEmpty ? "No place" : all.joined(separator: " · ")
     }
 
     /// "Jan 11 to Apr 9", with the year when it isn't this one.

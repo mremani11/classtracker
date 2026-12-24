@@ -63,7 +63,7 @@ final class DayTimesTests: XCTestCase {
     func testTypingInTwoTimes() throws {
         var d = ClassDraft(now: date(1, 4), calendar: calendar)
         d.name = "BIO 201"
-        d.pick(weekdays: [3, 6])
+        d.weekdays = [3, 6]
         d.startMinute = 510
         d.endMinute = 560
         XCTAssertEqual(try XCTUnwrap(d.entry(id: "bio", calendar: calendar)).dayTimes, [:], "the usual class is as it always was")
@@ -77,8 +77,38 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(d.entry(id: "bio", calendar: calendar)).dayTimes, [:])
         // Without its Friday.
         d.times.setStart(570, on: 6)
-        d.pick(weekdays: [3])
-        XCTAssertEqual(d.dayTimes, [:])
+        d.weekdays = [3]
+        XCTAssertEqual(try XCTUnwrap(d.entry(id: "bio", calendar: calendar)).dayTimes, [:])
+    }
+
+    func testUntickingAndTickingADayLosesNothing() throws {
+        var d = ClassDraft(entry: bio(friday))
+        for only in [[3], [6]] as [Set<Int>] {
+            d.weekdays = only
+            d.weekdays = [3, 6]
+            XCTAssertEqual(try XCTUnwrap(d.entry(id: "bio", calendar: calendar)), bio(friday))
+        }
+        // Saved with Fridays only, their time is the class's.
+        d.weekdays = [6]
+        let entry = try XCTUnwrap(d.entry(id: "bio", calendar: calendar))
+        XCTAssertEqual([entry.startMinute, entry.endMinute], [570, 620])
+        XCTAssertEqual(entry.dayTimes, [:])
+    }
+
+    func testExactDaysKeepTheTimeOfTheOtherDays() throws {
+        var d = ClassDraft(entry: bio(friday))
+        d.howOften = .exactDays
+        d.dates = [jan(8), jan(15)]
+        let fridays = try XCTUnwrap(d.entry(id: "bio", calendar: calendar))
+        XCTAssertEqual(starts(fridays), [date(1, 8, 9, 30), date(1, 15, 9, 30)])
+        // Opened again, and back to every week.
+        var again = ClassDraft(entry: fridays)
+        again.howOften = .weekly
+        XCTAssertEqual(try XCTUnwrap(again.entry(id: "bio", calendar: calendar)), bio(friday))
+        // A shared time that was never known doesn't stand in the way.
+        d.endMinute = nil
+        XCTAssertNil(d.problem(calendar: calendar))
+        XCTAssertEqual(try XCTUnwrap(d.entry(id: "bio", calendar: calendar)).startMinute, 570)
     }
 
     func testADayWithAWrongTimeIsNamed() {
@@ -128,6 +158,8 @@ final class DayTimesTests: XCTestCase {
         edited.dayTimes[6]?.room = "LAB 2"
         XCTAssertEqual(TimetableConversion.applyEdit(old: bio(friday), edited: edited, now: date(2, 1), calendar: calendar).revision, 0)
         XCTAssertEqual(ClassText.rooms("SCI 1", edited.dayTimes), "SCI 1 · \(ClassText.shortWeekday(6)) in LAB 2")
+        XCTAssertEqual(ClassText.rooms(nil, edited.dayTimes), "\(ClassText.shortWeekday(6)) in LAB 2")
+        XCTAssertEqual(ClassText.rooms(nil, [:]), "No place")
     }
 
     func testAnEditOnTheDayLooksAtThatDaysTime() {
@@ -212,6 +244,79 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(TimetableDayTimesStore.all(), [:])
     }
 
+    func testAFailedSaveKeepsBothUntilTheNextOne() throws {
+        struct NoSpace: Error {}
+        let before = TrackingEngine.shared.schedule
+        defer { TrackingEngine.shared.schedule = before }
+        let context = try context()
+        let model = TimetableClass(entry: bio(friday))
+        context.insert(model)
+        TimetableSync.push(context)
+        var edited = bio([6: DayTime(startMinute: 660, endMinute: 710)])
+        edited.revision = 1
+        model.update(from: edited)
+        TimetableSync.push(context, save: { _ in throw NoSpace() })
+        // On disk it's still the old row: opened again, it finds the old times.
+        XCTAssertEqual(TimetableDayTimesStore.days(for: "bio", row: row(0)), friday)
+        XCTAssertEqual(TimetableDayTimesStore.days(for: "bio", row: row(1)), edited.dayTimes)
+        TimetableSync.push(context)
+        XCTAssertEqual(TimetableDayTimesStore.all()?["bio"]?.map(\.row), [row(1)])
+    }
+
+    func testDeletingAClassWithAPastKeepsItsPastTimes() throws {
+        let before = TrackingEngine.shared.schedule
+        defer { TrackingEngine.shared.schedule = before }
+        let context = try context()
+        let model = TimetableClass(entry: bio(friday))
+        context.insert(model)
+        TimetableSync.push(context)
+        model.update(from: try XCTUnwrap(TimetableConversion.archive(model.entry, today: date(1, 20), calendar: calendar)))
+        TimetableSync.push(context)
+        XCTAssertEqual(TimetableDayTimesStore.all(), [:])
+        let after = TimetableConversion.schedule(entries: [model.entry], places: [], preserving: Schedule(), calendar: calendar, now: date(1, 20))
+        XCTAssertEqual(after.occurrences(from: date(1, 4), days: 60, calendar: calendar).map(\.start),
+                       [date(1, 5, 8, 30), date(1, 8, 9, 30), date(1, 12, 8, 30), date(1, 15, 9, 30), date(1, 19, 8, 30)])
+    }
+
+    /// The ids of past classes and of today's are those of the current meetings, so their times must come back
+    /// as they were: with another time, a class with a photo would turn into one without.
+    func testBringingTheTimesBackChangesNoClass() throws {
+        let before = TrackingEngine.shared.schedule
+        defer { TrackingEngine.shared.schedule = before }
+        TrackingEngine.shared.schedule = Schedule()
+        let container = try ModelContainer(for: TimetableClass.self, TimetablePlace.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        // Every day since a week ago, and today at another time than the rest: photographed, no result yet.
+        let phone = Calendar.current, now = Date()
+        let today = phone.component(.weekday, from: now)
+        let entry = TimetableEntry(id: "bio", name: "BIO 201", weekdays: Array(1...7), startMinute: 510, endMinute: 560,
+                                   termStart: phone.date(byAdding: .day, value: -7, to: phone.startOfDay(for: now))!,
+                                   termEnd: phone.date(byAdding: .day, value: 60, to: phone.startOfDay(for: now))!,
+                                   dayTimes: [today: DayTime(startMinute: 700, endMinute: 760, room: "LAB 2")])
+        context.insert(TimetableClass(entry: entry))
+        context.insert(TimetableClass(entry: TimetableEntry(id: "chem", name: "CHEM 110", weekdays: [2], startMinute: 600, endMinute: 650,
+                                                            termStart: entry.termStart, termEnd: entry.termEnd)))
+        TimetableSync.push(context)
+        let schedule = TrackingEngine.shared.schedule
+        let snapped = try XCTUnwrap(schedule.occurrences(on: now, calendar: phone).first { $0.meeting.className == "BIO 201" })
+        XCTAssertEqual(snapped.meeting.startMinute, 700)
+
+        AppGroup.defaults.set(Data("not json".utf8), forKey: TimetableDayTimesStore.key)
+        let store = TimetableStore(open: { container })
+        XCTAssertTrue(store.cannotReadDayTimes)
+        XCTAssertTrue(store.restoreDayTimes(from: schedule))
+        XCTAssertFalse(store.cannotReadDayTimes)
+        XCTAssertEqual(AppGroup.defaults.array(forKey: copies) as? [Data], [Data("not json".utf8)], "a copy is kept")
+        XCTAssertEqual(TimetableDayTimesStore.all()?.keys.sorted(), ["bio"])
+
+        // The next save gives the tracker the same meetings: ids, times, past and today.
+        TimetableSync.push(context)
+        XCTAssertEqual(TrackingEngine.shared.schedule.meetings, schedule.meetings)
+        XCTAssertEqual(TrackingEngine.shared.schedule.occurrence(id: snapped.id), snapped)
+        let week = try XCTUnwrap(phone.date(byAdding: .day, value: -7, to: now))
+        XCTAssertEqual(TrackingEngine.shared.schedule.occurrences(from: week, days: 8), schedule.occurrences(from: week, days: 8))
+    }
+
     func testTimesThatCannotBeReadAreNotTakenForNone() throws {
         let before = TrackingEngine.shared.schedule
         defer { TrackingEngine.shared.schedule = before }
@@ -229,11 +334,10 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(AppGroup.defaults.data(forKey: TimetableDayTimesStore.key), damaged, "not written over")
         XCTAssertEqual(AppGroup.defaults.array(forKey: copies) as? [Data], [damaged], "and a copy is kept")
 
-        // The screens say so, until the user chooses to go on.
-        let store = TimetableStore(open: { try ModelContainer(for: TimetableClass.self, TimetablePlace.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)) })
-        XCTAssertTrue(store.cannotReadDayTimes)
-        store.forgetDayTimes()
-        XCTAssertFalse(store.cannotReadDayTimes)
-        XCTAssertEqual(AppGroup.defaults.array(forKey: copies) as? [Data], [damaged])
+        // The screens say so. Without the timetable itself there is nothing to bring back.
+        let locked = TimetableStore(open: { throw CocoaError(.fileReadNoPermission) })
+        XCTAssertTrue(locked.cannotReadDayTimes)
+        XCTAssertFalse(locked.restoreDayTimes(from: TrackingEngine.shared.schedule))
+        XCTAssertEqual(AppGroup.defaults.data(forKey: TimetableDayTimesStore.key), damaged)
     }
 }

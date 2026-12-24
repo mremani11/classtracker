@@ -566,6 +566,39 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(starts(entry), [date(2027, 1, 5, 8), date(2027, 1, 8, 10)])
     }
 
+    func testALectureAndALabCanBeKeptApart() throws {
+        var review = review(tuesdayAndFriday)
+        review.setTerm(end: date(2027, 4, 9))
+        XCTAssertEqual(review.items[0].joined.count, 2)
+        review.keepApart(review.items[0].id)
+        XCTAssertEqual(review.items.map(\.draft.weekdays), [[3], [6]])
+        XCTAssertEqual(Set(review.items.map(\.id)).count, 2)
+        XCTAssertEqual(review.items.flatMap(\.joined), [])
+        let entries = try XCTUnwrap(review.plan()).inserts.map(\.entry)
+        XCTAssertEqual(entries.map(\.startMinute), [510, 570])
+        XCTAssertEqual(entries.map(\.termEnd), [date(2027, 4, 9), date(2027, 4, 9)])
+        // One with a single time was never joined.
+        XCTAssertEqual(self.review([bio()]).items[0].joined, [])
+    }
+
+    func testClassesWithExactDaysSavedApartStayApart() throws {
+        func dates(_ c: ImportedClass, _ days: [Int]) -> ImportedClass {
+            var c = c
+            c.recurrence = .exactDates(days.map(jan))
+            (c.firstDay, c.seenDays) = (jan(days[0]), days.map(jan))
+            return c
+        }
+        let found = [dates(tuesdayAndFriday[0], [5, 19]), dates(tuesdayAndFriday[1], [8, 22])]
+        XCTAssertEqual(review(found).items.count, 1)
+        var tuesday = existing([3], start: 510), friday = existing([6], start: 570)
+        (tuesday.id, friday.id) = ("tue", "fri")
+        (tuesday.recurrence, friday.recurrence) = (.exactDates([jan(5), jan(19)]), .exactDates([jan(8), jan(22)]))
+        XCTAssertEqual(review(found, [tuesday, friday]).items.map(\.match), [.duplicate(existingID: "tue"), .duplicate(existingID: "fri")])
+        // A day that was added for a move isn't a class of its own.
+        let link = FollowedMove(classID: "tue", from: jan(12), usualStart: 510, to: jan(8), startMinute: 570, endMinute: 620, addedID: "fri")
+        XCTAssertEqual(review(tuesdayAndFriday, [existing([3], start: 510), friday], followed: [link]).items.count, 1)
+    }
+
     func testClassesSavedApartStayApart() throws {
         // Imported before this was one class.
         var tuesday = existing([3], start: 510), friday = existing([6], start: 570)

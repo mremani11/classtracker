@@ -31,6 +31,8 @@ struct ImportReview: Equatable {
         var asksLastDay = false
         /// Codes to choose from: one is the class, the other its room.
         var nameChoices: [String] = []
+        /// Found at different times on different days and taken as one class: what it was made of.
+        var joined: [ImportedClass] = []
 
         var match: ImportMatch = .new
         var decision: Decision?
@@ -143,7 +145,7 @@ struct ImportReview: Equatable {
         termEndIsFromClasses = known != nil
         unplaced = result.unplaced
         // The same class at other times on other days is one class.
-        let current = active.map(plainExisting).filter { $0.lastDay >= today }
+        let current = active.map(plainExisting).filter { e in e.lastDay >= today && !followed.contains { $0.addedID == e.id } }
         for c in TimetableImport.joinedByDay(result.classes, existing: current, calendar: calendar) {
             if let last = Self.over(c, today: today, calendar: calendar) {
                 let text = last.date(in: calendar).map(ClassText.shortDay) ?? ""
@@ -183,7 +185,7 @@ struct ImportReview: Equatable {
                                calendar: calendar)
         draft.termStart = max(draft.termStart, calendar.startOfDay(for: now))
         return Item(id: c.id, draft: draft, asksHowOften: c.recurrence == nil, notes: c.notes.filter { if case .sameTime = $0 { return false } else { return true } }, source: c, hasOwnStart: c.firstDay != nil,
-                    hasOwnEnd: c.lastDay != nil, asksLastDay: c.asksLastDay && c.lastDay == nil, nameChoices: c.nameChoices)
+                    hasOwnEnd: c.lastDay != nil, asksLastDay: c.asksLastDay && c.lastDay == nil, nameChoices: c.nameChoices, joined: c.parts)
     }
 
     // MARK: Compared with the timetable
@@ -439,6 +441,7 @@ struct ImportReview: Equatable {
         if draft.name != old.name { items[i].nameChoices = [] }
         items[i].draft = draft
         items[i].notes = []
+        items[i].joined = []   // they said what it is
         rematch()
     }
 
@@ -488,6 +491,14 @@ struct ImportReview: Equatable {
             item.draft.name = name
             item.nameChoices = []
         }
+    }
+
+    /// "They’re different classes": a lecture and its lab can have the same name.
+    mutating func keepApart(_ id: String) {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].joined.count > 1 else { return }
+        let apart: [Item] = items[i].joined.map { item($0) }
+        items.replaceSubrange(i...i, with: apart)
+        rematch()
     }
 
     /// Both codes are classes, at the same time.
