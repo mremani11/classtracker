@@ -32,6 +32,8 @@ final class CaptureSessionSource: NSObject, CameraSource {
     private var singleSide: CameraSide?
     private var wantsRunning = false
     private var outputs: [CameraSide: AVCapturePhotoOutput] = [:]
+    /// The cameras that are on.
+    private var devices: [CameraSide: AVCaptureDevice] = [:]
     /// How far to turn each camera's photo, as iOS last said (`CameraRotation`).
     private var captureAngles: [CameraSide: Double] = [:]
     private var state = CameraSourceState()
@@ -54,6 +56,13 @@ final class CaptureSessionSource: NSObject, CameraSource {
         super.init()
         observe(single)
         if let both { observe(both) }
+        observers.append(NotificationCenter.default.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil,
+                                                                queue: nil) { [weak self] note in
+            guard let self, let changed = note.object as? AVCaptureDevice else { return }
+            self.queue.async {
+                if self.devices.values.contains(changed) { Self.focus(changed, at: nil) }
+            }
+        })
     }
 
     deinit {
@@ -141,17 +150,13 @@ final class CaptureSessionSource: NSObject, CameraSource {
 
     // MARK: Both cameras
 
-    /// Widest formats to try, back and front, from good to cheap. The photo is kept at most 1600 pixels
-    /// long and the selfie 400, so nothing is lost with the first pair.
-    private static let sizes: [(back: Int, front: Int)] = [(1920, 1280), (1920, 640), (1280, 640), (640, 640)]
-
     /// Queue. False when this phone can't, after which the plain session is used.
     private func configureBoth() -> Bool {
         guard let both, let back = Self.device(.back), let front = Self.device(.front) else { return false }
         let found = AVCaptureDevice.DiscoverySession(deviceTypes: Array(Set([back.deviceType, front.deviceType])),
                                                      mediaType: .video, position: .unspecified)
         guard found.supportedMultiCamDeviceSets.contains(where: { $0.contains(back) && $0.contains(front) }),
-              Self.use(maxWidth: Self.sizes[0].back, on: back), Self.use(maxWidth: Self.sizes[0].front, on: front) else {
+              LiveSetup.all.contains(where: { Self.use($0, back: back, front: front) }) else {
             TrackingLog.write("camera.both", ["ok": false, "why": "unsupported"])
             return false
         }
@@ -163,17 +168,18 @@ final class CaptureSessionSource: NSObject, CameraSource {
             TrackingLog.write("camera.both", ["ok": false, "why": "connections"])
             return false
         }
-        // Over 1.0 the session won't start at all: go down in size until it fits.
-        for size in Self.sizes.dropFirst() where both.hardwareCost > 1 {
-            _ = Self.use(maxWidth: size.back, on: back)
-            _ = Self.use(maxWidth: size.front, on: front)
+        // The cost follows the formats at once, so each setup is tried until one fits.
+        let setup = LiveSetup.choose { setup in
+            guard Self.use(setup, back: back, front: front) else { return nil }
+            return LiveSetup.Cost(hardware: both.hardwareCost, pressure: both.systemPressureCost)
         }
+        // The last one tried isn't always the one chosen.
+        if let setup { _ = Self.use(setup, back: back, front: front) }
         let cost = both.hardwareCost
-        // Over 1.0 the pressure cost means: works, but not for long.
-        TrackingLog.write("camera.both", ["ok": cost <= 1, "hardwareCost": Double(cost),
+        TrackingLog.write("camera.both", ["ok": setup != nil && cost <= 1, "hardwareCost": Double(cost),
                                           "systemPressureCost": Double(both.systemPressureCost),
                                           "back": Self.sizeName(back), "front": Self.sizeName(front)])
-        guard cost <= 1 else {
+        guard setup != nil, cost <= 1 else {
             dropBoth()
             return false
         }
@@ -181,6 +187,7 @@ final class CaptureSessionSource: NSObject, CameraSource {
         state.previews = bothLayers
         state.hasFlash = outputs[.back]?.supportedFlashModes.contains(.on) ?? false
         outputs.values.forEach(Self.useSensorOrientation)
+        prepare([.back: back, .front: front])
         followRotation([.back: back, .front: front], layers: bothLayers)
         return true
     }
@@ -222,6 +229,7 @@ final class CaptureSessionSource: NSObject, CameraSource {
         for input in both.inputs { both.removeInput(input) }
         both.commitConfiguration()
         outputs = [:]
+        devices = [:]
         followRotation([:], layers: [:])
         state.takesBoth = false
         state.previews = [:]
@@ -231,9 +239,13 @@ final class CaptureSessionSource: NSObject, CameraSource {
     private static let frameRate = 30.0
     private static let frameDuration = CMTime(value: 1, timescale: 30)
 
-    /// Picks the best format at most this wide that both-at-once allows (`CameraFormat.best`), at 30
-    /// frames a second.
-    private static func use(maxWidth: Int, on device: AVCaptureDevice) -> Bool {
+    /// False when a camera has no such format.
+    private static func use(_ setup: LiveSetup, back: AVCaptureDevice, front: AVCaptureDevice) -> Bool {
+        use(setup.back, on: back) && use(setup.front, on: front)
+    }
+
+    /// Picks the best format that both-at-once allows (`LiveFormat.best`), at 30 frames a second.
+    private static func use(_ wanted: LiveSetup.Side, on device: AVCaptureDevice) -> Bool {
         let usable = device.formats.filter { format in
             guard format.isMultiCamSupported else { return false }
             let type = CMFormatDescriptionGetMediaSubType(format.formatDescription)
@@ -241,12 +253,14 @@ final class CaptureSessionSource: NSObject, CameraSource {
                     || type == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange else { return false }
             return format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= frameRate && $0.maxFrameRate >= frameRate }
         }
-        let sizes = usable.map { format -> CameraFormat in
+        let formats = usable.map { format -> LiveFormat in
             let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-            return CameraFormat(width: Int(size.width), height: Int(size.height), isBinned: format.isVideoBinned,
-                                maxFrameRate: format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? frameRate)
+            let photo = photoSize(of: format, limit: PhotoSize.main).map(pixels) ?? 0
+            return LiveFormat(format: CameraFormat(width: Int(size.width), height: Int(size.height), isBinned: format.isVideoBinned,
+                                                   maxFrameRate: format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? frameRate),
+                              photoPixels: photo)
         }
-        guard let index = CameraFormat.best(in: sizes, maxWidth: maxWidth) else { return false }
+        guard let index = LiveFormat.best(in: formats, maxWidth: wanted.maxWidth, isSharp: wanted.isSharp) else { return false }
         do {
             try device.lockForConfiguration()
         } catch {
@@ -288,6 +302,7 @@ final class CaptureSessionSource: NSObject, CameraSource {
         TrackingLog.write("camera.single", ["side": side.logName, "size": Self.sizeName(device)])
         singleSide = side
         outputs = [side: output]
+        prepare([side: device])
         state.takesBoth = false
         state.previews = [side: singleLayer]
         state.hasFlash = side == .back && output.supportedFlashModes.contains(.on)
@@ -308,7 +323,51 @@ final class CaptureSessionSource: NSObject, CameraSource {
 
     private static func sizeName(_ device: AVCaptureDevice) -> String {
         let size = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
-        return "\(device.deviceType.rawValue) \(size.width)x\(size.height)"
+        let photo = photoSize(of: device.activeFormat, limit: PhotoSize.main).map { ", photo \($0.width)x\($0.height)" } ?? ""
+        return "\(device.deviceType.rawValue) \(size.width)x\(size.height)\(device.activeFormat.isVideoBinned ? " binned" : "")\(photo)"
+    }
+
+    // MARK: Photo size and focus
+
+    private static func pixels(_ size: CMVideoDimensions) -> Int { Int(size.width) * Int(size.height) }
+
+    private static func photoSize(of format: AVCaptureDevice.Format, limit: Int) -> CMVideoDimensions? {
+        let sizes = format.supportedMaxPhotoDimensions
+        return PhotoSize.best(in: sizes.map(pixels), limit: limit).map { sizes[$0] }
+    }
+
+    /// Queue. The cameras that are on now, their formats settled: allows full-size photos and keeps them in
+    /// focus.
+    private func prepare(_ devices: [CameraSide: AVCaptureDevice]) {
+        self.devices = devices
+        for (side, device) in devices {
+            if let size = Self.photoSize(of: device.activeFormat, limit: PhotoSize.main) { outputs[side]?.maxPhotoDimensions = size }
+            Self.focus(device, at: nil)
+        }
+    }
+
+    func focus(_ side: CameraSide, at point: CGPoint) {
+        // The layer knows how its picture is cropped, turned and mirrored; it's the main queue's.
+        guard let layer = rotations[side]?.layer, layer.connection != nil else { return }
+        let spot = layer.captureDevicePointConverted(fromLayerPoint: point)
+        queue.async {
+            guard let device = self.devices[side] else { return }
+            Self.focus(device, at: spot)
+        }
+    }
+
+    /// Keeps focus and brightness right by itself, for this spot (0…1 on the sensor) or, nil, for the middle.
+    /// A spot counts until the picture changes a lot (`subjectAreaDidChange`).
+    private static func focus(_ device: AVCaptureDevice, at spot: CGPoint?) {
+        guard (try? device.lockForConfiguration()) != nil else { return }
+        defer { device.unlockForConfiguration() }
+        let middle = CGPoint(x: 0.5, y: 0.5)
+        // The point first: setting the mode is what makes it count.
+        if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = spot ?? middle }
+        if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+        if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = spot ?? middle }
+        if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+        device.isSubjectAreaChangeMonitoringEnabled = spot != nil
     }
 
     /// Queue. Lets iOS say how to turn these cameras (and no others) from now on. This gets to the main
@@ -389,6 +448,12 @@ final class CaptureSessionSource: NSObject, CameraSource {
                 let settings = AVCapturePhotoSettings()
                 if output.supportedFlashModes.contains(.on), output.supportedFlashModes.contains(.off) {
                     settings.flashMode = flash && side == .back ? .on : .off
+                }
+                // The corner one of two is only ever small.
+                let limit = ready.count > 1 && side != self.side ? PhotoSize.corner : PhotoSize.main
+                if let format = self.devices[side]?.activeFormat, let size = Self.photoSize(of: format, limit: limit),
+                   Self.pixels(size) <= Self.pixels(output.maxPhotoDimensions) {
+                    settings.maxPhotoDimensions = size
                 }
                 let delegate = ShotDelegate { [weak self, weak batch] image in
                     guard let self, let batch else { return }

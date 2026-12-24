@@ -5,7 +5,7 @@
 //       A button plus a one-line caption showing the gate state ("No class right now", ...).
 //       Enabled whenever `CheckInGate` is open for that class (the class window, location or not:
 //       a photo alone counts the class); tapping opens `CameraCheckInView`
-//       full screen. `occurrenceID: nil` means "whichever class is on now". The closure (optional)
+//       full screen. The closure (optional)
 //       runs after a photo is saved, with its `PhotoRecord`.
 //
 //   CameraCheckInView(occurrenceID: occ.id, onSaved: { photo in ... })
@@ -17,7 +17,8 @@
 //       `PhotoPostView`: caption, which Crews, "Post photo" (through `SocialModel`).
 //       "Back" there takes another photo; the first stays in the private archive.
 //
-//   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason)
+//   CheckInStatus.current(occurrenceID:) -> CheckInGate.Result      live gate (open / refused + reason);
+//                                                                   no id: the class still to snap
 //   PhotoStore.shared.photos(forOccurrence:) / hasPhoto(occurrenceID:)   photos taken in a session
 //   SelfieInset (Features/Theme), PhotoSelfie (Features/Social)     showing a photo's selfie
 //
@@ -27,10 +28,10 @@ import SwiftUI
 import UIKit
 
 struct CameraCheckInView: View {
-    let occurrenceID: String?
+    let occurrenceID: String
     var onSaved: ((PhotoRecord) -> Void)? = nil
 
-    init(occurrenceID: String? = nil, onSaved: ((PhotoRecord) -> Void)? = nil) {
+    init(occurrenceID: String, onSaved: ((PhotoRecord) -> Void)? = nil) {
         self.occurrenceID = occurrenceID
         self.onSaved = onSaved
     }
@@ -56,6 +57,13 @@ struct CameraCheckInView: View {
     @State private var shot: (occurrence: ClassOccurrence, takenAt: Date)?
     /// The photo being saved. It keeps the pictures when that fails.
     @State private var save: ClassPhotoSave?
+    /// Where I just tapped to focus.
+    @State private var focused: FocusSpot?
+
+    private struct FocusSpot {
+        let id = UUID()
+        var point: CGPoint
+    }
 
     private let tick = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
@@ -65,7 +73,7 @@ struct CameraCheckInView: View {
             .statusBarHidden(true)
             .onAppear {
                 refreshGate()
-                TrackingLog.write("camera.open", ["occurrence": occurrenceID ?? "current",
+                TrackingLog.write("camera.open", ["occurrence": occurrenceID,
                                                   "gate": gate.refusal?.rawValue ?? "open",
                                                   "location": gate.location?.rawValue ?? "-"])
             }
@@ -175,11 +183,21 @@ struct CameraCheckInView: View {
                     Image(uiImage: first).resizable().scaledToFill()
                 } else {
                     CameraPreview(layer: camera.mainPreview)
+                        .contentShape(Rectangle())
+                        .onTapGesture { point in
+                            if camera.focus(at: point) { focused = FocusSpot(point: point) }
+                        }
+                    if let focused { FocusRing().position(focused.point).id(focused.id) }
                 }
                 if let paused = camera.state.paused {
                     Color.black.opacity(0.6)
                     Text(paused).font(.figtree(.body)).multilineTextAlignment(.center).padding(.horizontal, 48)
                 }
+            }
+            .onChange(of: camera.mainSide) { _, _ in focused = nil }
+            .task(id: focused?.id) {
+                guard focused != nil, (try? await Task.sleep(for: .seconds(1.2))) != nil else { return }
+                focused = nil
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(camera.state.paused ?? (camera.firstShot == nil ? "Camera view" : "Your photo"))
@@ -411,12 +429,24 @@ struct CameraCheckInView: View {
     }
 }
 
+/// Shows for a moment where the camera focuses.
+private struct FocusRing: View {
+    var body: some View {
+        Circle()
+            .strokeBorder(.white, lineWidth: 2)
+            .frame(width: 72, height: 72)
+            .shadow(color: .black.opacity(0.4), radius: 3)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Small embeddable entry point: button + gate caption. See the header of this file.
 struct CheckInButton: View {
-    var occurrenceID: String? = nil
+    var occurrenceID: String
     var onSaved: ((PhotoRecord) -> Void)? = nil
 
-    init(occurrenceID: String? = nil, onSaved: ((PhotoRecord) -> Void)? = nil) {
+    init(occurrenceID: String, onSaved: ((PhotoRecord) -> Void)? = nil) {
         self.occurrenceID = occurrenceID
         self.onSaved = onSaved
     }

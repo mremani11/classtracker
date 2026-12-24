@@ -138,6 +138,45 @@ final class ClassPhotoSaveTests: XCTestCase {
         XCTAssertEqual(full.selfieData(for: kept), Data([3]))
     }
 
+    // MARK: Whether the Snap button is there (`CheckInStatus.photographed`)
+
+    func testOnlyAPhotoThatIsReallySavedCounts() async throws {
+        let store = PhotoStore(directory: directory)
+        let list = directory.appendingPathComponent("photos.json")
+        try FileManager.default.createDirectory(at: list.appendingPathComponent("x", isDirectory: true), withIntermediateDirectories: true)
+        let save = make(store)
+        let failed = await failure(save)
+        XCTAssertEqual(failed, .photo, "the screen says it couldn't be saved")
+        XCTAssertFalse(CheckInStatus.photographed(in: store).contains(occurrence.id), "so there is still one to take")
+        try FileManager.default.removeItem(at: list)
+        _ = try await save.save()
+        XCTAssertTrue(CheckInStatus.photographed(in: store).contains(occurrence.id))
+        XCTAssertTrue(CheckInStatus.photographed(in: PhotoStore(directory: directory)).contains(occurrence.id), "also after a restart")
+    }
+
+    /// The camera can be closed while the photo is still being made smaller.
+    func testAPhotoOnItsWayAlreadyCounts() async throws {
+        for works in [true, false] {
+            let store = PhotoStore(directory: directory.appendingPathComponent("\(works)", isDirectory: true))
+            let goOn = DispatchSemaphore(value: 0)
+            let processing = expectation(description: "being made smaller")
+            let save = make(store) { image in
+                processing.fulfill()
+                goOn.wait()
+                return works ? PhotoProcessing.process(image) : nil
+            }
+            let result = Task { await self.failure(save) }
+            await fulfillment(of: [processing], timeout: 60)
+            XCTAssertEqual(store.photos.count, 0)
+            XCTAssertTrue(CheckInStatus.photographed(in: store).contains(occurrence.id))
+            goOn.signal()
+            let failed = await result.value
+            XCTAssertEqual(failed, works ? nil : .tooBig)
+            XCTAssertEqual(CheckInStatus.beingSaved, [])
+            XCTAssertEqual(CheckInStatus.photographed(in: store).contains(occurrence.id), works)
+        }
+    }
+
     /// The pictures were written but the list wasn't: trying again must not keep the photo twice.
     func testAFailedListIsWrittenAgainWithoutADuplicate() async throws {
         let store = PhotoStore(directory: directory)

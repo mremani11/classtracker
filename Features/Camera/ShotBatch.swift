@@ -51,7 +51,8 @@ final class ShotDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     init(done: @escaping (UIImage?) -> Void) { self.done = done }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        if error == nil { image = photo.fileDataRepresentation().flatMap(UIImage.init(data:)) }
+        // Brought down to the size it's kept at right here: two full photos take a lot of memory.
+        if error == nil { image = photo.fileDataRepresentation().flatMap(PhotoProcessing.keepable) }
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,

@@ -174,7 +174,8 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
   cancellations, proposals and signatures (a handful) are read whole. Each other Crew costs about a
   hundred reads (this week only). Part B, "Reads", has the numbers for 1 and 10 Crews.
 - Attendance goes to every Crew I'm in, so its writes scale with my Crews: about 3 a day per Crew.
-- A photo is up to 110 KB (about 130 KB with a selfie), so 1 GiB holds at least 8 000 photos. A friend's photo is downloaded once (one read)
+- A photo is at most 110 KB (130 KB with a selfie), so 1 GiB holds roughly 8 000 photos with a selfie, or 9 700 without.
+  One posted to three Crews is stored three times. A friend's photo is downloaded once (one read)
   when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
 Usage is in the Firebase console under **Firestore Database → Usage**. If a limit is hit, sync pauses until
@@ -439,7 +440,7 @@ groups/{groupId}/summaries/{uid}_{occurrenceId}
 
 groups/{groupId}/photos/{uid}_{uuid}
   memberId: uid
-  jpeg: bytes                            up to 110 KB, max 150 000 (Firestore docs max 1 MiB)
+  jpeg: bytes                            app ≤ 110 KB, rules max 150 000 (Firestore docs max 1 MiB)
   selfie?: bytes                         small front-camera JPEG, ~20 KB, max 40 000
   takenAt: timestamp
   sessionId?, classId?: string

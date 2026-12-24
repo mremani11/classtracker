@@ -28,7 +28,7 @@ final class LivePreviewLayer: AVCaptureVideoPreviewLayer {
 final class CameraRotation {
     private let side: CameraSide
     private let device: AVCaptureDevice
-    private let layer: LivePreviewLayer
+    let layer: LivePreviewLayer
     private let onCaptureAngle: (Double) -> Void
     private var coordinator: AVCaptureDevice.RotationCoordinator?
     private var observations: [NSKeyValueObservation] = []

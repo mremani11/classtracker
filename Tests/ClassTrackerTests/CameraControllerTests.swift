@@ -12,6 +12,7 @@ final class CameraControllerTests: XCTestCase {
         var started: [CameraSide] = []
         var stops = 0
         var flashes: [Bool] = []
+        var focused: [CameraSide] = []
         var answer: [CameraSide: UIImage] = [:]
         /// Holds the answer back until `reply()`.
         var waits = false
@@ -54,6 +55,8 @@ final class CameraControllerTests: XCTestCase {
             let pictures = answer.filter { on.contains($0.key) }
             if waits { pending = { done(pictures) } } else { done(pictures) }
         }
+
+        func focus(_ side: CameraSide, at point: CGPoint) { focused.append(side) }
 
         func reply() {
             pending?()
@@ -109,6 +112,18 @@ final class CameraControllerTests: XCTestCase {
             XCTAssertTrue($0.main === self.front)
             XCTAssertTrue($0.selfie === self.back)
         }, "photo+selfie")
+    }
+
+    func testATapFocusesTheBigPicture() {
+        let (camera, source) = make(both: true)
+        XCTAssertTrue(camera.focus(at: .zero))
+        camera.flip()
+        XCTAssertTrue(camera.focus(at: .zero))
+        XCTAssertEqual(source.focused, [.back, .front])
+        let (single, other) = make(both: false)
+        XCTAssertEqual(shoot(single), "selfie next")
+        XCTAssertFalse(single.focus(at: .zero), "the big picture is a photo now")
+        XCTAssertEqual(other.focused, [])
     }
 
     func testOneAfterTheOther() {
