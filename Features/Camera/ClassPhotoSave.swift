@@ -38,6 +38,8 @@ final class ClassPhotoSave {
     private var processed: ProcessedPhoto?
     private var selfieJPEG: Data?
     private var last: Task<Saved, Error>?
+    /// Saves that haven't finished.
+    private var running = 0
 
     /// `onSaved` runs once, when the photo is in, also when the camera was closed meanwhile.
     init(main: UIImage, waitsForSelfie: Bool, occurrence: ClassOccurrence, takenAt: Date, store: PhotoStore = .shared,
@@ -62,6 +64,12 @@ final class ClassPhotoSave {
     /// Compresses and saves what isn't saved yet. Call it again after a failure, or once there is a
     /// selfie: one save runs at a time, and nothing is saved twice.
     func save() async throws -> Saved {
+        running += 1
+        CheckInStatus.beingSaved.insert(occurrence.id)
+        defer {
+            running -= 1
+            if running == 0 { CheckInStatus.beingSaved.remove(occurrence.id) }
+        }
         let before = last
         let task = Task { () async throws -> Saved in
             _ = await before?.result

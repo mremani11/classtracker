@@ -133,7 +133,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 ## Platform and system
 
 - **iPhone.** Frame 402 × 874 pt. The app also supports iOS 17.
-- **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar.
+- **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar until that class has its photo.
 
 ## Visual style
 

@@ -114,6 +114,27 @@ final class ReconcileTests: XCTestCase {
         }
     }
 
+    /// The Snap button is gone by then, so the tabs don't notice.
+    func testAClassWithAPhotoGetsItsResultWhenItEndsWithTheAppOpen() throws {
+        let late = try lateClass(locationOn: false, addedLate: false)
+        let closes = late.occ.end.addingTimeInterval(CheckInGate.closesAfter)
+        let watcher = ClassEndWatcher(since: late.occ.end)
+        XCTAssertFalse(watcher.check(now: closes.addingTimeInterval(-10)))
+        XCTAssertNil(VisitStore.get(late.occ.id))
+        // Between two looks: the photo comes in, and the class ends.
+        let photo = PhotoRecord(id: "p", occurrenceID: late.occ.id, classID: "late", className: "Late",
+                                takenAt: closes.addingTimeInterval(-3), archiveBytes: 1, shareBytes: 1)
+        XCTAssertNil(CheckInGate.evaluate(occurrenceID: nil, schedule: late.schedule, records: [:], photographed: [late.occ.id],
+                                          now: photo.takenAt, calendar: .current).occurrence, "no Snap button")
+        let after = closes.addingTimeInterval(5)
+        XCTAssertTrue(watcher.check(now: after))
+        XCTAssertEqual(VisitStore.get(late.occ.id)?.status, .unverified)
+        let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: late.schedule, memberID: "me",
+                                            resolutions: [:], countTestClasses: false, classPhotos: [photo], now: after)
+        XCTAssertEqual(mine.map(\.photoID), ["p"])
+        XCTAssertFalse(watcher.check(now: after.addingTimeInterval(15)), "once")
+    }
+
     func testARecordTheTrackerAlreadyHadIsAlwaysFlagged() throws {
         for locationOn in [false, true] {
             let late = try lateClass(locationOn: locationOn)

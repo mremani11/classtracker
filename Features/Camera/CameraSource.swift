@@ -45,4 +45,11 @@ protocol CameraSource: AnyObject {
     /// One picture from every camera that is on, upright, the front one mirrored like its preview. A
     /// camera that failed is missing. `flash` is for the back camera.
     func take(flash: Bool, _ done: @escaping ([CameraSide: UIImage]) -> Void)
+    /// Focus on, and get the brightness right for, this point of that camera's live picture (in its layer).
+    func focus(_ side: CameraSide, at point: CGPoint)
+}
+
+extension CameraSource {
+    /// A stand-in has nothing to focus.
+    func focus(_ side: CameraSide, at point: CGPoint) {}
 }

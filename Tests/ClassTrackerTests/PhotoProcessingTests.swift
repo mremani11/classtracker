@@ -50,6 +50,21 @@ final class PhotoProcessingTests: XCTestCase {
         XCTAssertLessThan(archive.size.width, archive.size.height, "portrait stays portrait")
     }
 
+    func testACameraFileComesInUprightAndNoBiggerThanTheArchive() throws {
+        // A sensor lies on its side: a 12 megapixel file says how to turn it.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let wide = UIGraphicsImageRenderer(size: CGSize(width: 4032, height: 3024), format: format).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 4032, height: 3024))
+        }
+        let sideways = UIImage(cgImage: try XCTUnwrap(wide.cgImage), scale: 1, orientation: .right)
+        let kept = try XCTUnwrap(PhotoProcessing.keepable(try XCTUnwrap(sideways.jpegData(compressionQuality: 0.8))))
+        XCTAssertEqual(kept.imageOrientation, .up)
+        XCTAssertEqual(PhotoProcessing.pixelSize(kept), CGSize(width: 1920, height: 2560))
+        XCTAssertNil(PhotoProcessing.keepable(Data([1, 2, 3])))
+    }
+
     func testSmallSimpleImageKeepsSizeAndQuality() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -57,7 +72,8 @@ final class PhotoProcessingTests: XCTestCase {
             UIColor.systemTeal.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
         }
-        let data = try XCTUnwrap(PhotoProcessing.compress(plain, targetBytes: 60_000, maxDimension: 720))
+        let data = try XCTUnwrap(PhotoProcessing.compress(plain, targetBytes: PhotoProcessing.shareTargetBytes,
+                                                          maxDimension: PhotoProcessing.shareMaxDimension))
         let decoded = try XCTUnwrap(UIImage(data: data))
         XCTAssertEqual(decoded.size.width * decoded.scale, 400, "never upscaled or needlessly shrunk")
     }
@@ -77,6 +93,27 @@ final class PhotoProcessingTests: XCTestCase {
         let image = noiseImage(width: 1500, height: 2000)
         let main = try XCTUnwrap(PhotoProcessing.process(image))
         XCTAssertNoThrow(try PhotoBudget.check(main: main.share, selfie: PhotoProcessing.selfie(image)))
+    }
+
+    func testTheSharedCopyIsNeverTooBigForTheServer() throws {
+        XCTAssertLessThan(PhotoProcessing.shareTargetBytes, PhotoBudget.maxMainBytes)
+        // Nothing but detail, as big as the camera gives it, upright, lying down and square.
+        for (width, height) in [(1920, 2560), (2560, 1920), (2000, 2000)] {
+            let share = try XCTUnwrap(PhotoProcessing.process(noiseImage(width: width, height: height))).share
+            XCTAssertLessThanOrEqual(share.count, PhotoProcessing.shareTargetBytes, "\(width)x\(height)")
+            XCTAssertNoThrow(try PhotoBudget.check(main: share, selfie: nil))
+        }
+    }
+
+    func testAnOrdinaryPhotoIsSharedAtFullSize() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let plain = UIGraphicsImageRenderer(size: CGSize(width: 1920, height: 2560), format: format).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1920, height: 2560))
+        }
+        let share = try XCTUnwrap(UIImage(data: try XCTUnwrap(PhotoProcessing.process(plain)).share))
+        XCTAssertEqual(PhotoProcessing.pixelSize(share), CGSize(width: 810, height: 1080))
     }
 
     func testCropKeepsTheMiddle() {
