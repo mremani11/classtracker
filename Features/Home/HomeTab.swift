@@ -42,6 +42,7 @@ struct HomeTab: View {
                 .onAppear { recaps.cameUp() }
         }
         .onChange(of: router.tab) { _, _ in answered = [] }
+        .onDisappear { answered = [] }   // out of the window it may not hear of the tab any more
         .onChange(of: router.homeCrewID) { _, _ in answered = [] }
     }
 

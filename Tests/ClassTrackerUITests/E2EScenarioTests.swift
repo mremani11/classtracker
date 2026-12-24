@@ -48,6 +48,7 @@ final class E2EScenarioTests: XCTestCase {
         a.closeNewBadgeIfShown(wait: 10)
 
         a.openYourCrews()
+        XCTAssertFalse(a.reading("No photos yet this week").exists, "Home must be gone while Me is on screen, for VoiceOver too")
         a.seeCrewShown(E2E.crewA)
         a.screenshot("invite-code-\(E2E.crewA)")
         a.tap(a.element("crews.start"), "Start a crew, on Your Crews")

@@ -147,6 +147,7 @@ final class ScreenTourTests: XCTestCase {
         crew("Lab Rats")   // picked on Home before, and the last of the two
         t.swipe(next: true, to: "me")
         t.screenshot("swipe-me")
+        XCTAssertFalse(t.element("crews.pick.Lab Rats").exists, "Home and the Board must be gone while Me is on screen, for VoiceOver too")
         t.swipe(next: false, to: "board")
         crew("Lab Rats")
         t.swipe(next: false, to: "board")
@@ -161,6 +162,9 @@ final class ScreenTourTests: XCTestCase {
 
         t.openTab("Stories")
         t.see(t.element("feed.comments"), "Stories")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(t.element("crews.pick.All").exists, "Home must be gone behind Stories")
+        XCTAssertFalse(t.element("tab.home").exists, "The tab bar must be gone behind Stories")
         t.drag(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.5, dy: 0.46), velocity: .slow)
         XCTAssertTrue(t.element("feed.comments").exists, "Let go early, Stories stay")
         t.drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.8))

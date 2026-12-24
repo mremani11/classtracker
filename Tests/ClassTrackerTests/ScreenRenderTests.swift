@@ -421,26 +421,56 @@ final class ScreenRenderTests: XCTestCase {
         try await expectDone("Saw him there", "a swipe to the next Crew")
     }
 
-    /// The other tabs are made and kept, but nothing of them is there while they wait beside the one on screen.
-    func testWaitingTabsAreHidden() async throws {
+    /// Only the tab on screen is in the window, through everything that happened on the phone where a hidden tab
+    /// was still read out: the app opens, the tabs are made, one is tapped, screens open, data comes in.
+    func testOnlyTheTabOnScreenIsInTheWindow() async throws {
         router.select(.home)
         let window = show(MainTabView(), style: .dark)
         defer { hide(window) }
-        func pages(_ view: UIView) -> [UIView] {
-            let own = (view.next as? UINavigationController).map { [$0.view as UIView] } ?? []
-            return own + (own.isEmpty ? view.subviews.flatMap(pages) : [])
+        func navigations(_ controller: UIViewController?) -> [UINavigationController] {
+            guard let controller else { return [] }
+            return [controller as? UINavigationController].compactMap { $0 } + controller.children.flatMap(navigations)
         }
-        for _ in 0..<100 where pages(window).count < 3 { try await Task.sleep(for: .milliseconds(50)) }
-        try await Task.sleep(for: .milliseconds(300))
-        for tab in [TabRouter.Tab.home, .board, .me, .home] {
-            router.select(tab)
-            try await Task.sleep(for: .milliseconds(300))
-            let all = pages(window), seen = all.filter { !$0.isHidden }
-            XCTAssertEqual(all.count, 3)
-            XCTAssertEqual(seen.count, 1, "\(tab)")
-            XCTAssertEqual(try XCTUnwrap(seen.first).convert(CGPoint.zero, to: nil).x, 0, accuracy: 1, "\(tab) is the one on screen")
-            XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "\(tab) is blank")
+        func settle(_ seconds: Double = 0.4) async throws {
+            AppDataModel.shared.reload()
+            window.setNeedsLayout()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(seconds))
         }
+        func page(_ what: String) throws -> UINavigationController {
+            let all = navigations(window.rootViewController)
+            XCTAssertEqual(all.count, 1, what)
+            let one = try XCTUnwrap(all.first, what)
+            XCTAssertTrue(one.view.window === window, what)
+            XCTAssertEqual(one.view.convert(CGPoint.zero, to: window).x, 0, accuracy: 1, what)
+            XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "\(what) is blank")
+            return one
+        }
+        try await settle(2)   // the others are made after 1.5 s
+        let home = try page("home")
+        let list = try XCTUnwrap(Self.scrollViews(in: home.view).first { $0.frame.height > 500 })
+        list.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+
+        router.select(.me)
+        try await settle()
+        let me = try page("me")
+        XCTAssertFalse(me === home)
+        XCTAssertNil(home.view.window)
+        for _ in 0..<2 {
+            me.pushViewController(UIHostingController(rootView: SettingsView().tendanceTheme()), animated: false)
+            try await settle()
+            XCTAssertTrue(try page("a screen opened from Me") === me)
+        }
+        router.select(.board)
+        try await settle()
+        let board = try page("board")
+        XCTAssertNil(me.view.window)
+
+        router.select(.home)
+        try await settle()
+        XCTAssertTrue(try page("home again") === home, "the same one, not a new one")
+        XCTAssertEqual(list.contentOffset.y, 120, accuracy: 1, "scrolled where it was")
+        XCTAssertNil(board.view.window)
     }
 
     /// A tab that shows its root, pushes a list, and then has a class start (the Snap button comes up).

@@ -13,11 +13,11 @@ final class Swiping {
     private(set) var tabShift: CGFloat = 0
     private(set) var crewShift: CGFloat = 0
     /// From the finger's first move until the pages have settled: the ones next to it are drawn too.
-    private(set) var isMovingTabs = false {
-        didSet { hideWaitingTabs() }
-    }
+    private(set) var isMovingTabs = false
     private(set) var isMovingCrews = false
     var width: CGFloat = 0
+    /// Stories fill the screen and aren't being dragged: nothing shows behind them.
+    var isBehindStories = false
 
     /// A swipe decided when the finger started; `isUnderWay` from its first move.
     private struct Drag {
@@ -114,27 +114,16 @@ final class Swiping {
 
     // MARK: What's on the screen
 
+    /// The tab is in the window: it's the one on screen, or the one next to it while a finger moves them.
+    func isInWindow(_ tab: TabRouter.Tab) -> Bool {
+        if router.stories != nil, isBehindStories { return false }
+        return tab == router.tab || (isMovingTabs && abs(tab.page - router.tab.page) == 1)
+    }
+
     func add(_ zone: SwipeZone.Marker) { zones.add(zone) }
 
     func watch(_ navigation: UINavigationController, on tab: TabRouter.Tab) {
         navigations.setObject(navigation, forKey: NSNumber(value: tab.rawValue))
-        hideWaitingTabs()
-    }
-
-    /// Only the tab on screen is there for VoiceOver, Switch Control and Voice Control, and none of them under
-    /// Stories, which lets the tab show through while it's dragged down.
-    ///
-    /// On the views themselves: a `NavigationStack` is a UIKit controller, and what's in it doesn't hear of the
-    /// `opacity` and `accessibilityHidden` around it. A hidden view stays loaded, scrolled where it was.
-    private func hideWaitingTabs() {
-        for tab in TabRouter.Tab.pages {
-            guard let page = navigations.object(forKey: NSNumber(value: tab.rawValue))?.viewIfLoaded else { continue }
-            let isWaiting = tab != router.tab
-            let isOff = isWaiting && !isMovingTabs
-            if page.isHidden != isOff { page.isHidden = isOff }
-            let isSilent = isWaiting || router.stories != nil
-            if page.accessibilityElementsHidden != isSilent { page.accessibilityElementsHidden = isSilent }
-        }
     }
 
     /// Something was opened from this tab (the bet, a friend, Settings): sideways is for going back.
@@ -222,7 +211,6 @@ final class Swiping {
     func screenChanged() {
         endEditing()
         if drag?.isUnderWay == true { reset() } else { settleCrew() }
-        hideWaitingTabs()
     }
 
     /// The keyboard goes down: its field is on a page that leaves the screen. What was typed stays in it.

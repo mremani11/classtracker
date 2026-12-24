@@ -42,7 +42,9 @@ struct MainTabView: View {
             ZStack {
                 ForEach(TabRouter.Tab.pages, id: \.self) { tab in
                     if made.contains(tab) || tab == router.tab || swiping.isMovingTabs {
-                        page(tab).environment(\.tabPage, tab).modifier(SideBySide(row: .tabs, place: tab.page - router.tab.page))
+                        KeptPage(isOnScreen: swiping.isInWindow(tab)) { page(tab).environment(\.tabPage, tab) }
+                            .ignoresSafeArea()
+                            .modifier(SideBySide(row: .tabs, place: tab.page - router.tab.page))
                     }
                 }
             }
@@ -69,7 +71,10 @@ struct MainTabView: View {
         }
         .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
-        .onChange(of: router.stories?.id) { _, _ in swiping.screenChanged() }
+        .onChange(of: router.stories?.id) { _, id in
+            swiping.screenChanged()
+            if id == nil { swiping.isBehindStories = false }
+        }
         .onChange(of: swiping.isMovingTabs) { _, moving in
             if moving { made.formUnion(TabRouter.Tab.pages) }
         }

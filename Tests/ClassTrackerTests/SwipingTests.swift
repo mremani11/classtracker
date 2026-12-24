@@ -102,34 +102,23 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(swiping.begin(start(10)), "it's open on another tab")
     }
 
-    /// A waiting tab is really gone: SwiftUI's own hiding doesn't reach into a `NavigationStack`.
-    func testOnlyTheTabOnScreenIsThereToBeRead() {
-        var pages: [TabRouter.Tab: UINavigationController] = [:]
-        for tab in TabRouter.Tab.pages {
-            let page = UINavigationController(rootViewController: UIViewController())
-            page.loadViewIfNeeded()
-            pages[tab] = page
-            swiping.watch(page, on: tab)
-        }
-        func expect(drawn: Set<TabRouter.Tab>, read: Set<TabRouter.Tab>, line: UInt = #line) {
-            XCTAssertEqual(Set(pages.filter { !$0.value.view.isHidden }.keys), drawn, "drawn", line: line)
-            XCTAssertEqual(Set(pages.filter { !$0.value.view.accessibilityElementsHidden }.keys), read, "read out", line: line)
-        }
-        expect(drawn: [.board], read: [.board])
+    func testWhichTabsAreInTheWindow() {
+        func inWindow() -> [TabRouter.Tab] { TabRouter.Tab.pages.filter(swiping.isInWindow) }
+        XCTAssertEqual(inWindow(), [.board])
         router.select(.home)
-        swiping.screenChanged()
-        expect(drawn: [.home], read: [.home])
+        XCTAssertEqual(inWindow(), [.home])
         XCTAssertTrue(swiping.begin(start(-10)))
+        XCTAssertEqual(inWindow(), [.home])
         swiping.move(0)
-        expect(drawn: [.home, .board, .me], read: [.home])
+        XCTAssertEqual(inWindow(), [.home, .board], "the one that comes in too")
         swiping.reset()
-        expect(drawn: [.home], read: [.home])
+        XCTAssertEqual(inWindow(), [.home])
         router.openStories()
-        swiping.screenChanged()
-        expect(drawn: [.home], read: [])
+        XCTAssertEqual(inWindow(), [.home], "while Stories slide in, and while they're dragged down")
+        swiping.isBehindStories = true
+        XCTAssertEqual(inWindow(), [])
         router.stories = nil
-        swiping.screenChanged()
-        expect(drawn: [.home], read: [.home])
+        XCTAssertEqual(inWindow(), [.home])
     }
 
     func testNoSwipeStartsOnTheBar() {
