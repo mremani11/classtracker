@@ -6,6 +6,7 @@ struct DebugView: View {
     @State private var regions: [String] = []
     @State private var yearbook: YearbookCenter.Entry?
     @State private var noYearbook = false
+    @State private var lastProblem: SyncTrouble.Last?
     @AppStorage(SetupView.doneKey) private var setupDone = true
     @AppStorage(DataFlags.useFakeDataKey) private var useFakeData = true
     @AppStorage(DataFlags.countTestClassesKey) private var countTestClasses = false
@@ -39,6 +40,11 @@ struct DebugView: View {
                                ? "on (\(FirebaseBootstrap.projectID ?? "?"))" : "off (no config in this build)")
                 LabeledContent("Firebase user", value: FirebaseBootstrap.isConfigured
                                ? (FirebaseIdentity.currentUID ?? "not signed in") : "–")
+                LabeledContent("Last Crew problem", value: lastProblem.map { "\($0.problem.code) (\($0.what))" } ?? "none")
+                if let lastProblem {
+                    Text("\(lastProblem.date.formatted(date: .abbreviated, time: .shortened)): \(lastProblem.problem.ownerHint)")
+                        .font(.caption)
+                }
                 LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "?")
                 LabeledContent("App Group", value: AppGroup.isAvailable ? "available" : "missing (local fallback)")
                 LabeledContent("Continuous updates", value: TrackingEngine.shared.isTrackingContinuously ? "on" : "off")
@@ -79,5 +85,6 @@ struct DebugView: View {
 
     private func reload() {
         regions = TrackingEngine.shared.monitoredRegionIdentifiers
+        lastProblem = SyncTrouble.last()
     }
 }

@@ -9,12 +9,13 @@ import ClassSync
 enum FirebaseIdentity {
     static var currentUID: String? { Auth.auth().currentUser?.uid }
 
-    static func uid() async throws -> String {
-        if let user = Auth.auth().currentUser { return user.uid }
+    private static let signIn = SignIn(current: { FirebaseIdentity.currentUID }) {
         let result = try await Auth.auth().signInAnonymously()
         TrackingLog.write("sync.signed_in", ["uid": result.user.uid])
         return result.user.uid
     }
+
+    static func uid() async throws -> String { try await signIn.uid() }
 }
 
 enum FirebaseSyncError: Error, LocalizedError {
@@ -23,9 +24,8 @@ enum FirebaseSyncError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .photoTooLarge(let bytes): return "Photo is \(bytes / 1000) KB; the limit is \(FirestoreLayout.maxPhotoBytes / 1000) KB."
-        case .pictureTooLarge(let bytes):
-            return "Picture is \(bytes / 1000) KB; the limit is \(FirestoreLayout.maxProfilePictureBytes / 1000) KB."
+        case .photoTooLarge: return "That photo is too large to share. Take it again."
+        case .pictureTooLarge: return "That picture is too large. Try another one."
         }
     }
 }
@@ -206,7 +206,10 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             let flagID = s.notOnThisWeek ? PendingWrite.notOnID(s.id) : nil
             summariesRef.document(docID).setData(fields) { [weak self] error in
                 guard let self else { return }
-                if let error { TrackingLog.write("sync.write_failed", ["doc": docID, "err": "\(error)"]) }
+                if let error {
+                    TrackingLog.write("sync.write_failed", ["doc": docID, "err": "\(error)"])
+                    _ = SyncTrouble.explain(error, what: "class")
+                }
                 let isRefused = error != nil
                 guard isRefused || flagID != nil else { return }
                 // Not here: this is the main thread (`savedLock`).
@@ -615,11 +618,13 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         async throws -> (result: T, me: String, now: Date) {
         let me = try await identity()
         if parts.contains(.bet), listenerSet == .light { throw SocialError.notLoaded }
+        // A listener that was refused never answers again: try with new ones.
+        if hub.needsNewListeners(for: parts) { hub.detachListeners() }
         if parts.contains(.conversations) { holdConversations() }
         defer { if parts.contains(.conversations) { releaseConversations() } }
         startListening()
         guard await hub.firstSnapshot(timeout: Self.firstSnapshotTimeout, with: parts) != nil else {
-            throw SnapshotHubError.notSyncedYet
+            throw hub.failure ?? SnapshotHubError.notSyncedYet
         }
         let now = clock()
         let result = try hub.apply { try command(&$0, me, now) }
@@ -877,6 +882,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                 return
             }
             TrackingLog.write("sync.write_failed", ["what": write.id, "try": write.tries, "err": "\(error)"])
+            _ = SyncTrouble.explain(error, what: "write")
             Task { await self.settle(write.id, uid: uid) }
         }
     }
@@ -901,7 +907,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     private static func logFailure(_ what: String) -> @Sendable (Error?) -> Void {
         { error in
-            if let error { TrackingLog.write("sync.write_failed", ["what": what, "err": "\(error)"]) }
+            guard let error else { return }
+            TrackingLog.write("sync.write_failed", ["what": what, "err": "\(error)"])
+            _ = SyncTrouble.explain(error, what: what)   // too late to say so on a screen: for Debug settings
         }
     }
 
@@ -982,7 +990,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
         let listeners = StopBag()
         for q in CrewListenerPlan.queries(set, now: clock(), calendar: calendar) {
-            let registration = register(q, assembler: assembler, deliver: deliver)
+            let registration = register(q, assembler: assembler, deliver: deliver, fail: { hub.fail($0, attachment: attachment) })
             listeners.add { registration.remove() }
         }
         TrackingLog.write("sync.observe", ["group": groupID, "set": set.rawValue])
@@ -1005,20 +1013,24 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     private func register(_ q: ListenerQuery, assembler: SnapshotAssembler,
-                          deliver: @escaping (GroupSnapshot?) -> Void) -> ListenerRegistration {
+                          deliver: @escaping (GroupSnapshot?) -> Void,
+                          fail: @escaping (SyncProblem) -> Void = { _ in }) -> ListenerRegistration {
         switch q.listener {
         case .group:
             return groupRef.addSnapshotListener { snap, error in
-                if let error { TrackingLog.write("sync.listen_failed", ["what": "group", "err": "\(error)"]); return }
+                if let error {
+                    if let problem = Self.listenFailed("group", error) { fail(problem) }
+                    return
+                }
                 guard let fields = snap?.data() else { return }
                 deliver(assembler.update(groupFields: Self.plain(fields)))
             }
         case .members:
-            return Self.listen(query(FirestoreLayout.members, q), "members", required: true, deliver: deliver) {
+            return Self.listen(query(FirestoreLayout.members, q), "members", required: fail, deliver: deliver) {
                 assembler.update(members: $0.map { FirestoreLayout.member(id: $0.id, fields: $0.fields) })
             }
         case .summaries:
-            return Self.listen(query(FirestoreLayout.summaries, q), "summaries", required: true, deliver: deliver) {
+            return Self.listen(query(FirestoreLayout.summaries, q), "summaries", required: fail, deliver: deliver) {
                 assembler.update(summaries: $0.compactMap { FirestoreLayout.summary(fields: $0.fields) })
             }
         case .cancellations:
@@ -1056,15 +1068,22 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
     }
 
+    /// Logged, and kept for Debug settings.
+    private static func listenFailed(_ what: String, _ error: Error) -> SyncProblem? {
+        TrackingLog.write("sync.listen_failed", ["what": what, "err": "\(error)"])
+        return SyncTrouble.explain(error, what: "reading \(what)") as? SyncProblem
+    }
+
+    /// `required`: told when it fails, for what a Crew can't be shown without; the rest then counts as empty.
     /// `removed`: told the ids of docs that left the list since the last time, also while the app was closed.
-    private static func listen(_ query: Query, _ what: String, required: Bool = false, removed: (([String]) -> Void)? = nil,
+    private static func listen(_ query: Query, _ what: String, required: ((SyncProblem) -> Void)? = nil, removed: (([String]) -> Void)? = nil,
                                deliver: @escaping (GroupSnapshot?) -> Void,
                                _ decode: @escaping ([(id: String, fields: [String: Any])]) -> GroupSnapshot?)
         -> ListenerRegistration {
         query.addSnapshotListener { snap, error in
             if let error {
-                TrackingLog.write("sync.listen_failed", ["what": what, "err": "\(error)"])
-                if !required { deliver(decode([])) }
+                let problem = listenFailed(what, error)
+                if required == nil { deliver(decode([])) } else if let problem { required?(problem) }
                 return
             }
             guard let snap else { return }

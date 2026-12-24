@@ -1,6 +1,6 @@
 import Foundation
 
-/// Friends' shared photos (the ~60 KB JPEGs from `groups/{groupId}/photos`), kept in memory and on
+/// Friends' shared photos (JPEGs of up to 110 KB from `groups/{groupId}/photos`), kept in memory and on
 /// disk so each photo is downloaded once per install, not on every scroll or relaunch.
 ///
 /// Photo ids are `{uid}_{uuid}`, unique across circles, so one cache serves every circle. The disk
