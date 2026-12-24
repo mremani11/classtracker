@@ -6,7 +6,7 @@ import ClassDomain
 struct ProcessedPhoto {
     /// At most 800 KB, for the private archive and the full-screen view.
     var archive: Data
-    /// ~60 KB, for the Firebase friends week (photos live inside Firestore docs there) and thumbnails.
+    /// At most 110 KB, for my Crews (photos live inside Firestore docs there) and thumbnails.
     var share: Data
 }
 
@@ -17,8 +17,10 @@ enum PhotoProcessing {
     /// pixels it was stretched to almost twice its size. Four classes a day come to about 16 MB a week.
     static let archiveTargetBytes = 800_000
     static let archiveMaxDimension: CGFloat = 2560
-    static let shareTargetBytes = 60_000
-    static let shareMaxDimension: CGFloat = 720
+    /// Never more than this, also for a photo full of detail (`compress`): the server refuses anything over
+    /// `PhotoBudget.maxMainBytes`, and all Crews together have 1 GiB (docs/firebase.md, "Free tier").
+    static let shareTargetBytes = 110_000
+    static let shareMaxDimension: CGFloat = 1080
     /// The selfie is only ever a small inset (108 pt high at most), so this is sharp at 3x.
     static let selfieMaxDimension: CGFloat = 400
     /// Width ÷ height of the inset (`SelfieInset`).
