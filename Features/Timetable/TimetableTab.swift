@@ -7,10 +7,11 @@ import ClassDomain
 /// Every change is pushed into `TrackingEngine.shared.schedule`.
 struct TimetableTab: View {
     var body: some View {
-        NavigationStack {
-            TimetableList()
+        TimetableGate {
+            NavigationStack {
+                TimetableList()
+            }
         }
-        .modelContainer(TimetableStore.container)
     }
 }
 

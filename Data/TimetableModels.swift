@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 import ClassDomain
 
@@ -84,9 +85,7 @@ enum TimetableRecurrenceStore {
     }
 
     static func all(_ defaults: UserDefaults = AppGroup.defaults) -> [String: MeetingRecurrence] {
-        guard let data = defaults.data(forKey: key),
-              let map = try? JSONDecoder().decode([String: MeetingRecurrence].self, from: data) else { return [:] }
-        return map
+        SavedJSON.read([String: MeetingRecurrence].self, key: key, from: defaults) ?? [:]
     }
 }
 
@@ -125,17 +124,40 @@ final class TimetablePlace {
 }
 
 /// The timetable's on-disk store.
-enum TimetableStore {
-    @MainActor static let container: ModelContainer = {
+///
+/// When it can't be opened there is no container, and so no timetable to show or change (`TimetableGate`).
+/// Never a stand-in in memory: that looks like an empty timetable, and the first class added to it would
+/// replace the tracker's whole schedule. The files on disk are left exactly as they are.
+@MainActor
+@Observable
+final class TimetableStore {
+    static let shared = TimetableStore()
+    /// Nil while the timetable can't be opened.
+    static var container: ModelContainer? { shared.container }
+
+    private(set) var container: ModelContainer?
+    @ObservationIgnored private let open: @MainActor () throws -> ModelContainer
+
+    /// `open`: replaceable for tests.
+    init(open: @escaping @MainActor () throws -> ModelContainer = {
+        try ModelContainer(for: TimetableClass.self, TimetablePlace.self)
+    }) {
+        self.open = open
+        retry()
+    }
+
+    /// Opens the timetable if it isn't open yet. True when it is.
+    @discardableResult
+    func retry() -> Bool {
+        guard container == nil else { return true }
         do {
-            return try ModelContainer(for: TimetableClass.self, TimetablePlace.self)
+            container = try self.open()
+            return true
         } catch {
             TrackingLog.write("timetable.store_failed", ["err": "\(error)"])
-            // Never crash the app over the timetable: fall back to memory (logged above).
-            return try! ModelContainer(for: TimetableClass.self, TimetablePlace.self,
-                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            return false
         }
-    }()
+    }
 }
 
 /// Writes the timetable into the tracker.
@@ -143,12 +165,18 @@ enum TimetableStore {
 enum TimetableSync {
     /// Saves the context, converts the whole timetable and writes `TrackingEngine.shared.schedule`
     /// (which re-registers regions and class-start reminders). Test classes are preserved.
-    static func push(_ context: ModelContext) {
+    ///
+    /// `read`: replaceable for tests.
+    static func push(_ context: ModelContext,
+                     read: @MainActor (ModelContext) throws -> (classes: [TimetableClass], places: [TimetablePlace]) = {
+                         (classes: try $0.fetch(FetchDescriptor<TimetableClass>()), places: try $0.fetch(FetchDescriptor<TimetablePlace>()))
+                     }) {
         do { try context.save() } catch { TrackingLog.write("timetable.save_failed", ["err": "\(error)"]) }
         let classes: [TimetableClass], places: [TimetablePlace]
         do {
-            classes = try context.fetch(FetchDescriptor<TimetableClass>())
-            places = try context.fetch(FetchDescriptor<TimetablePlace>())
+            let found = try read(context)
+            classes = found.classes
+            places = found.places
         } catch {
             // Not the same as an empty timetable: writing that would wipe the tracker's schedule.
             TrackingLog.write("timetable.fetch_failed", ["err": "\(error)"])
