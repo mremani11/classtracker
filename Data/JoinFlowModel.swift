@@ -69,35 +69,31 @@ final class JoinFlowModel {
 
     /// The app is in front again: perhaps the Crew whose answer was lost got there after all.
     func goOn() async {
-        guard isWaitingForCrew, !isBusy else { return }
+        guard isWaitingForCrew, !isBusy, twin == nil else { return }
         let found = await actions.finishStarted()
-        // Busy by now: `enter` picks it up.
-        guard isWaitingForCrew, !isBusy, !hasUnsentName, let crew = found ?? foundCrew else { return }
-        enter(found: crew)
+        if let crew = found ?? foundCrew { goOn(with: crew) }
     }
 
     /// Somebody else found it (`RootView` looks too): this screen goes on with it.
     func pickUpFinished() {
-        guard isWaitingForCrew, !isBusy, !hasUnsentName, let crew = foundCrew else { return }
-        enter(found: crew)
+        if let crew = foundCrew { goOn(with: crew) }
     }
 
-    /// Under the name sent last, like `CircleService.create`: the one that arrived can be from an earlier try.
-    private func enter(found crew: CrewMembership) {
-        let name = flow.crewName
-        let named = name.isEmpty || name == crew.groupName ? crew : actions.rename(crew, name)
-        change { $0.entered(named) }
+    /// By itself, so not while something is on its way or a question is open: `enter` picks the Crew up then.
+    private func goOn(with crew: CrewMembership) {
+        guard isWaitingForCrew, !isBusy, twin == nil, !hasUnsentName(for: crew) else { return }
+        change { $0.entered(crew) }
     }
 
-    /// Something else is in the field than what was sent. Then nothing moves by itself: the button does, and
-    /// takes it along.
-    private var hasUnsentName: Bool {
-        guard let typed else { return false }
-        switch flow.step {
-        case .nameCrew: return CircleNames.groupName(typed) ?? "" != flow.crewName
-        case .you: return CircleNames.displayName(typed) ?? "" != actions.myName()
-        default: return false
-        }
+    /// Something else was typed than what was sent. Then nothing moves by itself: the button does, and takes it
+    /// along. The Crew found has the name sent last (`SyncProvider.finishStartedCrew`); `flow.crewName` can be
+    /// one that never got past the question about a second Crew with that name.
+    private func hasUnsentName(for crew: CrewMembership) -> Bool {
+        let field = flow.step == .nameCrew ? typed.map { CircleNames.groupName($0) ?? "" } : nil
+        let name = field ?? flow.crewName
+        if name != crew.groupName, !(name.isEmpty && flow.crewName.isEmpty) { return true }
+        guard flow.step == .you, let typed else { return false }
+        return CircleNames.displayName(typed) ?? "" != actions.myName()
     }
 
     private var foundCrew: CrewMembership? {
@@ -207,12 +203,18 @@ final class JoinFlowModel {
             change { $0.entered(crew) }
         } else {
             // It got there between the last try and this one: never a second Crew.
-            if isWaitingForCrew, let crew = foundCrew {
-                enter(found: crew)
+            let found = isWaitingForCrew ? foundCrew : nil
+            if let found, found.groupName == flow.crewName {
+                change { $0.entered(found) }
                 return
             }
-            if nameForAnother != flow.crewName, let mine = actions.named(flow.crewName) {
+            if nameForAnother != flow.crewName, let mine = actions.named(flow.crewName, found?.groupID) {
                 twin = mine
+                return
+            }
+            if let found {
+                let named = actions.rename(found, flow.crewName)
+                change { $0.entered(named) }
                 return
             }
             hasSentCrew = true

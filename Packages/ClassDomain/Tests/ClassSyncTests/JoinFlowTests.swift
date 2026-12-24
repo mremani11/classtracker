@@ -128,6 +128,12 @@ final class JoinFlowTests: XCTestCase {
         XCTAssertEqual(crews.named("lab rats"), labRats)
         XCTAssertEqual(crews.named("L\u{e4}b Rats"), labRats)
         XCTAssertNil(crews.named("Lab"))
+        XCTAssertNil(crews.named("Lab Rats", besides: "lab"))
+
+        let newer = CrewMembership(groupID: "lab2", groupName: "Lab rats", inviteCode: "ABCDEF")
+        let two = CrewList(crews: [labRats, newer])
+        XCTAssertEqual(two.named("Lab Rats"), newer)
+        XCTAssertEqual(two.named("Lab Rats", besides: "lab2"), labRats)
     }
 
     func testNobodyChangesSeats() {

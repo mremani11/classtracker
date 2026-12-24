@@ -26,8 +26,8 @@ struct CrewActions {
     var rename: @MainActor (_ crew: CrewMembership, _ name: String) -> CrewMembership = { crew, name in
         CrewMembership(groupID: crew.groupID, groupName: name, inviteCode: crew.inviteCode)
     }
-    /// The Crew of mine that goes by this name already.
-    var named: @MainActor (_ name: String) -> CrewMembership? = { _ in nil }
+    /// The Crew of mine that goes by this name already, other than `groupID`.
+    var named: @MainActor (_ name: String, _ besides: String?) -> CrewMembership? = { _, _ in nil }
     /// Puts one of my Crews on screen.
     var show: @MainActor (_ crew: CrewMembership) -> Void = { _ in }
 
@@ -45,7 +45,7 @@ struct CrewActions {
                            members: { provider.observeMembers(of: $0) },
                            finished: { provider.finishedCrew },
                            rename: { provider.rename($0, to: $1) },
-                           named: { provider.crews.named($0) },
+                           named: { provider.crews.named($0, besides: $1) },
                            show: { provider.select($0.groupID) })
     }
 }

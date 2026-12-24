@@ -17,6 +17,27 @@ final class OwnPhotoTests: XCTestCase {
 
     private func height(_ image: UIImage?) -> Int? { image?.cgImage?.height }
 
+    /// Back to the first photo before the second one's sharp copy was there.
+    func testAViewNeverShowsOnePhotoForAnother() {
+        let a = UIImage(), smallB = UIImage()
+        var loaded = LoadedPhoto()
+        XCTAssertNil(loaded.image(of: "a"))
+        XCTAssertFalse(loaded.isDone("a"))
+        loaded = LoadedPhoto(photoID: "a", image: a, isDone: true)
+        XCTAssertTrue(loaded.image(of: "a") === a)
+        XCTAssertTrue(loaded.isDone("a"))
+        XCTAssertNil(loaded.image(of: "b"), "not for a moment")
+
+        loaded = LoadedPhoto(photoID: "b", image: smallB, isDone: false)
+        XCTAssertTrue(loaded.image(of: "b") === smallB)
+        XCTAssertFalse(loaded.isDone("b"), "the sharp one is still to come")
+        XCTAssertNil(loaded.image(of: "a"))
+        XCTAssertFalse(loaded.isDone("a"), "loaded again")
+
+        loaded = LoadedPhoto(photoID: "a", image: nil, isDone: true)
+        XCTAssertTrue(loaded.isDone("a"), "it couldn't be loaded: the view says so")
+    }
+
     func testFullSizeViewsGetTheArchivesCopy() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("own-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

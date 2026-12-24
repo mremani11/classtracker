@@ -20,8 +20,7 @@ struct SharedPhotoView: View {
     /// The screen's height in pixels.
     static var fullScreen: Int { Int(UIScreen.main.nativeBounds.height) }
 
-    @State private var image: UIImage?
-    @State private var loadedID: String?
+    @State private var loaded = LoadedPhoto()
     @Environment(\.isPageOnScreen) private var isOnScreen
 
     /// A photo's badge, and what's drawn around it here.
@@ -47,7 +46,7 @@ struct SharedPhotoView: View {
     }
 
     var body: some View {
-        let shown = image ?? SocialModel.shared.cachedImage(photoID)
+        let shown = loaded.image(of: photoID) ?? SocialModel.shared.cachedImage(photoID)
         // The picture never decides the size: the frame does.
         Color.clear
             .overlay {
@@ -58,7 +57,7 @@ struct SharedPhotoView: View {
                 } else {
                     ZStack {
                         Theme.raised
-                        if loadedID == photoID {
+                        if loaded.isDone(photoID) {
                             Image(systemName: "photo").font(.system(size: 22)).foregroundStyle(Theme.inkFaint)
                         } else {
                             ProgressView().tint(Theme.inkMute)
@@ -79,17 +78,17 @@ struct SharedPhotoView: View {
                 }
             }
             .task(id: PhotoWish(photoID: photoID, isOnScreen: isOnScreen)) {
-                if image != nil, loadedID == photoID { return }
-                image = nil
+                if loaded.isDone(photoID), loaded.image(of: photoID) != nil { return }
                 let social = SocialModel.shared
-                if sharpUpTo != nil, let small = await social.smallFirst(photoID), !Task.isCancelled { image = small }
+                if sharpUpTo != nil, let small = await social.smallFirst(photoID), !Task.isCancelled {
+                    loaded = LoadedPhoto(photoID: photoID, image: small, isDone: false)
+                }
                 var failed = 0
                 while !Task.isCancelled {
                     // The sharp one has the same shape, so it takes the small one's place without a jump.
-                    let loaded = await social.image(photoID, in: crewID, sharpUpTo: sharpUpTo)
+                    let image = await social.image(photoID, in: crewID, sharpUpTo: sharpUpTo)
                     guard !Task.isCancelled else { return }   // another photo's turn by now
-                    image = loaded
-                    loadedID = photoID
+                    loaded = LoadedPhoto(photoID: photoID, image: image, isDone: true)
                     // A made-up photo has no picture to wait for.
                     if image != nil || SocialModel.shared.isFake || !isOnScreen { return }
                     try? await Task.sleep(for: .seconds(RetryDelay.seconds(after: failed)))
@@ -97,6 +96,26 @@ struct SharedPhotoView: View {
                 }
             }
     }
+}
+
+/// What a photo's view has loaded, and of which photo: a view goes on to other photos, and one's picture must
+/// never stand for another.
+struct LoadedPhoto {
+    private var photoID: String?
+    private var picture: UIImage?
+    private var isLast = false
+
+    init() {}
+
+    /// `isDone`: false while a sharper one is still being read. No image: it couldn't be loaded.
+    init(photoID: String, image: UIImage?, isDone: Bool) {
+        self.photoID = photoID
+        picture = image
+        isLast = isDone
+    }
+
+    func image(of id: String) -> UIImage? { photoID == id ? picture : nil }
+    func isDone(_ id: String) -> Bool { photoID == id && isLast }
 }
 
 /// A photo to load. On a page beside the one on screen it's asked for once; coming on screen asks again.

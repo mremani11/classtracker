@@ -288,7 +288,8 @@ arrived: done, renamed if another name was typed), or to nothing (the same group
 id). A Crew that arrived after the app was closed is added when the app comes to the front
 (`SyncProvider.finishStartedCrew`). A name typed later is saved with it (`CrewStart.wantedName`), and the Crew
 gets it on arriving. Typing the name of a Crew I'm in already asks first (`JoinFlowModel.twin`): it can be one
-that was found after its screen was closed. Joining twice is refused by the rules, and then my own member doc, which
+that was found after its screen was closed. Until that is answered the name isn't sent, and doesn't go to a Crew
+that arrives. Joining twice is refused by the rules, and then my own member doc, which
 only a member may read, says that I'm in.
 
 **Signing in failed.** That comes before anything is saved or sent, so there is no half-made Crew, and the next

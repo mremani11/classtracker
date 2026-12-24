@@ -355,6 +355,68 @@ final class JoinFlowModelTests: XCTestCase {
         }
     }
 
+    /// I'm in "Roomies" already. "Lab Rats" is on its way when I type that name: only an answer to the question
+    /// can give it to the Crew that arrives.
+    func testANameIsNotSentBeforeTheQuestionIsAnswered() async throws {
+        enum Moment: CaseIterable { case cancelled, open, whileTyping }
+        for moment in Moment.allCases {
+            for startsAnother in [false, true] {
+                try await withLostAnswers { server in
+                    server.store.crews = CrewList(crews: [roomies()])
+                    let screen = server.screen(defaults())
+                    try await submit("Lab Rats", screen)
+                    if moment == .whileTyping {
+                        screen.typing("Roomies")
+                    } else {
+                        try await submit("Roomies", screen)
+                        XCTAssertEqual(screen.twin?.groupID, "room")
+                        if moment == .cancelled { screen.forgetTwin() }
+                    }
+                    server.isThere = true
+                    await server.provider.finishStartedCrew()
+                    screen.pickUpFinished()
+                    await screen.goOn()
+                    XCTAssertEqual(screen.flow.step, .nameCrew, "nothing moves: \(moment)")
+                    XCTAssertEqual(server.provider.crews.crew("crew1")?.groupName, "Lab Rats")
+                    XCTAssertEqual(screen.twin != nil, moment == .open)
+
+                    if moment != .open { try await submit("Roomies", screen) }
+                    let twin = try XCTUnwrap(screen.twin, "asked first: \(moment)")
+                    XCTAssertEqual(twin.groupID, "room", "not the one that was found")
+                    XCTAssertTrue(server.sentNames.isEmpty)
+                    if startsAnother {
+                        screen.startAnother()
+                        try await settled(screen)
+                    } else {
+                        screen.open(twin)
+                    }
+                    XCTAssertEqual(screen.flow.step, .seats)
+                    XCTAssertEqual(screen.flow.crew?.groupID, startsAnother ? "crew1" : "room")
+                    XCTAssertEqual(server.provider.crews.crew("crew1")?.groupName, startsAnother ? "Roomies" : "Lab Rats")
+                    XCTAssertEqual(server.sentNames, startsAnother ? ["Roomies"] : [])
+                    XCTAssertEqual(server.made, ["Lab Rats"], "never a second one")
+                }
+            }
+        }
+    }
+
+    /// The first time, back from my picture to another name that isn't sent yet.
+    func testAnotherNameOnTheWayToMyPictureWaitsForMyTap() async throws {
+        let server = Server(), m = model(nil, server)
+        m.choose(.start)
+        m.name("Lab Rats")
+        server.error = CircleError.noAnswer
+        m.sitDown(as: "Ana")
+        try await settled(m)
+        m.back()
+        m.name("Roomies")
+        XCTAssertEqual(m.flow.step, .you)
+        server.finished = labRats
+        await m.goOn()
+        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertNil(m.flow.crew)
+    }
+
     /// The phone buzzes with each one (`JoinFlowView`).
     func testEveryProblemCounts() async throws {
         let server = Server(), m = model(.code, server)
