@@ -58,6 +58,25 @@ final class SocialModel {
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
     @ObservationIgnored private let images = NSCache<NSString, UIImage>()
+    /// My own photos from the archive, for full-size views. A few: decoded, one can be 20 MB.
+    @ObservationIgnored private let sharpImages: NSCache<NSString, SharpImage> = {
+        let cache = NSCache<NSString, SharpImage>()
+        cache.countLimit = 4
+        return cache
+    }()
+
+    /// Where my own photos are. Replaceable for tests.
+    @ObservationIgnored var myPhotos: PhotoStore = .shared
+
+    private final class SharpImage {
+        let image: UIImage
+        /// The size asked for; the photo itself can be smaller.
+        let maxPixels: Int
+        init(_ image: UIImage, maxPixels: Int) {
+            self.image = image
+            self.maxPixels = maxPixels
+        }
+    }
 
     var calendar: Calendar { .current }
 
@@ -149,6 +168,7 @@ final class SocialModel {
         me = nil
         pushedPins = false
         images.removeAllObjects()
+        sharpImages.removeAllObjects()
         guard let service else {
             didChange()
             return
@@ -570,6 +590,7 @@ final class SocialModel {
             } else {
                 deleted.append(name)
                 images.removeObject(forKey: photoID as NSString)
+                sharpImages.removeObject(forKey: photoID as NSString)
                 images.removeObject(forKey: "\(photoID)|selfie" as NSString)
             }
         }
@@ -582,14 +603,29 @@ final class SocialModel {
         return PhotoDeletion.problem(deletedFrom: deleted, failed: failed)
     }
 
-    func cachedImage(_ photoID: String) -> UIImage? { images.object(forKey: photoID as NSString) }
+    /// The best one that can be drawn right now.
+    func cachedImage(_ photoID: String) -> UIImage? {
+        sharpImages.object(forKey: photoID as NSString)?.image ?? images.object(forKey: photoID as NSString)
+    }
 
     /// A shared photo of the Crew `groupID` (nil: the one on screen): from this phone when it's mine,
     /// else downloaded. Nil = draw a placeholder.
-    func image(_ photoID: String, in groupID: String? = nil) async -> UIImage? {
-        if let cached = cachedImage(photoID) { return cached }
-        if let local = PhotoStore.shared.record(sharedPhotoID: photoID),
-           let image = await PhotoFiles.image(at: PhotoStore.shared.fileURL(for: local, variant: .share)) {
+    ///
+    /// `sharpUpTo`: for full-size views, the longest side in pixels the screen needs. My own photo then comes
+    /// from the archive, which is sharper than what the Crew got. Left out (recaps, exports, small pictures):
+    /// always the small shared copy.
+    func image(_ photoID: String, in groupID: String? = nil, sharpUpTo maxPixels: Int? = nil) async -> UIImage? {
+        if let maxPixels, let record = myPhotos.record(sharedPhotoID: photoID) {
+            if let cached = sharpImages.object(forKey: photoID as NSString), cached.maxPixels >= maxPixels { return cached.image }
+            // Read and decoded off the main thread, at the size needed.
+            if let sharp = await PhotoFiles.image(at: myPhotos.fileURL(for: record, variant: .archive), maxPixels: maxPixels) {
+                sharpImages.setObject(SharpImage(sharp, maxPixels: maxPixels), forKey: photoID as NSString)
+                return sharp
+            }
+        }
+        if let cached = images.object(forKey: photoID as NSString) { return cached }
+        if let local = myPhotos.record(sharedPhotoID: photoID),
+           let image = await PhotoFiles.image(at: myPhotos.fileURL(for: local, variant: .share)) {
             images.setObject(image, forKey: photoID as NSString)
             return image
         }
