@@ -92,6 +92,7 @@ final class ScreenRenderTests: XCTestCase {
         router.select(.me)
         try shoot("me-week") { MainTabView() }
         try shoot("settings") { NavigationStack { SettingsView() } }
+        try shoot("timetable-unavailable") { TimetableUnavailableView() }
         try shoot("me-month") { MeTab(span: .month) }
         let now = Date(), calendar = Calendar.current
         let mine = MeCalendar.classes(in: Scoring.weekInterval(containing: now, calendar: calendar), now: now).filter { $0.mark == .photo }

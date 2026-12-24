@@ -24,6 +24,23 @@ enum AppGroup {
     static var defaults: UserDefaults { UserDefaults(suiteName: id) ?? .standard }
 }
 
+/// Reads JSON saved in the defaults. Data that is there but makes no sense is copied to `<key>.unreadable`
+/// first: whoever reads it goes on as if there were nothing, and the next save replaces it.
+enum SavedJSON {
+    static func read<T: Decodable>(_ type: T.Type, key: String, from defaults: UserDefaults) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        if let value = try? JSONDecoder().decode(type, from: data) { return value }
+        let copies = key + ".unreadable"
+        var kept = defaults.array(forKey: copies) as? [Data] ?? []
+        if !kept.contains(data) {
+            kept.append(data)
+            defaults.set(kept, forKey: copies)
+            TrackingLog.write("saved.set_aside", ["key": key, "bytes": data.count])
+        }
+        return nil
+    }
+}
+
 /// Append-only diagnostics log (one JSON object per line). This is what the in-app
 /// log screen shows and what you export after each test.
 enum TrackingLog {
@@ -133,9 +150,7 @@ enum VisitStore {
     private static let heartbeatKey = "heartbeat.v1"
 
     static func all() -> [String: VisitRecord] {
-        guard let data = AppGroup.defaults.data(forKey: visitsKey),
-              let decoded = try? JSONDecoder().decode([String: VisitRecord].self, from: data) else { return [:] }
-        return decoded
+        SavedJSON.read([String: VisitRecord].self, key: visitsKey, from: AppGroup.defaults) ?? [:]
     }
 
     static func get(_ id: String) -> VisitRecord? { all()[id] }

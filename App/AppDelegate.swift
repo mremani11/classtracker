@@ -24,10 +24,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
         UNUserNotificationCenter.current().delegate = self
         ClassReminders.registerCategories()
-        ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
-
-        // A result for every class that ended since the last run (with or without location).
-        ResultBackfill.run()
+        startFromSavedData()
 
         // Test build A/B: re-create the CLMonitor on every launch so it can deliver its events
         // (it does nothing with the Location setting off).
@@ -36,6 +33,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // Tendance look for the UIKit bars SwiftUI doesn't style (navigation titles).
         ThemeAppearance.apply()
         return true
+    }
+
+    /// The reminders, and a result for every class that ended since the last run (with or without location).
+    /// Not while the saved data can't be read: the timetable then looks empty, which would clear every
+    /// reminder and forget when each class was added.
+    private func startFromSavedData() {
+        guard !TrackingEngine.shared.isSavedDataUnread else { return }
+        PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
+        ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
+        ResultBackfill.run()
+    }
+
+    /// The phone was unlocked. Only matters if the app started before that (`isSavedDataUnread`).
+    func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
+        if TrackingEngine.shared.readSavedDataAgain(isOnScreen: false) { startFromSavedData() }
     }
 
     func applicationWillTerminate(_ application: UIApplication) {

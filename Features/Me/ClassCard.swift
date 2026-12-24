@@ -87,13 +87,14 @@ private struct ChoicesCard: View {
             }
         }
         .sheet(item: $editing) { edited in
-            NavigationStack {
-                ClassEditorView(existing: edited.entry)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = nil } }
-                    }
+            TimetableGate {
+                NavigationStack {
+                    ClassEditorView(existing: edited.entry)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = nil } }
+                        }
+                }
             }
-            .modelContainer(TimetableStore.container)
         }
     }
 
@@ -112,7 +113,11 @@ private struct ChoicesCard: View {
 
     /// The timetable's own editor. Made-up and test classes aren't in the timetable.
     private func changeTime() {
-        let classes = (try? TimetableStore.container.mainContext.fetch(FetchDescriptor<TimetableClass>())) ?? []
+        if !DataFlags.useFakeData, !TimetableStore.shared.retry() {
+            error = "Your timetable can’t be opened right now. Try again in a moment."
+            return
+        }
+        let classes = (try? TimetableStore.container?.mainContext.fetch(FetchDescriptor<TimetableClass>())) ?? []
         if !DataFlags.useFakeData, let found = classes.first(where: { $0.classID == item.classID }) {
             error = nil
             editing = EditedClass(entry: found)
