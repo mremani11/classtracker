@@ -79,6 +79,8 @@ public enum SocialError: Error, Sendable, Hashable {
     case votingClosed
     /// Only a photo's author sets the badge shown on it.
     case notYourPost
+    /// Only the person who posted a photo deletes it.
+    case notYourPhoto
     /// At most `limit` badges are worn at once (`WornBadges.maxWorn`).
     case tooManyWornBadges(limit: Int)
     /// A worn badge must be one you earned.
@@ -97,7 +99,7 @@ public enum SocialError: Error, Sendable, Hashable {
     public var message: String {
         switch self {
         case .notAMember: return "You're not in this group."
-        case .itemNotInFeed: return "That post is gone: photos clear every Sunday night."
+        case .itemNotInFeed: return "That post is gone. Photos clear every Sunday night, and people can delete their own."
         case .invalidEmoji: return "Pick one emoji."
         case .invalidComment(let e): return e.message
         case .invalidCaption(let e):
@@ -130,6 +132,7 @@ public enum SocialError: Error, Sendable, Hashable {
         case .posterCannotVote: return "You posted this cancellation, so you don't vote."
         case .votingClosed: return "Voting on this cancellation is closed."
         case .notYourPost: return "Only the person who posted can put a badge on it."
+        case .notYourPhoto: return "Only the person who posted a photo can delete it."
         case .tooManyWornBadges(let limit): return "Wear up to \(limit) badges."
         case .badgeNotEarned: return "You haven't earned that badge yet."
         case .signatureTooLarge: return "That signature is too long. Clear it and sign again."

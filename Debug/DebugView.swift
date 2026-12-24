@@ -4,6 +4,8 @@ import SwiftUI
 struct DebugView: View {
     @State private var abEnabled = CLMonitorAB.shared.isEnabled
     @State private var regions: [String] = []
+    @State private var yearbook: YearbookCenter.Entry?
+    @State private var noYearbook = false
     @AppStorage(SetupView.doneKey) private var setupDone = true
     @AppStorage(DataFlags.useFakeDataKey) private var useFakeData = true
     @AppStorage(DataFlags.countTestClassesKey) private var countTestClasses = false
@@ -58,11 +60,20 @@ struct DebugView: View {
                 }
                 Button("Show setup again") { setupDone = false }
                 Button("Show a new badge") { BadgeCenter.shared.showNewestAgain() }
+                if !useFakeData {
+                    Button("Show this semester’s yearbook so far") {
+                        yearbook = YearbookCenter.shared.soFar()
+                        noYearbook = yearbook == nil
+                    }
+                }
+            } footer: {
+                if noYearbook { Text("No yearbook yet: it needs a Crew that has loaded and a class with a result.") }
             }
             .cardRows()
         }
         .themedList()
         .navigationTitle("Debug")
+        .fullScreenCover(item: $yearbook) { YearbookScreen(entry: $0) }
         .onAppear { reload() }
     }
 

@@ -69,6 +69,78 @@ final class StoriesTests: XCTestCase {
         XCTAssertNil(empty.current)
     }
 
+    // MARK: Deleted while watching
+
+    /// The posts Crew "a" has after these were deleted.
+    private func posts(_ items: [FeedItem], without gone: [String]) -> [String: Set<String>] {
+        ["a": Set(items.map(\.id)).subtracting(gone.map(FeedItem.photoID))]
+    }
+
+    func testAPhotoDeletedOnScreenMakesWayForTheNext() {
+        let items = [post("jo", 1), post("jo", 5), post("ria", 2), post("sam", 0)]
+        let start = StoryRun(people: Stories.people(photos(items), seen: [], me: nil))
+        XCTAssertEqual(start.people.map(\.memberID), ["jo", "ria", "sam"])
+
+        var run = start
+        run.keep(in: posts(items, without: []))
+        XCTAssertEqual(run, start)
+        run.keep(in: posts(items, without: ["jo-1"]))
+        XCTAssertEqual(run.current?.photoID, "jo-5", "the next one of the same person")
+        run.keep(in: posts(items, without: ["jo-1", "jo-5"]))
+        XCTAssertEqual(run.current?.photoID, "ria-2", "none left: the next person")
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "ria-2", "Jo isn't in it any more")
+        run.next()
+        run.keep(in: posts(items, without: ["jo-1", "jo-5", "sam-0"]))
+        XCTAssertTrue(run.isDone, "the last one went")
+        XCTAssertNil(run.current)
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "ria-2")
+        run.keep(in: ["a": []])
+        XCTAssertTrue(run.isDone)
+        XCTAssertTrue(run.people.isEmpty)
+        run.back()
+        XCTAssertNil(run.current)
+
+        // Their last photo, with an earlier one left.
+        run = start
+        run.next()
+        XCTAssertEqual(run.current?.photoID, "jo-5")
+        run.keep(in: posts(items, without: ["jo-5"]))
+        XCTAssertEqual(run.current?.photoID, "ria-2")
+        run.back()
+        XCTAssertEqual(run.current?.photoID, "jo-1")
+    }
+
+    func testAPhotoDeletedElsewhereDoesntMoveMe() {
+        let items = [post("jo", 1), post("jo", 5), post("ria", 2), post("sam", 0)]
+        var run = StoryRun(people: Stories.people(photos(items), seen: [], me: nil), start: .photo(key("ria", 2)))
+        run.keep(in: posts(items, without: ["jo-1", "jo-5", "sam-0"]))
+        XCTAssertEqual(run.current?.photoID, "ria-2")
+        XCTAssertFalse(run.isDone)
+        XCTAssertEqual(run.people.map(\.memberID), ["ria"])
+        XCTAssertNotNil(run.photo(key("ria", 2)))
+        XCTAssertNil(run.photo(key("jo", 1)))
+        run.next()
+        XCTAssertTrue(run.isDone)
+        run.keep(in: posts(items, without: ["jo-1", "jo-5", "sam-0"]))
+        XCTAssertTrue(run.isDone, "being at the end stays")
+    }
+
+    func testAPhotoGoneFromOneCrewIsShownFromAnother() throws {
+        let inA = post("jo", 2, id: "in-a"), inB = post("jo", 2, id: "in-b")
+        let photo = try XCTUnwrap(Stories.photos([(crewID: "a", items: [inA]), (crewID: "b", items: [inB])]).first)
+        XCTAssertEqual(photo.kept(in: [:]), photo, "no Crew has loaded: nothing is known to be gone")
+        XCTAssertEqual(photo.kept(in: ["a": [inA.id], "b": [inB.id]]), photo)
+        let left = try XCTUnwrap(photo.kept(in: ["a": [], "b": [inB.id]]))
+        XCTAssertEqual(left.crewID, "b")
+        XCTAssertEqual(left.photoID, "in-b")
+        XCTAssertEqual(left.copies.map(\.crewID), ["b"])
+        XCTAssertEqual(left.id, photo.id, "still the same story")
+        XCTAssertEqual(photo.kept(in: ["b": []])?.copies.map(\.crewID), ["a"], "Crew a hasn't loaded")
+        XCTAssertNil(photo.kept(in: ["a": [], "b": []]))
+    }
+
     func testMostReactedOfTheDayElseTheWeek() {
         let list = photos([post("jo", 1), post("ria", 2), post("sam", 26)])
         let counts = [key("jo", 1): 5]

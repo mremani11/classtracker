@@ -18,6 +18,8 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
         case proposal(SettingProposal, superseded: [SettingProposal], signature: AgreementSignature)
         /// The "Not on this week" flag on my summary with this occurrence id.
         case notOn(summaryID: String)
+        /// I deleted a photo I had posted (its doc id): the photo and its post have to go.
+        case deletePhoto(photoID: String)
     }
 
     /// Unique per write. For a photo, its doc id.
@@ -63,6 +65,13 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     /// The `id` of the write that flags this summary.
     public static func notOnID(_ summaryID: String) -> String { "notOn:\(summaryID)" }
 
+    public init(deletingPhotoID photoID: String) {
+        self.init(id: Self.deletionID(photoID), payload: .deletePhoto(photoID: photoID))
+    }
+
+    /// The `id` of the write that deletes this photo.
+    public static func deletionID(_ photoID: String) -> String { "deletePhoto:\(photoID)" }
+
     private static func dateOnly(_ s: AgreementSignature) -> AgreementSignature {
         var s = s
         s.strokes = nil
@@ -77,7 +86,8 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
         return w
     }
 
-    /// What the server says about a write once the queue is empty.
+    /// What the server says about a write once the queue is empty. For a deletion it's the other way round:
+    /// `stored` means the photo is gone, `missing` that it's still there.
     public enum Answer: Sendable, Hashable {
         case stored
         /// Not there: it was refused.
@@ -89,7 +99,7 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     }
 
     public enum Step: Sendable, Hashable {
-        /// The server has it: forget it.
+        /// The server has it (or, for a deletion, hasn't any more): forget it.
         case done
         /// Send this one, without the optional part, under the same ids (so never a second post).
         case resend(PendingWrite)
@@ -100,7 +110,8 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
         case giveUp
         /// Ask again next time.
         case wait
-        /// The same, but keep this one: it counts how often I wasn't allowed to look.
+        /// The same, but keep this one: it counts how often I wasn't allowed to look, or starts a deletion's
+        /// tries again.
         case askAgain(PendingWrite)
         /// Never allowed to look: forget it. Whether the server has it stays unknown, so nothing else
         /// changes (a photo still counts as shared).
@@ -117,6 +128,13 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
             return (asked.denials ?? 0) < Self.maxDenials ? .askAgain(asked) : .drop
         case .missing:
             if case .notOn = payload { return .publishAgain }
+            // Never given up, but not over and over in one go either: next time from the start.
+            if case .deletePhoto = payload, tries >= Self.maxTries {
+                var later = self
+                later.tries = 0
+                later.denials = nil
+                return .askAgain(later)
+            }
             return tries < Self.maxTries ? .resend(retried) : .giveUp
         }
     }
@@ -131,8 +149,14 @@ public struct PendingWrites: Codable, Sendable, Hashable {
     public var isEmpty: Bool { entries.isEmpty }
     public func entry(_ id: String) -> PendingWrite? { entries.first { $0.id == id } }
 
-    /// Adds a write, or replaces the one with its id.
+    /// Adds a write, or replaces the one with its id. Deleting a photo ends a post of it that is still waiting,
+    /// and from then on that post never comes back.
     public mutating func put(_ write: PendingWrite) {
+        switch write.payload {
+        case .deletePhoto(let photoID): remove(photoID)
+        case .photo where entry(PendingWrite.deletionID(write.id)) != nil: return
+        default: break
+        }
         if let i = entries.firstIndex(where: { $0.id == write.id }) { entries[i] = write } else { entries.append(write) }
     }
 

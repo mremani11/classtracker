@@ -28,6 +28,13 @@ enum Printed {
     static let polaroid = hex(0xFFFDF8)
     static let ribbon = hex(0x6E2F24)
     static let onRibbon = hex(0xF3E3C4)
+    /// The cover's frame and the edges of its pictures (`PickBook.html`; the cover itself is `ribbon`).
+    static let foil = hex(0xD9B46A)
+    /// The dashed place of a class I missed.
+    static let missedLine = hex(0xA08D79)
+    /// Classes I went to without taking a photo, one colour per course.
+    static let courses = [hex(0x5B6B74), hex(0xC09A80), hex(0x9DA683), hex(0x687155), hex(0x8A6450), hex(0x4B5268),
+                          hex(0x8FA0A8), hex(0x7A5D49)]
 
     /// Behind the winner when they posted no photo (`PickReel.html`).
     static let winnerSky = hex(0x3D6B8A)

@@ -51,7 +51,8 @@ enum FirebaseSyncError: Error, LocalizedError {
 /// **Refused writes.** Rules from before stages 5, 7 and 8 refuse a selfie, drawn strokes and the "Not
 /// on this week" flag. Those writes are remembered (`PendingWrites`) until the server has them; a
 /// refused one is sent again without its optional part, in this run or after a relaunch
-/// (`settlePending`), so the photo or the signature itself is never lost.
+/// (`settlePending`), so the photo or the signature itself is never lost. A photo I delete is remembered the
+/// same way until the server says it's gone.
 final class FirebaseSync: SyncService, @unchecked Sendable {
     let groupID: String
     private let db: Firestore
@@ -247,6 +248,64 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                    completion: answer(to: pending, uid: uid))
         TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "selfie": selfie?.count ?? 0, "post": sharePost])
         return id
+    }
+
+    /// Deletes my photo here: its feed post first (that's what friends see), then the photo with its selfie. My
+    /// own photo is known by its id (it starts with my uid), so this needs no snapshot and works offline.
+    ///
+    /// Remembered until the server has neither any more, also after a relaunch (`settlePending`), and it takes
+    /// the place of a post that was still waiting, so that one is never sent again. The archive then stops
+    /// counting the photo as posted here, and the reload that comes with it publishes my summary without its id.
+    func deletePhoto(_ photoID: String) async throws {
+        let uid = try await identity()
+        guard FirestoreLayout.isValidDocID(photoID), photoID.hasPrefix("\(uid)_") else { throw SocialError.notYourPhoto }
+        guard !isGone else { throw SocialError.notAMember(uid) }
+        let deletion = PendingWrite(deletingPhotoID: photoID)
+        remember(deletion, uid: uid)   // first: from here on nothing sends the photo again
+        _ = try? hub.apply { try $0.deletePhoto(photoID, by: uid) }
+        sendDeletion(deletion, of: photoID, uid: uid)
+        forgetCached(photoID)
+        TrackingLog.write("sync.photo_deleted", ["group": groupID, "id": photoID])
+        await archive.notShared(photoID, groupID)
+    }
+
+    /// Two writes, not a batch: the rules refuse deleting a doc that isn't there, and one of the two may not be
+    /// (a photo without a post, or one that never arrived). Refused or not, `settle` then looks what's left.
+    private func sendDeletion(_ deletion: PendingWrite, of photoID: String, uid: String) {
+        let answers = BothAnswers(answer(to: deletion, uid: uid))
+        collection(FirestoreLayout.feed).document(photoID).delete { answers.add($0) }
+        collection(FirestoreLayout.photos).document(photoID).delete { answers.add($0) }
+    }
+
+    /// Waits for the answers to two writes, then passes on the first error, if any.
+    private final class BothAnswers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left = 2
+        private var error: Error?
+        private let completion: @Sendable (Error?) -> Void
+
+        init(_ completion: @escaping @Sendable (Error?) -> Void) { self.completion = completion }
+
+        func add(_ error: Error?) {
+            let (isLast, first): (Bool, Error?) = lock.withLock {
+                left -= 1
+                self.error = self.error ?? error
+                return (left == 0, self.error)
+            }
+            if isLast { completion(first) }
+        }
+    }
+
+    private func forgetCached(_ photoID: String) {
+        photoCache.remove(photoID)
+        photoCache.remove(FirestoreLayout.selfieCacheKey(photoID))
+    }
+
+    /// Friends deleted these photos: this phone lets go of its copies. Not of mine: a photo of my own also
+    /// leaves the list when the server refuses it, and then it's sent again from here.
+    private func forgetFriendsPhotos(_ photoIDs: [String]) async {
+        guard let uid = try? await identity() else { return }
+        for id in photoIDs where !id.hasPrefix("\(uid)_") { forgetCached(id) }
     }
 
     private static func photoPost(_ id: String, uid: String, metadata: PhotoMetadata) -> FeedItem {
@@ -660,6 +719,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         switch step {
         case .done, .drop:
             forgetPending(id, uid: uid)
+            // Again, in case the app was closed before the archive heard of it.
+            if case .deletePhoto(let photoID) = write.payload { await archive.notShared(photoID, groupID) }
         case .askAgain(let asked):
             _ = replacePending(asked, uid: uid)
             _ = savedLock.withLock { inFlight.remove(id) }
@@ -677,7 +738,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         return false
     }
 
-    /// Is it on the server? A flag counts only when the doc there carries it.
+    /// Is it on the server? A flag counts only when the doc there carries it, a deletion only when neither doc
+    /// is there.
     private func serverAnswer(_ write: PendingWrite, uid: String) async -> PendingWrite.Answer {
         let ref: DocumentReference
         switch write.payload {
@@ -690,6 +752,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         case .notOn(let summaryID):
             ref = collection(FirestoreLayout.summaries)
                 .document(FirestoreLayout.summaryDocID(memberID: uid, occurrenceID: summaryID))
+        case .deletePhoto(let photoID):
+            return await deletionAnswer(photoID)
         }
         let fields: [String: Any]
         do {
@@ -700,6 +764,18 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
         if case .notOn = write.payload { return (fields["notOn"] as? NSNumber)?.boolValue == true ? .stored : .missing }
         return fields.isEmpty ? .missing : .stored
+    }
+
+    private func deletionAnswer(_ photoID: String) async -> PendingWrite.Answer {
+        do {
+            for name in [FirestoreLayout.feed, FirestoreLayout.photos] {
+                guard let fields = try await server.fields(collection(name).document(photoID)) else { return .unknown }
+                if !fields.isEmpty { return .missing }
+            }
+            return .stored
+        } catch {
+            return ServerLookup.isDenied(error) ? .denied : .unknown
+        }
     }
 
     /// Sends a refused write again without its optional part, under the same ids. Not when its entry is
@@ -723,6 +799,11 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             photoCache.store(FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(write.id))
             writePhoto(write.id, uid: uid, jpeg: jpeg, selfie: nil, metadata: metadata, hasPost: hasPost,
                        completion: completion)
+            // Deleted at this very moment: that delete may have gone out just before this.
+            let deletionID = PendingWrite.deletionID(write.id)
+            if let deletion = savedLock.withLock({ store.pending(groupID: groupID, memberID: uid).entry(deletionID) }) {
+                sendDeletion(deletion, of: write.id, uid: uid)
+            }
         case .signature(let signature):
             collection(FirestoreLayout.signatures).document(uid)
                 .setData(FirestoreLayout.signatureFields(signature), completion: completion)
@@ -730,6 +811,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             writeProposal(proposal, superseded: superseded, signature: signature, uid: uid, completion: completion)
         case .notOn:
             forgetPending(write.id, uid: uid)   // never resent here: the next publish writes it
+        case .deletePhoto(let photoID):
+            sendDeletion(write, of: photoID, uid: uid)
         }
     }
 
@@ -957,7 +1040,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                 assembler.update(signatures: $0.compactMap { FirestoreLayout.signature(id: $0.id, fields: $0.fields) })
             }
         case .feed:
-            return Self.listen(query(FirestoreLayout.feed, q), "feed", deliver: deliver) {
+            // A post only leaves this list when it's deleted: the list's start doesn't move.
+            let forget: ([String]) -> Void = { [weak self] ids in Task { await self?.forgetFriendsPhotos(ids) } }
+            return Self.listen(query(FirestoreLayout.feed, q), "feed", removed: forget, deliver: deliver) {
                 assembler.update(posts: $0.compactMap { FirestoreLayout.post(id: $0.id, fields: $0.fields) })
             }
         case .reactions:
@@ -971,7 +1056,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
     }
 
-    private static func listen(_ query: Query, _ what: String, required: Bool = false,
+    /// `removed`: told the ids of docs that left the list since the last time, also while the app was closed.
+    private static func listen(_ query: Query, _ what: String, required: Bool = false, removed: (([String]) -> Void)? = nil,
                                deliver: @escaping (GroupSnapshot?) -> Void,
                                _ decode: @escaping ([(id: String, fields: [String: Any])]) -> GroupSnapshot?)
         -> ListenerRegistration {
@@ -982,6 +1068,10 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                 return
             }
             guard let snap else { return }
+            if let removed {
+                let gone = snap.documentChanges.filter { $0.type == .removed }.map(\.document.documentID)
+                if !gone.isEmpty { removed(gone) }
+            }
             deliver(decode(snap.documents.map { (id: $0.documentID, fields: plain($0.data())) }))
         }
     }

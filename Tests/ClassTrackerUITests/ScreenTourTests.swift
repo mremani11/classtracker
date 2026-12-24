@@ -35,6 +35,9 @@ final class ScreenTourTests: XCTestCase {
             t.screenshot("home-\(words)")
         }
 
+        open(t, home: "recap", settings: ["debug.fakeSemesterOver": "<true/>"])
+        yearbook(t)
+
         open(t, home: "newPhoto", settings: ["debug.fakeUnsureClass": "<true/>"])
         t.openTab("Me")
         t.tap(t.reading("were you there?", as: .button), "the class with a question mark on Me")
@@ -134,6 +137,20 @@ final class ScreenTourTests: XCTestCase {
             t.see(t.button("It’s not on this week"), "the class's card")
             t.screenshot("me-class-coming-up")
             t.tap(coming, "the class again, to close its card")
+        }
+        // Early in the week there may be none yet.
+        let mine = t.reading("went, with a photo")
+        if mine.waitForExistence(timeout: 3) {
+            t.tap(mine, "a class with my photo")
+            let delete = t.element("photo.delete")
+            t.see(delete, "Delete from Crews, on my photo")
+            t.screenshot("me-photo")
+            t.tap(delete, "Delete from Crews")
+            let question = t.app.alerts.firstMatch
+            t.see(question, "the question before deleting")
+            t.screenshot("me-photo-delete-question")
+            t.tap(question.buttons["Cancel"].firstMatch, "Cancel")
+            t.tap(t.button("Close"), "the photo's close button")
         }
         t.tap(t.button("Month"), "Month")
         t.see(t.reading("Only you see this"), "the month")
@@ -284,6 +301,43 @@ final class ScreenTourTests: XCTestCase {
         t.scrollToEnd()
         t.screenshot("recap-weekly-page-end")
         t.tap(t.button("Close"), "the weekly page's close button")
+    }
+
+    /// At the end of a semester: from Me, page by page, and the button on the last weekly page.
+    @MainActor
+    private func yearbook(_ t: TendanceApp) {
+        t.openTab("Me")
+        let row = t.reading("Lab Rats", "Class of", as: .button)
+        t.see(row, "the yearbooks on Me")
+        t.screenshot("me-yearbooks")
+        t.tap(row, "Lab Rats' yearbook")
+        t.see(t.button("Open it"), above: false, "the yearbook's cover")
+        Thread.sleep(forTimeInterval: 1)
+        t.screenshot("yearbook-1-cover")
+        t.tap(t.button("Open it"), above: false, "Open it")
+        for (page, words) in [("2-awards", "Class awards"), ("3-you", "classes you showed up to"), ("4-every-class", "Every class Alex went to")] {
+            t.see(t.reading(words), above: false, "the yearbook's page with \(words)")
+            t.see(t.button("Share this page"), above: false, "Share this page")
+            Thread.sleep(forTimeInterval: 2)
+            t.screenshot("yearbook-\(page)")
+            t.scrollToEnd()
+            t.screenshot("yearbook-\(page)-end")
+            if page != "4-every-class" { t.tap(t.button("Next page"), above: false, "the arrow to the next page") }
+        }
+        XCTAssertFalse(t.button("Next page").isEnabled, "the last page has no next one")
+        t.tap(t.button("Close the yearbook"), above: false, "the yearbook's close button")
+
+        t.openTab("Home")
+        t.scrollToTop()
+        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home")
+        let page = t.button("This week’s page")
+        for _ in 0..<8 where !page.waitForExistence(timeout: 2) { t.button("Next").tap() }
+        t.tap(page, "the weekly page's button")
+        t.see(t.button("See the yearbook"), above: false, "See the yearbook on the weekly page")
+        Thread.sleep(forTimeInterval: 1)
+        t.screenshot("weekly-page-with-yearbook")
+        t.tap(t.button("See the yearbook"), above: false, "See the yearbook")
+        t.see(t.button("Open it"), above: false, "the yearbook from the weekly page")
     }
 
     @MainActor

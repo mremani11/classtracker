@@ -5,7 +5,8 @@
 # (`Authorization: Bearer owner` bypasses the rules) and handed to the next phase as a
 # TEST_RUNNER_* environment variable. It also checks what reached Firestore: the post, the comment and the
 # reaction, both drawn signatures, and what each Crew's summary of the class says (Lab Rats: the photo id;
-# Roomies: hasClassPhoto, no photo id).
+# Roomies: hasClassPhoto, no photo id). At the end Ana deletes the photo: both docs must go, and Lab Rats'
+# summary must then say what Roomies' does.
 #
 # Needs: the app built with `xcodebuild build-for-testing` into $DERIVED_DATA, the Auth and
 # Firestore emulators running (firebase/firebase.json), and these variables:
@@ -167,4 +168,26 @@ fi
 echo "Firestore check passed: Lab Rats has the photo, Roomies only knows Ana took one."
 
 phase 6-B "$SIM_B" test6_B_opensAnaPage
+
+phase 7-A "$SIM_A" test7_A_deletePhoto
+echo "::group::Firestore check: the deleted photo"
+left() { fs_get "groups/$LAB/$1?pageSize=100&mask.fieldPaths=takenAt&mask.fieldPaths=caption" | jq '.documents // [] | length'; }
+for _ in $(seq 1 20); do
+  POSTS=$(left feed)
+  PHOTOS=$(left photos)
+  LAB_SUMMARY=$(summary "$LAB")
+  GONE=false
+  if [ "$POSTS" = 0 ] && [ "$PHOTOS" = 0 ] \
+     && [ "$(jq -r '.photoId.stringValue // empty' <<<"$LAB_SUMMARY")" = "" ] \
+     && [ "$(jq -r '.hasClassPhoto.booleanValue // false' <<<"$LAB_SUMMARY")" = "true" ]; then GONE=true; break; fi
+  sleep 3
+done
+echo "Lab Rats: $POSTS post(s), $PHOTOS photo(s), summary $LAB_SUMMARY"
+echo "::endgroup::"
+if [ "$GONE" != true ]; then
+  echo "::error::After deleting, Lab Rats should have no post and no photo, and a summary with hasClassPhoto: true and no photo id"
+  exit 1
+fi
+echo "Firestore check passed: the photo is gone from Lab Rats, and Ana's class still counts there."
+phase 8-B "$SIM_B" test8_B_photoIsGone
 echo "The whole story passed in $((SECONDS / 60)) min."
