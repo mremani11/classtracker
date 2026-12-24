@@ -1,5 +1,4 @@
 import XCTest
-import FirebaseFirestore
 import ClassDomain
 import ClassSync
 @testable import ClassTracker
@@ -72,13 +71,13 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertNotNil(m.problem)
         XCTAssertTrue(server.calls.isEmpty)
 
-        server.error = CircleError.offline
+        server.error = URLError(.notConnectedToInternet)
         m.sitDown(as: "Ana")
         XCTAssertTrue(m.isBusy)
         m.sitDown(as: "Ana")   // a second tap does nothing
         try await settled(m)
         XCTAssertEqual(server.calls, ["create Lab Rats"])
-        XCTAssertEqual(m.problem, CircleError.offline.errorDescription)
+        XCTAssertEqual(m.problem, SyncProblem(domain: NSURLErrorDomain, code: -1009).message)
         XCTAssertEqual(m.flow.step, .you)
 
         server.error = nil
@@ -88,6 +87,51 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertEqual(server.name, "Ana")
         XCTAssertEqual(m.flow.step, .seats)
         XCTAssertEqual(m.flow.crew, labRats)
+    }
+
+    /// Anonymous sign-in was off in Firebase; the owner switches it on while the app stays open.
+    func testTryingAgainAfterTheSetupIsSwitchedOn() async throws {
+        let off = NSError(domain: SyncProblem.authDomain, code: 17085,
+                          userInfo: [NSLocalizedDescriptionKey: "This operation is restricted to administrators only."])
+        let server = Server(), saved = defaults(), m = model(nil, server, defaults: saved, hasPicture: true)
+        server.error = off
+        m.choose(.start)
+        m.name("Lab Rats")
+        XCTAssertFalse(m.canTryAgain)
+        for _ in 0..<2 {
+            m.sitDown(as: "Ana")
+            try await settled(m)
+            XCTAssertEqual(m.problem, SyncProblem(domain: SyncProblem.authDomain, code: 17085).message)
+            XCTAssertTrue(m.canTryAgain)
+        }
+        XCTAssertEqual(SyncTrouble.last(in: saved)?.problem.code, "AUTH-17085", "for Debug settings")
+        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertEqual(m.flow.crewName, "Lab Rats")
+        XCTAssertEqual(server.name, "Ana")
+        XCTAssertTrue(m.hasPicture)
+        XCTAssertEqual(model(nil, server, defaults: saved).flow.crewName, "Lab Rats", "also when the app was closed")
+
+        server.error = nil
+        m.sitDown(as: "Ana")
+        try await settled(m)
+        XCTAssertNil(m.problem)
+        XCTAssertFalse(m.canTryAgain)
+        XCTAssertEqual(m.flow.crew, labRats)
+        XCTAssertEqual(server.calls, Array(repeating: "create Lab Rats", count: 3))
+    }
+
+    /// The same on the screen for the code, where signing in happens first.
+    func testTryingAgainWithACodeKeepsTheCode() async throws {
+        let server = Server(), m = model(.code, server)
+        server.error = NSError(domain: SyncProblem.authDomain, code: 17085)
+        m.find("K7M4QX")
+        try await settled(m)
+        XCTAssertEqual(m.problem, SyncProblem(domain: SyncProblem.authDomain, code: 17085).message)
+        XCTAssertEqual(m.flow.step, .code)
+        server.error = nil
+        m.find("K7M4QX")
+        try await settled(m)
+        XCTAssertEqual(m.flow.step, .you)
     }
 
     func testAWrongCodeStaysOnTheCode() async throws {
@@ -165,17 +209,6 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertEqual(FirstScreen.decide(setupDone: false, wasOnScreen: true), .welcome)
     }
 
-    func testErrorsInWords() {
-        func firestore(_ code: Int) -> Error {
-            CircleError.explaining(NSError(domain: FirestoreErrorDomain, code: code))
-        }
-        XCTAssertEqual(firestore(FirestoreErrorCode.unavailable.rawValue) as? CircleError, .offline)
-        XCTAssertEqual(firestore(FirestoreErrorCode.permissionDenied.rawValue) as? CircleError, .refused)
-        XCTAssertEqual(CircleError.explaining(NSError(domain: NSURLErrorDomain, code: -1009)) as? CircleError, .offline)
-        XCTAssertEqual(CircleError.explaining(NSError(domain: "FIRAuthErrorDomain", code: 17020)) as? CircleError, .offline)
-        XCTAssertEqual(CircleError.explaining(CircleError.noAnswer) as? CircleError, .noAnswer)
-    }
-
     // MARK: The saved list of Crews
 
     private func save(_ crews: [CrewMembership], in store: CircleStore) { store.crews = CrewList(crews: crews) }
@@ -236,6 +269,20 @@ final class JoinFlowModelTests: XCTestCase {
     }
 
     // MARK: For the pictures (`ScreenRenderTests`)
+
+    /// Someone without a picture, after Firebase said no.
+    static func setupOff() async throws -> JoinFlowModel {
+        let suite = UserDefaults(suiteName: "ct-join-setup-off")!
+        suite.removePersistentDomain(forName: "ct-join-setup-off")
+        let server = Server()
+        server.error = NSError(domain: SyncProblem.authDomain, code: 17085)
+        let m = JoinFlowModel(.start, actions: server.actions(CrewMembership(groupID: "lab", groupName: "Lab Rats", inviteCode: "K7M4QX")),
+                              defaults: suite, picture: { nil }, hasClasses: { false }, canAskForReminders: { false })
+        m.name("Lab Rats")
+        m.sitDown(as: "Ana")
+        for _ in 0..<500 where m.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        return m
+    }
 
     static func everyScreen() -> [JoinFlowModel] {
         let crew = CrewMembership(groupID: "lab", groupName: "Lab Rats", inviteCode: "K7M4QX")

@@ -128,6 +128,15 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// The server's setup is off: what it says, and the way to try again.
+    func testJoiningWithTheSetupOff() async throws {
+        let off = try await JoinFlowModelTests.setupOff()
+        try await shootLoaded("join-setup-off") { JoinFlowView(model: off, onDone: {}) }
+        try await shootLoaded("join-setup-off-large", light: false) {
+            JoinFlowView(model: off, onDone: {}).environment(\.dynamicTypeSize, .accessibility5)
+        }
+    }
+
     // MARK: Real life
 
     /// Last week's photos under the recap: only the first fake Crew has them.

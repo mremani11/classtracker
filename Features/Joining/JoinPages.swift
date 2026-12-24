@@ -81,10 +81,19 @@ struct YouPage: View {
     @ViewBuilder
     private var buttons: some View {
         if model.hasPicture {
-            JoinButton(title: model.flow.way == .start ? "Looks good" : "Sit down", id: "join.sitDown", isBusy: model.isBusy, action: sitDown)
+            JoinButton(title: model.canTryAgain ? "Try again" : model.flow.way == .start ? "Looks good" : "Sit down", id: "join.sitDown", isBusy: model.isBusy, action: sitDown)
             if !model.isBusy { anotherPicture }
         } else if model.isBusy {
             JoinButton(title: "", id: "join.sitDown", isBusy: true) {}
+        } else if model.canTryAgain {
+            JoinButton(title: "Try again", id: "join.tryAgain", action: sitDown)
+            if ProfileCamera.isAvailable {
+                Button(action: takePicture) { QuietButtonLabel(title: "Take my picture") }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("join.takePicture")
+            } else {
+                library { QuietButtonLabel(title: "Pick one from my photos") }
+            }
         } else if ProfileCamera.isAvailable {
             JoinButton(title: "Take my picture", id: "join.takePicture", action: takePicture)
             library { QuietButtonLabel(title: "Pick one from my photos") }

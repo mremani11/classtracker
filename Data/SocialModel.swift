@@ -395,7 +395,7 @@ final class SocialModel {
             return nil
         } catch {
             TrackingLog.write("social.command_failed", ["group": groupID ?? "shown", "err": "\(error)"])
-            return SocialErrorText.message(for: error)
+            return SyncTrouble.message(for: error, what: "social")
         }
     }
 
@@ -507,7 +507,7 @@ final class SocialModel {
                 TrackingLog.write("social.photo_posted", ["photo": id, "group": groupID, "bytes": data.count])
             } catch {
                 TrackingLog.write("social.photo_post_failed", ["group": groupID, "err": "\(error)"])
-                failed.append((groupID: groupID, reason: SocialErrorText.message(for: error)))
+                failed.append((groupID: groupID, reason: SyncTrouble.message(for: error, what: "photo")))
             }
         }
         if isFake, !copies.isEmpty { fakeCopies.append(copies) }

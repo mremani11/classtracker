@@ -9,12 +9,13 @@ import ClassSync
 enum FirebaseIdentity {
     static var currentUID: String? { Auth.auth().currentUser?.uid }
 
-    static func uid() async throws -> String {
-        if let user = Auth.auth().currentUser { return user.uid }
+    private static let signIn = SignIn(current: { FirebaseIdentity.currentUID }) {
         let result = try await Auth.auth().signInAnonymously()
         TrackingLog.write("sync.signed_in", ["uid": result.user.uid])
         return result.user.uid
     }
+
+    static func uid() async throws -> String { try await signIn.uid() }
 }
 
 enum FirebaseSyncError: Error, LocalizedError {
@@ -23,9 +24,8 @@ enum FirebaseSyncError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .photoTooLarge(let bytes): return "Photo is \(bytes / 1000) KB; the limit is \(FirestoreLayout.maxPhotoBytes / 1000) KB."
-        case .pictureTooLarge(let bytes):
-            return "Picture is \(bytes / 1000) KB; the limit is \(FirestoreLayout.maxProfilePictureBytes / 1000) KB."
+        case .photoTooLarge: return "That photo is too large to share. Take it again."
+        case .pictureTooLarge: return "That picture is too large. Try another one."
         }
     }
 }
@@ -877,6 +877,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                 return
             }
             TrackingLog.write("sync.write_failed", ["what": write.id, "try": write.tries, "err": "\(error)"])
+            _ = SyncTrouble.explain(error, what: "write")
             Task { await self.settle(write.id, uid: uid) }
         }
     }
@@ -901,7 +902,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     private static func logFailure(_ what: String) -> @Sendable (Error?) -> Void {
         { error in
-            if let error { TrackingLog.write("sync.write_failed", ["what": what, "err": "\(error)"]) }
+            guard let error else { return }
+            TrackingLog.write("sync.write_failed", ["what": what, "err": "\(error)"])
+            _ = SyncTrouble.explain(error, what: what)   // too late to say so on a screen: for Debug settings
         }
     }
 

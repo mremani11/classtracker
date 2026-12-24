@@ -3,16 +3,14 @@ import FirebaseFirestore
 import ClassDomain
 import ClassSync
 
+/// What can go wrong around a Crew that isn't the server's doing; the rest is a `SyncProblem`.
 enum CircleError: Error, LocalizedError, Equatable {
     case invalidCode
     case invalidName
     case codeNotFound
     case couldNotPickCode
-    /// The server couldn't be asked; nothing new was sent.
-    case offline
     /// It was sent, and the server didn't answer in time.
     case noAnswer
-    case refused
 
     var errorDescription: String? {
         switch self {
@@ -20,28 +18,7 @@ enum CircleError: Error, LocalizedError, Equatable {
         case .invalidName: return "Names are 1 to \(CircleNames.maxDisplayName) characters (Crew names up to \(CircleNames.maxGroupName))."
         case .codeNotFound: return "No Crew has that code. Check it with the friend who sent it."
         case .couldNotPickCode: return "Couldn't pick a free invite code. Try again."
-        case .offline: return "You’re offline, or the connection is too weak. Try again when you’re back online."
         case .noAnswer: return "There’s no answer yet. Check your connection and try again. Nothing happens twice."
-        case .refused: return "That didn’t work: the server said no. Try again in a moment."
-        }
-    }
-
-    /// What to tell the user about an error from Firebase; other errors stay as they are.
-    static func explaining(_ error: Error) -> Error {
-        let e = error as NSError
-        switch e.domain {
-        case FirestoreErrorDomain:
-            switch e.code {
-            case FirestoreErrorCode.unavailable.rawValue, FirestoreErrorCode.deadlineExceeded.rawValue: return CircleError.offline
-            case FirestoreErrorCode.permissionDenied.rawValue: return CircleError.refused
-            default: return error
-            }
-        case "FIRAuthErrorDomain":   // signing in the first time; 17020 = no network
-            return e.code == 17020 ? CircleError.offline : error
-        case NSURLErrorDomain:
-            return CircleError.offline
-        default:
-            return error
         }
     }
 }
@@ -53,6 +30,10 @@ enum CircleService {
 
     private static func memberRef(groupID: String, uid: String) -> DocumentReference {
         db.collection(FirestoreLayout.groups).document(groupID).collection(FirestoreLayout.members).document(uid)
+    }
+
+    private static func signedIn(for what: String) async throws -> String {
+        do { return try await FirebaseIdentity.uid() } catch { throw SyncTrouble.explain(error, what: what) }
     }
 
     /// How long to wait for the server before saying there's no answer. The write stays in Firestore's queue.
@@ -100,7 +81,7 @@ enum CircleService {
             TrackingLog.write("circle.created", ["group": start.groupID])
             return start.membership
         } catch {
-            throw CircleError.explaining(error)
+            throw SyncTrouble.explain(error, what: "create")
         }
     }
 
@@ -147,7 +128,7 @@ enum CircleService {
         guard crew.groupName != name else { return crew }
         crew.groupName = name
         db.collection(FirestoreLayout.groups).document(start.groupID).updateData(["name": name]) { error in
-            if let error { TrackingLog.write("sync.write_failed", ["what": "groupName", "err": "\(error)"]) }
+            if let error { _ = SyncTrouble.explain(error, what: "rename Crew") }
         }
         return crew
     }
@@ -171,7 +152,7 @@ enum CircleService {
             guard let groupID = invite.data()?["groupId"] as? String else { throw CircleError.codeNotFound }
             return groupID
         } catch {
-            throw CircleError.explaining(error)
+            throw SyncTrouble.explain(error, what: "code")
         }
     }
 
@@ -196,7 +177,7 @@ enum CircleService {
                 try await setDisplayName(displayName, groupID: groupID)
             }
         } catch {
-            throw CircleError.explaining(error)
+            throw SyncTrouble.explain(error, what: "join")
         }
 
         let group = try? await db.collection(FirestoreLayout.groups).document(groupID).getDocument()
@@ -209,9 +190,9 @@ enum CircleService {
     /// but are no longer shown, since snapshots keep only current members.
     /// Offline-first like summary writes: queued locally, sent when online, so it never hangs.
     static func leave(groupID: String) async throws {
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await signedIn(for: "leave")
         memberRef(groupID: groupID, uid: uid).delete { error in
-            if let error { TrackingLog.write("sync.write_failed", ["what": "leave", "err": "\(error)"]) }
+            if let error { _ = SyncTrouble.explain(error, what: "leave") }
         }
         TrackingLog.write("circle.left", ["group": groupID])
     }
@@ -219,9 +200,9 @@ enum CircleService {
     /// Offline-first, like `leave`.
     static func setDisplayName(_ rawName: String, groupID: String) async throws {
         guard let name = CircleNames.displayName(rawName) else { throw CircleError.invalidName }
-        let uid = try await FirebaseIdentity.uid()
+        let uid = try await signedIn(for: "rename")
         memberRef(groupID: groupID, uid: uid).updateData(["displayName": name]) { error in
-            if let error { TrackingLog.write("sync.write_failed", ["what": "displayName", "err": "\(error)"]) }
+            if let error { _ = SyncTrouble.explain(error, what: "rename") }
         }
     }
 

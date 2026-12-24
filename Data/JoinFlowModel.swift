@@ -17,6 +17,8 @@ final class JoinFlowModel {
     private(set) var isBusy = false
     /// What went wrong, in words, on the screen where it can be fixed.
     private(set) var problem: String?
+    /// The server was asked and it didn't work out: the same can be sent again. Until another screen is up.
+    private(set) var canTryAgain = false
     /// My picture as taken just now, sharper than the small one that is saved.
     private(set) var largePicture: UIImage?
     /// Goes up with every new picture: the dot drops in again.
@@ -135,12 +137,14 @@ final class JoinFlowModel {
     private func send(_ work: @escaping @MainActor () async throws -> Void) {
         guard !isBusy else { return }
         problem = nil
+        canTryAgain = false
         isBusy = true
         Task {
             do {
                 try await work()
             } catch {
-                problem = error.localizedDescription
+                problem = SyncTrouble.message(for: error, what: flow.way == .code ? "join" : "create", defaults: defaults)
+                canTryAgain = true
                 TrackingLog.write("circle.error", ["err": "\(error)"])
             }
             isBusy = false
@@ -151,7 +155,10 @@ final class JoinFlowModel {
     private func change<T>(_ edit: (inout JoinFlow) -> T) -> T {
         var next = flow
         let answer = edit(&next)
-        if next.step != flow.step { problem = nil }
+        if next.step != flow.step {
+            problem = nil
+            canTryAgain = false
+        }
         flow = next
         save()
         return answer

@@ -373,8 +373,8 @@ final class ProfilePictureTests: XCTestCase {
         XCTAssertTrue(ProfilePicture.isAcceptable(Data(repeating: 0, count: ProfilePicture.maxBytes)))
     }
 
-    func testOversizePictureErrorNamesTheLimit() {
+    func testOversizePictureErrorIsPlain() {
         let error = FirebaseSyncError.pictureTooLarge(40_000)
-        XCTAssertEqual(error.errorDescription, "Picture is 40 KB; the limit is 30 KB.")
+        XCTAssertEqual(error.errorDescription, "That picture is too large. Try another one.")
     }
 }
