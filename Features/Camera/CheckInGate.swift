@@ -145,24 +145,44 @@ enum CheckInGate {
 /// Live gate for screens: reads the tracker's schedule and visit records (screens never touch CoreLocation).
 @MainActor
 enum CheckInStatus {
-    /// Classes whose photo is being saved right now. It goes on when the camera is closed meanwhile, and
-    /// the Snap button shouldn't come back for that moment.
+    /// Classes whose photo is being saved right now (`ClassPhotoSave`). It goes on when the camera is closed
+    /// meanwhile, and the Snap button shouldn't come back for that moment.
     static var beingSaved: Set<String> = []
 
-    /// Classes that have a photo in my archive, posted or not. Deleting one from my Crews leaves it there.
-    static var photographed: Set<String> {
-        Set(PhotoStore.shared.library.photos.map(\.occurrenceID)).union(beingSaved)
-    }
-
-    /// The classes on now that have their photo.
-    static func photographedNow(_ now: Date = .now) -> Set<String> {
-        let on = CheckInGate.currentOccurrences(schedule: TrackingEngine.shared.schedule, now: now, calendar: .current)
-        return photographed.intersection(on.map(\.id))
+    /// Classes with a photo in my archive, posted or not, or on its way there. One that couldn't be saved
+    /// doesn't count. Deleting one from my Crews leaves it there.
+    static func photographed(in store: PhotoStore = .shared) -> Set<String> {
+        store.savedOccurrenceIDs.union(beingSaved)
     }
 
     /// No id: the class to snap now, so none once it has its photo.
     static func current(occurrenceID: String? = nil, now: Date = .now) -> CheckInGate.Result {
         CheckInGate.evaluate(occurrenceID: occurrenceID, schedule: TrackingEngine.shared.schedule,
-                             records: VisitStore.all(), photographed: photographed, now: now, calendar: .current)
+                             records: VisitStore.all(), photographed: photographed(), now: now, calendar: .current)
+    }
+}
+
+/// Notices classes ending while the app is open, so they get their result then and not the next time the app
+/// comes to the front. The tabs only notice while the Snap button is there, and it goes once a class has its
+/// photo. It goes by the clock, so nothing depends on when a photo was taken.
+@MainActor
+final class ClassEndWatcher {
+    private var last: Date
+
+    init(since: Date = .now) { last = since }
+
+    /// Call it every few seconds. True when a class got its result: what is on screen has to be worked out again.
+    func check(now: Date = .now, calendar: Calendar = .current) -> Bool {
+        let before = last
+        last = now
+        guard before < now else { return false }
+        let schedule = TrackingEngine.shared.schedule
+        let days = calendar.isDate(before, inSameDayAs: now) ? [now] : [before, now]
+        let hasEnded = days.flatMap { schedule.occurrences(on: $0, calendar: calendar) }.contains {
+            // As `Backfill` sees it: due from the moment the camera closes.
+            let end = Attendance.photoWindow(scheduledStart: $0.start, scheduledEnd: $0.end).end
+            return end > before && end <= now
+        }
+        return hasEnded && ResultBackfill.run(now: now, calendar: calendar) > 0
     }
 }

@@ -57,9 +57,7 @@ final class PhotoRouter: ObservableObject {
 @MainActor
 struct CameraRouting: ViewModifier {
     @ObservedObject var router = PhotoRouter.shared
-    /// The classes on now that have their photo. The Snap button is gone for them, so the tabs no longer
-    /// notice when one ends.
-    @State private var photographed: Set<String> = []
+    @State private var classEnds = ClassEndWatcher()
     private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     func body(content: Content) -> some View {
@@ -67,11 +65,7 @@ struct CameraRouting: ViewModifier {
             CameraCheckInView(occurrenceID: request.occurrenceID)
         }
         .onReceive(tick) { _ in
-            let now = CheckInStatus.photographedNow()
-            let hasEnded = !photographed.isSubset(of: now)
-            photographed = now
-            // It gets its result now, not the next time the app comes to the front.
-            if hasEnded, ResultBackfill.run() > 0 { AppDataModel.shared.reload() }
+            if classEnds.check() { AppDataModel.shared.reload() }
         }
     }
 }

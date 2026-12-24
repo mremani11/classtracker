@@ -411,11 +411,9 @@ struct CameraCheckInView: View {
 
     /// Saves in the background; closing the camera doesn't stop it.
     private func run(_ save: ClassPhotoSave?) {
-        guard let save, let id = shot?.occurrence.id else { return }
+        guard let save else { return }
         let isFirstShotOnly = save.waitsForSelfie
-        CheckInStatus.beingSaved.insert(id)
         Task { @MainActor in
-            defer { CheckInStatus.beingSaved.remove(id) }
             do {
                 let saved = try await save.save()
                 // A later save (with the selfie), or another photo, has taken over the screen.

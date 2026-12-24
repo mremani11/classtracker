@@ -12,12 +12,20 @@ final class LiveFormatTests: XCTestCase {
         let all = [f(1920, 1440, binned: true, fps: 60), f(1920, 1440), f(1280, 960)]
         XCTAssertEqual(LiveFormat.best(in: all, maxWidth: 1920, isSharp: true), 1)
         XCTAssertEqual(LiveFormat.best(in: all, maxWidth: 1920, isSharp: false), 0, "the cheap one, when it has to be")
-        XCTAssertNil(LiveFormat.best(in: [all[0], all[2]], maxWidth: 1920, isSharp: true), "not a smaller one instead")
+        XCTAssertEqual(LiveFormat.best(in: [all[2], all[0]], maxWidth: 1920, isSharp: true), 1, "not a smaller one instead")
         XCTAssertNil(LiveFormat.best(in: [], maxWidth: 1920, isSharp: false))
     }
 
+    func testABigPhotoBeatsASharpLivePicture() {
+        let small = 2_764_800
+        XCTAssertEqual(LiveFormat.best(in: [f(1920, 1440, photo: small), f(1920, 1440, binned: true)], maxWidth: 1920, isSharp: true), 1)
+        XCTAssertEqual(LiveFormat.best(in: [f(1920, 1440, binned: true, photo: small), f(1920, 1440)], maxWidth: 1920, isSharp: false), 1)
+        XCTAssertEqual(LiveFormat.best(in: [f(1920, 1440, photo: 11_000_000), f(1920, 1440, binned: true)], maxWidth: 1920, isSharp: true), 0,
+                       "about as big: the sharp one")
+    }
+
     func testAmongEqualsTheBiggestPhotoThenTheCheapest() {
-        XCTAssertEqual(LiveFormat.best(in: [f(1920, 1440, photo: 2_764_800), f(1920, 1440, fps: 60)], maxWidth: 1920, isSharp: true), 1)
+        XCTAssertEqual(LiveFormat.best(in: [f(1920, 1440, photo: 11_000_000), f(1920, 1440, fps: 60)], maxWidth: 1920, isSharp: true), 1)
         XCTAssertEqual(LiveFormat.best(in: [f(1920, 1440, fps: 60), f(1920, 1440)], maxWidth: 1920, isSharp: true), 1)
     }
 
@@ -28,21 +36,24 @@ final class LiveFormatTests: XCTestCase {
 
     func testTheBestSetupThePhoneCanKeepUp() {
         XCTAssertEqual(choose { _ in .init(hardware: 0.9, pressure: 0.8) }, 0)
-        XCTAssertEqual(choose { .init(hardware: $0 < 2 ? 1.2 : 0.9, pressure: 0.5) }, 2, "it wouldn't start")
-        XCTAssertEqual(choose { .init(hardware: 0.9, pressure: $0 < 3 ? 1.1 : 1) }, 3, "it would get too hot")
-        XCTAssertEqual(choose { $0 < 4 ? nil : .init(hardware: 1, pressure: 1) }, 4, "it has no such format")
+        XCTAssertEqual(choose { .init(hardware: $0 < 2 ? 1.2 : 0.9, pressure: 0.5) }, 2, "the first two wouldn't start")
+        XCTAssertEqual(choose { .init(hardware: 0.9, pressure: $0 < 3 ? 1.1 : 1) }, 3, "the first three get too hot")
+        XCTAssertEqual(choose { $0 < 3 ? nil : .init(hardware: 1, pressure: 1) }, 3, "no such formats")
     }
 
-    func testHotIsBetterThanNotAtAll() {
-        XCTAssertEqual(choose { .init(hardware: $0 < 1 ? 2 : 1, pressure: 1.5) }, 1)
-        XCTAssertNil(choose { _ in .init(hardware: 1.1, pressure: 0.2) }, "then one camera at a time")
-    }
-
-    func testTheSmallerCameraGivesInFirst() {
-        for (better, next) in zip(LiveSetup.all, LiveSetup.all.dropFirst()) {
-            XCTAssertGreaterThanOrEqual(better.back.maxWidth, next.back.maxWidth)
-            XCTAssertTrue(better.back.isSharp || !next.back.isSharp)
+    /// Before this there was one setup to begin with, 1920 and 1280, and only the hardware could lower it.
+    func testHeatAloneNeverGivesLessThanBefore() {
+        for cool in 4..<LiveSetup.all.count {
+            XCTAssertEqual(choose { .init(hardware: 0.9, pressure: $0 < cool ? 1.5 : 0.5) }, 0, "only setup \(cool) stays cool")
         }
+        XCTAssertEqual(choose { .init(hardware: $0 < 3 ? 1.1 : 1, pressure: $0 < 5 ? 1.5 : 0.5) }, 3)
+        XCTAssertEqual(LiveSetup.all.map(\.isGoodEnough), [true, true, true, true, false, false, false, false])
+    }
+
+    func testOnlyAPhoneThatCantStartTheGoodOnesGetsLess() {
+        XCTAssertEqual(choose { .init(hardware: $0 < 4 ? 1.1 : 1, pressure: 1.5) }, 4, "the best that starts, hot or not")
+        XCTAssertEqual(choose { .init(hardware: $0 < 7 ? 1.1 : 1, pressure: 0.5) }, 7)
+        XCTAssertNil(choose { _ in .init(hardware: 1.1, pressure: 0.2) }, "then one camera at a time")
     }
 
     func testPhotoSize() {
