@@ -10,7 +10,8 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var locationOn = LocationSetting.isOn
     @State private var problems: [HealthCheck.Problem] = []
-    @State private var classCount = 0
+    /// Nil: the timetable can't be opened.
+    @State private var classCount: Int? = 0
     @State private var remindersOn: Bool?
     @State private var showTimetable = false
 
@@ -42,7 +43,7 @@ struct SettingsView: View {
                 }
                 section("Classes") {
                     Button { showTimetable = true } label: {
-                        SettingsRow(title: "Timetable", value: classCount == 0 ? "None yet" : (classCount == 1 ? "1 class" : "\(classCount) classes"))
+                        SettingsRow(title: "Timetable", value: timetableValue)
                     }
                     NavigationLink { LocationSettingView() } label: {
                         SettingsRow(title: "Location", value: locationOn ? "On" : "Off")
@@ -124,6 +125,11 @@ struct SettingsView: View {
         return model.savedSeason?.name ?? "Not set"
     }
 
+    private var timetableValue: String {
+        guard let classCount else { return "Can’t be opened" }
+        return classCount == 0 ? "None yet" : (classCount == 1 ? "1 class" : "\(classCount) classes")
+    }
+
     private func openNotificationSettings() {
         guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
         UIApplication.shared.open(url)
@@ -133,8 +139,9 @@ struct SettingsView: View {
         TrackingEngine.shared.runHealthCheck()
         problems = HealthCheck.current
         locationOn = LocationSetting.isOn
-        let classes = (try? TimetableStore.container.mainContext.fetch(FetchDescriptor<TimetableClass>())) ?? []
-        classCount = classes.filter { $0.archivedAt == nil }.count
+        TimetableStore.shared.retry()
+        let classes = try? TimetableStore.container?.mainContext.fetch(FetchDescriptor<TimetableClass>())
+        classCount = classes?.filter { $0.archivedAt == nil }.count
         Task {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             remindersOn = settings.authorizationStatus == .authorized
