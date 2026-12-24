@@ -37,9 +37,8 @@ struct RootView: View {
             case .nothingYet: Theme.background.ignoresSafeArea()
             }
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
-            wasOnScreen = true
             PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
             let filled = ResultBackfill.run()
             ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
@@ -47,6 +46,9 @@ struct RootView: View {
             SyncProvider.shared.settlePendingWrites()
             // During the welcome its own screens do this (`JoinFlowModel.goOn`), to go on from there.
             if first == .tabs { Task { await SyncProvider.shared.finishStartedCrew() } }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { wasOnScreen = true }
         }
     }
 }
