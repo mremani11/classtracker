@@ -202,11 +202,10 @@ private struct CodeField: View {
     @State private var raw = ""
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<InviteCode.length, id: \.self) { i in
-                CodeLetter(letter: letter(i), isNext: focus.wrappedValue && i == code.count)
-                    .padding(.leading, i == InviteCode.length / 2 ? 14 : 0)
-            }
+        // Two halves of the same width, so the gap between them doesn't make one of the places smaller.
+        HStack(spacing: 22) {
+            letters(0..<InviteCode.length / 2)
+            letters(InviteCode.length / 2..<InviteCode.length)
         }
         .accessibilityHidden(true)
         .overlay { field }
@@ -218,6 +217,14 @@ private struct CodeField: View {
             if typed != code { code = typed }
             if typed != new { raw = typed }
             if InviteCode.hasLookAlike(new) { sawLookAlike() }
+        }
+    }
+
+    private func letters(_ places: Range<Int>) -> some View {
+        HStack(spacing: 8) {
+            ForEach(places, id: \.self) { i in
+                CodeLetter(letter: letter(i), isNext: focus.wrappedValue && i == code.count)
+            }
         }
     }
 
