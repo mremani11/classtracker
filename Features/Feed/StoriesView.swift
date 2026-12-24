@@ -18,6 +18,8 @@ struct StoriesView: View {
     @State private var recap: ShownRecap?
     @State private var hasSelfie = false
     @State private var error: String?
+    /// My photo, while it asks whether to delete it.
+    @State private var deleting: SocialModel.PhotoToDelete?
     /// Photos in several Crews: the Crew picked under Comments, by photo. The bar here goes with it.
     @State private var pickedCrews: [String: String] = [:]
     @State private var conversations = ConversationHolder()
@@ -76,12 +78,15 @@ struct StoriesView: View {
         .onChange(of: waiting) { _, _ in
             if run.people.isEmpty { run = Self.makeRun(crewID: crewID, start: request.start) }
         }
+        // Deleted, by me or by a friend, also while it's on screen: on to the next one.
+        .onChange(of: CrewScreens.postIDs) { _, posts in run.keep(in: posts) }
+        .deletePhotoQuestion($deleting, delete: delete)
         .onChange(of: run.current?.id, initial: true) { _, id in
             if let id { SeenPhotosStore.shared.mark(id) }
             error = nil
         }
         .fullScreenCover(item: $commenting) { photo in
-            CommentsScreen(photo: run.current ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
+            CommentsScreen(photo: run.photo(photo.id) ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
         }
         .background {
             Color.clear.fullScreenCover(item: $recap) { shown in
@@ -108,6 +113,14 @@ struct StoriesView: View {
         var next = run
         move(&next)
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : nil) { run = next }
+    }
+
+    private func delete(_ photo: SocialModel.PhotoToDelete) {
+        Task {
+            let message = await social.deletePhoto(photo.copies)
+            error = message
+            if message == nil { Haptics.success() } else { Haptics.warning() }
+        }
     }
 
     // MARK: One photo
@@ -181,6 +194,17 @@ struct StoriesView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
+            if photo.memberID == CrewScreens.myID, let mine = social.photoToDelete(story: photo) {
+                Button { deleting = mine } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete photo")
+                .accessibilityIdentifier("stories.delete")
+            }
             Button { dismiss() } label: {
                 SVGIcon.close.stroked(size: 20, lineWidth: 2.2)
                     .frame(width: 44, height: 44)

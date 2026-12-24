@@ -526,6 +526,62 @@ final class SocialModel {
         return result
     }
 
+    /// A photo of mine I may delete: where it's posted, and what to ask first.
+    struct PhotoToDelete: Equatable {
+        var copies: [PhotoDeletion.Copy]
+        var message: String
+    }
+
+    /// Nil when none of my Crews has it. Only for my own photo: `story` as it's in this week's stories, `record`
+    /// as it's in my archive, which also knows where an older one was posted.
+    func photoToDelete(story: StoryPhoto?, record: PhotoRecord? = nil, now: Date = .now) -> PhotoToDelete? {
+        let record = record ?? story.flatMap { PhotoStore.shared.record(sharedPhotoID: $0.photoID) }
+        var found: [[String: String]] = []
+        if let story {
+            var posts: [String: String] = [:]
+            for copy in story.copies {
+                if case .photo(let photoID, _, _) = copy.item.kind { posts[copy.crewID] = photoID }
+            }
+            found.append(posts)
+            if isFake { found += fakeCopies.filter { $0.values.contains(story.photoID) } }
+        }
+        if let record { found.append(CrewPhotoSharing.copies(of: record, legacyGroupID: SyncProvider.shared.legacyGroupID)) }
+        let crews = crewChoices
+        let copies = PhotoDeletion.copies(crewIDs: crews.map(\.groupID), found: found)
+        guard !copies.isEmpty, let takenAt = story?.createdAt ?? record?.takenAt else { return nil }
+        let having = Set(copies.map(\.crewID))
+        let message = PhotoDeletion.message(crews: crews.filter { having.contains($0.groupID) }.map(\.groupName),
+                                            keepsCopy: isFake || record != nil,
+                                            isFromEarlierWeek: takenAt < Scoring.weekInterval(containing: now, calendar: calendar).start)
+        return PhotoToDelete(copies: copies, message: message)
+    }
+
+    /// Deletes my photo from these Crews, each on its own: one that fails keeps it, and trying again only asks
+    /// that one. My archive keeps the photo, so my classes count as before. Nil = done, otherwise the message
+    /// to show.
+    func deletePhoto(_ copies: [PhotoDeletion.Copy]) async -> String? {
+        let names = Dictionary(crewChoices.map { ($0.groupID, $0.groupName) }, uniquingKeysWith: { a, _ in a })
+        var deleted: [String] = []
+        var failed: [(name: String, reason: String)] = []
+        for copy in copies {
+            let photoID = copy.photoID, name = names[copy.crewID] ?? "a Crew"
+            if let reason = await run(in: copy.crewID, { try await $0.deletePhoto(photoID) }) {
+                failed.append((name: name, reason: reason))
+            } else {
+                deleted.append(name)
+                images.removeObject(forKey: photoID as NSString)
+                images.removeObject(forKey: "\(photoID)|selfie" as NSString)
+            }
+        }
+        TrackingLog.write("social.photo_deleted", ["crews": deleted.count, "failed": failed.count])
+        // My summaries now say "photo taken" there, and a pinned photo is no longer pinned.
+        if !deleted.isEmpty {
+            AppDataModel.shared.reload()
+            await syncPins()
+        }
+        return PhotoDeletion.problem(deletedFrom: deleted, failed: failed)
+    }
+
     func cachedImage(_ photoID: String) -> UIImage? { images.object(forKey: photoID as NSString) }
 
     /// A shared photo of the Crew `groupID` (nil: the one on screen): from this phone when it's mine,

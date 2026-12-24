@@ -25,17 +25,17 @@ enum CrewPhotoSharing {
     /// there. Empty when it isn't one of my archive's.
     static func copies(ofItem itemID: String, records: [PhotoRecord], legacyGroupID: String?) -> [String: String] {
         for r in records {
-            let ids: [String: String]
-            if let shared = r.sharedCrewPhotoIDs {
-                ids = shared
-            } else if let legacyGroupID, let id = r.sharedPhotoID {
-                ids = [legacyGroupID: id]
-            } else {
-                continue
-            }
+            let ids = copies(of: r, legacyGroupID: legacyGroupID)
             if ids.values.contains(where: { FeedItem.photoID($0) == itemID }) { return ids }
         }
         return [:]
+    }
+
+    /// Every Crew this photo was posted to → its id there.
+    static func copies(of record: PhotoRecord, legacyGroupID: String?) -> [String: String] {
+        if let shared = record.sharedCrewPhotoIDs { return shared }
+        guard let legacyGroupID, let id = record.sharedPhotoID else { return [:] }
+        return [legacyGroupID: id]
     }
 
     /// The photo's id in one Crew, or nil if that Crew never got it.

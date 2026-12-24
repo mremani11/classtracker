@@ -39,6 +39,20 @@ public struct StoryPhoto: Sendable, Hashable, Identifiable {
         return photo
     }
 
+    /// The photo without the copies that were deleted: from the Crew it's shown from, or else from the first
+    /// one that still has it. Nil when no Crew has it any more.
+    ///
+    /// - Parameter posts: Crew → the ids of the posts it has now. A Crew that isn't in it hasn't loaded, and
+    ///   its copy stays.
+    public func kept(in posts: [String: Set<String>]) -> StoryPhoto? {
+        let left = copies.filter { posts[$0.crewID]?.contains($0.item.id) ?? true }
+        guard left.count < copies.count else { return self }
+        guard let first = left.first(where: { $0.crewID == crewID }) ?? left.first,
+              var photo = StoryPhoto(crewID: first.crewID, item: first.item) else { return nil }
+        photo.copies = left
+        return photo
+    }
+
     mutating func add(_ other: StoryPhoto) {
         guard !copies.contains(where: { $0.crewID == other.crewID }) else { return }
         copies.append(Copy(crewID: other.crewID, item: other.item))
@@ -159,7 +173,7 @@ public enum Stories {
 }
 
 /// Going through Stories: right for next, left for back. The order is fixed when it opens, so
-/// photos becoming "seen" on the way don't move anyone.
+/// photos becoming "seen" on the way don't move anyone. Only a deleted photo leaves it (`keep(in:)`).
 public struct StoryRun: Sendable, Hashable {
     /// Where to start: at a person, or at one photo.
     public enum Start: Sendable, Hashable {
@@ -167,7 +181,7 @@ public struct StoryRun: Sendable, Hashable {
         case photo(String)
     }
 
-    public let people: [StoryPerson]
+    public private(set) var people: [StoryPerson]
     public private(set) var personIndex = 0
     public private(set) var photoIndex = 0
     /// Past the last photo: "You've seen everything".
@@ -194,6 +208,48 @@ public struct StoryRun: Sendable, Hashable {
     public var current: StoryPhoto? {
         guard !isDone, let person, person.photos.indices.contains(photoIndex) else { return nil }
         return person.photos[photoIndex]
+    }
+
+    /// The photo with this `StoryPhoto.id`; nil when it isn't in here (any more).
+    public func photo(_ id: String) -> StoryPhoto? {
+        people.lazy.flatMap(\.photos).first { $0.id == id }
+    }
+
+    /// Drops the photos that were deleted while I'm watching (`StoryPhoto.kept(in:)`). If the one on screen
+    /// goes, what would have come next takes its place.
+    public mutating func keep(in posts: [String: Set<String>]) {
+        var left: [StoryPerson] = []
+        // Where the current photo ends up, or the one after it if it's gone.
+        var person = 0, photo = 0
+        for (i, p) in people.enumerated() {
+            var photos: [StoryPhoto] = []
+            if i == personIndex { person = left.count }
+            for (k, one) in p.photos.enumerated() {
+                if i == personIndex, k == photoIndex { photo = photos.count }
+                if let kept = one.kept(in: posts) { photos.append(kept) }
+            }
+            guard !photos.isEmpty else { continue }
+            left.append(StoryPerson(memberID: p.memberID, photos: photos,
+                                    unseenIDs: p.unseenIDs.intersection(photos.map(\.id))))
+        }
+        guard left != people else { return }
+        let watched = self.person?.memberID
+        people = left
+        if !isDone {
+            if left.indices.contains(person), left[person].memberID != watched {
+                photo = left[person].startIndex   // the last of theirs went: the next person
+            } else if left.indices.contains(person), photo >= left[person].photos.count {
+                person += 1
+                if left.indices.contains(person) { photo = left[person].startIndex }
+            }
+            isDone = !left.indices.contains(person)
+        }
+        if isDone {   // "back" goes to the last photo
+            person = max(0, left.count - 1)
+            photo = max(0, (left.last?.photos.count ?? 0) - 1)
+        }
+        personIndex = person
+        photoIndex = photo
     }
 
     /// The next photo of this person, then the next person (from their first unseen photo).

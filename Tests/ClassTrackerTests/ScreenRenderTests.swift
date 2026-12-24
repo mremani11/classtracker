@@ -257,6 +257,41 @@ final class ScreenRenderTests: XCTestCase {
         try await shootLoaded("photo-badge", light: false) { PhotoViewer(request: PhotoViewerRequest(classes: [mine])) }
     }
 
+    /// My own photo in Stories, with the bin; then deleted, with one Crew that can't be reached at first.
+    func testDeletingMyPhoto() async throws {
+        let social = SocialModel.shared
+        func newest() -> StoryPhoto? {
+            CrewScreens.photos(CrewScreens.crews(now: .now)).first { $0.memberID == CrewScreens.myID && $0.crewID == "circle-1" }
+        }
+        guard let item = newest()?.item else { return }   // Monday morning
+        // The same photo in the other Crew.
+        let copy = FeedItem(id: FeedItem.photoID("mine-in-2"), memberID: item.memberID, createdAt: item.createdAt,
+                            kind: .photo(photoID: "mine-in-2", sessionID: nil, caption: "hi"))
+        await social.changeFakeCrew("circle-2") { _ = try? $0.addPost(copy) }
+        let photo = try XCTUnwrap(newest())
+        XCTAssertEqual(photo.copies.count, 2)
+        try shoot("stories-mine", light: false) { StoriesView(request: .init(crewID: nil, start: .photo(photo.id))) }
+        let asked = try XCTUnwrap(social.photoToDelete(story: photo))
+        XCTAssertEqual(asked.copies.count, photo.copies.count)
+        XCTAssertTrue(asked.message.contains("your own copy stays"))
+
+        let last = try XCTUnwrap(asked.copies.last)
+        social.unreachableFakeCrews = [last.crewID: 0.05]
+        let problem = await social.deletePhoto(asked.copies)
+        XCTAssertTrue(problem?.contains("Not deleted from \(CrewScreens.crewName(last.crewID))") ?? false, problem ?? "no problem")
+        social.unreachableFakeCrews = [:]
+        func now() -> StoryPhoto? { photo.kept(in: CrewScreens.postIDs) }
+        for _ in 0..<100 where now()?.copies.count != 1 { try await Task.sleep(for: .milliseconds(20)) }
+        let left = try XCTUnwrap(now())
+        XCTAssertEqual(left.copies.map(\.crewID), [last.crewID], "still where it failed")
+
+        let again = await social.deletePhoto(try XCTUnwrap(social.photoToDelete(story: left)).copies)
+        XCTAssertNil(again)
+        for _ in 0..<100 where now() != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(now())
+        XCTAssertFalse(CrewScreens.photos(CrewScreens.crews(now: .now)).contains { $0.id == photo.id })
+    }
+
     /// Cancelled in one Crew, and the other one hasn't got it.
     func testAPartlyFailedCancellation() async throws {
         let start = Date.now.addingTimeInterval(20 * 3600)

@@ -122,6 +122,9 @@ enum CrewScreens {
         return live?.shown(in: crewID) ?? photo.shown(in: crewID)
     }
 
+    /// The posts each Crew has right now, for `StoryPhoto.kept(in:)`. A Crew that hasn't loaded isn't in it.
+    static var postIDs: [String: Set<String>] { social.crewSnapshots.mapValues { Set($0.posts.map(\.id)) } }
+
     /// The Crews that have the photo, in the order of the names on Home.
     static func crewsWith(_ photo: StoryPhoto) -> [CrewMembership] {
         social.crewChoices.filter { crew in photo.copies.contains { $0.crewID == crew.groupID } }

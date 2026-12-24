@@ -142,6 +142,12 @@ public protocol SyncService: Sendable {
     /// Group state as it changes. The current state is delivered first.
     func observeGroup() async -> AsyncStream<GroupSnapshot>
 
+    /// Deletes a photo I posted to this Crew, with its selfie and its feed post. My summary there keeps
+    /// saying there is a class photo (`SessionSummary.classPhotoTaken`), so the class counts the same.
+    /// Others' comments and reactions stay stored but have no post to show on. Deleted already: no-op.
+    /// Someone else's throws `SocialError.notYourPhoto`.
+    func deletePhoto(_ photoID: String) async throws
+
     // MARK: Reactions
 
     /// Adds my `emoji` to a feed item in this week's feed. Already there: no-op.
