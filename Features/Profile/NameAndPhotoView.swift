@@ -1,4 +1,5 @@
 import SwiftUI
+import ClassDomain
 
 /// My name and picture, the same in every Crew. From Me and from Settings.
 struct NameAndPhotoView: View {

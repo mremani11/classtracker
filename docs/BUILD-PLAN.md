@@ -105,6 +105,10 @@ New: nothing for this exists.
 
 ### 11. Welcome, invite and join
 Designed: see "Welcome, invite and join" in `docs/design/README.md`. Needs stage 3 (several Crews, profile pictures).
+
+_Built: everything that works with the Firestore rules of 24 Dec 2026. **Still to do, with new rules:** the
+invite screen (who saved you a seat, the Crew and its people), the limit of 30 with "Every seat is taken", and
+links instead of the code._
 - Replaces the setup screen and the "Your circle" create and join screens. Notifications are asked for after the timetable is added, not at the start.
 - **One link for everyone.** The person inviting never types a friend's name.
 - **The invite must work before you're a member.** Today someone with a code can only read the group ID and who created it. To show "Jo saved you a seat, 5 friends in Lab Rats", the invite needs a small preview: Crew name, who invited you, and how many people are in it. Friends' pictures are only visible to people holding the code. Never put any of this in the public link preview: the message card shows only the mark and "Jo saved you a seat".

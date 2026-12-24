@@ -51,7 +51,7 @@ jobs:
   story:
     name: Two phones on the Firebase emulator
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 75   # 31 to 43 minutes as a rule; on a slow machine more than 50
     steps:
       - uses: actions/checkout@v7
 

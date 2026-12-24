@@ -51,6 +51,64 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("home-ten-crews-list")
 
         camera(t)
+        joining(t)
+    }
+
+    /// Welcome, invite and join, with a made-up server behind them. For one launch at a time setup isn't done.
+    @MainActor
+    private func joining(_ t: TendanceApp) {
+        func openWelcome() {
+            t.launch(madeUpCrews: true, settings: ["setup.done": "<false/>"])
+            t.see(t.element("welcome.title"), "the welcome")
+        }
+        openWelcome()
+        t.screenshot("join-welcome")
+        t.tap(t.element("welcome.code"), "I have a code")
+        t.see(t.element("join.paste"), "Paste it")
+        t.screenshot("join-code-empty")
+        t.typeCode("ZZZZZZ")
+        t.see(t.reading("No Crew has that code"), "that the code is wrong")
+        t.screenshot("join-code-wrong")
+        t.tap(t.element("crews.joinCode"), "the code field")
+        t.element("crews.joinCode").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        t.type("K7M4QX", into: t.element("crews.joinCode"), "the code field")
+        t.see(t.element("crews.join"), "Find my seat")
+        t.screenshot("join-code")
+        t.tap(t.element("crews.join"), "Find my seat")
+        t.see(t.element("crews.name"), "Who's sitting here")
+        t.screenshot("join-your-picture")
+        t.tapAway(t.element("join.takePicture"), "Take my picture")
+        t.see(.person, atLeast: 0.02)
+        Thread.sleep(forTimeInterval: 1)   // it drops in
+        t.screenshot("join-your-picture-taken")
+        t.tap(t.element("crews.name"), "the name field")
+        t.element("crews.name").typeText("Ana")
+        t.screenshot("join-your-picture-typing")
+        t.element("crews.name").typeText("\n")
+        t.tapAway(t.element("join.sitDown"), "Sit down")
+        t.see(t.element("join.youAreIn"), "You're in")
+        Thread.sleep(forTimeInterval: 1)
+        t.screenshot("join-you-are-in")
+
+        openWelcome()
+        t.tap(t.element("welcome.start"), "Start a crew")
+        t.see(t.element("crews.newCrewName"), "Name your crew")
+        t.screenshot("join-name-crew")
+        t.type("Lab Rats\n", into: t.element("crews.newCrewName"), "the Crew name field")
+        // The app has a picture now, and the stand-in server a name: straight to the seats.
+        t.tapAway(t.element("crews.create"), "Next")
+        t.see(t.element("join.seats"), "the seats")
+        t.screenshot("join-save-seats")
+        t.tap(t.element("join.sendInvite"), "Send the invite")
+        Thread.sleep(forTimeInterval: 4)
+        t.screenshot("join-send-invite")
+        openWelcome()   // it goes on at the welcome: nobody is really in that Crew
+        t.tap(t.element("welcome.start"), "Start a crew")
+        t.type("Lab Rats\n", into: t.element("crews.newCrewName"), "the Crew name field")
+        t.tapAway(t.element("crews.create"), "Next")
+        t.tap(t.element("join.copyCode"), "the code, to copy it")
+        t.see(t.reading("3 seats taken"), "two friends who joined")
+        t.screenshot("join-save-seats-sent")
     }
 
     /// Starts the app again with these switches.
@@ -213,6 +271,10 @@ final class ScreenTourTests: XCTestCase {
             t.tap(t.button("Use this day"), "Use this day")
             t.screenshot("timetable-import-check-done")
             t.tap(t.button("Looks right"), "Looks right")
+            // The first classes: now the question about reminders.
+            t.see(t.element("reminders.turnOn"), "Turn on reminders, after the first classes")
+            t.screenshot("reminders")
+            t.tapAway(t.element("reminders.notNow"), "Not now, for the reminders")
         } else {
             t.screenshot("FAILED-timetable-from-a-screenshot")
             XCTFail("No classes from the screenshot")

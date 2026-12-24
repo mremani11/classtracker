@@ -2,19 +2,22 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Me → Settings → "Join or start a Crew", or one of my Crews: the Crews I'm in (tap one to show it), the one on screen's invite code,
-/// members and leave button, my name and profile picture, and creating or joining another Crew
-/// (up to `CrewList.maxCrews`).
+/// Me → Settings → "Join or start a Crew", or one of my Crews: the Crews I'm in (tap one to show it), the one
+/// on screen's invite code, members and leave button, and the way into another Crew (`JoinFlowView`, up to
+/// `CrewList.maxCrews`). My name and picture are in Settings → Name and photo.
 struct CircleView: View {
     private var provider: SyncProvider { SyncProvider.shared }
 
-    @State private var nameDraft = ""
-    @State private var groupNameDraft = ""
-    @State private var codeDraft = ""
     @State private var members: [Member] = []
     @State private var busy = false
     @State private var errorText: String?
     @State private var confirmLeave = false
+    @State private var joining: Joining?
+
+    private struct Joining: Identifiable {
+        let id = UUID()
+        var way: JoinFlow.Way
+    }
 
     var body: some View {
         Form {
@@ -22,25 +25,13 @@ struct CircleView: View {
             case .notSetUp:
                 notSetUpSection
             case .notInCircle:
-                nameSection
-                if hasName {
-                    pictureSection
-                    createSection
-                    joinSection
-                }
+                joinSection
             case .inCircle(let membership):
                 if provider.crews.crews.count > 1 { crewsSection }
                 circleSection(membership)
                 membersSection
                 leaveSection
-                nameSection
-                pictureSection
-                if provider.crews.isFull {
-                    fullSection
-                } else {
-                    createSection
-                    joinSection
-                }
+                if provider.crews.isFull { fullSection } else { joinSection }
             }
 
             if let errorText {
@@ -56,7 +47,9 @@ struct CircleView: View {
         .navigationTitle("Your Crews")
         .disabled(busy)
         .overlay { if busy { ProgressView() } }
-        .onAppear { nameDraft = provider.displayName }
+        .fullScreenCover(item: $joining) { joining in
+            JoinFlowView(joining.way) { self.joining = nil }
+        }
         .task(id: provider.membership?.groupID) {
             members = []
             guard let stream = provider.observeMembers() else { return }
@@ -71,8 +64,6 @@ struct CircleView: View {
         }
     }
 
-    private var hasName: Bool { !provider.displayName.isEmpty }
-
     // MARK: - Sections
 
     private var notSetUpSection: some View {
@@ -85,61 +76,19 @@ struct CircleView: View {
         .cardRows()
     }
 
-    private var nameSection: some View {
-        Section {
-            TextField("Your name", text: $nameDraft)
-                .accessibilityIdentifier("crews.name")
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit(saveName)
-            if nameDraft != provider.displayName {
-                Button(CrewInvite.saveName, action: saveName)
-                    .accessibilityIdentifier("crews.saveName")
-                    .disabled(CircleNames.displayName(nameDraft) == nil)
-            }
-        } header: {
-            Text("Your name")
-        } footer: {
-            Text(hasName ? "What your friends see next to your classes, in every Crew." : "Pick the name your friends will see, then create or join a Crew.")
-        }
-        .cardRows()
-    }
-
-    private var createSection: some View {
-        Section {
-            TextField("Crew name, e.g. Flat 4", text: $groupNameDraft)
-                .accessibilityIdentifier("crews.newCrewName")
-                .textInputAutocapitalization(.words)
-            Button("Create Crew") {
-                run { try await provider.create(groupName: groupNameDraft) }
-            }
-            .accessibilityIdentifier("crews.create")
-            .disabled(CircleNames.groupName(groupNameDraft) == nil)
-        } header: {
-            Text(provider.membership == nil ? "Start a Crew" : "Start another Crew")
-        } footer: {
-            Text("You get a 6-character code to send to your friends.")
-        }
-        .cardRows()
-    }
-
     private var joinSection: some View {
         Section {
-            TextField("Code, e.g. ABC-DEF", text: $codeDraft)
-                .accessibilityIdentifier("crews.joinCode")
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .font(.body.monospaced())
-            Button(CrewInvite.joinButton) {
-                run { try await provider.join(code: codeDraft) }
-            }
-            .accessibilityIdentifier("crews.join")
-            .disabled(InviteCode.normalize(codeDraft) == nil)
+            Button(CrewInvite.startCrew) { joining = Joining(way: .start) }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("crews.start")
+            Button { joining = Joining(way: .code) } label: { QuietButtonLabel(title: CrewInvite.haveCode) }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("crews.haveCode")
         } header: {
-            Text(CrewInvite.joinSection)
+            Text(provider.membership == nil ? "Join or start a Crew" : "Another Crew")
         }
-        .cardRows()
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 
     private func circleSection(_ m: CircleMembership) -> some View {
@@ -155,7 +104,7 @@ struct CircleView: View {
                     .accessibilityIdentifier("crews.inviteCode")
             }
             .padding(.vertical, 4)
-            ShareLink(item: CrewInvite.text(crew: m.groupName, code: m.inviteCode)) {
+            ShareLink(item: CrewInvite.text(from: provider.displayName, crew: m.groupName, code: m.inviteCode)) {
                 Label("Share invite code", systemImage: "square.and.arrow.up")
             }
         } footer: {
@@ -214,17 +163,6 @@ struct CircleView: View {
         .cardRows()
     }
 
-    private var pictureSection: some View {
-        Section {
-            ProfilePictureEditor()
-        } header: {
-            Text("Profile picture")
-        } footer: {
-            Text("Shown next to your name in every Crew. Without one, friends see a plain silhouette.")
-        }
-        .cardRows()
-    }
-
     private var fullSection: some View {
         Section {
             Text(CrewError.limitReached(CrewList.maxCrews).message)
@@ -235,20 +173,12 @@ struct CircleView: View {
 
     // MARK: - Actions
 
-    private func saveName() {
-        guard nameDraft != provider.displayName else { return }
-        run { try await provider.saveDisplayName(nameDraft) }
-    }
-
     private func run(_ action: @escaping () async throws -> Void) {
         errorText = nil
         busy = true
         Task {
             do {
                 try await action()
-                codeDraft = ""
-                groupNameDraft = ""
-                nameDraft = provider.displayName
             } catch {
                 errorText = error.localizedDescription
                 TrackingLog.write("circle.error", ["err": "\(error)"])

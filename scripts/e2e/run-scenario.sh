@@ -122,6 +122,12 @@ if [ -z "$CODE" ] || [ "$CODE" = "null" ]; then
   exit 1
 fi
 echo "Lab Rats' invite code: $CODE"
+# However often Ana had to tap: one Crew for each name.
+CREWS=$(fs_get "groups?pageSize=100" | jq -r '[.documents[]?.fields.name.stringValue] | sort | join(", ")')
+if [ "$CREWS" != "$CREW_A, $CREW_B" ]; then
+  echo "::error::Expected one $CREW_A and one $CREW_B in Firestore, found: $CREWS"
+  exit 1
+fi
 
 phase 2-B "$SIM_B" test2_B_joinLabRats TEST_RUNNER_E2E_INVITE_CODE="$CODE"
 LAB=$(group_id "$CREW_A")

@@ -174,5 +174,6 @@ Light mode: [welcome](screens/20-light-welcome.jpg), [name](screens/20-light-sta
 
 ## Not designed yet
 
+- The question about reminders after the first class was added: one sentence, "Turn on reminders", "Not now".
 - Monthly and season recaps, and Crew settings (members, leaving, renaming).
 - Empty and error states. Until they're drawn: one plain sentence saying what's missing and one button that fixes it, on the normal background. No illustrations.

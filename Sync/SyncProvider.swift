@@ -55,6 +55,9 @@ final class SyncProvider {
     /// The same for worn badges, as "group|badges".
     @ObservationIgnored private var badgeAttempts: Set<String> = []
 
+    /// A Crew is being made right now (`create`).
+    @ObservationIgnored private var isStarting = false
+
     /// Crews besides the one on screen that keep a full listener set (`recentlyShown`).
     static let keptFullSets = 2
 
@@ -70,6 +73,23 @@ final class SyncProvider {
         crews = store.crews
         displayName = store.displayName
         wornBadges = store.wornBadges
+    }
+
+    /// Looks at what's saved again. It's read when the app starts, which can be before the phone was first
+    /// unlocked: then nothing can be read and I seem to be in no Crew. Every change is saved at once, so
+    /// what's saved is right whenever it differs. Called when the app comes to the front and before every
+    /// change, so an empty-looking list is never saved over the real one. True when there were Crews to find.
+    @discardableResult
+    func readSavedAgain() -> Bool {
+        if displayName.isEmpty, !store.displayName.isEmpty { displayName = store.displayName }
+        if wornBadges == nil, let saved = store.wornBadges { wornBadges = saved }
+        ProfilePictureStore.shared.readAgain()
+        let saved = store.crews
+        guard !saved.crews.isEmpty, saved != crews else { return false }
+        TrackingLog.write("crews.read_again", ["crews": saved.crews.count])
+        crews = saved
+        applyListenerPlan()
+        return true
     }
 
     /// The Crew on screen.
@@ -134,6 +154,7 @@ final class SyncProvider {
     // MARK: - Choosing the Crew on screen
 
     func select(_ groupID: String) {
+        readSavedAgain()
         var list = crews
         list.select(groupID)
         guard list != crews else { return }
@@ -213,39 +234,72 @@ final class SyncProvider {
         observeOtherCrews()
     }
 
-    // MARK: - Crew actions (Settings → Your Crews)
+    // MARK: - Crew actions (the joining screens, Settings → Your Crews)
 
     /// My name in every Crew.
     func saveDisplayName(_ raw: String) async throws {
         guard let name = CircleNames.displayName(raw) else { throw CircleError.invalidName }
+        readSavedAgain()
         for id in crews.groupIDs { try await CircleService.setDisplayName(name, groupID: id) }
         displayName = name
         store.displayName = name
         AppDataModel.shared.reload()
     }
 
-    func create(groupName: String) async throws {
+    @discardableResult
+    func create(groupName: String) async throws -> CircleMembership {
+        readSavedAgain()
         guard !crews.isFull else { throw CrewError.limitReached(CrewList.maxCrews) }
-        let m = try await CircleService.create(groupName: groupName, displayName: displayName)
+        isStarting = true
+        defer { isStarting = false }
+        let m = try await CircleService.create(groupName: groupName, displayName: displayName, store: store)
         try joined(m)
+        store.crewStart = nil
+        return m
     }
 
-    /// Joining a Crew I'm already in just shows it, with no network call (the server would refuse
-    /// a second member doc).
-    func join(code: String) async throws {
-        let normalized = InviteCode.normalize(code)
-        if let normalized, let existing = crews.crews.first(where: { $0.inviteCode == normalized }) {
-            select(existing.groupID)
-            return
+    /// A Crew I started whose answer never came (offline, or the app was closed): if the server has it, I'm
+    /// in it now. Called when the app comes to the front; free when there is none.
+    @discardableResult
+    func finishStartedCrew() async -> CircleMembership? {
+        guard isFirebaseConfigured, !isStarting, let start = store.crewStart, start.memberID == currentUID(),
+              await CircleService.hasArrived(start), !isStarting, store.crewStart == start else { return nil }
+        do {
+            try joined(start.membership)
+        } catch {
+            return nil   // in the most Crews there can be: when I leave one
         }
-        if crews.isFull { throw CrewError.limitReached(CrewList.maxCrews) }
+        store.crewStart = nil
+        return start.membership
+    }
+
+    /// Checks a code before anything else is asked: the Crew it leads to when I'm in it already (it's shown
+    /// then), nil for one I can join. Throws when there is none, or when I can't join any more.
+    func crewIAmIn(code: String) async throws -> CircleMembership? {
+        readSavedAgain()
+        guard let normalized = InviteCode.normalize(code) else { throw CircleError.invalidCode }
+        var mine = crews.crews.first { $0.inviteCode == normalized }
+        if mine == nil {
+            if crews.isFull { throw CrewError.limitReached(CrewList.maxCrews) }
+            mine = crews.crew(try await CircleService.groupID(forCode: normalized))
+        }
+        if let mine { select(mine.groupID) }
+        return mine
+    }
+
+    /// Joining a Crew I'm already in just shows it.
+    @discardableResult
+    func join(code: String) async throws -> CircleMembership {
+        if let mine = try await crewIAmIn(code: code) { return mine }
         let m = try await CircleService.join(code: code, displayName: displayName)
         try joined(m)
+        return m
     }
 
     /// Leaves one Crew (default: the one on screen), quietly: my member doc goes, nothing is posted,
     /// and my other Crews don't change.
     func leave(_ groupID: String? = nil) async throws {
+        readSavedAgain()
         guard let id = groupID ?? crews.selectedID, crews.crew(id) != nil else { return }
         try await CircleService.leave(groupID: id)
         syncs[id]?.markLeft()   // first, so nothing it is settling right now is saved again
@@ -270,10 +324,10 @@ final class SyncProvider {
         AppDataModel.shared.reload()
     }
 
-    /// Members of the Crew on screen (Your Crews screen).
-    func observeMembers() -> AsyncStream<[Member]>? {
-        guard isFirebaseConfigured, let membership else { return nil }
-        return CircleService.observeMembers(groupID: membership.groupID)
+    /// Members of one of my Crews (default: the one on screen).
+    func observeMembers(of groupID: String? = nil) -> AsyncStream<[Member]>? {
+        guard isFirebaseConfigured, let id = groupID ?? crews.selectedID else { return nil }
+        return CircleService.observeMembers(groupID: id)
     }
 
     /// Sends my profile picture (nil: removes it) to every Crew I'm in.
@@ -350,7 +404,8 @@ final class SyncProvider {
 
     /// A new (or re-joined) Crew: saved, shown, and given my picture and worn badges. The reload
     /// re-points Home and the feed at once.
-    private func joined(_ m: CircleMembership) throws {
+    func joined(_ m: CircleMembership) throws {
+        readSavedAgain()
         var list = crews
         try list.add(m)
         crews = list

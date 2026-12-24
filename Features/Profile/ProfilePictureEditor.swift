@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 /// My profile picture: take one with the camera or pick one from the library, or remove it.
 /// Made small and square (`ProfilePicture`), kept on this phone and sent to every Crew I'm in
@@ -19,7 +20,7 @@ struct ProfilePictureEditor: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 16) {
                 if showsAvatar {
-                    Avatar(image: ProfilePictureCache.shared.image(for: Self.cacheKey, data: store.data), size: 64)
+                    Avatar(image: ProfilePictureCache.shared.mine, size: 64)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     PhotosPicker(selection: $pickerItem, matching: .images) {
@@ -59,9 +60,6 @@ struct ProfilePictureEditor: View {
         }
     }
 
-    /// My own picture in `ProfilePictureCache` (members are keyed by id; this can't clash).
-    private static let cacheKey = "\u{0}me"
-
     private func use(_ image: UIImage?) {
         guard let image, let jpeg = ProfilePicture.make(from: image) else {
             errorText = "That picture couldn't be used. Try another one."
@@ -73,8 +71,23 @@ struct ProfilePictureEditor: View {
     }
 }
 
+/// The phone's camera, for a profile picture only.
+enum ProfileCamera {
+    /// End-to-end tests: the picture it "takes" (simulators have no camera).
+    @MainActor static var standIn: UIImage?
+
+    @MainActor static var isAvailable: Bool { standIn != nil || UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+    /// Turned off for Tendance in the iPhone's Settings: the system camera would only show black.
+    @MainActor static var isRefused: Bool {
+        guard standIn == nil else { return false }
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        return status == .denied || status == .restricted
+    }
+}
+
 /// The system camera, for a profile picture only (class photos use the in-app camera).
-private struct CameraPicker: UIViewControllerRepresentable {
+struct CameraPicker: UIViewControllerRepresentable {
     var onFinish: (UIImage?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }

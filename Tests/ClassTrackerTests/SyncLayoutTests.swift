@@ -67,7 +67,7 @@ final class InviteCodeTests: XCTestCase {
     }
 
     func testDisplay() {
-        XCTAssertEqual(InviteCode.display("ABCDEF"), "ABC-DEF")
+        XCTAssertEqual(InviteCode.display("ABCDEF"), "ABC DEF")
         XCTAssertEqual(InviteCode.display("ABC"), "ABC")
     }
 

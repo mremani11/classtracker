@@ -17,6 +17,19 @@ enum ProfilePicture {
         return PhotoProcessing.compress(square, targetBytes: maxBytes, maxDimension: side)
     }
 
+    /// The same square, sharp enough for the big seat of the joining screens. Only shown, never saved or sent.
+    static func large(from image: UIImage) -> UIImage {
+        let size = PhotoProcessing.pixelSize(image)
+        let edge: CGFloat = 540, scale = edge / max(1, min(size.width, size.height))
+        let drawn = CGSize(width: size.width * scale, height: size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: edge, height: edge), format: format).image { _ in
+            image.draw(in: CGRect(origin: CGPoint(x: (edge - drawn.width) / 2, y: (edge - drawn.height) / 2), size: drawn))
+        }
+    }
+
     /// Bytes another phone may show (non-empty and within the cap the rules allow).
     static func isAcceptable(_ data: Data) -> Bool {
         !data.isEmpty && data.count <= FirestoreLayout.maxProfilePictureBytes
@@ -53,6 +66,11 @@ final class ProfilePictureStore {
         data = try? Data(contentsOf: url)
     }
 
+    /// Before the phone was first unlocked the file can't be read (`SyncProvider.readSavedAgain`).
+    func readAgain() {
+        if data == nil, let saved = try? Data(contentsOf: url) { data = saved }
+    }
+
     /// Saves (nil: removes) my picture.
     func set(_ jpeg: Data?) {
         if let jpeg {
@@ -72,6 +90,10 @@ final class ProfilePictureStore {
 @MainActor
 final class ProfilePictureCache {
     static let shared = ProfilePictureCache()
+
+    /// My own picture (members are keyed by id; this can't clash).
+    static let myKey = "\u{0}me"
+    var mine: UIImage? { image(for: Self.myKey, data: ProfilePictureStore.shared.data) }
 
     private var entries: [String: (data: Data, image: UIImage)] = [:]
 
