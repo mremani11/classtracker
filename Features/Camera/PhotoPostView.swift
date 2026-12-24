@@ -257,9 +257,11 @@ struct PhotoPostView: View {
         }
         posting = true
         failure = nil
+        PostLater.sending.insert(record.id)
         Task {
             var result = SocialModel.PhotoPostResult()
             if !crewIDs.isEmpty { result = await social.publishPhoto(record, caption: caption.caption, to: crewIDs) }
+            PostLater.sending.remove(record.id)
             posting = false
             var next = audience
             next.markPosted(result.posted + audience.chosen.filter(having.contains))

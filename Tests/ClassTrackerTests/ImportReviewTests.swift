@@ -680,9 +680,23 @@ final class ImportReviewTests: XCTestCase {
         let id = try XCTUnwrap(review.items.first { $0.draft.weekdays == [6] }).id
         review.change(id) { $0.decision = .replace }
         let plan = try XCTUnwrap(review.plan())
+        XCTAssertEqual(plan.updates.map(\.entry.id), ["bio"])
+        XCTAssertEqual(plan.inserts.map(\.roomFrom), ["bio", "bio"])
         let all = (plan.updates + plan.inserts).flatMap { starts($0.entry, days: 26) }.sorted()
         XCTAssertEqual(all, [date(2027, 1, 5, 8, 30), date(2027, 1, 8, 9, 30), date(2027, 1, 12, 8, 30), date(2027, 1, 15, 9, 30),
                              date(2027, 1, 19, 8, 30), date(2027, 1, 22, 14), date(2027, 1, 26, 8, 30), date(2027, 1, 29, 14)])
+    }
+
+    /// Friday changes on the 15th and Tuesday on the 19th: every day has one class, before and after.
+    func testKeepingApartPartsThatStartOnDifferentDays() throws {
+        var tuesday = bio([3], 520, end: 570), friday = bio([6], 840, end: 890)
+        (tuesday.firstDay, friday.firstDay) = (jan(19), jan(15))
+        var review = keptApart([tuesday, friday], savedAsOne)
+        for id in review.items.map(\.id) { review.change(id) { $0.decision = .replace } }
+        let plan = try XCTUnwrap(review.plan())
+        let all = (plan.updates + plan.inserts).flatMap { starts($0.entry, days: 26) }.sorted()
+        XCTAssertEqual(all, [date(2027, 1, 5, 8, 30), date(2027, 1, 8, 9, 30), date(2027, 1, 12, 8, 30), date(2027, 1, 15, 14),
+                             date(2027, 1, 19, 8, 40), date(2027, 1, 22, 14), date(2027, 1, 26, 8, 40), date(2027, 1, 29, 14)])
     }
 
     func testWhatIsSaidAfterSaving() throws {

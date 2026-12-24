@@ -14,11 +14,15 @@ import ClassSync
 enum PostLater {
     private static var social: SocialModel { SocialModel.shared }
 
-    /// As far as my archive knows and as far as the Crews' feeds show: one of the two can miss a post (the list
+    /// Photos on their way to a Crew right now. That goes on when the screen is closed (another class's reminder).
+    static var sending: Set<String> = []
+
+    /// The Crews I'm in that have it, as far as my archive knows and as far as the Crews' feeds show: one of the two can miss a post (the list
     /// couldn't be written, or the Crew hasn't loaded).
     static func crewsHaving(_ record: PhotoRecord) -> Set<String> {
         crewsHaving(record, legacyGroupID: SyncProvider.shared.legacyGroupID, me: CrewScreens.myID,
                     posts: social.crewSnapshots.mapValues(\.posts))
+            .intersection(social.crewChoices.map(\.groupID))
     }
 
     static func crewsHaving(_ record: PhotoRecord, legacyGroupID: String?, me: String?, posts: [String: [FeedItem]]) -> Set<String> {
@@ -38,6 +42,7 @@ enum PostLater {
 
     /// Why it can't go to these Crews now. A Crew that hasn't loaded may have it already, so it has to wait.
     static func problem(_ record: PhotoRecord, to crewIDs: [String], now: Date = .now) -> String? {
+        if sending.contains(record.id) { return "It’s being posted right now. Try again in a moment." }
         guard PhotoPosting.isOpen(takenAt: record.takenAt, at: now, calendar: social.calendar) else { return PhotoPosting.tooLate }
         let waiting = social.crewChoices.filter { crewIDs.contains($0.groupID) && social.crewSnapshots[$0.groupID] == nil }
         return waiting.isEmpty ? nil : "\(CancellationPosting.list(waiting.map(\.groupName))) \(waiting.count == 1 ? "hasn’t" : "haven’t") loaded yet. Try again in a moment."
@@ -46,7 +51,7 @@ enum PostLater {
     /// Says where to find the photo when no Crew got any of this class.
     static func cameraClosed(occurrenceID: String) {
         let photos = PhotoStore.shared.photos(forOccurrence: occurrenceID)
-        guard let last = photos.last, !crewsWithout(last).isEmpty, photos.allSatisfy({ crewsHaving($0).isEmpty }) else { return }
+        guard let last = photos.last, sending.isEmpty, !crewsWithout(last).isEmpty, photos.allSatisfy({ crewsHaving($0).isEmpty }) else { return }
         Feedback.shared.done(PhotoPosting.hint)
     }
 }

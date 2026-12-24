@@ -704,6 +704,8 @@ struct ImportReview: Equatable {
         struct Change: Equatable {
             var entry: TimetableEntry
             var room: String
+            /// Without a room of its own it gets that of this class, whose days it takes over.
+            var roomFrom: String?
         }
 
         struct Mark: Equatable {
@@ -816,13 +818,12 @@ struct ImportReview: Equatable {
     }
 
     /// "Change mine" for parts that were kept apart while mine is one class: their days leave it and become classes
-    /// of their own. When none of its days stays, the first part takes its place.
+    /// of their own. When none of its days stays, the first part takes its place. The days of a part that starts
+    /// later go on as they are until then, so no day has two classes or none.
     ///
-    /// - Returns: also the classes that have each part's days after this, by item.
+    /// - Returns: also the classes that have each part's days after this, by item: until it starts, and from then on.
     private func changeApart(_ old: TimetableEntry, _ makeID: () -> String) -> (plan: Plan, ids: [String: [String]])? {
         var out = Plan(), ids: [String: [String]] = [:], parts = leaving(old.id)
-        /// Where the days are that don't leave.
-        var staysIn = [old.id]
         func asFound(_ item: Item) -> ClassDraft {
             var draft = item.draft
             draft.placeID = old.placeID
@@ -833,39 +834,37 @@ struct ImportReview: Equatable {
             if let item = items.first(where: { $0.existingID == old.id && $0.decision == .replace && !leaving(old.id).contains($0) }) {
                 rest = withDates(of: item, item.draft, rest)
             }
-            // Parts that start later: until then mine goes on as it is, and what stays of it goes on after.
-            let later = parts.filter { startsLater($0, instead: only($0.mine, of: old)) }.map(\.draft.termStart).min()
-            if let later, let before = calendar.date(byAdding: .day, value: -1, to: later) {
-                var until = old
-                until.termEnd = min(old.termEnd, before)
-                out.updates.append(Plan.Change(entry: until, room: ""))
-                var after = ClassDraft(entry: rest)
-                after.termStart = max(rest.termStart, later)
-                after.dates = after.dates.filter { $0 >= CalendarDay(later, calendar: calendar) }
-                if rest.termEnd >= after.termStart, after.howOften != .exactDays || !after.dates.isEmpty {
-                    guard let entry = after.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
-                    out.inserts.append(Plan.Change(entry: entry, room: ""))
-                    staysIn.append(entry.id)
-                }
-            } else {
-                guard let entry = ClassDraft(entry: rest).entry(id: old.id, now: now, calendar: calendar) else { return nil }
-                out.updates.append(Plan.Change(entry: entry, room: ""))
-            }
+            guard let entry = ClassDraft(entry: rest).entry(id: old.id, now: now, calendar: calendar) else { return nil }
+            out.updates.append(Plan.Change(entry: entry, room: ""))
         } else if let first = parts.first {
-            guard let changes = replace(old, with: asFound(first), first, makeID) else { return nil }
+            guard let changes = replace(only(first.mine, of: old), with: asFound(first), first, makeID) else { return nil }
             out = changes
             ids[first.id] = [old.id] + changes.inserts.map(\.entry.id)
             parts.removeFirst()
         }
-        // Mine keeps today when its class of today has begun, so a part starts after that.
+        // Mine keeps today when its class of today has begun, so everything new starts after that.
         let cutover = TimetableConversion.cutoverDay(old, now: now, calendar: calendar)
-        for item in items where item.existingID == old.id && ids[item.id] == nil { ids[item.id] = staysIn }
         for item in parts {
             var draft = asFound(item)
+            ids[item.id] = [old.id]
+            let mine = only(item.mine, of: old)
+            if startsLater(item, instead: mine), let before = calendar.date(byAdding: .day, value: -1, to: draft.termStart) {
+                var until = ClassDraft(entry: mine)
+                until.termStart = max(mine.termStart, cutover)
+                until.termEnd = min(mine.termEnd, before)
+                let first = CalendarDay(until.termStart, calendar: calendar), last = CalendarDay(until.termEnd, calendar: calendar)
+                until.dates = until.dates.filter { first <= $0 && $0 <= last }
+                if first <= last, until.howOften != .exactDays || !until.dates.isEmpty {
+                    guard let entry = until.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
+                    out.inserts.append(Plan.Change(entry: entry, room: "", roomFrom: old.id))
+                    ids[item.id] = [entry.id]
+                }
+            }
             if draft.howOften != .exactDays { draft.termStart = max(draft.termStart, cutover) }
             guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
-            out.inserts.append(Plan.Change(entry: entry, room: draft.room))
-            ids[item.id] = [old.id, entry.id]
+            out.inserts.append(Plan.Change(entry: entry, room: draft.room, roomFrom: old.id))
+            // Today's class can still be the old one.
+            ids[item.id, default: []] += [entry.id, old.id]
         }
         return (out, ids)
     }
@@ -903,7 +902,7 @@ struct ImportReview: Equatable {
             var until = old
             until.termEnd = min(old.termEnd, before)
             guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
-            return Plan(inserts: [Plan.Change(entry: entry, room: draft.room)], updates: [Plan.Change(entry: until, room: "")])
+            return Plan(inserts: [Plan.Change(entry: entry, room: draft.room, roomFrom: old.id)], updates: [Plan.Change(entry: until, room: "")])
         }
         if !item.hasOwnStart {
             // A picture doesn't say when it starts: that stays as it was.

@@ -76,8 +76,14 @@ final class PostLaterTests: XCTestCase {
         XCTAssertGreaterThan(crews.count, 1)
         XCTAssertEqual(PostLater.crewsWithout(record, now: now).map(\.groupID), crews)
         XCTAssertNil(PostLater.problem(record, to: crews, now: now))
+        PostLater.sending = [record.id]
+        XCTAssertNotNil(PostLater.problem(record, to: crews, now: now), "still on its way from a screen that was closed")
+        PostLater.sending = []
 
         let me = try XCTUnwrap(CrewScreens.myID)
+        var left = record
+        left.sharedCrewPhotoIDs = ["a Crew I left": "me_1"]
+        XCTAssertEqual(PostLater.crewsHaving(left), [])
         for (n, crew) in crews.enumerated() {
             let post = FeedItem(id: FeedItem.photoID("later-\(n)"), memberID: me, createdAt: now,
                                 kind: .photo(photoID: "later-\(n)", sessionID: nil, caption: nil))
