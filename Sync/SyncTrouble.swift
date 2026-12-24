@@ -36,6 +36,15 @@ enum SyncTrouble {
         return (explained as? LocalizedError)?.errorDescription ?? SocialErrorText.message(for: explained)
     }
 
+    /// Whether doing the same again can help. Not when the code is wrong or I'm in too many Crews.
+    static func canTryAgain(after error: Error) -> Bool {
+        switch error {
+        case let e as CircleError: return e == .noAnswer || e == .couldNotPickCode
+        case is CrewError, is SocialError, is SyncError, is CommentValidationError, is FirebaseSyncError: return false
+        default: return true
+        }
+    }
+
     static func last(in defaults: UserDefaults = .standard) -> Last? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Last.self, from: $0) }
     }

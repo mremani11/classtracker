@@ -39,6 +39,7 @@ struct JoinFlowView: View {
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .active { Task { await model.goOn() } }
             }
+            .onChange(of: model.actions.finished()?.groupID) { _, _ in model.pickUpFinished() }
     }
 
     @ViewBuilder

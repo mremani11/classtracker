@@ -20,10 +20,13 @@ struct CrewActions {
     /// A Crew whose answer came after the app was closed.
     var finishStarted: @MainActor () async -> CrewMembership?
     var members: @MainActor (_ groupID: String) -> AsyncStream<[Member]>?
+    /// The Crew that `finishStarted`, whoever called it, found since the last `create`.
+    var finished: @MainActor () -> CrewMembership? = { nil }
 
-    static var live: CrewActions {
-        let provider = SyncProvider.shared
-        return CrewActions(isConnected: provider.isFirebaseConfigured,
+    static var live: CrewActions { of(.shared) }
+
+    static func of(_ provider: SyncProvider) -> CrewActions {
+        CrewActions(isConnected: provider.isFirebaseConfigured,
                            myID: { FirebaseIdentity.currentUID },
                            myName: { provider.displayName },
                            saveName: { try await provider.saveDisplayName($0) },
@@ -31,6 +34,7 @@ struct CrewActions {
                            create: { try await provider.create(groupName: $0) },
                            join: { try await provider.join(code: $0) },
                            finishStarted: { await provider.finishStartedCrew() },
-                           members: { provider.observeMembers(of: $0) })
+                           members: { provider.observeMembers(of: $0) },
+                           finished: { provider.finishedCrew })
     }
 }

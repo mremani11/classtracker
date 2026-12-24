@@ -180,7 +180,7 @@ struct CircleView: View {
             do {
                 try await action()
             } catch {
-                errorText = error.localizedDescription
+                errorText = SyncTrouble.message(for: error, what: "crews")
                 TrackingLog.write("circle.error", ["err": "\(error)"])
             }
             busy = false

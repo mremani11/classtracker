@@ -27,13 +27,15 @@ enum CircleError: Error, LocalizedError, Equatable {
 /// with the server first, which fails fast offline); leave and rename are queued offline like summaries.
 enum CircleService {
     private static var db: Firestore { Firestore.firestore() }
+    /// Always first: nothing is saved or sent before it. Replaceable for tests.
+    static var signIn: @Sendable () async throws -> String = { try await FirebaseIdentity.uid() }
 
     private static func memberRef(groupID: String, uid: String) -> DocumentReference {
         db.collection(FirestoreLayout.groups).document(groupID).collection(FirestoreLayout.members).document(uid)
     }
 
     private static func signedIn(for what: String) async throws -> String {
-        do { return try await FirebaseIdentity.uid() } catch { throw SyncTrouble.explain(error, what: what) }
+        do { return try await signIn() } catch { throw SyncTrouble.explain(error, what: what) }
     }
 
     /// How long to wait for the server before saying there's no answer. The write stays in Firestore's queue.
@@ -49,7 +51,7 @@ enum CircleService {
         guard let groupName = CircleNames.groupName(rawGroupName),
               let displayName = CircleNames.displayName(rawName) else { throw CircleError.invalidName }
         do {
-            let uid = try await FirebaseIdentity.uid()
+            let uid = try await signIn()
             var start: CrewStart
             if let earlier = store.crewStart, earlier.memberID == uid {
                 start = earlier
@@ -147,7 +149,7 @@ enum CircleService {
     static func groupID(forCode rawCode: String) async throws -> String {
         guard let code = InviteCode.normalize(rawCode) else { throw CircleError.invalidCode }
         do {
-            _ = try await FirebaseIdentity.uid()
+            _ = try await signIn()
             let invite = try await db.collection(FirestoreLayout.inviteCodes).document(code).getDocument(source: .server)
             guard let groupID = invite.data()?["groupId"] as? String else { throw CircleError.codeNotFound }
             return groupID
@@ -162,7 +164,7 @@ enum CircleService {
         guard let displayName = CircleNames.displayName(rawName) else { throw CircleError.invalidName }
         let groupID = try await self.groupID(forCode: code)
         do {
-            let uid = try await FirebaseIdentity.uid()
+            let uid = try await signIn()
             let me = memberRef(groupID: groupID, uid: uid)
             var member = FirestoreLayout.memberFields(displayName: displayName, joinCode: code)
             member["joinedAt"] = FieldValue.serverTimestamp()
@@ -211,7 +213,11 @@ enum CircleService {
         let (stream, continuation) = AsyncStream.makeStream(of: [Member].self, bufferingPolicy: .bufferingNewest(1))
         let listener = db.collection(FirestoreLayout.groups).document(groupID)
             .collection(FirestoreLayout.members).addSnapshotListener { snap, error in
-                if let error { TrackingLog.write("sync.listen_failed", ["what": "members", "err": "\(error)"]); return }
+                if let error {
+                    TrackingLog.write("sync.listen_failed", ["what": "members", "err": "\(error)"])
+                    _ = SyncTrouble.explain(error, what: "reading members")
+                    return
+                }
                 guard let snap else { return }
                 let members = snap.documents.map { FirestoreLayout.member(id: $0.documentID, fields: FirebaseSync.plain($0.data())) }
                 continuation.yield(members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) })

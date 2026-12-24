@@ -132,7 +132,7 @@ What the app says, and where to look:
 | Too many tries from this network | Firebase limits new accounts per network and hour. Wait, or use mobile data |
 
 Once you're past the joining screens, **Debug settings → Last Crew problem** has the exact code
-(`AUTH-17085` is the message above) and what to do.
+(`AUTH-17085` is the message above; `-KEY` at the end means a refused API key) and what to do.
 
 ### Is the plist a secret? (honest answer)
 

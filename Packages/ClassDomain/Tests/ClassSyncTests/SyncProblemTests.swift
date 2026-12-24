@@ -30,6 +30,26 @@ final class SyncProblemTests: XCTestCase {
         XCTAssertEqual(auth(17995).kind, .unknown)
     }
 
+    /// FirebaseAuth gives one number for all of these. A SideStore install changes the bundle ID, which a
+    /// restricted key refuses.
+    func testTheOwnersHintTellsTheSetupsApart() {
+        let bundle = "Requests from this iOS client application com.classtracker.app.ABCDE12345 are blocked."
+        for key in [auth(17999, bundle), auth(17999, "reason = API_KEY_SERVICE_BLOCKED"), auth(17028), database(7, bundle)] {
+            XCTAssertEqual(key.kind, .setupOff, key.code)
+            XCTAssertTrue(key.ownerHint.contains("API key was refused"), key.code)
+        }
+        XCTAssertEqual(auth(17999, bundle).code, "AUTH-17999-KEY")
+        let disabled = auth(17999, "Identity Toolkit API has not been used in project 1 before or it is disabled.")
+        XCTAssertEqual(disabled.code, "AUTH-17999-API")
+        XCTAssertEqual(disabled.kind, .setupOff)
+        XCTAssertTrue(disabled.ownerHint.contains("Identity Toolkit"))
+        let never = auth(17999, "CONFIGURATION_NOT_FOUND")
+        XCTAssertEqual(never.code, "AUTH-17999")
+        XCTAssertTrue(never.ownerHint.contains("Get started"))
+        XCTAssertEqual(database(7).code, "DB-7")
+        XCTAssertTrue(database(7).ownerHint.contains("rules"))
+    }
+
     func testTheDatabase() {
         XCTAssertEqual(database(14).kind, .offline)
         XCTAssertEqual(database(4).kind, .offline)

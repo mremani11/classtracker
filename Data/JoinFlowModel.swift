@@ -17,7 +17,7 @@ final class JoinFlowModel {
     private(set) var isBusy = false
     /// What went wrong, in words, on the screen where it can be fixed.
     private(set) var problem: String?
-    /// The server was asked and it didn't work out: the same can be sent again. Until another screen is up.
+    /// It didn't work out, but sending the same again can help. Until another screen is up.
     private(set) var canTryAgain = false
     /// My picture as taken just now, sharper than the small one that is saved.
     private(set) var largePicture: UIImage?
@@ -25,6 +25,10 @@ final class JoinFlowModel {
     private(set) var pictures = 0
 
     let actions: CrewActions
+    /// This screen asked the server for a Crew. One that turns up later is then the one being made here.
+    @ObservationIgnored private var hasSentCrew = false
+    /// Found before this screen opened: not the one being made here.
+    @ObservationIgnored private let foundEarlier: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let hasClassesNow: @MainActor () -> Bool
     @ObservationIgnored private let canAskForReminders: @MainActor () async -> Bool
@@ -35,7 +39,9 @@ final class JoinFlowModel {
          picture: @escaping @MainActor () -> Data? = { ProfilePictureStore.shared.data },
          hasClasses: @escaping @MainActor () -> Bool = { Reminders.hasClasses() },
          canAskForReminders: @escaping @MainActor () async -> Bool = { await Reminders.canAsk() }) {
-        self.actions = actions ?? CrewActions.make()
+        let actions = actions ?? CrewActions.make()
+        self.actions = actions
+        foundEarlier = actions.finished()?.groupID
         self.defaults = defaults
         self.picture = picture
         self.hasClassesNow = hasClasses
@@ -53,12 +59,28 @@ final class JoinFlowModel {
     /// Then the picture and name screen is skipped.
     private var knowsMe: Bool { hasPicture && CircleNames.displayName(actions.myName()) != nil }
 
-    /// The first time, after the app was closed halfway: perhaps my Crew got there after all.
+    /// The app is in front again: perhaps the Crew whose answer was lost got there after all.
     func goOn() async {
-        guard flow.isFirstTime, flow.crew == nil, flow.way == .start, !isBusy,
-              let crew = await actions.finishStarted(), flow.crew == nil, flow.way == .start else { return }
+        guard isWaitingForCrew, !isBusy else { return }
+        let found = await actions.finishStarted()
+        // Busy by now: `enter` picks it up.
+        guard isWaitingForCrew, !isBusy, let crew = found ?? foundCrew else { return }
         change { $0.entered(crew) }
     }
+
+    /// Somebody else found it (`RootView` looks too): this screen goes on with it.
+    func pickUpFinished() {
+        guard isWaitingForCrew, !isBusy, let crew = foundCrew else { return }
+        change { $0.entered(crew) }
+    }
+
+    private var foundCrew: CrewMembership? {
+        actions.finished().flatMap { $0.groupID == foundEarlier ? nil : $0 }
+    }
+
+    /// In the first time a Crew that turns up is always the one being made; in a screen opened later only when
+    /// that screen sent one, as it could be from an earlier screen that was closed.
+    private var isWaitingForCrew: Bool { flow.crew == nil && flow.way == .start && (flow.isFirstTime || hasSentCrew) }
 
     // MARK: Buttons
 
@@ -129,6 +151,12 @@ final class JoinFlowModel {
             let crew = try await actions.join(flow.inviteCode)
             change { $0.entered(crew) }
         } else {
+            // It got there between the last try and this one: never a second Crew.
+            if isWaitingForCrew, let crew = foundCrew {
+                change { $0.entered(crew) }
+                return
+            }
+            hasSentCrew = true
             let crew = try await actions.create(flow.crewName)
             change { $0.entered(crew) }
         }
@@ -144,7 +172,7 @@ final class JoinFlowModel {
                 try await work()
             } catch {
                 problem = SyncTrouble.message(for: error, what: flow.way == .code ? "join" : "create", defaults: defaults)
-                canTryAgain = true
+                canTryAgain = SyncTrouble.canTryAgain(after: error)
                 TrackingLog.write("circle.error", ["err": "\(error)"])
             }
             isBusy = false

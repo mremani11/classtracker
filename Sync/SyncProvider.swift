@@ -39,7 +39,13 @@ final class SyncProvider {
     /// `SocialModel.crewSnapshots`, which also covers the Crew on screen and the fake ones.
     private(set) var otherCrewSnapshots: [String: GroupSnapshot] = [:]
 
+    /// A Crew whose answer was lost and that turned out to be there (`finishStartedCrew`), until the next one is
+    /// made. A joining screen that is still open goes on with it.
+    private(set) var finishedCrew: CircleMembership?
+
     private let store: CircleStore
+    private let makeCrew: (_ groupName: String, _ displayName: String, _ store: CircleStore) async throws -> CircleMembership
+    private let hasArrived: (CrewStart) async -> Bool
     private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
     private let currentUID: () -> String?
     /// The waiting writes were checked in this run (`settlePendingWritesAtLaunch`).
@@ -65,11 +71,17 @@ final class SyncProvider {
          currentUID: @escaping () -> String? = { FirebaseIdentity.currentUID },
          makeSync: @escaping (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync = {
              FirebaseSync(groupID: $0, fallbackDisplayName: $1, store: $2)
-         }) {
+         },
+         makeCrew: @escaping (_ groupName: String, _ displayName: String, _ store: CircleStore) async throws -> CircleMembership = {
+             try await CircleService.create(groupName: $0, displayName: $1, store: $2)
+         },
+         hasArrived: @escaping (CrewStart) async -> Bool = { await CircleService.hasArrived($0) }) {
         self.isFirebaseConfigured = isFirebaseConfigured
         self.store = store
         self.currentUID = currentUID
         self.makeSync = makeSync
+        self.makeCrew = makeCrew
+        self.hasArrived = hasArrived
         crews = store.crews
         displayName = store.displayName
         wornBadges = store.wornBadges
@@ -252,7 +264,8 @@ final class SyncProvider {
         guard !crews.isFull else { throw CrewError.limitReached(CrewList.maxCrews) }
         isStarting = true
         defer { isStarting = false }
-        let m = try await CircleService.create(groupName: groupName, displayName: displayName, store: store)
+        finishedCrew = nil
+        let m = try await makeCrew(groupName, displayName, store)
         try joined(m)
         store.crewStart = nil
         return m
@@ -263,13 +276,14 @@ final class SyncProvider {
     @discardableResult
     func finishStartedCrew() async -> CircleMembership? {
         guard isFirebaseConfigured, !isStarting, let start = store.crewStart, start.memberID == currentUID(),
-              await CircleService.hasArrived(start), !isStarting, store.crewStart == start else { return nil }
+              await hasArrived(start), !isStarting, store.crewStart == start else { return nil }
         do {
             try joined(start.membership)
         } catch {
             return nil   // in the most Crews there can be: when I leave one
         }
         store.crewStart = nil
+        finishedCrew = start.membership
         return start.membership
     }
 

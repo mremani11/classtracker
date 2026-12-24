@@ -19,7 +19,8 @@ public struct SyncProblem: Error, LocalizedError, Codable, Hashable, Sendable {
     }
 
     public let kind: Kind
-    /// Short and technical: "AUTH-17085", "DB-7".
+    /// Short and technical: "AUTH-17085", "DB-7". "-KEY" behind it: the API key was refused; "-API": the
+    /// service is switched off in Google Cloud. Firebase's own number doesn't tell those apart.
     public let code: String
 
     public static let authDomain = "FIRAuthErrorDomain"
@@ -29,10 +30,10 @@ public struct SyncProblem: Error, LocalizedError, Codable, Hashable, Sendable {
     public init(domain: String, code: Int, details: String = "") {
         switch domain {
         case Self.authDomain:
-            self.code = "AUTH-\(code)"
+            self.code = "AUTH-\(code)" + (code == 17999 ? Self.suffix(details) : "")
             kind = Self.signingIn(code, details)
         case Self.databaseDomain:
-            self.code = "DB-\(code)"
+            self.code = "DB-\(code)" + (code == 7 ? Self.suffix(details) : "")
             kind = Self.database(code, details)
         case NSURLErrorDomain:
             self.code = "NET\(code)"
@@ -41,6 +42,14 @@ public struct SyncProblem: Error, LocalizedError, Codable, Hashable, Sendable {
             self.code = "\(domain) \(code)"
             kind = .unknown
         }
+    }
+
+    private static func suffix(_ details: String) -> String {
+        func has(_ signs: [String]) -> Bool { signs.contains { details.contains($0) } }
+        // "Requests from this iOS client application com.classtracker.app.ABCDE12345 are blocked."
+        if has(["are blocked", "_BLOCKED", "API_KEY_INVALID", "API key not valid"]) { return "-KEY" }
+        if has(["SERVICE_DISABLED", "has not been used in project"]) { return "-API" }
+        return ""
     }
 
     /// FirebaseAuth's codes (`AuthErrorCode`).
@@ -54,8 +63,8 @@ public struct SyncProblem: Error, LocalizedError, Codable, Hashable, Sendable {
         case 17010, 17052: return .tooManyTries
         case 17005, 17011, 17017, 17021: return .noPermission   // this phone's account was switched off or deleted
         case 17999:   // anything FirebaseAuth has no code for; the server's own word is in the details
-            let signs = ["CONFIGURATION_NOT_FOUND", "PROJECT_NOT_FOUND", "SERVICE_DISABLED", "API_KEY_", "are blocked", "has not been used in project"]
-            return signs.contains { details.contains($0) } ? .setupOff : .unknown
+            let isMissing = details.contains("CONFIGURATION_NOT_FOUND") || details.contains("PROJECT_NOT_FOUND")
+            return isMissing || !suffix(details).isEmpty ? .setupOff : .unknown
         default: return .unknown
         }
     }
@@ -66,7 +75,7 @@ public struct SyncProblem: Error, LocalizedError, Codable, Hashable, Sendable {
         case 4, 14: return .offline
         case 5, 9:   // also a missing document; only a missing database is about the setup
             return details.contains("database (") || details.contains("Datastore Mode") ? .setupOff : .unknown
-        case 7: return details.contains("has not been used in project") || details.contains("SERVICE_DISABLED") ? .setupOff : .noPermission
+        case 7: return suffix(details).isEmpty ? .noPermission : .setupOff
         case 8: return .dailyLimit
         case 16: return .noPermission
         default: return .unknown
@@ -96,8 +105,10 @@ public struct SyncProblem: Error, LocalizedError, Codable, Hashable, Sendable {
             switch code {
             case "AUTH-17006", "AUTH-17085":
                 return "Firebase → Authentication: turn on Anonymous under Sign-in method, and allow sign-up under Settings → User actions."
-            case "AUTH-17023", "AUTH-17028":
-                return "The API key was refused. Set its application restrictions to None, or make the build again with a new plist."
+            case "AUTH-17023", "AUTH-17028", "AUTH-17999-KEY", "DB-7-KEY":
+                return "The API key was refused. Google Cloud console → APIs & Services → Credentials → the iOS key: set both Application restrictions and API restrictions to none. Still refused: make the build again with a new plist."
+            case "AUTH-17999-API":
+                return "Google Cloud console → APIs & Services: enable the Identity Toolkit API."
             case "AUTH-17999": return "Firebase → Authentication isn’t set up. Tap Get started, then turn on Anonymous."
             default: return "Firebase → Firestore Database: the database isn’t there or isn’t switched on."
             }

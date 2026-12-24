@@ -100,6 +100,45 @@ final class SyncTroubleTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    /// The real create and join, up to the point where they'd need a server. Nothing is left behind, so the next
+    /// try starts clean.
+    func testNothingIsStartedWhenSigningInFails() async throws {
+        let signIn = CircleService.signIn
+        defer { CircleService.signIn = signIn }
+        CircleService.signIn = { throw Self.setupOff }
+        let store = CircleStore(defaults: defaults)
+        func fails(_ what: String, _ action: () async throws -> Void) async {
+            do {
+                try await action()
+                XCTFail("\(what) should throw")
+            } catch { XCTAssertEqual((error as? SyncProblem)?.code, "AUTH-17085", what) }
+        }
+        await fails("create") { _ = try await CircleService.create(groupName: "Lab Rats", displayName: "Ana", store: store) }
+        XCTAssertNil(store.crewStart, "no half-made Crew")
+        await fails("code") { _ = try await CircleService.groupID(forCode: "K7M4QX") }
+        await fails("join") { _ = try await CircleService.join(code: "K7M4QX", displayName: "Ana") }
+        await fails("leave") { try await CircleService.leave(groupID: "lab") }
+        await fails("rename") { try await CircleService.setDisplayName("Ana", groupID: "lab") }
+    }
+
+    // MARK: Refused reads
+
+    func testARefusedCrewSaysSoInsteadOfBlamingTheConnection() async {
+        let hub = SnapshotHub(), refused = SyncProblem(domain: SyncProblem.databaseDomain, code: 7)
+        let old = hub.claimAttachment()!
+        hub.fail(refused, attachment: old)
+        XCTAssertEqual(hub.failure, refused)
+        let asked = Date()
+        let none = await hub.firstSnapshot(timeout: 10)
+        XCTAssertNil(none)
+        XCTAssertLessThan(Date().timeIntervalSince(asked), 5, "no waiting for what won't come")
+        hub.detachListeners()
+        XCTAssertNil(hub.failure, "new listeners, new chance")
+        _ = hub.claimAttachment()
+        hub.fail(refused, attachment: old)
+        XCTAssertNil(hub.failure, "from listeners that are gone")
+    }
+
     // MARK: Every social command
 
     @MainActor

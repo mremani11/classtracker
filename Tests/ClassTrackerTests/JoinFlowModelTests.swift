@@ -120,6 +120,77 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertEqual(server.calls, Array(repeating: "create Lab Rats", count: 3))
     }
 
+    /// Past the welcome: the answer is lost, I leave the app, the Crew arrives, and `RootView` finds it when I come
+    /// back. The joining screen is still open with "Try again".
+    func testACrewFoundWhileTheScreenIsOpenIsNotMadeTwice() async throws {
+        let fakeData = UserDefaults.standard.object(forKey: DataFlags.useFakeDataKey)
+        defer { UserDefaults.standard.set(fakeData, forKey: DataFlags.useFakeDataKey) }
+        let db = try await FirestoreSelfTest.offlineFirestore()
+        for tapsBeforeTheScreenHears in [false, true] {
+            let store = CircleStore(defaults: defaults())
+            store.displayName = "Ana"
+            var made = 0, isThere = false
+            let provider = SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { "ana" },
+                                        makeSync: { FirebaseSync(groupID: $0, fallbackDisplayName: $1, db: db, store: $2, identity: { "ana" }) },
+                                        makeCrew: { name, _, store in
+                                            made += 1
+                                            store.crewStart = CrewStart(groupID: "crew\(made)", memberID: "ana", groupName: name, inviteCode: "K7M4QX")
+                                            throw CircleError.noAnswer
+                                        },
+                                        hasArrived: { _ in isThere })
+            func screen() -> JoinFlowModel {
+                JoinFlowModel(.start, actions: CrewActions.of(provider), defaults: defaults(), picture: { Data([1]) },
+                              hasClasses: { false }, canAskForReminders: { false })
+            }
+            let open = screen()
+            open.name("Lab Rats")
+            try await settled(open)
+            XCTAssertTrue(open.canTryAgain)
+            XCTAssertEqual(open.flow.step, .nameCrew)
+
+            isThere = true
+            let found = await provider.finishStartedCrew()   // `RootView`, before the screen's own look
+            XCTAssertEqual(found?.groupID, "crew1")
+            XCTAssertNil(store.crewStart)
+            if tapsBeforeTheScreenHears {
+                open.name("Lab Rats")
+                try await settled(open)
+            } else {
+                await open.goOn()
+            }
+            XCTAssertEqual(open.flow.step, .seats)
+            XCTAssertEqual(open.flow.crew?.groupID, "crew1")
+            XCTAssertFalse(open.canTryAgain)
+            XCTAssertEqual(made, 1)
+            XCTAssertEqual(provider.crews.groupIDs, ["crew1"])
+
+            // A screen opened after that is for another Crew.
+            let next = screen()
+            await next.goOn()
+            next.pickUpFinished()
+            XCTAssertEqual(next.flow.step, .nameCrew)
+            next.name("Roomies")
+            try await settled(next)
+            XCTAssertEqual(made, 2)
+        }
+    }
+
+    func testTryAgainOnlyWhereItCanHelp() async throws {
+        let hopeless: [Error] = [CircleError.codeNotFound, CircleError.invalidCode, CrewError.limitReached(10)]
+        let hopeful: [Error] = [CircleError.noAnswer, CircleError.couldNotPickCode, URLError(.timedOut)]
+        for (errors, helps) in [(hopeless, false), (hopeful, true)] {
+            for error in errors {
+                let server = Server(), m = model(.start, server)
+                m.name("Lab Rats")
+                server.error = error
+                m.sitDown(as: "Ana")
+                try await settled(m)
+                XCTAssertNotNil(m.problem)
+                XCTAssertEqual(m.canTryAgain, helps, "\(error)")
+            }
+        }
+    }
+
     /// The same on the screen for the code, where signing in happens first.
     func testTryingAgainWithACodeKeepsTheCode() async throws {
         let server = Server(), m = model(.code, server)
