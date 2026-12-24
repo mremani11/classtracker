@@ -61,11 +61,12 @@ struct PersonDot: View {
     var body: some View { Avatar(image: picture, size: side) }
 }
 
-/// The dot drops in from the top and lands with one small bounce, in about 0.7 s, with a light tap. With
-/// Reduce Motion it's simply there.
+/// The dot drops in from the top and lands with one small bounce, in about 0.7 s, with a light tap, or
+/// the one for something that worked when I'm in. With Reduce Motion it's simply there.
 private struct DropsIn: ViewModifier {
     /// A new value: it drops again. Nil: nothing to drop.
     var trigger: Int?
+    var isIn: Bool
 
     private static let fall = 0.434, up = 0.112, down = 0.154
 
@@ -94,14 +95,15 @@ private struct DropsIn: ViewModifier {
                     try? await Task.sleep(for: .seconds(Self.fall))
                     guard !Task.isCancelled else { return }
                 }
-                Haptics.tap()
+                if isIn { Haptics.success() } else { Haptics.tap() }
             }
     }
 }
 
 extension View {
     /// `trigger`: change it to drop the view in (again); nil shows it without moving.
-    func dropsIn(_ trigger: Int?) -> some View { modifier(DropsIn(trigger: trigger)) }
+    /// `isIn`: it lands because I'm in a Crew now.
+    func dropsIn(_ trigger: Int?, isIn: Bool = false) -> some View { modifier(DropsIn(trigger: trigger, isIn: isIn)) }
 }
 
 /// The big seat with my picture landing in it.
@@ -109,10 +111,12 @@ struct MySeat: View {
     var picture: UIImage?
     var drop: Int?
     var width: CGFloat
+    /// On "You're in".
+    var isIn = false
 
     var body: some View {
         Seat(bar: SeatLook.mine) { side in
-            PersonDot(picture: picture, side: side).dropsIn(drop)
+            PersonDot(picture: picture, side: side).dropsIn(drop, isIn: isIn)
         }
         .frame(width: width)
         .accessibilityHidden(true)

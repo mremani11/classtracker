@@ -100,7 +100,8 @@ struct CommentsScreen: View {
                 Theme.raised
             } else {
                 SharedPhotoView(photoID: opened.photoID, label: CrewScreens.label(photo), crewID: opened.crewID, crop: .comments,
-                                badge: SharedPhotoView.Sticker(photo.item, size: 72, top: headerBottom, bottom: Self.photoHeight - Self.sheetTop))
+                                badge: SharedPhotoView.Sticker(photo.item, size: 72, top: headerBottom, bottom: Self.photoHeight - Self.sheetTop),
+                                sharpUpTo: SharedPhotoView.fullScreen)
             }
         }
             .frame(height: Self.photoHeight)

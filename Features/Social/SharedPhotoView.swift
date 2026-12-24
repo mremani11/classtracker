@@ -13,6 +13,12 @@ struct SharedPhotoView: View {
     var crop: StandInArt.Crop = .story
     /// The badge its author put on it, drawn on it.
     var badge: Sticker?
+    /// For full-size views (`fullScreen`): my own photo then comes from the archive, this sharp
+    /// (`SocialModel.image`). Nil for small ones.
+    var sharpUpTo: Int?
+
+    /// The screen's height in pixels.
+    static var fullScreen: Int { Int(UIScreen.main.nativeBounds.height) }
 
     @State private var image: UIImage?
     @State private var loadedID: String?
@@ -75,9 +81,14 @@ struct SharedPhotoView: View {
             .task(id: PhotoWish(photoID: photoID, isOnScreen: isOnScreen)) {
                 if image != nil, loadedID == photoID { return }
                 image = nil
+                let social = SocialModel.shared
+                if sharpUpTo != nil, let small = await social.smallFirst(photoID), !Task.isCancelled { image = small }
                 var failed = 0
                 while !Task.isCancelled {
-                    image = await SocialModel.shared.image(photoID, in: crewID)
+                    // The sharp one has the same shape, so it takes the small one's place without a jump.
+                    let loaded = await social.image(photoID, in: crewID, sharpUpTo: sharpUpTo)
+                    guard !Task.isCancelled else { return }   // another photo's turn by now
+                    image = loaded
                     loadedID = photoID
                     // A made-up photo has no picture to wait for.
                     if image != nil || SocialModel.shared.isFake || !isOnScreen { return }

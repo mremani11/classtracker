@@ -29,9 +29,18 @@ final class OwnPhotoTests: XCTestCase {
         let social = SocialModel()
         social.myPhotos = store
 
+        let first = await social.smallFirst("me_1")
+        XCTAssertEqual(height(first), 400, "something to draw while the sharp one is read")
+        let again = await social.smallFirst("me_1")
+        XCTAssertNil(again, "it can be drawn already")
+        let friends = await social.smallFirst("ben_1")
+        XCTAssertNil(friends, "a friend's photo has no sharper one")
+
         let sharp = await social.image("me_1", sharpUpTo: 1200)
         XCTAssertEqual(height(sharp), 1200, "no bigger than asked")
         XCTAssertEqual(height(social.cachedImage("me_1")), 1200, "drawn at once the next time")
+        let afterSharp = await social.smallFirst("me_1")
+        XCTAssertNil(afterSharp, "never back to the small one")
         let recap = await social.image("me_1")
         XCTAssertEqual(height(recap), 400, "recaps and exports stay light")
         let larger = await social.image("me_1", sharpUpTo: 3000)

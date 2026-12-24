@@ -17,6 +17,11 @@ final class JoinFlowModel {
     private(set) var isBusy = false
     /// What went wrong, in words, on the screen where it can be fixed.
     private(set) var problem: String?
+    /// Goes up with every problem, also when it's the same one again: the phone buzzes.
+    private(set) var failures = 0
+    /// I'm in a Crew with the name I typed: perhaps the one an earlier screen sent, found meanwhile. Nothing is
+    /// sent until I say whether I want another.
+    private(set) var twin: CrewMembership?
     /// It didn't work out, but sending the same again can help. Until another screen is up.
     private(set) var canTryAgain = false
     /// My picture as taken just now, sharper than the small one that is saved.
@@ -28,6 +33,8 @@ final class JoinFlowModel {
     /// This screen asked the server for a Crew. One that turns up later is then the one being made here.
     @ObservationIgnored private var hasSentCrew = false
     @ObservationIgnored private var typed: String?
+    /// I do want another Crew with this name.
+    @ObservationIgnored private var nameForAnother: String?
     /// Found before this screen opened: not the one being made here.
     @ObservationIgnored private let foundEarlier: String?
     @ObservationIgnored private let defaults: UserDefaults
@@ -113,7 +120,7 @@ final class JoinFlowModel {
     func name(_ raw: String) {
         switch change({ $0.name(raw, knowsMe: knowsMe) }) {
         case .invalid:
-            problem = Self.isEmpty(raw) ? "Give your crew a name first." : "Crew names have up to \(CircleNames.maxGroupName) characters."
+            fail(Self.isEmpty(raw) ? "Give your crew a name first." : "Crew names have up to \(CircleNames.maxGroupName) characters.")
         case .moved: break
         case .enter: send { try await self.enter() }
         }
@@ -131,7 +138,7 @@ final class JoinFlowModel {
 
     func sitDown(as name: String) {
         guard flow.sitDown(as: name) == .enter else {
-            problem = Self.isEmpty(name) ? "Type your name first." : "Names have up to \(CircleNames.maxDisplayName) characters."
+            fail(Self.isEmpty(name) ? "Type your name first." : "Names have up to \(CircleNames.maxDisplayName) characters.")
             return
         }
         send {
@@ -142,7 +149,7 @@ final class JoinFlowModel {
 
     func use(_ image: UIImage?) {
         guard let image, let jpeg = ProfilePicture.make(from: image) else {
-            problem = "That picture couldn’t be used. Try another one."
+            fail("That picture couldn’t be used. Try another one.")
             return
         }
         problem = nil
@@ -151,7 +158,25 @@ final class JoinFlowModel {
         pictures += 1
     }
 
-    func say(_ words: String?) { problem = words }
+    func say(_ words: String?) {
+        if let words { fail(words) } else { problem = nil }
+    }
+
+    /// Goes on with the Crew I have.
+    func open(_ crew: CrewMembership) {
+        twin = nil
+        actions.show(crew)
+        change { $0.entered(crew) }
+    }
+
+    /// A second Crew with the same name.
+    func startAnother() {
+        twin = nil
+        nameForAnother = flow.crewName
+        send { try await self.enter() }
+    }
+
+    func forgetTwin() { twin = nil }
 
     /// The name in this screen's field changed.
     func typing(_ name: String) {
@@ -171,6 +196,11 @@ final class JoinFlowModel {
 
     // MARK: Inside
 
+    private func fail(_ words: String) {
+        problem = words
+        failures += 1
+    }
+
     private func enter() async throws {
         if flow.way == .code {
             let crew = try await actions.join(flow.inviteCode)
@@ -179,6 +209,10 @@ final class JoinFlowModel {
             // It got there between the last try and this one: never a second Crew.
             if isWaitingForCrew, let crew = foundCrew {
                 enter(found: crew)
+                return
+            }
+            if nameForAnother != flow.crewName, let mine = actions.named(flow.crewName) {
+                twin = mine
                 return
             }
             hasSentCrew = true
@@ -196,7 +230,7 @@ final class JoinFlowModel {
             do {
                 try await work()
             } catch {
-                problem = SyncTrouble.message(for: error, what: flow.way == .code ? "join" : "create", defaults: defaults)
+                fail(SyncTrouble.message(for: error, what: flow.way == .code ? "join" : "create", defaults: defaults))
                 canTryAgain = SyncTrouble.canTryAgain(after: error)
                 TrackingLog.write("circle.error", ["err": "\(error)"])
             }

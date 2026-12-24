@@ -203,7 +203,8 @@ private struct PhotoTop: View {
             // On the photo, so under the film and the words.
             SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home,
                             badge: SharedPhotoView.Sticker(photo.item, size: 72, selfie: hasSelfie && showsSelfie ? Self.selfie : nil,
-                                                           top: max(56, namesBottom)))
+                                                           top: max(56, namesBottom)),
+                            sharpUpTo: SharedPhotoView.fullScreen)
         }
         .overlay(alignment: .topTrailing) {
             if showsSelfie {
@@ -245,6 +246,7 @@ private struct LastWeekMosaic: View {
     }
 
     private func tile(_ photo: StoryPhoto, crop: StandInArt.Crop) -> some View {
-        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crewID, crop: crop)
+        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crewID, crop: crop,
+                        sharpUpTo: crop == .home ? SharedPhotoView.fullScreen : nil)   // one photo fills the top
     }
 }
