@@ -30,9 +30,7 @@ final class ResolutionStore {
     }
 
     func all() -> [String: SessionResolution] {
-        guard let data = defaults.data(forKey: key),
-              let decoded = try? JSONDecoder().decode([String: SessionResolution].self, from: data) else { return [:] }
-        return decoded
+        SavedJSON.read([String: SessionResolution].self, key: key, from: defaults) ?? [:]
     }
 
     func get(_ occurrenceID: String) -> SessionResolution? { all()[occurrenceID] }

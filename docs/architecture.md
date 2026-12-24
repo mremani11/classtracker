@@ -13,6 +13,14 @@ The thick line is how a class you photographed reaches your friends' boards.
 5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
 6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.
 
+## When saved data can't be read
+
+Unreadable is never the same as empty: nothing may be saved over it.
+
+- **Timetable:** no container (`TimetableStore`), so no screen can change it. `TimetableGate` says so and tries again.
+- **App started before the first unlock after a restart:** saved settings read as if they were never saved. `TrackingEngine.isSavedDataUnread` holds back location, reminders and results until they can be read.
+- **Photo list and saved JSON that make no sense:** a copy is kept before anything new is saved (`PhotoStore.recoverIndex`, `SavedJSON`).
+
 ## Not in the picture
 
 - **No server code.** Firebase stores data and checks who may read or write it; every score is worked out on the phones.

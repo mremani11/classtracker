@@ -39,6 +39,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            TrackingEngine.shared.readSavedDataAgain(isOnScreen: true)   // first: the rest reads the timetable
             PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
             let filled = ResultBackfill.run()
             ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)

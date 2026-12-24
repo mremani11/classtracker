@@ -35,15 +35,17 @@ final class TrackingEngine: NSObject {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var servicesStarted = false
     private(set) var isTrackingContinuously = false
+    /// The app started before its saved data could be read (`LocationSetting.migrateIfNeeded`), so the
+    /// setting isn't known. Until it is, no location work is started and none is stopped, and nobody may
+    /// take the empty schedule for the real one.
+    private(set) var isSavedDataUnread = false
 
     /// Posted (on the main actor) whenever location authorization or accuracy changes.
     static let authorizationChanged = Notification.Name("TrackingEngine.authorizationChanged")
 
     var schedule: Schedule {
         get {
-            guard let data = AppGroup.defaults.data(forKey: "schedule.v1"),
-                  let s = try? JSONDecoder().decode(Schedule.self, from: data) else { return Schedule() }
-            return s
+            SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) ?? Schedule()
         }
         set {
             if let data = try? JSONEncoder().encode(newValue) { AppGroup.defaults.set(data, forKey: "schedule.v1") }
@@ -63,12 +65,10 @@ final class TrackingEngine: NSObject {
     func bootstrap(launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
         // 0. Location is a setting. Decided once for phones that already had location working
         //    (finished the old setup with location allowed); everyone else starts with it off.
-        let locationOn = LocationSetting.migrateIfNeeded(
-            setupDone: UserDefaults.standard.bool(forKey: SetupView.doneKey),
-            authorization: manager.authorizationStatus)
+        let setting = readSetting(isOnScreen: false)
 
         // 1. Re-take the "always" session immediately (only with location on).
-        if locationOn { takeServiceSession() }
+        if setting == true { takeServiceSession() }
 
         // 2. Configure the manager and resume every service iOS may relaunch us for.
         manager.delegate = self
@@ -80,14 +80,38 @@ final class TrackingEngine: NSObject {
         let reason = launchOptions?[.location] != nil ? "location" : "other"
         TrackingLog.write("launch", ["reason": reason, "appState": UIApplication.shared.applicationState.rawValue,
                                      "auth": manager.authorizationStatus.rawValue,
-                                     "appGroup": AppGroup.isAvailable, "location": locationOn])
+                                     "appGroup": AppGroup.isAvailable, "location": setting == true,
+                                     "settingRead": setting != nil])
 
+        isSavedDataUnread = setting == nil
+        if let setting { resume(locationOn: setting, trigger: "launch") }
+    }
+
+    private func readSetting(isOnScreen: Bool) -> Bool? {
+        LocationSetting.migrateIfNeeded(setupDone: UserDefaults.standard.bool(forKey: SetupView.doneKey),
+                                        authorization: manager.authorizationStatus, isOnScreen: isOnScreen)
+    }
+
+    /// Finishes a launch that couldn't read the saved data. Called when the phone is unlocked, when the app
+    /// comes to the front and on location events; free when all is well. True when it just worked.
+    @discardableResult
+    func readSavedDataAgain(isOnScreen: Bool) -> Bool {
+        guard isSavedDataUnread, let setting = readSetting(isOnScreen: isOnScreen) else { return false }
+        isSavedDataUnread = false
+        TrackingLog.write("launch.saved_data_read", ["location": setting])
+        resume(locationOn: setting, trigger: "saved-data")
+        CLMonitorAB.shared.start()   // does nothing with location off
+        NotificationCenter.default.post(name: Self.authorizationChanged, object: nil)
+        return true
+    }
+
+    private func resume(locationOn: Bool, trigger: String) {
         guard locationOn else {
             // iOS keeps significant-change, visit and region monitoring registered across launches,
             // and the old build started them whenever location was allowed. Remove them here, or iOS
             // keeps relaunching the app for location events while the setting is off.
             TrackingLog.write("launch.location_off")
-            stopAllLocationWork(trigger: "launch")
+            stopAllLocationWork(trigger: trigger)
             CLMonitorAB.shared.removeLeftovers()
             return
         }
@@ -95,7 +119,7 @@ final class TrackingEngine: NSObject {
             TrackingLog.write("launch.skipped_not_authorized")
             return
         }
-        startServices(trigger: "launch")
+        startServices(trigger: trigger)
     }
 
     /// Resumes every background service. Runs at launch, and again when turning the Location setting
@@ -132,6 +156,7 @@ final class TrackingEngine: NSObject {
     /// the Location screen then offers Always) and starts tracking once allowed. Turning it off
     /// stops every location service and clears the location health problems.
     func setLocationEnabled(_ on: Bool) {
+        isSavedDataUnread = false   // decided now, by the user
         if on {
             LocationSetting.set(true)
             TrackingLog.write("location.setting", ["on": true, "auth": manager.authorizationStatus.rawValue])
@@ -178,6 +203,7 @@ final class TrackingEngine: NSObject {
 
     /// A region event with the setting off: that region was left over, so stop watching it.
     private func dropLeftoverRegion(_ region: CLRegion) {
+        guard LocationSetting.stored() == false else { return }   // off, not just unknown
         manager.stopMonitoring(for: region)
         TrackingLog.write("region.dropped_location_off")
     }
@@ -462,6 +488,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
         Task { @MainActor in
+            self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
             TrackingLog.write("region.enter", ["id": region.identifier])
             self.beginBackgroundWindow()
@@ -472,6 +499,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         Task { @MainActor in
+            self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
             TrackingLog.write("region.exit", ["id": region.identifier])
             self.beginBackgroundWindow()
@@ -488,8 +516,9 @@ extension TrackingEngine: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         Task { @MainActor in
+            self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else {
-                self.manager.stopMonitoringVisits()
+                if LocationSetting.stored() == false { self.manager.stopMonitoringVisits() }
                 return
             }
             TrackingLog.write("visit", [
