@@ -127,14 +127,27 @@ public struct CrewStart: Codable, Hashable, Sendable {
     public let groupID: String
     /// Who started it.
     public let memberID: String
+    /// The name it was sent with.
     public var groupName: String
     public var inviteCode: String
+    /// Another name typed after it was sent. The Crew gets it once it's there. Nil: none (also when saved by
+    /// an older version).
+    public private(set) var wantedName: String?
 
     public init(groupID: String, memberID: String, groupName: String, inviteCode: String) {
         self.groupID = groupID
         self.memberID = memberID
         self.groupName = groupName
         self.inviteCode = inviteCode
+    }
+
+    /// `name` was typed last.
+    public mutating func want(_ name: String) { wantedName = name == groupName ? nil : name }
+
+    /// It's sent (again), under the name typed last.
+    public mutating func send(as name: String) {
+        groupName = name
+        wantedName = nil
     }
 
     public enum State: Hashable, Sendable {
@@ -157,6 +170,7 @@ public struct CrewStart: Codable, Hashable, Sendable {
         return isWaiting ? .onItsWay : .arrived
     }
 
+    /// As it was sent.
     public var membership: CrewMembership {
         CrewMembership(groupID: groupID, groupName: groupName, inviteCode: inviteCode)
     }

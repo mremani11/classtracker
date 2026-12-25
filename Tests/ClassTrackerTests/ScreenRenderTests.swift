@@ -6,11 +6,13 @@ import ClassSync
 @testable import ClassTracker
 
 /// Every stage 4 screen drawn for real at 402 × 874 pt with fake data, in light and dark: it must show
-/// something. (Set `shotsFolder` on a scratch branch to keep the pictures and compare them with
-/// `docs/design/screens`.)
+/// something. GitHub keeps the pictures (`rendered-screens` of the unit test job), to compare them with
+/// `docs/design/screens`.
 @MainActor
 final class ScreenRenderTests: XCTestCase {
-    private static let shotsFolder: URL? = nil
+    /// TEST_RUNNER_SHOTS_FOLDER in .github/workflows/build.yml; nil: they aren't kept.
+    private static let shotsFolder = ProcessInfo.processInfo.environment["SHOTS_FOLDER"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
     private static let size = CGSize(width: 402, height: 874)
 
     private var router: TabRouter { TabRouter.shared }
@@ -594,7 +596,7 @@ final class ScreenRenderTests: XCTestCase {
 
     private func keep(_ image: UIImage, as name: String) throws {
         guard let folder = Self.shotsFolder else { return }
-        try image.jpegData(compressionQuality: 0.85)?.write(to: folder.appendingPathComponent("\(name).jpg"))
+        try image.jpegData(compressionQuality: 0.6)?.write(to: folder.appendingPathComponent("\(name).jpg"))
     }
 
     /// `act`: something to do once it's on screen, before the picture.

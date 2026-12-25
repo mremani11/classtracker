@@ -65,6 +65,12 @@ public struct CrewList: Codable, Sendable, Hashable {
 
     public func crew(_ groupID: String) -> CrewMembership? { crews.first { $0.groupID == groupID } }
 
+    /// The Crew of mine that goes by this name, however it's written ("lab rats"); of several the newest.
+    /// `besides`: a Crew that doesn't count.
+    public func named(_ name: String, besides groupID: String? = nil) -> CrewMembership? {
+        crews.last { $0.groupID != groupID && $0.groupName.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    }
+
     /// Adds a Crew (or updates one I'm already in) and shows it.
     public mutating func add(_ crew: CrewMembership) throws {
         if let i = crews.firstIndex(where: { $0.groupID == crew.groupID }) {

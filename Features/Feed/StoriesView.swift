@@ -194,7 +194,8 @@ struct StoriesView: View {
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story,
-                                badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil, top: headerBottom))
+                                badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil, top: headerBottom),
+                                sharpUpTo: SharedPhotoView.fullScreen)
                     .id(photo.id)
                     .transition(.opacity)
                 tapZones
@@ -565,7 +566,8 @@ struct StoriesDone: View {
         .photoScrim(.bottom, fade: 80)
         .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
         .background {
-            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crew.id, crop: .home)
+            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crew.id, crop: .home,
+                            sharpUpTo: SharedPhotoView.fullScreen)
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
