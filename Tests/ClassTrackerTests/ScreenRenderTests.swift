@@ -6,11 +6,13 @@ import ClassSync
 @testable import ClassTracker
 
 /// Every stage 4 screen drawn for real at 402 × 874 pt with fake data, in light and dark: it must show
-/// something. (Set `shotsFolder` on a scratch branch to keep the pictures and compare them with
-/// `docs/design/screens`.)
+/// something. GitHub keeps the pictures (`rendered-screens` of the unit test job), to compare them with
+/// `docs/design/screens`.
 @MainActor
 final class ScreenRenderTests: XCTestCase {
-    private static let shotsFolder: URL? = nil
+    /// TEST_RUNNER_SHOTS_FOLDER in .github/workflows/build.yml; nil: they aren't kept.
+    private static let shotsFolder = ProcessInfo.processInfo.environment["SHOTS_FOLDER"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
     private static let size = CGSize(width: 402, height: 874)
 
     private var router: TabRouter { TabRouter.shared }
@@ -378,6 +380,110 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// Typing the reason on a vote card, then swiping away: the keyboard goes, the words stay.
+    func testSwipingAwayFromAFieldEndsTyping() async throws {
+        await FakeMoments.undoubtedCancellation()
+        let crew = try XCTUnwrap(CrewScreens.crew("circle-1", now: .now))
+        let open = try XCTUnwrap(crew.snapshot?.cancellations.first { $0.challenge == nil })
+        let window = show(VoteCard(cancellation: open, crew: crew, now: .now, answered: .constant(false), asking: true).padding(12), style: .dark)
+        let before = window.windowScene?.keyWindow
+        window.makeKeyAndVisible()
+        defer {
+            hide(window)
+            before?.makeKey()
+        }
+        func fields(_ view: UIView) -> [UITextField] { ((view as? UITextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        for _ in 0..<50 where fields(window).isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        let field = try XCTUnwrap(fields(window).first, "the reason's field")
+
+        let router = TabRouter(myCrewIDs: { ["a", "b"] })
+        let swiping = Swiping(router: router, crewIDs: { ["a", "b"] }, selectedCrewID: { "a" }, selectCrew: { _ in })
+        swiping.width = 400
+        func type(_ text: String) async throws {
+            XCTAssertTrue(field.becomeFirstResponder())
+            field.insertText(text)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertTrue(field.isFirstResponder)
+        }
+        func expectDone(_ text: String, _ why: String) async throws {
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertFalse(field.isFirstResponder, why)
+            XCTAssertEqual(field.text, text, why)
+        }
+        let toTheLeft = PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)
+
+        try await type("Saw")
+        XCTAssertTrue(swiping.begin(toTheLeft))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(field.isFirstResponder, "nothing moves yet")
+        swiping.move(0)
+        try await expectDone("Saw", "a swipe to the next tab")
+        swiping.reset()
+
+        try await type(" him")
+        router.select(.board)
+        swiping.screenChanged()
+        try await expectDone("Saw him", "the tab changed by a tap")
+
+        try await type(" there")
+        XCTAssertTrue(swiping.begin(toTheLeft))
+        swiping.move(0)
+        XCTAssertTrue(swiping.isMovingCrews)
+        try await expectDone("Saw him there", "a swipe to the next Crew")
+    }
+
+    /// Only the tab on screen is in the window, through everything that happened on the phone where a hidden tab
+    /// was still read out: the app opens, the tabs are made, one is tapped, screens open, data comes in.
+    func testOnlyTheTabOnScreenIsInTheWindow() async throws {
+        router.select(.home)
+        let window = show(MainTabView(), style: .dark)
+        defer { hide(window) }
+        func navigations(_ controller: UIViewController?) -> [UINavigationController] {
+            guard let controller else { return [] }
+            return [controller as? UINavigationController].compactMap { $0 } + controller.children.flatMap(navigations)
+        }
+        func settle(_ seconds: Double = 0.4) async throws {
+            AppDataModel.shared.reload()
+            window.setNeedsLayout()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(seconds))
+        }
+        func page(_ what: String) throws -> UINavigationController {
+            let all = navigations(window.rootViewController)
+            XCTAssertEqual(all.count, 1, what)
+            let one = try XCTUnwrap(all.first, what)
+            XCTAssertTrue(one.view.window === window, what)
+            XCTAssertEqual(one.view.convert(CGPoint.zero, to: window).x, 0, accuracy: 1, what)
+            XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "\(what) is blank")
+            return one
+        }
+        try await settle(2)   // the others are made after 1.5 s
+        let home = try page("home")
+        let list = try XCTUnwrap(Self.scrollViews(in: home.view).first { $0.frame.height > 500 })
+        list.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+
+        router.select(.me)
+        try await settle()
+        let me = try page("me")
+        XCTAssertFalse(me === home)
+        XCTAssertNil(home.view.window)
+        for _ in 0..<2 {
+            me.pushViewController(UIHostingController(rootView: SettingsView().tendanceTheme()), animated: false)
+            try await settle()
+            XCTAssertTrue(try page("a screen opened from Me") === me)
+        }
+        router.select(.board)
+        try await settle()
+        let board = try page("board")
+        XCTAssertNil(me.view.window)
+
+        router.select(.home)
+        try await settle()
+        XCTAssertTrue(try page("home again") === home, "the same one, not a new one")
+        XCTAssertEqual(list.contentOffset.y, 120, accuracy: 1, "scrolled where it was")
+        XCTAssertNil(board.view.window)
+    }
+
     /// A tab that shows its root, pushes a list, and then has a class start (the Snap button comes up).
     private struct PushingTab: View {
         var snapStarts: Bool
@@ -490,7 +596,7 @@ final class ScreenRenderTests: XCTestCase {
 
     private func keep(_ image: UIImage, as name: String) throws {
         guard let folder = Self.shotsFolder else { return }
-        try image.jpegData(compressionQuality: 0.85)?.write(to: folder.appendingPathComponent("\(name).jpg"))
+        try image.jpegData(compressionQuality: 0.6)?.write(to: folder.appendingPathComponent("\(name).jpg"))
     }
 
     /// `act`: something to do once it's on screen, before the picture.

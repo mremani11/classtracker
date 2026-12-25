@@ -17,6 +17,27 @@ final class OwnPhotoTests: XCTestCase {
 
     private func height(_ image: UIImage?) -> Int? { image?.cgImage?.height }
 
+    /// Back to the first photo before the second one's sharp copy was there.
+    func testAViewNeverShowsOnePhotoForAnother() {
+        let a = UIImage(), smallB = UIImage()
+        var loaded = LoadedPhoto()
+        XCTAssertNil(loaded.image(of: "a"))
+        XCTAssertFalse(loaded.isDone("a"))
+        loaded = LoadedPhoto(photoID: "a", image: a, isDone: true)
+        XCTAssertTrue(loaded.image(of: "a") === a)
+        XCTAssertTrue(loaded.isDone("a"))
+        XCTAssertNil(loaded.image(of: "b"), "not for a moment")
+
+        loaded = LoadedPhoto(photoID: "b", image: smallB, isDone: false)
+        XCTAssertTrue(loaded.image(of: "b") === smallB)
+        XCTAssertFalse(loaded.isDone("b"), "the sharp one is still to come")
+        XCTAssertNil(loaded.image(of: "a"))
+        XCTAssertFalse(loaded.isDone("a"), "loaded again")
+
+        loaded = LoadedPhoto(photoID: "a", image: nil, isDone: true)
+        XCTAssertTrue(loaded.isDone("a"), "it couldn't be loaded: the view says so")
+    }
+
     func testFullSizeViewsGetTheArchivesCopy() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("own-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -29,9 +50,18 @@ final class OwnPhotoTests: XCTestCase {
         let social = SocialModel()
         social.myPhotos = store
 
+        let first = await social.smallFirst("me_1")
+        XCTAssertEqual(height(first), 400, "something to draw while the sharp one is read")
+        let again = await social.smallFirst("me_1")
+        XCTAssertNil(again, "it can be drawn already")
+        let friends = await social.smallFirst("ben_1")
+        XCTAssertNil(friends, "a friend's photo has no sharper one")
+
         let sharp = await social.image("me_1", sharpUpTo: 1200)
         XCTAssertEqual(height(sharp), 1200, "no bigger than asked")
         XCTAssertEqual(height(social.cachedImage("me_1")), 1200, "drawn at once the next time")
+        let afterSharp = await social.smallFirst("me_1")
+        XCTAssertNil(afterSharp, "never back to the small one")
         let recap = await social.image("me_1")
         XCTAssertEqual(height(recap), 400, "recaps and exports stay light")
         let larger = await social.image("me_1", sharpUpTo: 3000)

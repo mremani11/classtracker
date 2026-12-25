@@ -17,6 +17,11 @@ final class JoinFlowModel {
     private(set) var isBusy = false
     /// What went wrong, in words, on the screen where it can be fixed.
     private(set) var problem: String?
+    /// Goes up with every problem, also when it's the same one again: the phone buzzes.
+    private(set) var failures = 0
+    /// I'm in a Crew with the name I typed: perhaps the one an earlier screen sent, found meanwhile. Nothing is
+    /// sent until I say whether I want another.
+    private(set) var twin: CrewMembership?
     /// It didn't work out, but sending the same again can help. Until another screen is up.
     private(set) var canTryAgain = false
     /// My picture as taken just now, sharper than the small one that is saved.
@@ -28,6 +33,8 @@ final class JoinFlowModel {
     /// This screen asked the server for a Crew. One that turns up later is then the one being made here.
     @ObservationIgnored private var hasSentCrew = false
     @ObservationIgnored private var typed: String?
+    /// I do want another Crew with this name.
+    @ObservationIgnored private var nameForAnother: String?
     /// Found before this screen opened: not the one being made here.
     @ObservationIgnored private let foundEarlier: String?
     @ObservationIgnored private let defaults: UserDefaults
@@ -62,35 +69,31 @@ final class JoinFlowModel {
 
     /// The app is in front again: perhaps the Crew whose answer was lost got there after all.
     func goOn() async {
-        guard isWaitingForCrew, !isBusy else { return }
+        guard isWaitingForCrew, !isBusy, twin == nil else { return }
         let found = await actions.finishStarted()
-        // Busy by now: `enter` picks it up.
-        guard isWaitingForCrew, !isBusy, !hasUnsentName, let crew = found ?? foundCrew else { return }
-        enter(found: crew)
+        if let crew = found ?? foundCrew { goOn(with: crew) }
     }
 
     /// Somebody else found it (`RootView` looks too): this screen goes on with it.
     func pickUpFinished() {
-        guard isWaitingForCrew, !isBusy, !hasUnsentName, let crew = foundCrew else { return }
-        enter(found: crew)
+        if let crew = foundCrew { goOn(with: crew) }
     }
 
-    /// Under the name sent last, like `CircleService.create`: the one that arrived can be from an earlier try.
-    private func enter(found crew: CrewMembership) {
-        let name = flow.crewName
-        let named = name.isEmpty || name == crew.groupName ? crew : actions.rename(crew, name)
-        change { $0.entered(named) }
+    /// By itself, so not while something is on its way or a question is open: `enter` picks the Crew up then.
+    private func goOn(with crew: CrewMembership) {
+        guard isWaitingForCrew, !isBusy, twin == nil, !hasUnsentName(for: crew) else { return }
+        change { $0.entered(crew) }
     }
 
-    /// Something else is in the field than what was sent. Then nothing moves by itself: the button does, and
-    /// takes it along.
-    private var hasUnsentName: Bool {
-        guard let typed else { return false }
-        switch flow.step {
-        case .nameCrew: return CircleNames.groupName(typed) ?? "" != flow.crewName
-        case .you: return CircleNames.displayName(typed) ?? "" != actions.myName()
-        default: return false
-        }
+    /// Something else was typed than what was sent. Then nothing moves by itself: the button does, and takes it
+    /// along. The Crew found has the name sent last (`SyncProvider.finishStartedCrew`); `flow.crewName` can be
+    /// one that never got past the question about a second Crew with that name.
+    private func hasUnsentName(for crew: CrewMembership) -> Bool {
+        let field = flow.step == .nameCrew ? typed.map { CircleNames.groupName($0) ?? "" } : nil
+        let name = field ?? flow.crewName
+        if name != crew.groupName, !(name.isEmpty && flow.crewName.isEmpty) { return true }
+        guard flow.step == .you, let typed else { return false }
+        return CircleNames.displayName(typed) ?? "" != actions.myName()
     }
 
     private var foundCrew: CrewMembership? {
@@ -113,7 +116,7 @@ final class JoinFlowModel {
     func name(_ raw: String) {
         switch change({ $0.name(raw, knowsMe: knowsMe) }) {
         case .invalid:
-            problem = Self.isEmpty(raw) ? "Give your crew a name first." : "Crew names have up to \(CircleNames.maxGroupName) characters."
+            fail(Self.isEmpty(raw) ? "Give your crew a name first." : "Crew names have up to \(CircleNames.maxGroupName) characters.")
         case .moved: break
         case .enter: send { try await self.enter() }
         }
@@ -131,7 +134,7 @@ final class JoinFlowModel {
 
     func sitDown(as name: String) {
         guard flow.sitDown(as: name) == .enter else {
-            problem = Self.isEmpty(name) ? "Type your name first." : "Names have up to \(CircleNames.maxDisplayName) characters."
+            fail(Self.isEmpty(name) ? "Type your name first." : "Names have up to \(CircleNames.maxDisplayName) characters.")
             return
         }
         send {
@@ -142,7 +145,7 @@ final class JoinFlowModel {
 
     func use(_ image: UIImage?) {
         guard let image, let jpeg = ProfilePicture.make(from: image) else {
-            problem = "That picture couldn’t be used. Try another one."
+            fail("That picture couldn’t be used. Try another one.")
             return
         }
         problem = nil
@@ -151,7 +154,25 @@ final class JoinFlowModel {
         pictures += 1
     }
 
-    func say(_ words: String?) { problem = words }
+    func say(_ words: String?) {
+        if let words { fail(words) } else { problem = nil }
+    }
+
+    /// Goes on with the Crew I have.
+    func open(_ crew: CrewMembership) {
+        twin = nil
+        actions.show(crew)
+        change { $0.entered(crew) }
+    }
+
+    /// A second Crew with the same name.
+    func startAnother() {
+        twin = nil
+        nameForAnother = flow.crewName
+        send { try await self.enter() }
+    }
+
+    func forgetTwin() { twin = nil }
 
     /// The name in this screen's field changed.
     func typing(_ name: String) {
@@ -171,14 +192,29 @@ final class JoinFlowModel {
 
     // MARK: Inside
 
+    private func fail(_ words: String) {
+        problem = words
+        failures += 1
+    }
+
     private func enter() async throws {
         if flow.way == .code {
             let crew = try await actions.join(flow.inviteCode)
             change { $0.entered(crew) }
         } else {
             // It got there between the last try and this one: never a second Crew.
-            if isWaitingForCrew, let crew = foundCrew {
-                enter(found: crew)
+            let found = isWaitingForCrew ? foundCrew : nil
+            if let found, found.groupName == flow.crewName {
+                change { $0.entered(found) }
+                return
+            }
+            if nameForAnother != flow.crewName, let mine = actions.named(flow.crewName, found?.groupID) {
+                twin = mine
+                return
+            }
+            if let found {
+                let named = actions.rename(found, flow.crewName)
+                change { $0.entered(named) }
                 return
             }
             hasSentCrew = true
@@ -196,7 +232,7 @@ final class JoinFlowModel {
             do {
                 try await work()
             } catch {
-                problem = SyncTrouble.message(for: error, what: flow.way == .code ? "join" : "create", defaults: defaults)
+                fail(SyncTrouble.message(for: error, what: flow.way == .code ? "join" : "create", defaults: defaults))
                 canTryAgain = SyncTrouble.canTryAgain(after: error)
                 TrackingLog.write("circle.error", ["err": "\(error)"])
             }

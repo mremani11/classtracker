@@ -19,6 +19,7 @@ final class ScreenTourTests: XCTestCase {
         t.skipSetup()
         t.closeNewBadgeIfShown(wait: 10)
         homeScreens(t)
+        swiping(t)
         stories(t)
         board(t)
         me(t)
@@ -132,6 +133,50 @@ final class ScreenTourTests: XCTestCase {
         t.pickCrew("All")
     }
 
+    /// Home's photos, then Home, the Board's Crews, Me and all the way back. Stops at the first swipe that doesn't
+    /// get where it should.
+    @MainActor
+    private func swipeThroughThePages(_ t: TendanceApp) -> Bool {
+        func shows(_ name: String) -> Bool {
+            let shown = t.app.buttons.matching(identifier: "crews.pick.\(name)").allElementsBoundByIndex.first { $0.isHittable }
+            guard shown?.isSelected != true else { return true }
+            XCTFail("\(name) should be the Crew on the Board")
+            return false
+        }
+        guard t.swipe(next: true, at: 0.3, to: "home") else { return false }
+        t.screenshot("swipe-home-next-photo")
+        t.scrollToEnd()
+        // Lab Rats was picked on Home before, and is the last of the two.
+        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: true, to: "me") else { return false }
+        t.screenshot("swipe-me")
+        XCTAssertFalse(t.element("crews.pick.Lab Rats").exists, "Home and the Board must be gone while Me is on screen, for VoiceOver too")
+        guard t.swipe(next: false, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), shows("Front Row Club") else { return false }
+        t.screenshot("swipe-board-other-crew")
+        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), t.swipe(next: false, to: "home")
+        else { return false }
+        t.screenshot("swipe-back-home")
+        return true
+    }
+
+    /// With a finger: the pages, then Stories down.
+    @MainActor
+    private func swiping(_ t: TendanceApp) {
+        // One that goes wrong is reported once; the tour goes on from Home.
+        if !swipeThroughThePages(t) { t.openTab("Home") }
+        t.scrollToTop()
+
+        t.openTab("Stories")
+        t.see(t.element("feed.comments"), "Stories")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(t.element("crews.pick.All").exists, "Home must be gone behind Stories")
+        XCTAssertFalse(t.element("tab.home").exists, "The tab bar must be gone behind Stories")
+        t.drag(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.5, dy: 0.46), velocity: .slow)
+        XCTAssertTrue(t.element("feed.comments").exists, "Let go early, Stories stay")
+        t.drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.8))
+        t.seeGone(t.element("feed.comments"), "Stories, dragged down")
+        t.screenshot("stories-dragged-down")
+    }
+
     @MainActor
     private func stories(_ t: TendanceApp) {
         t.openTab("Stories")
@@ -144,6 +189,9 @@ final class ScreenTourTests: XCTestCase {
         t.element("comments.field").tap()
         t.element("comments.field").typeText("Nice one, save me a seat")
         t.screenshot("comments-typing")
+        t.tap(t.element("comments.send"), "Send")
+        t.see(t.reading("You’ve commented"), "that I commented")
+        t.screenshot("comments-posted")
         t.tap(t.element("comments.done"), "the comments' close button")
         t.tap(t.element("stories.close"), "Stories' close button")
     }
@@ -370,6 +418,18 @@ final class ScreenTourTests: XCTestCase {
         t.scrollToEnd()
         t.screenshot("recap-weekly-page-end")
         t.tap(t.button("Close"), "the weekly page's close button")
+
+        // Again, and from its end to the Board: it closes and the tab changes in one step.
+        t.scrollToTop()
+        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home, again")
+        for _ in 0..<8 where !page.waitForExistence(timeout: 2) { next.tap() }
+        t.tap(page, "the weekly page's button")
+        t.tap(t.button("See the board"), "See the board")
+        t.seeGone(t.button("See the board"), "the recap, after See the board")
+        XCTAssertTrue(t.element("tab.board").isSelected, "It should be on the Board")
+        let me = t.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you,'")).firstMatch
+        t.see(me, "my row on the Board")
+        t.screenshot("board-from-the-recap")
     }
 
     /// At the end of a semester: from Me, page by page, and the button on the last weekly page.
@@ -421,5 +481,23 @@ final class ScreenTourTests: XCTestCase {
         t.app.typeText("\n")
         t.see(t.element("camera.post"), "Post photo")
         t.screenshot("camera-post-with-caption")
+
+        // Closed without posting: it says where the photo is, and it can still be posted from there.
+        t.tap(t.button("Retake photo"), above: false, "back to the camera")
+        t.tap(t.button("Close camera"), above: false, "the camera's close button")
+        t.seeGone(t.element("camera.shutter"), "the camera")
+        t.screenshot("camera-closed-without-posting")
+        t.openTab("Me")
+        t.tap(t.reading(E2E.className, "went, with a photo"), "the class I just photographed")
+        t.see(t.element("photo.post"), "Post to Crews, on my photo")
+        t.screenshot("me-photo-not-posted")
+        t.tap(t.element("photo.post"), "Post to Crews")
+        t.see(t.element("camera.post"), "Post photo, opened from Me")
+        t.screenshot("me-photo-post-later")
+        t.tapAway(t.element("camera.post"), "Post photo")
+        t.see(t.element("photo.delete"), "Delete from Crews, now that they have it")
+        t.seeGone(t.element("photo.post"), "Post to Crews, though every Crew has it")
+        t.screenshot("me-photo-posted-later")
+        t.tap(t.button("Close"), "the photo's close button")
     }
 }

@@ -3,27 +3,25 @@ import ClassDomain
 import ClassSync
 
 /// The Board (`docs/design/screens/03-board.jpg`): me against the person next to me as two photos, then
-/// everyone this week, then the bet as a strip of paper. The order is always by attendance %.
+/// everyone this week, then the bet as a strip of paper. The order is always by attendance %. My Crews are
+/// side by side: a swipe goes to the next one, and past the last one to the next tab (`Swiping`).
 struct BoardTab: View {
+    @Environment(\.isPageOnScreen) private var isOnScreen
     @State private var path = NavigationPath()
     @State private var showCrewList = false
     @State private var joining = false
-    /// Where the Crew names on the photos end.
-    @State private var namesBottom: CGFloat = 0
-    @State private var topPhoto = PhotoUnderStatusBar.atRest
 
-    private var social: SocialModel { SocialModel.shared }
+    private var swiping: Swiping { Swiping.shared }
 
     /// The bet, opened from its strip of paper.
     private struct BetRoute: Hashable {}
 
     var body: some View {
         NavigationStack(path: $path) {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
+            TimelineView(.periodic(from: .now, by: isOnScreen ? 60 : 3600)) { context in
                 content(now: context.date)
             }
             .background(Theme.background)
-            .coveredStatusBar(over: topPhoto)
             .toolbar(.hidden, for: .navigationBar)
             .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
@@ -35,40 +33,20 @@ struct BoardTab: View {
     @ViewBuilder
     private func content(now: Date) -> some View {
         let crews = CrewScreens.crews(now: now)
-        if let crew = crews.first(where: { $0.id == social.selectedCrewID }) ?? crews.first {
-            ScrollView {
-                VStack(spacing: 14) {
-                    DuelHeader(crew: crew, now: now)
-                        .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
-                        .overlay(alignment: .top) {
-                            if crews.count > 1 {
-                                CrewStrip(items: crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name) }, selected: crew.id,
-                                          pick: { pick($0) }, openList: { showCrewList = true })
-                                    .padding(.top, 48)
-                                    .onHeight { namesBottom = $0 }
-                            }
-                        }
-                        .tellsStatusBar($topPhoto)
-                    VStack(spacing: 14) {
-                        HStack {
-                            Text("This week").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.ink)
-                                .accessibilityAddTraits(.isHeader)
-                            Spacer()
-                            Text("Ends Sunday night").font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, -4)
-                        rows(crew, now: now)
-                        BetStrip(crew: crew, now: now) { path.append(BetRoute()) }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+        if !crews.isEmpty {
+            let shown = crews.firstIndex { $0.id == swiping.boardCrewID } ?? 0
+            ZStack {
+                // The one on screen, and its neighbours only while a finger moves them: a page that waits would
+                // still be read out.
+                ForEach(crews.indices.filter { abs($0 - shown) <= (swiping.isMovingCrews ? 1 : 0) }.map { crews[$0] }) { crew in
+                    BoardPage(crew: crew, crews: crews, selected: crews[shown].id, now: now, pick: { pick($0) },
+                              openList: { showCrewList = true }, openFriend: { open($0) }, openBet: { open(BetRoute()) })
+                        .modifier(SideBySide(row: .crews, place: (crews.firstIndex { $0.id == crew.id } ?? shown) - shown))
+                        .transition(.identity)
                 }
             }
-            .ignoresSafeArea(edges: .top)
-            .refreshable { AppDataModel.shared.reload() }
             .sheet(isPresented: $showCrewList) {
-                CrewListSheet(crews: crews, showsAll: false, selected: crew.id, pick: { pick($0) })
+                CrewListSheet(crews: crews, showsAll: false, selected: crews[shown].id, pick: { pick($0) })
             }
         } else {
             VStack(spacing: 20) {
@@ -81,19 +59,76 @@ struct BoardTab: View {
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear { topPhoto = .atRest }
         }
     }
 
     private func pick(_ id: String?) {
-        guard let id, id != social.selectedCrewID else { return }
-        social.selectCrew(id)
+        if let id { swiping.pickCrew(id) }
+    }
+
+    private func open(_ route: some Hashable) {
+        swiping.openFromBoard { path.append(route) }
+    }
+}
+
+/// One Crew on the Board.
+private struct BoardPage: View {
+    var crew: CrewLook
+    var crews: [CrewLook]
+    /// The Crew on screen: the names say the same on every page.
+    var selected: String
+    var now: Date
+    var pick: (String?) -> Void
+    var openList: () -> Void
+    var openFriend: (FriendRoute) -> Void
+    var openBet: () -> Void
+
+    /// Where the Crew names on the photos end.
+    @State private var namesBottom: CGFloat = 0
+    @State private var topPhoto = PhotoUnderStatusBar.atRest
+
+    private var social: SocialModel { SocialModel.shared }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                DuelHeader(crew: crew, now: now)
+                    .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
+                    .overlay(alignment: .top) {
+                        if crews.count > 1 {
+                            CrewStrip(items: crews.map { CrewStrip.Item(crewID: $0.id, name: $0.name) }, selected: selected,
+                                      pick: pick, openList: openList)
+                                .padding(.top, 48)
+                                .onHeight { namesBottom = $0 }
+                        }
+                    }
+                    .tellsStatusBar($topPhoto)
+                VStack(spacing: 14) {
+                    HStack {
+                        Text("This week").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Text("Ends Sunday night").font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, -4)
+                    rows
+                    BetStrip(crew: crew, now: now, open: openBet)
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+        .refreshable { await PullToRefresh.run() }
+        .coveredStatusBar(over: topPhoto)
     }
 
     // MARK: The list
 
-    private func rows(_ crew: CrewLook, now: Date) -> some View {
+    private var rows: some View {
         let inTheBet = Set(crew.snapshot?.inTheBet(at: now) ?? [])
+        let percents = crew.percents
         return VStack(spacing: 6) {
             if crew.snapshot == nil {
                 ProgressView().padding(24)
@@ -104,19 +139,19 @@ struct BoardTab: View {
                     if isMe {
                         TabRouter.shared.select(.me)
                     } else {
-                        path.append(FriendRoute(memberID: entry.memberID, crewID: crew.id))
+                        openFriend(FriendRoute(memberID: entry.memberID, crewID: crew.id))
                     }
                 } label: {
                     BoardRow(entry: entry, name: crew.memberName(entry.memberID), isMe: isMe,
-                             sub: sub(entry, crew: crew, inTheBet: inTheBet, now: now))
+                             shown: percents[entry.memberID] ?? CrewCopy.percent(entry.score), sub: sub(entry, inTheBet: inTheBet))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityHint(isMe ? "Opens your week" : "Opens their week")
             }
         }
     }
 
-    private func sub(_ entry: LeaderboardEntry, crew: CrewLook, inTheBet: Set<String>, now: Date) -> String {
+    private func sub(_ entry: LeaderboardEntry, inTheBet: Set<String>) -> String {
         let id = entry.memberID
         let more = Self.extras.value("\(crew.id)|\(id)", key: crew.sessions, now: now, until: {
             Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
@@ -147,6 +182,8 @@ private struct BoardRow: View {
     var entry: LeaderboardEntry
     var name: String
     var isMe: Bool
+    /// Their %, as everywhere else in the Crew.
+    var shown: String
     var sub: String
 
     @Environment(\.dynamicTypeSize) private var textSize
@@ -173,7 +210,7 @@ private struct BoardRow: View {
                         Capsule().fill(isMe ? Theme.accentLine : Theme.inkSoft).frame(width: 64 * percent / 100, height: 6)
                     }
             }
-            Text(CrewCopy.percent(entry.score))
+            Text(shown)
                 .titleFont(size: 20, relativeTo: .title3)
                 .foregroundStyle(Theme.ink)
                 .lineLimit(1)
@@ -191,15 +228,14 @@ private struct BoardRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Number \(entry.rank), \(name)\(isMe ? ", you" : ""), \(CrewCopy.percent(entry.score)), \(sub)")
+        .accessibilityLabel("Number \(entry.rank), \(name)\(isMe ? ", you" : ""), \(shown), \(sub)")
         .accessibilityAddTraits(.isButton)
     }
 }
 
 // MARK: - The head to head
 
-/// Me and the person next to me, half and half, with our numbers: classes when we've had the same
-/// number of them, otherwise %.
+/// Me and the person next to me, half and half, with our percentages.
 private struct DuelHeader: View {
     var crew: CrewLook
     var now: Date
@@ -209,7 +245,6 @@ private struct DuelHeader: View {
     var body: some View {
         let standing = crew.standing
         let neighbor = standing?.neighbor
-        let counts = standing?.countsClasses ?? false
         VStack(spacing: 0) {
             Color.clear.frame(height: max(100, namesBottom + 8))
             Spacer(minLength: 0)
@@ -223,7 +258,7 @@ private struct DuelHeader: View {
             .padding(.bottom, 2)
             .zIndex(1)   // above the film behind the numbers
             HStack(alignment: .bottom, spacing: 8) {
-                side(standing.map { text($0.mine, counts: counts) } ?? "–", name: "You", tint: Theme.accent)
+                side(standing.map { crew.percent($0.mine) } ?? "–", name: "You", tint: Theme.accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(note)
                     .font(.figtree(.footnote))
@@ -234,7 +269,7 @@ private struct DuelHeader: View {
                     .layoutPriority(1)
                 Group {
                     if let neighbor {
-                        side(text(neighbor, counts: counts), name: crew.memberName(neighbor.memberID), tint: .white, alignment: .trailing)
+                        side(crew.percent(neighbor), name: crew.memberName(neighbor.memberID), tint: .white, alignment: .trailing)
                     } else {
                         Text(crew.snapshot == nil ? "Loading…" : "Nobody else yet").font(.figtree(.footnote, .semibold))
                     }
@@ -249,11 +284,7 @@ private struct DuelHeader: View {
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, minHeight: 262)
         .background {
-            HStack(spacing: 3) {
-                portrait(CrewScreens.myID)
-                portrait(neighbor?.memberID)
-            }
-            .background(Theme.background)
+            DuelPortraits(mine: CrewScreens.myID, theirs: neighbor?.memberID)
             .overlay(alignment: .top) {
                 PhotoScrim(edge: .top, fade: 36, atEdge: 0.62).frame(height: max(56, namesBottom) + 36)
             }
@@ -265,10 +296,6 @@ private struct DuelHeader: View {
 
     private func worn(_ id: String?) -> [BadgeKind] { id.map { SocialModel.shared.wornBadges($0) } ?? [] }
 
-    private func text(_ line: ScoreLine, counts: Bool) -> String {
-        counts ? "\(line.attendedCount)" : CrewCopy.percent(line)
-    }
-
     private func side(_ number: String, name: String, tint: Color, alignment: HorizontalAlignment = .leading) -> some View {
         VStack(alignment: alignment, spacing: 0) {
             Text(number)
@@ -277,15 +304,6 @@ private struct DuelHeader: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.3)   // "100%" with the largest text: smaller, never "10…"
             Text(name).font(.figtree(.footnote, .semibold)).lineLimit(1)
-        }
-    }
-
-    @ViewBuilder
-    private func portrait(_ id: String?) -> some View {
-        if let id {
-            MemberPortrait(memberID: id).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            Color(uiColor: UIColor(hex: 0x2A2019)).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -301,13 +319,12 @@ private struct DuelHeader: View {
     private var spoken: String {
         guard crew.snapshot != nil else { return "\(crew.name) is loading" }
         guard let standing = crew.standing, let neighbor = standing.neighbor else { return "You’re the only one on this board" }
-        let counts = standing.countsClasses
         func wearing(_ id: String?) -> String {
             let badges = worn(id)
             return badges.isEmpty ? "" : ", wearing \(CancellationPosting.list(badges.map(BadgeWords.title)))"
         }
-        return "You \(text(standing.mine, counts: counts))\(wearing(CrewScreens.myID)), \(crew.memberName(neighbor.memberID)) "
-            + "\(text(neighbor, counts: counts))\(wearing(neighbor.memberID)). \(note)"
+        return "You \(crew.percent(standing.mine))\(wearing(CrewScreens.myID)), \(crew.memberName(neighbor.memberID)) "
+            + "\(crew.percent(neighbor))\(wearing(neighbor.memberID)). \(note)"
     }
 }
 
@@ -346,7 +363,7 @@ private struct BetStrip: View {
                     .shadow(color: .black.opacity(0.28), radius: 6, x: 0, y: 5)
                     .rotationEffect(.degrees(-1.2))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .padding(.horizontal, 10)
                 .accessibilityLabel(text.map { "The bet: \(BetCopy.sentence($0))" } ?? "No bet yet")
                 .accessibilityHint("Opens the bet")

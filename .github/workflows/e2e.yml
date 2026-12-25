@@ -240,7 +240,7 @@ jobs:
     name: Pictures of every screen
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[screenshots]')
     runs-on: macos-26
-    timeout-minutes: 50
+    timeout-minutes: 75   # about 42 minutes for both looks; more on a slow machine or with more steps
     steps:
       - uses: actions/checkout@v7
 

@@ -30,7 +30,13 @@ struct NameAndPhotoView: View {
                     .submitLabel(.done)
                     .onSubmit(save)
                 if name != SyncProvider.shared.displayName {
-                    Button("Save name", action: save).disabled(busy || CircleNames.displayName(name) == nil)
+                    Button(action: save) {
+                        HStack(spacing: 8) {
+                            Text(busy ? "Saving…" : "Save name")
+                            if busy { ProgressView() }
+                        }
+                    }
+                    .disabled(busy || CircleNames.displayName(name) == nil)
                 }
                 InlineError(message: error)
             } header: {
@@ -55,9 +61,10 @@ struct NameAndPhotoView: View {
                 try await SyncProvider.shared.saveDisplayName(name)
                 name = SyncProvider.shared.displayName
                 error = nil
-                Haptics.success()
+                Feedback.shared.done("Name saved")
             } catch {
                 self.error = error.localizedDescription
+                Haptics.warning()
             }
             busy = false
         }

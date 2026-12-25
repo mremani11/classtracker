@@ -129,6 +129,21 @@ final class JoinTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.object(forKey: recapKey))
     }
 
+    /// "See the board": the recap closes and Home leaves the window in the same step.
+    func testFromTheRecapToTheBoard() async throws {
+        badges.shelf = { [] }
+        recaps.check()
+        try show(MainTabView().cameraRouting())
+        try await until { self.recaps.onHome() != nil }
+        recaps.open(try XCTUnwrap(recaps.onHome()))
+        try await until { self.recaps.turn.open?.isUp == true && self.open != nil }
+        recaps.close()
+        TabRouter.shared.openBoard()
+        try await until("the recap goes") { self.open == nil }
+        XCTAssertNil(recaps.turn.open)
+        XCTAssertEqual(TabRouter.shared.tab, .board)
+    }
+
     func testABadgeWaitsForStories() async throws {
         let badge = earnABadge()
         TabRouter.shared.openStories()

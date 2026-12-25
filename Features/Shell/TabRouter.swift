@@ -11,6 +11,10 @@ final class TabRouter {
 
     enum Tab: Int, CaseIterable {
         case home, stories, board, me
+
+        /// The ones side by side, to swipe between. Stories opens over them instead.
+        static let pages: [Tab] = [.home, .board, .me]
+        var page: Int { Self.pages.firstIndex(of: self) ?? 0 }
     }
 
     /// Stories as opened from somewhere: whose photos, and where to start.

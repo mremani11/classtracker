@@ -136,7 +136,7 @@ struct MonthGrid: View {
                                 Button { open(day) } label: {
                                     MonthSquare(day: day, isToday: day.date == today, calendar: calendar)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.pressable)
                             }
                         } else {
                             Color.clear.frame(maxWidth: .infinity, minHeight: 70).accessibilityHidden(true)
@@ -279,10 +279,10 @@ struct DaySheet: View {
                         if !c.photoIDs.isEmpty {
                             // Taken in a class that was cancelled or off: still mine to look at.
                             Button { viewing = PhotoViewerRequest(classes: [c]) } label: { row(c, opens: true) }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.pressable)
                                 .accessibilityHint("Opens your photo")
                         } else if AppDataModel.shared.session(id: c.id) != nil {
-                            NavigationLink { SessionDetailView(sessionID: c.id) } label: { row(c, opens: true) }.buttonStyle(.plain)
+                            NavigationLink { SessionDetailView(sessionID: c.id) } label: { row(c, opens: true) }.buttonStyle(.pressable)
                         } else {
                             row(c, opens: false)
                         }

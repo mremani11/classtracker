@@ -28,7 +28,7 @@ struct YouPage: View {
         JoinPage(back: { model.back() }, skip: skip, problem: model.problem) {
             JoinTitle(text: "Who’s sitting here?")
             Button(action: takePicture) { seat }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .disabled(model.isBusy)
                 .accessibilityLabel(model.hasPicture ? "Your picture. Change it" : "Add your picture")
                 .accessibilityIdentifier("join.seat")
@@ -89,7 +89,7 @@ struct YouPage: View {
             JoinButton(title: "Try again", id: "join.tryAgain", action: sitDown)
             if ProfileCamera.isAvailable {
                 Button(action: takePicture) { QuietButtonLabel(title: "Take my picture") }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityIdentifier("join.takePicture")
             } else {
                 library { QuietButtonLabel(title: "Pick one from my photos") }
@@ -108,7 +108,7 @@ struct YouPage: View {
             library { QuietButtonLabel(title: "Pick another one") }
         } else {
             Button(action: takePicture) { QuietButtonLabel(title: "Take it again") }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityIdentifier("join.takeAgain")
         }
     }
@@ -200,7 +200,7 @@ struct SaveSeatsPage: View {
             if model.flow.isInviteSent {
                 JoinButton(title: model.hasClasses ? "Done" : "Add my classes", id: "join.addClasses", action: goOn)
                 Button { sharing = true } label: { QuietButtonLabel(title: "Send it again") }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
             } else {
                 JoinButton(title: "Send the invite", id: "join.sendInvite") { sharing = true }
                 codeButton
@@ -245,7 +245,7 @@ struct SaveSeatsPage: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("Copy the code \(spelled)")
         .accessibilityIdentifier("join.copyCode")
     }
@@ -293,7 +293,7 @@ struct YouAreInPage: View {
 
     var body: some View {
         JoinPage(problem: model.problem) {
-            MySeat(picture: image, drop: 1, width: 227)
+            MySeat(picture: image, drop: 1, width: 227, isIn: !model.flow.wasIn)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 37)
             Spacer(minLength: 32)
@@ -332,7 +332,7 @@ struct RemindersPage: View {
                 }
             }
             Button(action: onDone) { QuietButtonLabel(title: "Not now") }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityIdentifier("reminders.notNow")
         }
     }

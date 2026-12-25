@@ -613,6 +613,15 @@ final class SocialModel {
         sharpImages.object(forKey: photoID as NSString)?.image ?? images.object(forKey: photoID as NSString)
     }
 
+    /// While the sharp one of my own photo is read for a full-size view: the small copy on this phone, when
+    /// nothing of it can be drawn yet. Nil for friends' photos, which have no other.
+    func smallFirst(_ photoID: String) async -> UIImage? {
+        guard cachedImage(photoID) == nil, let mine = myPhotos.record(sharedPhotoID: photoID),
+              let image = await PhotoFiles.image(at: myPhotos.fileURL(for: mine, variant: .share)) else { return nil }
+        images.setObject(image, forKey: photoID as NSString)
+        return image
+    }
+
     /// A shared photo of the Crew `groupID` (nil: the one on screen): from this phone when it's mine,
     /// else downloaded. Nil = draw a placeholder.
     ///

@@ -157,7 +157,7 @@ struct ClassEditorView: View {
             context.insert(TimetableClass(entry: edited))
         }
         ClassRoomStore.set(draft.room, for: edited.id)
-        TimetableSync.push(context)
+        Feedback.shared.result(of: TimetableSync.push(context) ? nil : TimetableSync.problem, done: "\(edited.name) saved")
         if let onSaved { onSaved() } else { dismiss() }
     }
 }

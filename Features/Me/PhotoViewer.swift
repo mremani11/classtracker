@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ClassDomain
+import ClassSync
 
 /// My photos of a class or a day, from the calendar.
 struct PhotoViewerRequest: Identifiable {
@@ -22,7 +23,7 @@ struct PhotoViewerRequest: Identifiable {
 }
 
 /// One of my photos full screen, with its day, caption and class. Several photos: swipe. Only I open
-/// this; the photos stay on this phone for good.
+/// this; the photos stay on this phone for good. One my Crews don't have yet can still go to them (`PostLater`).
 struct PhotoViewer: View {
     var request: PhotoViewerRequest
 
@@ -46,38 +47,50 @@ struct PhotoViewer: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Close")
             .padding(.trailing, 10)
         }
         .preferredColorScheme(.dark)
+        .showsFeedback(.below(110))   // under the day and the ✕
     }
 }
 
 private struct PhotoPage: View {
     var page: PhotoViewerRequest.Page
 
+    /// What my Crews have changes when it's posted.
+    @ObservedObject private var photoStore = PhotoStore.shared
     @State private var image: UIImage?
     @State private var selfie: UIImage?
     @State private var commenting: StoryPhoto?
     /// While it asks whether to delete the photo from my Crews.
     @State private var deleting: SocialModel.PhotoToDelete?
     @State private var isDeleting = false
-    /// What became of that.
+    @State private var posting: Posting?
+    /// What became of the deleting.
     @State private var deleted: String?
     /// Where the selfie is on the page.
     @State private var selfieFrame: CGRect?
+
+    /// The post screen is open for this photo.
+    private struct Posting: Identifiable {
+        var record: PhotoRecord
+        var alreadyIn: Set<String>
+        var id: String { record.id }
+    }
 
     private static let space = "photo page"
 
     private var item: CalendarClass { page.item }
     private var record: PhotoRecord? {
-        PhotoStore.shared.record(id: page.photoID) ?? PhotoStore.shared.record(sharedPhotoID: page.photoID)
+        photoStore.record(id: page.photoID) ?? photoStore.record(sharedPhotoID: page.photoID)
     }
 
     var body: some View {
         let story = findStory()
         let posted = SocialModel.shared.photoToDelete(story: story, record: record)
+        let missing = record.map { PostLater.crewsWithout($0) } ?? []
         ZStack(alignment: .topLeading) {
             Color.clear
                 .overlay {
@@ -132,10 +145,10 @@ private struct PhotoPage: View {
                         .font(.figtree(.subheadline))
                         .foregroundStyle(PhotoText.soft)
                     // Side by side, or below each other with large text.
-                    if story != nil || posted != nil {
+                    if story != nil || posted != nil || !missing.isEmpty {
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) { buttons(story, posted) }
-                            VStack(alignment: .leading, spacing: 4) { buttons(story, posted) }
+                            HStack(spacing: 8) { buttons(story, posted, missing) }
+                            VStack(alignment: .leading, spacing: 4) { buttons(story, posted, missing) }
                         }
                     }
                     if let deleted {
@@ -162,14 +175,31 @@ private struct PhotoPage: View {
         }
         .fullScreenCover(item: $commenting) { CommentsScreen(photo: $0) }
         .deletePhotoQuestion($deleting, delete: delete)
+        .background {
+            // Not on the same view as the comments: one full screen each.
+            Color.clear.fullScreenCover(item: $posting) { post in
+                PhotoPostView(record: post.record, photo: image, selfie: selfie, alreadyIn: post.alreadyIn,
+                              onPosted: { deleted = nil }, close: { posting = nil })
+                    .statusBarHidden(true)
+            }
+        }
     }
 
     @ViewBuilder
-    private func buttons(_ story: StoryPhoto?, _ posted: SocialModel.PhotoToDelete?) -> some View {
+    private func buttons(_ story: StoryPhoto?, _ posted: SocialModel.PhotoToDelete?, _ missing: [CrewMembership]) -> some View {
         if let story { commentsButton(story) }
+        if let record, !missing.isEmpty {
+            Button { posting = Posting(record: record, alreadyIn: PostLater.crewsHaving(record)) } label: {
+                pill(PhotoPosting.button(missing: missing.map(\.groupName)))
+            }
+            .buttonStyle(.pressable)
+            .disabled(isDeleting)
+            .padding(.top, 4)
+            .accessibilityIdentifier("photo.post")
+        }
         if let posted {
-            Button { deleting = posted } label: { pill("Delete from Crews") }
-                .buttonStyle(.plain)
+            Button { deleting = posted } label: { pill(isDeleting ? "Deleting…" : "Delete from Crews") }
+                .buttonStyle(.pressable)
                 .disabled(isDeleting)
                 .padding(.top, 4)
                 .accessibilityIdentifier("photo.delete")
@@ -191,7 +221,9 @@ private struct PhotoPage: View {
             let problem = await SocialModel.shared.deletePhoto(photo.copies)
             isDeleting = false
             deleted = problem ?? "Deleted from your Crews. Now it’s only in your calendar."
+            // What became of it stays on the page: read out here, not shown twice.
             if problem == nil { Haptics.success() } else { Haptics.warning() }
+            if let deleted { AccessibilityNotification.Announcement(deleted).post() }
         }
     }
 
@@ -209,7 +241,7 @@ private struct PhotoPage: View {
         return Button { commenting = story } label: {
             pill(count == 0 ? "Comments" : "\(count) \(count == 1 ? "comment" : "comments")")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(.top, 4)
     }
 

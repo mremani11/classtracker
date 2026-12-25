@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import ClassDomain
 
 /// Shows `content` with the timetable to work on, or that the timetable can't be opened.
 struct TimetableGate<Content: View>: View {
@@ -13,6 +14,12 @@ struct TimetableGate<Content: View>: View {
             DayTimesUnreadableView(onClose: onClose)
         } else if let container = TimetableStore.shared.container {
             content().modelContainer(container)
+                .alert("Check your times", isPresented: Binding(get: { !TimetableStore.shared.timesNotFound.isEmpty },
+                                                                set: { if !$0 { TimetableStore.shared.timesNotFound = [] } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(DayTimesText.notFound(TimetableStore.shared.timesNotFound))
+                }
         } else {
             TimetableUnavailableView(onClose: onClose)
         }
@@ -61,21 +68,44 @@ struct TimetableUnavailableView: View {
     }
 }
 
+/// What is said about times that can't be read. `names`: the classes whose times the tracker can't tell either.
+enum DayTimesText {
+    static func notFound(_ names: [String]) -> String { "\(missing(names)) Check them." }
+
+    private static func missing(_ names: [String]) -> String {
+        "We couldn’t find the times of \(CancellationPosting.list(names))."
+    }
+
+    static func unreadable(_ names: [String]) -> String {
+        let text = "Some of your classes have a different time on one day, and those times can’t be read right now."
+        guard !names.isEmpty else { return "\(text) Your reminders and results still use the right ones." }
+        return "\(text) The reminders of \(CancellationPosting.list(names)) may be at the wrong time. All others are right."
+    }
+
+    static func bringBack(_ names: [String]) -> String {
+        let text = "Does it stay like this? Then bring the times back from your reminders. Only the rooms you gave to single days are lost."
+        return names.isEmpty ? text : "\(text) \(missing(names)) Check them after that."
+    }
+}
+
 /// The timetable is there, but not the times of days that differ from the rest of their class. Shown instead
 /// of a timetable with wrong times; the tracker goes on with the right ones it has.
 struct DayTimesUnreadableView: View {
     var onClose: (() -> Void)?
 
+    /// Classes the tracker can't tell the times of either.
+    var unknown: [String]?
     @State private var failed = false
 
     var body: some View {
+        let unknown = self.unknown ?? TimetableStore.shared.namesWithoutTimes(in: TrackingEngine.shared.schedule)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("Some of your classes have a different time on one day, and those times can’t be read right now. Your reminders and results still use the right ones.")
+                    Text(DayTimesText.unreadable(unknown))
                     Button("Try again") { TimetableStore.shared.retry() }
                         .buttonStyle(PrimaryButtonStyle())
-                    Text("Does it stay like this? Then bring the times back from your reminders. Only the rooms you gave to single days are lost.")
+                    Text(DayTimesText.bringBack(unknown))
                         .padding(.top, 8)
                     if failed { Text("That didn’t work. Nothing has changed. Try again in a moment.") }
                     Button("Bring the times back") {

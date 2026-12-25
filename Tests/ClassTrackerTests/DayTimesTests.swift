@@ -317,6 +317,44 @@ final class DayTimesTests: XCTestCase {
         XCTAssertEqual(TrackingEngine.shared.schedule.occurrences(from: week, days: 8), schedule.occurrences(from: week, days: 8))
     }
 
+    /// The class was changed and the tracker never got it: nobody knows the times of its days any more.
+    func testATimeThatIsNowhereIsNamed() throws {
+        let known = schedule(bio(friday), now: date(1, 4))
+        var changed = bio(friday)
+        changed.revision = 1
+        var chem = bio()
+        (chem.id, chem.name) = ("chem", "CHEM 110")
+        let both = TimetableConversion.schedule(entries: [bio(friday), chem], places: [], preserving: Schedule(), calendar: calendar, now: date(1, 4))
+        XCTAssertEqual(TimetableConversion.unknownTimes([bio(friday)], in: known, calendar: calendar), [])
+        XCTAssertEqual(TimetableConversion.unknownTimes([changed, chem], in: both, calendar: calendar).map(\.name), ["BIO 201"])
+        var moreDays = bio(friday)
+        moreDays.weekdays = [2, 3, 6]
+        XCTAssertEqual(TimetableConversion.unknownTimes([moreDays], in: known, calendar: calendar).map(\.name), ["BIO 201"], "one day is enough")
+        var gone = changed
+        gone.archivedAt = date(1, 4)
+        XCTAssertEqual(TimetableConversion.unknownTimes([gone], in: known, calendar: calendar), [], "deleted: nothing to check")
+
+        XCTAssertTrue(DayTimesText.unreadable([]).contains("Your reminders and results still use the right ones."))
+        let text = DayTimesText.unreadable(["BIO 201"])
+        XCTAssertFalse(text.contains("Your reminders and results still use the right ones."), "that wouldn't be true")
+        XCTAssertTrue(text.contains("BIO 201"))
+        XCTAssertEqual(DayTimesText.notFound(["BIO 201"]), "We couldn’t find the times of BIO 201. Check them.")
+    }
+
+    func testBringingBackSaysWhichTimesWereNotFound() throws {
+        let container = try ModelContainer(for: TimetableClass.self, TimetablePlace.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        container.mainContext.insert(TimetableClass(entry: bio(friday)))
+        try container.mainContext.save()
+        for (tracker, names) in [(schedule(bio(friday), now: date(1, 4)), []), (Schedule(), ["BIO 201"])] as [(Schedule, [String])] {
+            AppGroup.defaults.set(Data("not json".utf8), forKey: TimetableDayTimesStore.key)
+            let store = TimetableStore(open: { container })
+            XCTAssertEqual(store.namesWithoutTimes(in: tracker), names)
+            XCTAssertTrue(store.restoreDayTimes(from: tracker))
+            XCTAssertEqual(store.timesNotFound, names)
+            XCTAssertFalse(store.cannotReadDayTimes)
+        }
+    }
+
     func testTimesThatCannotBeReadAreNotTakenForNone() throws {
         let before = TrackingEngine.shared.schedule
         defer { TrackingEngine.shared.schedule = before }

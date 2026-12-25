@@ -106,6 +106,36 @@ final class JoinFlowTests: XCTestCase {
         XCTAssertEqual(start.membership, labRats)
     }
 
+    func testTheNameTypedLastIsKeptUntilTheCrewIsThere() throws {
+        var start = CrewStart(groupID: "lab", memberID: "ana", groupName: "Lab Rats", inviteCode: "K7M4QX")
+        start.want("Lab Rats")
+        XCTAssertNil(start.wantedName)
+        start.want("Roomies")
+        XCTAssertEqual(start.membership, labRats, "what the server got")
+        XCTAssertEqual(try JSONDecoder().decode(CrewStart.self, from: JSONEncoder().encode(start)).wantedName, "Roomies")
+        start.send(as: "Roomies")
+        XCTAssertEqual(start.groupName, "Roomies")
+        XCTAssertNil(start.wantedName)
+
+        let old = Data(#"{"groupID":"lab","memberID":"ana","groupName":"Lab Rats","inviteCode":"K7M4QX"}"#.utf8)
+        let saved = try JSONDecoder().decode(CrewStart.self, from: old)
+        XCTAssertEqual(saved.membership, labRats, "saved by an older version")
+        XCTAssertNil(saved.wantedName)
+    }
+
+    func testFindingACrewByItsName() {
+        let crews = CrewList(crews: [labRats])
+        XCTAssertEqual(crews.named("lab rats"), labRats)
+        XCTAssertEqual(crews.named("L\u{e4}b Rats"), labRats)
+        XCTAssertNil(crews.named("Lab"))
+        XCTAssertNil(crews.named("Lab Rats", besides: "lab"))
+
+        let newer = CrewMembership(groupID: "lab2", groupName: "Lab rats", inviteCode: "ABCDEF")
+        let two = CrewList(crews: [labRats, newer])
+        XCTAssertEqual(two.named("Lab Rats"), newer)
+        XCTAssertEqual(two.named("Lab Rats", besides: "lab2"), labRats)
+    }
+
     func testNobodyChangesSeats() {
         var seats = Seats.arrange([], members: ["ben", "ana"], me: "ana")
         XCTAssertEqual(seats, ["ana", "ben"])

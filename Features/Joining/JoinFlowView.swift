@@ -40,6 +40,18 @@ struct JoinFlowView: View {
                 if phase == .active { Task { await model.goOn() } }
             }
             .onChange(of: model.actions.finished()?.groupID) { _, _ in model.pickUpFinished() }
+            .onChange(of: model.failures) { _, _ in Haptics.warning() }
+            .alert("You already have a Crew with that name", isPresented: asksAboutTwin, presenting: model.twin) { crew in
+                Button("Open \(crew.groupName)") { model.open(crew) }
+                Button("Start another one") { model.startAnother() }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Open it, or start a second one with the same name?")
+            }
+    }
+
+    private var asksAboutTwin: Binding<Bool> {
+        Binding(get: { model.twin != nil }, set: { if !$0 { model.forgetTwin() } })
     }
 
     @ViewBuilder
@@ -98,7 +110,7 @@ private struct WelcomePage: View {
             if model.actions.isConnected {
                 JoinButton(title: CrewInvite.startCrew, id: "welcome.start") { model.choose(.start) }
                 Button { model.choose(.code) } label: { QuietButtonLabel(title: CrewInvite.haveCode) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityIdentifier("welcome.code")
             } else {
                 JoinButton(title: "Look around", id: "setup.continue", action: lookAround)
@@ -164,7 +176,7 @@ private struct CodePage: View {
                         .background(Theme.raised, in: Capsule())
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityIdentifier("join.paste")
             }
         }
@@ -186,7 +198,8 @@ private struct CodePage: View {
             typing = false
             code = found
         } else {
-            hint = "There’s no code in what you copied. You can type it instead."
+            hint = nil
+            model.say("There’s no code in what you copied. You can type it instead.")
         }
     }
 }

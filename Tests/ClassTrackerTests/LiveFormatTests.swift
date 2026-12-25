@@ -47,6 +47,11 @@ final class LiveFormatTests: XCTestCase {
             XCTAssertEqual(choose { .init(hardware: 0.9, pressure: $0 < cool ? 1.5 : 0.5) }, 0, "only setup \(cool) stays cool")
         }
         XCTAssertEqual(choose { .init(hardware: $0 < 3 ? 1.1 : 1, pressure: $0 < 5 ? 1.5 : 0.5) }, 3)
+        // All good ones too hot: the one that asks the least, never a lesser one.
+        let falling: [Float] = [1.9, 1.7, 1.3, 1.1, 0.9, 0.8, 0.5, 0.3], uneven: [Float] = [1.9, 1.2, 1.4, 1.2, 0.9, 0.8, 0.5, 0.3]
+        XCTAssertEqual(choose { .init(hardware: 0.9, pressure: falling[$0]) }, 3)
+        XCTAssertEqual(choose { .init(hardware: 0.9, pressure: uneven[$0]) }, 1, "the better one of two equals")
+        XCTAssertEqual(choose { .init(hardware: $0 == 3 ? 1.1 : 0.9, pressure: falling[$0]) }, 2, "the coolest doesn't start")
         XCTAssertEqual(LiveSetup.all.map(\.isGoodEnough), [true, true, true, true, false, false, false, false])
     }
 

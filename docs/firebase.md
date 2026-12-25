@@ -286,7 +286,10 @@ a second Crew. So `CircleService.create` saves what it's making first (`crews.st
 waits 30 s for the answer, and on the next try reads the code from the server: it leads to that group (it
 arrived: done, renamed if another name was typed), or to nothing (the same group is sent again under the same
 id). A Crew that arrived after the app was closed is added when the app comes to the front
-(`SyncProvider.finishStartedCrew`). Joining twice is refused by the rules, and then my own member doc, which
+(`SyncProvider.finishStartedCrew`). A name typed later is saved with it (`CrewStart.wantedName`), and the Crew
+gets it on arriving. Typing the name of a Crew I'm in already asks first (`JoinFlowModel.twin`): it can be one
+that was found after its screen was closed. Until that is answered the name isn't sent, and doesn't go to a Crew
+that arrives. Joining twice is refused by the rules, and then my own member doc, which
 only a member may read, says that I'm in.
 
 **Signing in failed.** That comes before anything is saved or sent, so there is no half-made Crew, and the next

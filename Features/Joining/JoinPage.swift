@@ -56,7 +56,7 @@ struct JoinPage<Content: View, Buttons: View>: View {
                 .accessibilityIdentifier(skip.id)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .frame(minHeight: 44)
         .padding(.horizontal, 10)
         .background(Theme.background)

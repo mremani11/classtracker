@@ -113,6 +113,18 @@ final class SyncProvider {
     /// Where photos shared before several Crews went (see `CircleStore.legacyGroupID`).
     var legacyGroupID: String? { store.legacyGroupID }
 
+    /// The Crews whose server hasn't answered yet about a photo of mine taken at this moment (by the second, as in
+    /// Stories). It's on its way there, also when the app was closed before the archive heard that it was posted.
+    func crewsAwaitingPhoto(takenAt: Date) -> Set<String> {
+        guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = currentUID() else { return [] }
+        return Set(crews.groupIDs.filter { id in
+            store.pending(groupID: id, memberID: uid).entries.contains {
+                guard case .photo(let metadata, _) = $0.payload else { return false }
+                return Int(metadata.takenAt.timeIntervalSince1970) == Int(takenAt.timeIntervalSince1970)
+            }
+        })
+    }
+
     var status: Status {
         guard isFirebaseConfigured else { return .notSetUp }
         if let membership { return .inCircle(membership) }
@@ -264,10 +276,15 @@ final class SyncProvider {
     @discardableResult
     func create(groupName: String) async throws -> CircleMembership {
         readSavedAgain()
+        finishedCrew = nil   // before anything can refuse: the one found earlier must not get this name
         guard !crews.isFull else { throw CrewError.limitReached(CrewList.maxCrews) }
         isStarting = true
         defer { isStarting = false }
-        finishedCrew = nil
+        // One is on its way already: it gets this name, also when it arrives after the app was closed.
+        if let name = CircleNames.groupName(groupName), var start = store.crewStart, start.memberID == currentUID() {
+            start.want(name)
+            store.crewStart = start
+        }
         let m = try await makeCrew(groupName, displayName, store)
         try joined(m)
         store.crewStart = nil
@@ -280,14 +297,16 @@ final class SyncProvider {
     func finishStartedCrew() async -> CircleMembership? {
         guard isFirebaseConfigured, !isStarting, let start = store.crewStart, start.memberID == currentUID(),
               await hasArrived(start), !isStarting, store.crewStart == start else { return nil }
+        var crew = start.membership
         do {
-            try joined(start.membership)
+            try joined(crew)
         } catch {
             return nil   // in the most Crews there can be: when I leave one
         }
+        if let name = start.wantedName { crew = rename(crew, to: name) }
         store.crewStart = nil
-        finishedCrew = start.membership
-        return start.membership
+        finishedCrew = crew
+        return crew
     }
 
     /// Another name for a Crew I made. Shown at once; the server gets it when it can.

@@ -15,8 +15,6 @@ struct HomeHeader: View {
     /// Which unseen photo is up (swiping goes through them).
     @State private var index = 0
 
-    @Environment(\.dynamicTypeSize) private var textSize
-
     private var router: TabRouter { TabRouter.shared }
 
     var body: some View {
@@ -69,11 +67,6 @@ struct HomeHeader: View {
             .id(photo.id)
             .transition(.opacity)
             .onTapGesture { watch(photo) }
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                let dx = drag.translation.width
-                guard abs(dx) > 50, abs(dx) > 1.5 * abs(drag.translation.height) else { return }
-                step(dx < 0 ? 1 : -1, count: photos.count)
-            })
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken(photo, extra: position))
             .accessibilityHint("Opens Stories")
@@ -83,6 +76,10 @@ struct HomeHeader: View {
                 step(direction == .increment ? 1 : -1, count: photos.count)
             }
             .onChange(of: router.homeCrewID) { _, _ in index = 0 }
+            // Past the last photo (or before the first) a swipe goes on to the next tab.
+            .background {
+                SwipeZone(moves: { photos.indices.contains(i + $0.rawValue) }, goes: { step($0.rawValue, count: photos.count) })
+            }
     }
 
     private func step(_ by: Int, count: Int) {
@@ -146,37 +143,20 @@ struct HomeHeader: View {
 
     private func passedCard(_ o: Overtake, crew: CrewLook) -> some View {
         let name = crew.memberName(o.memberID)
-        let classes = o.classesAhead == 1 ? "one class" : "\(CrewCopy.spelled(o.classesAhead).lowercased()) classes"
         let chance = CrewCopy.passedNote(CrewScreens.nextClassNote(o.mine, o.theirs, now: now), left: CrewScreens.upcoming(now: now).count)
         // About these two: the one next to me on the board can be someone else by now.
-        let counts = Standings.readsInClasses(o.mine, o.theirs)
-        let theirs = counts ? "\(o.theirs.attendedCount)" : CrewCopy.percent(o.theirs)
-        let mine = counts ? "\(o.mine.attendedCount)" : CrewCopy.percent(o.mine)
+        let mine = crew.percent(o.mine), theirs = crew.percent(o.theirs)
         return HomeTopCard(kicker: "⚡ Just happened", trailing: picked == nil && crews.count > 1 ? crew.name : nil,
-                           title: "\(name) just went \(classes) ahead of you", sub: chance.isEmpty ? "Tap for the board" : "\(chance) · tap for the board") {
-            plain.overlay(alignment: .top) {
-                if !textSize.isAccessibilitySize {   // the title below needs the room, and says the same
-                    HStack(alignment: .firstTextBaseline, spacing: 18) {
-                        number(theirs, name: name, tint: .white)
-                        number(mine, name: "You", tint: Theme.accent)
-                    }
-                    .padding(.top, 111)
-                }
-            }
+                           title: "\(name) just went ahead of you", sub: chance.isEmpty ? "Tap for the board" : "\(chance) · tap for the board",
+                           duel: HomeDuel(mine: mine, theirs: theirs, name: name)) {
+            DuelPortraits(mine: o.mine.memberID, theirs: o.theirs.memberID)
         }
         .onTapGesture { openBoard(o, crew: crew) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Just happened in \(crew.name): \(name) just went \(classes) ahead of you. \(chance)")
+        .accessibilityLabel("Just happened in \(crew.name): \(name) just went ahead of you, \(theirs) to your \(mine). \(chance)")
         .accessibilityHint("Opens the board")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { openBoard(o, crew: crew) }
-    }
-
-    private func number(_ text: String, name: String, tint: Color) -> some View {
-        VStack(spacing: -6) {
-            Text(text).titleFont(size: text.count > 2 ? 60 : 84, relativeTo: .largeTitle).foregroundStyle(tint)
-            Text(name).font(.figtree(.subheadline)).foregroundStyle(.white)
-        }
     }
 
     // MARK: Sunday recap
@@ -223,7 +203,8 @@ private struct PhotoTop: View {
             // On the photo, so under the film and the words.
             SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home,
                             badge: SharedPhotoView.Sticker(photo.item, size: 72, selfie: hasSelfie && showsSelfie ? Self.selfie : nil,
-                                                           top: max(56, namesBottom)))
+                                                           top: max(56, namesBottom)),
+                            sharpUpTo: SharedPhotoView.fullScreen)
         }
         .overlay(alignment: .topTrailing) {
             if showsSelfie {
@@ -265,6 +246,7 @@ private struct LastWeekMosaic: View {
     }
 
     private func tile(_ photo: StoryPhoto, crop: StandInArt.Crop) -> some View {
-        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crewID, crop: crop)
+        SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crewID, crop: crop,
+                        sharpUpTo: crop == .home ? SharedPhotoView.fullScreen : nil)   // one photo fills the top
     }
 }

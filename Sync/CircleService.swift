@@ -66,7 +66,7 @@ enum CircleService {
                 case .codeTaken: start.inviteCode = try await freeCode()
                 case .nowhere: break
                 }
-                start.groupName = groupName
+                start.send(as: groupName)
             } else {
                 start = CrewStart(groupID: db.collection(FirestoreLayout.groups).document().documentID, memberID: uid,
                                   groupName: groupName, inviteCode: try await freeCode())

@@ -180,6 +180,7 @@ final class JoinFlowModelTests: XCTestCase {
     @MainActor
     private final class LostAnswers {
         let store: CircleStore
+        let db: Firestore
         var isThere = false
         var made: [String] = []
         var sentNames: [String] = []
@@ -187,6 +188,7 @@ final class JoinFlowModelTests: XCTestCase {
 
         init(_ defaults: UserDefaults, db: Firestore) {
             store = CircleStore(defaults: defaults)
+            self.db = db
             store.displayName = "Ana"
             provider = SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { "ana" },
                                     makeSync: { FirebaseSync(groupID: $0, fallbackDisplayName: $1, db: db, store: $2, identity: { "ana" }) },
@@ -271,6 +273,166 @@ final class JoinFlowModelTests: XCTestCase {
             XCTAssertEqual(server.provider.crews.crews.map(\.groupName), ["Roomies"])
             XCTAssertEqual(server.made, ["Lab Rats"])
         }
+    }
+
+    /// "Lab Rats", then "Roomies", no answer to either, and the screen or the app is closed. "Lab Rats" arrives.
+    func testTheNameSentLastCountsAfterClosing() async throws {
+        for closesTheApp in [false, true] {
+            try await withLostAnswers { server in
+                let open = server.screen(defaults())
+                try await submit("Lab Rats", open)
+                try await submit("Roomies", open)
+                let next = closesTheApp ? LostAnswers(server.store.defaults, db: server.db) : server
+                next.isThere = true
+                let found = await next.provider.finishStartedCrew()
+                XCTAssertEqual(found, CrewMembership(groupID: "crew1", groupName: "Roomies", inviteCode: "K7M4QX"))
+                XCTAssertEqual(next.provider.finishedCrew, found)
+                XCTAssertEqual(next.provider.crews.crews.map(\.groupName), ["Roomies"])
+                XCTAssertEqual(next.store.crews.crews.map(\.groupName), ["Roomies"])
+                XCTAssertEqual(next.sentNames, ["Roomies"])
+                XCTAssertNil(next.store.crewStart)
+            }
+        }
+    }
+
+    /// The first screen was closed. Its Crew is found before or after the next one opens, and I type the same name.
+    func testTheSameNameAgainAsksBeforeMakingASecondCrew() async throws {
+        for foundBeforeOpening in [false, true] {
+            try await withLostAnswers { server in
+                try await submit("Lab Rats", server.screen(defaults()))
+                server.isThere = true
+                if foundBeforeOpening { await server.provider.finishStartedCrew() }
+                let next = server.screen(defaults())
+                if !foundBeforeOpening { await server.provider.finishStartedCrew() }
+                next.pickUpFinished()
+                XCTAssertEqual(next.flow.step, .nameCrew)
+                try await submit("lab rats", next)
+                let twin = try XCTUnwrap(next.twin)
+                XCTAssertEqual(twin.groupID, "crew1")
+                XCTAssertEqual(next.flow.step, .nameCrew)
+                XCTAssertNil(next.problem)
+                XCTAssertEqual(server.made, ["Lab Rats"])
+                next.open(twin)
+                XCTAssertNil(next.twin)
+                XCTAssertEqual(next.flow.step, .seats)
+                XCTAssertEqual(next.flow.crew?.groupName, "Lab Rats")
+
+                // Really another one: asked once, also when it has to be sent again.
+                let another = server.screen(defaults())
+                try await submit("Lab Rats", another)
+                XCTAssertNotNil(another.twin)
+                another.startAnother()
+                try await settled(another)
+                XCTAssertEqual(server.made, ["Lab Rats", "Lab Rats"])
+                XCTAssertTrue(another.canTryAgain)
+                try await submit("Lab Rats", another)
+                XCTAssertNil(another.twin)
+                XCTAssertEqual(server.made.count, 2)
+                XCTAssertTrue(server.sentNames.isEmpty)
+            }
+        }
+    }
+
+    /// The found Crew was my tenth: "Roomies" is refused, and "Lab Rats" keeps its name.
+    func testARefusedNameDoesNotGoToTheCrewFoundEarlier() async throws {
+        try await withLostAnswers { server in
+            server.store.crews = CrewList(crews: (1..<CrewList.maxCrews).map {
+                CrewMembership(groupID: "old\($0)", groupName: "Old \($0)", inviteCode: "ABCDE\($0)")
+            })
+            try await submit("Lab Rats", server.screen(defaults()))
+            let next = server.screen(defaults())
+            server.isThere = true
+            await server.provider.finishStartedCrew()
+            XCTAssertTrue(server.provider.crews.isFull)
+            try await submit("Roomies", next)
+            XCTAssertEqual(next.problem, CrewError.limitReached(CrewList.maxCrews).message)
+            XCTAssertNil(server.provider.finishedCrew)
+            await next.goOn()
+            next.pickUpFinished()
+            XCTAssertEqual(next.flow.step, .nameCrew)
+            XCTAssertEqual(server.provider.crews.crew("crew1")?.groupName, "Lab Rats")
+            XCTAssertTrue(server.sentNames.isEmpty)
+        }
+    }
+
+    /// I'm in "Roomies" already. "Lab Rats" is on its way when I type that name: only an answer to the question
+    /// can give it to the Crew that arrives.
+    func testANameIsNotSentBeforeTheQuestionIsAnswered() async throws {
+        enum Moment: CaseIterable { case cancelled, open, whileTyping }
+        for moment in Moment.allCases {
+            for startsAnother in [false, true] {
+                try await withLostAnswers { server in
+                    server.store.crews = CrewList(crews: [roomies()])
+                    let screen = server.screen(defaults())
+                    try await submit("Lab Rats", screen)
+                    if moment == .whileTyping {
+                        screen.typing("Roomies")
+                    } else {
+                        try await submit("Roomies", screen)
+                        XCTAssertEqual(screen.twin?.groupID, "room")
+                        if moment == .cancelled { screen.forgetTwin() }
+                    }
+                    server.isThere = true
+                    await server.provider.finishStartedCrew()
+                    screen.pickUpFinished()
+                    await screen.goOn()
+                    XCTAssertEqual(screen.flow.step, .nameCrew, "nothing moves: \(moment)")
+                    XCTAssertEqual(server.provider.crews.crew("crew1")?.groupName, "Lab Rats")
+                    XCTAssertEqual(screen.twin != nil, moment == .open)
+
+                    if moment != .open { try await submit("Roomies", screen) }
+                    let twin = try XCTUnwrap(screen.twin, "asked first: \(moment)")
+                    XCTAssertEqual(twin.groupID, "room", "not the one that was found")
+                    XCTAssertTrue(server.sentNames.isEmpty)
+                    if startsAnother {
+                        screen.startAnother()
+                        try await settled(screen)
+                    } else {
+                        screen.open(twin)
+                    }
+                    XCTAssertEqual(screen.flow.step, .seats)
+                    XCTAssertEqual(screen.flow.crew?.groupID, startsAnother ? "crew1" : "room")
+                    XCTAssertEqual(server.provider.crews.crew("crew1")?.groupName, startsAnother ? "Roomies" : "Lab Rats")
+                    XCTAssertEqual(server.sentNames, startsAnother ? ["Roomies"] : [])
+                    XCTAssertEqual(server.made, ["Lab Rats"], "never a second one")
+                }
+            }
+        }
+    }
+
+    /// The first time, back from my picture to another name that isn't sent yet.
+    func testAnotherNameOnTheWayToMyPictureWaitsForMyTap() async throws {
+        let server = Server(), m = model(nil, server)
+        m.choose(.start)
+        m.name("Lab Rats")
+        server.error = CircleError.noAnswer
+        m.sitDown(as: "Ana")
+        try await settled(m)
+        m.back()
+        m.name("Roomies")
+        XCTAssertEqual(m.flow.step, .you)
+        server.finished = labRats
+        await m.goOn()
+        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertNil(m.flow.crew)
+    }
+
+    /// The phone buzzes with each one (`JoinFlowView`).
+    func testEveryProblemCounts() async throws {
+        let server = Server(), m = model(.code, server)
+        server.error = CircleError.codeNotFound
+        for tries in 1...2 {
+            m.find("ZZZZZZ")
+            try await settled(m)
+            XCTAssertEqual(m.failures, tries, "also the same one again")
+        }
+        m.say(nil)
+        server.error = nil
+        m.find("K7M4QX")
+        try await settled(m)
+        XCTAssertEqual(m.failures, 2)
+        m.sitDown(as: " ")
+        XCTAssertEqual(m.failures, 3)
     }
 
     func testTryAgainOnlyWhereItCanHelp() async throws {
