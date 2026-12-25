@@ -133,31 +133,36 @@ final class ScreenTourTests: XCTestCase {
         t.pickCrew("All")
     }
 
-    /// With a finger: Home's photos, then Home, the Board's Crews, Me and all the way back.
+    /// Home's photos, then Home, the Board's Crews, Me and all the way back. Stops at the first swipe that doesn't
+    /// get where it should.
     @MainActor
-    private func swiping(_ t: TendanceApp) {
-        func crew(_ name: String) {
+    private func swipeThroughThePages(_ t: TendanceApp) -> Bool {
+        func shows(_ name: String) -> Bool {
             let shown = t.app.buttons.matching(identifier: "crews.pick.\(name)").allElementsBoundByIndex.first { $0.isHittable }
-            XCTAssertEqual(shown?.isSelected, true, "\(name) should be the Crew on the Board")
+            guard shown?.isSelected != true else { return true }
+            XCTFail("\(name) should be the Crew on the Board")
+            return false
         }
-        t.swipe(next: true, at: 0.3, to: "home")
+        guard t.swipe(next: true, at: 0.3, to: "home") else { return false }
         t.screenshot("swipe-home-next-photo")
         t.scrollToEnd()
-        t.swipe(next: true, to: "board")
-        crew("Lab Rats")   // picked on Home before, and the last of the two
-        t.swipe(next: true, to: "me")
+        // Lab Rats was picked on Home before, and is the last of the two.
+        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: true, to: "me") else { return false }
         t.screenshot("swipe-me")
         XCTAssertFalse(t.element("crews.pick.Lab Rats").exists, "Home and the Board must be gone while Me is on screen, for VoiceOver too")
-        t.swipe(next: false, to: "board")
-        crew("Lab Rats")
-        t.swipe(next: false, to: "board")
-        crew("Front Row Club")
+        guard t.swipe(next: false, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), shows("Front Row Club") else { return false }
         t.screenshot("swipe-board-other-crew")
-        t.swipe(next: true, to: "board")
-        crew("Lab Rats")
-        t.swipe(next: false, to: "board")
-        t.swipe(next: false, to: "home")
+        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), t.swipe(next: false, to: "home")
+        else { return false }
         t.screenshot("swipe-back-home")
+        return true
+    }
+
+    /// With a finger: the pages, then Stories down.
+    @MainActor
+    private func swiping(_ t: TendanceApp) {
+        // One that goes wrong is reported once; the tour goes on from Home.
+        if !swipeThroughThePages(t) { t.openTab("Home") }
         t.scrollToTop()
 
         t.openTab("Stories")

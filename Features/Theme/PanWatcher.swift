@@ -59,6 +59,11 @@ struct PanWatcher: UIViewRepresentable {
         private weak var touched: UIView?
         /// Between the first move and the end, which is told exactly once.
         private var isFollowing = false
+        /// This drag is mine, and I haven't heard of it moving yet.
+        private var isAllowed = false
+        /// What the finger moved before the screen did.
+        private var slack = CGPoint.zero
+        private static let slack: CGFloat = 10
 
         init(_ watcher: PanWatcher) {
             self.watcher = watcher
@@ -69,24 +74,35 @@ struct PanWatcher: UIViewRepresentable {
         }
 
         @objc private func drag() {
-            let moved = pan.translation(in: pan.view)
-            // It took a few points to be sure: the screen starts moving from here.
-            if pan.state == .began { pan.setTranslation(.zero, in: pan.view) }
-            follow(pan.state, moved: moved, speed: pan.velocity(in: pan.view))
+            follow(pan.state, moved: pan.translation(in: pan.view), speed: pan.velocity(in: pan.view))
         }
 
+        /// `moved`: from where the finger came down. All of it counts for where the drag ends. On a busy phone the
+        /// first thing heard can be a finger that's already far, or even gone: then this starts from there.
         func follow(_ state: UIGestureRecognizer.State, moved: CGPoint, speed: CGPoint) {
             switch state {
-            case .began:
-                isFollowing = true
-                watcher.moves(.zero)
-            case .changed where isFollowing: watcher.moves(moved)
-            case .ended, .cancelled, .failed: end(moved, speed: state == .ended ? speed : nil)
+            case .began, .changed:
+                if state == .began || isAllowed { start(moved) }
+                guard isFollowing else { return }
+                watcher.moves(CGPoint(x: moved.x - slack.x, y: moved.y - slack.y))
+            case .ended:
+                if isAllowed { follow(.began, moved: moved, speed: speed) }
+                end(moved, speed: speed)
+            case .cancelled, .failed: end(moved, speed: nil)
             default: break
             }
         }
 
+        private func start(_ moved: CGPoint) {
+            guard !isFollowing else { return }
+            isAllowed = false
+            isFollowing = true
+            // It took a few points to be sure: the screen doesn't jump by those.
+            slack = CGPoint(x: min(max(moved.x, -Self.slack), Self.slack), y: min(max(moved.y, -Self.slack), Self.slack))
+        }
+
         private func end(_ moved: CGPoint, speed: CGPoint?) {
+            isAllowed = false
             guard isFollowing else { return }
             isFollowing = false
             watcher.ends(moved, speed)
@@ -99,13 +115,15 @@ struct PanWatcher: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             touched = touch.view
+            isAllowed = false
             return true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             var way = pan.translation(in: pan.view)
             if way == .zero { way = pan.velocity(in: pan.view) }
-            return watcher.begins(PanStart(way: way, touched: touched, point: pan.location(in: nil), window: pan.view?.window))
+            isAllowed = watcher.begins(PanStart(way: way, touched: touched, point: pan.location(in: nil), window: pan.view?.window))
+            return isAllowed
         }
 
         /// A list under the finger waits those few points until it's known whose drag this is.

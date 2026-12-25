@@ -18,6 +18,7 @@ struct KeptPage<Content: View>: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: KeptPageController, context: Context) {
         controller.page.rootView = root(context)
         controller.putOnScreen(isOnScreen)
+        if !isOnScreen { controller.buildSoon() }
     }
 
     /// A hosting controller starts from an empty environment: this one goes on with the app's.
@@ -26,6 +27,7 @@ struct KeptPage<Content: View>: UIViewControllerRepresentable {
 
 final class KeptPageController: UIViewController {
     let page: UIHostingController<AnyView>
+    private var isBuilt = false
 
     init(_ root: AnyView) {
         page = UIHostingController(rootView: root)
@@ -41,10 +43,24 @@ final class KeptPageController: UIViewController {
         page.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     }
 
+    /// Lays the page out once while it waits, still outside the window, so that the first swipe to it doesn't
+    /// have to: that would hold up the finger. It hasn't appeared, so nothing in it starts.
+    func buildSoon() {
+        guard !isBuilt else { return }
+        isBuilt = true
+        // Not in the middle of SwiftUI's own update.
+        DispatchQueue.main.async { [self] in
+            guard page.parent == nil else { return }
+            page.view.frame = view.bounds
+            page.view.layoutIfNeeded()
+        }
+    }
+
     func putOnScreen(_ isOnScreen: Bool) {
         loadViewIfNeeded()
         guard isOnScreen != (page.parent != nil) else { return }
         if isOnScreen {
+            isBuilt = true
             addChild(page)
             page.view.frame = view.bounds
             view.addSubview(page.view)

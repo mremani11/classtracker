@@ -225,6 +225,57 @@ final class SwipingTests: XCTestCase {
         XCTAssertEqual(ends.count, 1)
     }
 
+    /// What a coordinator tells, as (moves, ends).
+    private final class Heard {
+        var moves: [CGPoint] = []
+        var ends: [(moved: CGPoint, speed: CGPoint?)] = []
+    }
+
+    private func listen(_ heard: Heard, allows: Bool = true) -> PanWatcher.Coordinator {
+        PanWatcher.Coordinator(PanWatcher(begins: { _ in allows }, moves: { heard.moves.append($0) },
+                                          ends: { heard.ends.append((moved: $0, speed: $1)) }))
+    }
+
+    func testTheScreenDoesntJumpWhenADragStarts() {
+        let heard = Heard(), finger = listen(heard)
+        finger.follow(.began, moved: CGPoint(x: -10, y: 2), speed: .zero)
+        finger.follow(.changed, moved: CGPoint(x: -60, y: 2), speed: .zero)
+        finger.follow(.ended, moved: CGPoint(x: -200, y: 2), speed: .zero)
+        XCTAssertEqual(heard.moves.map(\.x), [0, -50])
+        XCTAssertEqual(heard.ends.map { $0.moved.x }, [-200], "all of it counts")
+    }
+
+    /// The app was busy (it opened, or made the next tab) while the finger did the whole swipe.
+    func testASwipeThatIsHeardLateStillLands() throws {
+        let heard = Heard(), finger = listen(heard)
+        finger.follow(.began, moved: CGPoint(x: -320, y: 0), speed: .zero)
+        XCTAssertEqual(heard.moves.map(\.x), [-310], "the page is where the finger is")
+        finger.follow(.ended, moved: CGPoint(x: -321, y: 0), speed: .zero)
+        let end = try XCTUnwrap(heard.ends.first)
+
+        router.select(.home)
+        XCTAssertTrue(swiping.begin(start(-320)))
+        swiping.move(heard.moves[0].x)
+        swiping.end(end.moved.x, speed: end.speed?.x, reduceMotion: false)
+        XCTAssertEqual(router.tab, .board)
+    }
+
+    /// So late that it was over before anything was heard of it.
+    func testASwipeThatIsHeardOnlyAtItsEnd() {
+        let heard = Heard(), finger = listen(heard)
+        XCTAssertTrue(finger.gestureRecognizerShouldBegin(finger.pan))
+        finger.follow(.ended, moved: CGPoint(x: -320, y: 0), speed: .zero)
+        XCTAssertEqual(heard.moves.count, 1, "it starts, so the page can go somewhere")
+        XCTAssertEqual(heard.ends.map { $0.moved.x }, [-320])
+        finger.follow(.ended, moved: CGPoint(x: -320, y: 0), speed: .zero)
+        XCTAssertEqual(heard.ends.count, 1)
+
+        let others = Heard(), notMine = listen(others, allows: false)
+        XCTAssertFalse(notMine.gestureRecognizerShouldBegin(notMine.pan))
+        notMine.follow(.ended, moved: CGPoint(x: -320, y: 0), speed: .zero)
+        XCTAssertTrue(others.moves.isEmpty && others.ends.isEmpty)
+    }
+
     func testTheMessageStaysClearOfTheButtons() {
         XCTAssertEqual(FeedbackPlace.below(110).gap(safeTop: 59, safeBottom: 34), 59)
         XCTAssertEqual(FeedbackPlace.below(0).gap(safeTop: 59, safeBottom: 34), 6)

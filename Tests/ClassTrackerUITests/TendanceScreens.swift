@@ -300,10 +300,15 @@ final class TendanceApp {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    /// Swipes to the page to the right (or to the left), and looks at the tab bar.
-    func swipe(next: Bool, at y: CGFloat = 0.66, to tab: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// Swipes to the page to the right (or to the left), and looks at the tab bar. False, and one failure, when
+    /// it ended somewhere else: the swipes after it start from there, so they'd say nothing.
+    @discardableResult
+    func swipe(next: Bool, at y: CGFloat = 0.66, to tab: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
         drag(from: CGVector(dx: next ? 0.9 : 0.1, dy: y), to: CGVector(dx: next ? 0.1 : 0.9, dy: y))
-        XCTAssertTrue(element("tab.\(tab)").isSelected, "The swipe should end on \(tab)", file: file, line: line)
+        guard !element("tab.\(tab)").isSelected else { return true }
+        screenshot("FAILED-swipe-to-\(tab)")
+        XCTFail("The swipe should end on \(tab)", file: file, line: line)
+        return false
     }
 
     /// Picks a Crew by its name on the photo (Home and the Board).
