@@ -52,17 +52,19 @@ struct MainTabView: View {
             .onChange(of: geo.size.width, initial: true) { _, width in swiping.width = width }
             .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown))
             .overlay(alignment: .bottom) {
-                VStack(spacing: SnapButton.gap) {
-                    if let occurrence = gate.occurrence {
-                        SnapButton(className: occurrence.meeting.className) { camera.show(occurrenceID: occurrence.id) }
-                            .transition(.opacity)
+                if !swiping.isCovered {   // hiding it would leave it there for VoiceOver
+                    VStack(spacing: SnapButton.gap) {
+                        if let occurrence = gate.occurrence {
+                            SnapButton(className: occurrence.meeting.className) { camera.show(occurrenceID: occurrence.id) }
+                                .transition(.opacity)
+                        }
+                        SwipingTabBar(items: Self.tabs, selection: selection)
                     }
-                    SwipingTabBar(items: Self.tabs, selection: selection)
+                    .background { SwipeZone() }   // no swipe starts on the bar
+                    .padding(.bottom, FloatingTabBar.bottomGap - inset)
+                    .calmAnimation(snapShown, reduceMotion: reduceMotion)
+                    .transition(.identity)
                 }
-                .background { SwipeZone() }   // no swipe starts on the bar
-                .padding(.bottom, FloatingTabBar.bottomGap - inset)
-                .calmAnimation(snapShown, reduceMotion: reduceMotion)
-                .accessibilityHidden(router.stories != nil)   // still there behind them
             }
         }
         .background {

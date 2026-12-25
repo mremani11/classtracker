@@ -116,9 +116,12 @@ final class Swiping {
 
     /// The tab is in the window: it's the one on screen, or the one next to it while a finger moves them.
     func isInWindow(_ tab: TabRouter.Tab) -> Bool {
-        if router.stories != nil, isBehindStories { return false }
+        if isCovered { return false }
         return tab == router.tab || (isMovingTabs && abs(tab.page - router.tab.page) == 1)
     }
+
+    /// Nothing of the tabs is to be seen, their bar included.
+    var isCovered: Bool { router.stories != nil && isBehindStories }
 
     func add(_ zone: SwipeZone.Marker) { zones.add(zone) }
 
