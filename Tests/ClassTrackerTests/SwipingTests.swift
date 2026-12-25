@@ -104,21 +104,51 @@ final class SwipingTests: XCTestCase {
 
     func testWhichTabsAreInTheWindow() {
         func inWindow() -> [TabRouter.Tab] { TabRouter.Tab.pages.filter(swiping.isInWindow) }
-        XCTAssertEqual(inWindow(), [.board])
         router.select(.home)
         XCTAssertEqual(inWindow(), [.home])
         XCTAssertTrue(swiping.begin(start(-10)))
-        XCTAssertEqual(inWindow(), [.home])
+        XCTAssertEqual(inWindow(), [.home], "nothing moves yet")
         swiping.move(0)
-        XCTAssertEqual(inWindow(), [.home, .board], "the one that comes in too")
+        XCTAssertEqual(inWindow(), [.home, .board])
+        // It lands. (The pages settle a moment later; without a screen that can be at once.)
+        router.select(.board)
+        XCTAssertTrue(swiping.isMovingTabs)
+        XCTAssertEqual(inWindow(), [.home, .board], "not Me, on the other side of the Board")
         swiping.reset()
-        XCTAssertEqual(inWindow(), [.home])
+        XCTAssertEqual(inWindow(), [.board])
+
+        // From the Board, only the tab that comes in.
+        swiping.pickCrew("a")
+        XCTAssertTrue(swiping.begin(start(10)))
+        swiping.move(0)
+        XCTAssertEqual(inWindow(), [.home, .board])
+        swiping.reset()
+        router.select(.home)
+        XCTAssertTrue(swiping.begin(start(10)))
+        swiping.move(0)
+        XCTAssertEqual(inWindow(), [.home], "nothing before the first one")
+        swiping.reset()
+    }
+
+    func testTheTabBehindStories() throws {
+        func inWindow() -> [TabRouter.Tab] { TabRouter.Tab.pages.filter(swiping.isInWindow) }
+        router.select(.home)
         router.openStories()
-        XCTAssertEqual(inWindow(), [.home], "while Stories slide in, and while they're dragged down")
-        swiping.isBehindStories = true
+        let first = try XCTUnwrap(router.stories?.id)
+        XCTAssertEqual(inWindow(), [.home], "while they slide in")
+        swiping.storiesFill(first)
         XCTAssertEqual(inWindow(), [])
+        XCTAssertTrue(swiping.isCovered)
+        swiping.storiesMove()
+        XCTAssertEqual(inWindow(), [.home], "dragged down")
+        swiping.storiesFill(first)
         router.stories = nil
         XCTAssertEqual(inWindow(), [.home])
+        // Closed at once: they say so after they're gone.
+        swiping.storiesFill(first)
+        XCTAssertEqual(inWindow(), [.home])
+        router.openStories()
+        XCTAssertEqual(inWindow(), [.home], "the next ones slide in over Home, not over nothing")
     }
 
     func testNoSwipeStartsOnTheBar() {

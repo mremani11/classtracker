@@ -31,18 +31,9 @@ struct HomeTab: View {
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
             .navigationDestination(isPresented: $joining) { CircleView() }
         }
-        .fullScreenCover(item: Binding(get: { recaps.turn.open.map { ShownRecap(recap: $0.card.recap) } },
-                                       set: { if $0 == nil { recaps.interrupted() } })) { shown in
-            RecapScreen(recap: shown.recap,
-                        onClose: { recaps.close() },
-                        onSeeBoard: {
-                            recaps.close()
-                            router.openBoard()
-                        })
-                .onAppear { recaps.cameUp() }
-        }
         .onChange(of: router.tab) { _, _ in answered = [] }
-        .onDisappear { answered = [] }   // out of the window it may not hear of the tab any more
+        // Out of the window it may not hear of the tab any more. Behind Stories it's still Home.
+        .onDisappear { if router.tab != .home { answered = [] } }
         .onChange(of: router.homeCrewID) { _, _ in answered = [] }
     }
 

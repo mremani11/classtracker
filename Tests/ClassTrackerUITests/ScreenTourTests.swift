@@ -413,6 +413,18 @@ final class ScreenTourTests: XCTestCase {
         t.scrollToEnd()
         t.screenshot("recap-weekly-page-end")
         t.tap(t.button("Close"), "the weekly page's close button")
+
+        // Again, and from its end to the Board: it closes and the tab changes in one step.
+        t.scrollToTop()
+        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home, again")
+        for _ in 0..<8 where !page.waitForExistence(timeout: 2) { next.tap() }
+        t.tap(page, "the weekly page's button")
+        t.tap(t.button("See the board"), "See the board")
+        t.seeGone(t.button("See the board"), "the recap, after See the board")
+        XCTAssertTrue(t.element("tab.board").isSelected, "It should be on the Board")
+        let me = t.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you,'")).firstMatch
+        t.see(me, "my row on the Board")
+        t.screenshot("board-from-the-recap")
     }
 
     /// At the end of a semester: from Me, page by page, and the button on the last weekly page.

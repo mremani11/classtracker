@@ -16,8 +16,10 @@ final class Swiping {
     private(set) var isMovingTabs = false
     private(set) var isMovingCrews = false
     var width: CGFloat = 0
-    /// Stories fill the screen and aren't being dragged: nothing shows behind them.
-    var isBehindStories = false
+    /// The tab a swipe leaves and the one it goes to, until the pages have settled.
+    private var swiped: Set<TabRouter.Tab> = []
+    /// The Stories that fill the screen and aren't being dragged: nothing shows behind them.
+    private var fullStories: UUID?
 
     /// A swipe decided when the finger started; `isUnderWay` from its first move.
     private struct Drag {
@@ -114,14 +116,22 @@ final class Swiping {
 
     // MARK: What's on the screen
 
-    /// The tab is in the window: it's the one on screen, or the one next to it while a finger moves them.
+    /// The tab is in the window: it's the one on screen, or the other one of a swipe. Never a third: coming into
+    /// the window is appearing, and screens do things when they appear.
     func isInWindow(_ tab: TabRouter.Tab) -> Bool {
         if isCovered { return false }
-        return tab == router.tab || (isMovingTabs && abs(tab.page - router.tab.page) == 1)
+        return tab == router.tab || (isMovingTabs && swiped.contains(tab))
     }
 
     /// Nothing of the tabs is to be seen, their bar included.
-    var isCovered: Bool { router.stories != nil && isBehindStories }
+    var isCovered: Bool { fullStories != nil && router.stories?.id == fullStories }
+
+    /// These Stories have slid in, or are back in place. Told too late, when they're closed or others have opened:
+    /// no matter, only the ones that are open now count.
+    func storiesFill(_ id: UUID) { fullStories = id }
+
+    /// They're being dragged down.
+    func storiesMove() { fullStories = nil }
 
     func add(_ zone: SwipeZone.Marker) { zones.add(zone) }
 
@@ -165,6 +175,8 @@ final class Swiping {
             case .tab, .end:
                 if drag.page.hasPage { endEditing() }
                 crewShift = 0
+                swiped = [router.tab]
+                if case .tab(let next) = drag.target { swiped.insert(next) }
                 isMovingTabs = true
             }
         }

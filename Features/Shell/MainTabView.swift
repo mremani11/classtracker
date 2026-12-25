@@ -20,6 +20,7 @@ struct MainTabView: View {
 
     private var router: TabRouter { TabRouter.shared }
     private var swiping: Swiping { Swiping.shared }
+    private var recaps: RecapCenter { RecapCenter.shared }
 
     private static let tabs = [
         TabBarItem(id: TabRouter.Tab.home.rawValue, label: "Home", systemImage: "house", icon: .home),
@@ -73,10 +74,7 @@ struct MainTabView: View {
         }
         .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
-        .onChange(of: router.stories?.id) { _, id in
-            swiping.screenChanged()
-            if id == nil { swiping.isBehindStories = false }
-        }
+        .onChange(of: router.stories?.id) { _, _ in swiping.screenChanged() }
         .onChange(of: swiping.isMovingTabs) { _, moving in
             if moving { made.formUnion(TabRouter.Tab.pages) }
         }
@@ -87,6 +85,18 @@ struct MainTabView: View {
         }
         .fullScreenCover(item: Binding(get: { router.stories }, set: { router.stories = $0 })) { request in
             StoriesView(request: request)
+        }
+        // From here and not from Home: "See the board" closes it and leaves Home in one step, and what a page
+        // presents is stuck once the page is out of the window.
+        .background {
+            Color.clear.fullScreenCover(item: Binding(get: { recaps.turn.open.map { ShownRecap(recap: $0.card.recap) } },
+                                                      set: { if $0 == nil { recaps.interrupted() } })) { shown in
+                RecapScreen(recap: shown.recap, onClose: { recaps.close() }, onSeeBoard: {
+                    recaps.close()
+                    router.openBoard()
+                })
+                .onAppear { recaps.cameUp() }
+            }
         }
         .newBadgeMoments()
         .showsFeedback(.above(FloatingTabBar.contentClearance + snapRoom))

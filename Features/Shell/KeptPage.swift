@@ -56,3 +56,22 @@ final class KeptPageController: UIViewController {
         }
     }
 }
+
+extension View {
+    /// Once, when this screen is opened. `onAppear` also runs each time its tab comes back into the window, or a
+    /// cover over it goes: wrong for anything that changes something.
+    func onOpening(_ action: @escaping () -> Void) -> some View { modifier(OnOpening(action: action)) }
+}
+
+private struct OnOpening: ViewModifier {
+    var action: () -> Void
+    @State private var isDone = false
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            guard !isDone else { return }
+            isDone = true
+            action()
+        }
+    }
+}

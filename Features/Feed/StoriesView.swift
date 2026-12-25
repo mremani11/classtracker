@@ -81,14 +81,14 @@ struct StoriesView: View {
         .task {
             // Once it has slid in, the tab behind it goes, until it's dragged or closed.
             try? await Task.sleep(for: .seconds(0.7))
-            if !Task.isCancelled, !dragsDown { Swiping.shared.isBehindStories = true }
+            if !Task.isCancelled, !dragsDown { Swiping.shared.storiesFill(request.id) }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase != .active else { return }
             // The finger's end may never come.
             dragsDown = false
             dropped = 0
-            Swiping.shared.isBehindStories = true
+            Swiping.shared.storiesFill(request.id)
         }
         .showsFeedback(.below(max(120, headerBottom)))   // under the bin and the ✕
         .preferredColorScheme(.dark)
@@ -125,7 +125,7 @@ struct StoriesView: View {
 
     private func dragBegins(_ start: PanStart) -> Bool {
         dragsDown = start.isDown && !start.isOnScrolledList
-        if dragsDown { Swiping.shared.isBehindStories = false }
+        if dragsDown { Swiping.shared.storiesMove() }
         return dragsDown || (start.isSideways && !start.isOnSidewaysScroller)
     }
 
@@ -148,7 +148,7 @@ struct StoriesView: View {
             }
         } else {
             withAnimation(reduceMotion ? .linear(duration: 0.1) : .snappy(duration: 0.25)) { dropped = 0 } completion: {
-                if dropped == 0, !dragsDown { Swiping.shared.isBehindStories = true }
+                if dropped == 0, !dragsDown { Swiping.shared.storiesFill(request.id) }
             }
             dragsDown = false
         }

@@ -114,7 +114,7 @@ struct SettingsView: View {
         if social.isFake {
             SettingsRow(title: name, value: value, opens: false)
         } else {
-            NavigationLink { CircleView().onAppear { social.selectCrew(id) } } label: { SettingsRow(title: name, value: value) }
+            NavigationLink { CircleView().onOpening { social.selectCrew(id) } } label: { SettingsRow(title: name, value: value) }
         }
     }
 
