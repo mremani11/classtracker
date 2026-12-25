@@ -31,6 +31,8 @@ struct StoriesView: View {
     @State private var dragsDown = false
     /// When the last drag let go: what's under the finger then wasn't tapped.
     @State private var draggedAt = Date.distantPast
+    /// The last tap on the photo, and what was on before it.
+    @State private var lastTap: (at: Date, before: StoryRun)?
     @State private var height: CGFloat = 800
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -135,6 +137,9 @@ struct StoriesView: View {
             guard let speed else { return }
             let step = PageStep(finger: moved.x)
             if PageDrag(step: step, hasPage: true).lands(finger: moved.x, speed: speed.x, width: 160) {
+                // Heard late, the photo can have taken the same finger for a tap: only the swipe counts.
+                if let tap = lastTap, Date.now.timeIntervalSince(tap.at) < 0.15 { run = tap.before }
+                lastTap = nil
                 if step == .next { go { $0.next() } } else { go { $0.back() } }
             }
             return
@@ -157,6 +162,7 @@ struct StoriesView: View {
     /// A tap on the photo.
     private func tapped(_ move: (inout StoryRun) -> Void) {
         guard Date.now.timeIntervalSince(draggedAt) > 0.15, dropped == 0 else { return }
+        lastTap = (at: .now, before: run)
         go(move)
     }
 

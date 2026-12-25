@@ -75,7 +75,7 @@ struct PanWatcher: UIViewRepresentable {
         }
 
         @objc private func drag() {
-            follow(pan.state, moved: pan.moved, speed: pan.velocity(in: pan.view))
+            follow(pan.state, moved: pan.path.moved, speed: pan.velocity(in: pan.view))
         }
 
         /// `moved`: from where the finger came down. All of it counts for where the drag ends. On a busy phone the
@@ -121,9 +121,9 @@ struct PanWatcher: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            var way = pan.moved
+            var way = pan.path.moved
             if way == .zero { way = pan.velocity(in: pan.view) }
-            isAllowed = watcher.begins(PanStart(way: way, touched: touched, point: pan.location(in: nil), window: pan.view?.window))
+            isAllowed = watcher.begins(PanStart(way: way, touched: touched, point: pan.path.down, window: pan.view?.window))
             return isAllowed
         }
 
@@ -139,18 +139,14 @@ struct PanWatcher: UIViewRepresentable {
 /// then can hand over the last one only: already lifted, far from where it came down. UIKit's own pan never saw
 /// it move then, and gives up.
 final class FingerPan: UIPanGestureRecognizer {
-    /// From where the finger came down.
-    private(set) var moved = CGPoint.zero
+    private(set) var path = FingerPath()
     private weak var finger: UITouch?
-    private var down = CGPoint.zero
-    /// As far as UIKit's pan waits before it's sure.
-    private static let sure: CGFloat = 10
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if finger == nil, let touch = touches.first {
-            finger = touch
-            down = touch.location(in: nil)
-            moved = .zero
+        // No other finger is down: a new start, whatever was left.
+        if event.allTouches.map({ $0.count <= touches.count }) ?? true { path.isOver() }
+        for touch in touches {
+            if path.comesDown(at: touch.location(in: nil)) { finger = touch }
         }
         super.touchesBegan(touches, with: event)
     }
@@ -162,7 +158,7 @@ final class FingerPan: UIPanGestureRecognizer {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         look(touches)
-        if state == .possible, let finger, touches.contains(finger), hypot(moved.x, moved.y) > Self.sure {
+        if state == .possible, let finger, touches.contains(finger), path.isDrag {
             state = .began   // asks its delegate, as ever
         }
         super.touchesEnded(touches, with: event)
@@ -171,13 +167,39 @@ final class FingerPan: UIPanGestureRecognizer {
     override func reset() {
         super.reset()
         finger = nil
+        path.isOver()
     }
 
     private func look(_ touches: Set<UITouch>) {
         guard let finger, touches.contains(finger) else { return }
-        let now = finger.location(in: nil)
-        moved = CGPoint(x: now.x - down.x, y: now.y - down.y)
+        path.goes(to: finger.location(in: nil))
     }
+}
+
+/// Where a finger came down and how far it is from there. Kept after it's lifted, until the next one comes down.
+struct FingerPath: Equatable {
+    private(set) var down = CGPoint.zero
+    private(set) var moved = CGPoint.zero
+    private var fingers = 0
+    /// As far as UIKit's pan waits before it's sure.
+    private static let sure: CGFloat = 10
+
+    /// True for the finger to follow: the first. Another one makes it a pinch, until all are lifted.
+    mutating func comesDown(at point: CGPoint) -> Bool {
+        fingers += 1
+        guard fingers == 1 else { return false }
+        down = point
+        moved = .zero
+        return true
+    }
+
+    mutating func goes(to point: CGPoint) { moved = CGPoint(x: point.x - down.x, y: point.y - down.y) }
+
+    /// All fingers are lifted.
+    mutating func isOver() { fingers = 0 }
+
+    /// One finger, and far enough to mean it.
+    var isDrag: Bool { fingers == 1 && hypot(moved.x, moved.y) > Self.sure }
 }
 
 /// A finger that just started to move, and what's under it.
@@ -186,7 +208,7 @@ struct PanStart {
     /// The first few points.
     var way: CGPoint
     var touched: UIView?
-    /// Where the finger is, in the window.
+    /// Where the finger came down, in the window. Heard late, it's somewhere else by now.
     var point: CGPoint
     var window: UIWindow?
 

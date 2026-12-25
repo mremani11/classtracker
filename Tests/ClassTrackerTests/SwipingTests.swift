@@ -276,6 +276,40 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(others.moves.isEmpty && others.ends.isEmpty)
     }
 
+    func testWhereAFingerCameDownAndHowFarItWent() {
+        var path = FingerPath()
+        XCTAssertTrue(path.comesDown(at: CGPoint(x: 350, y: 800)))
+        path.goes(to: CGPoint(x: 345, y: 800))
+        XCTAssertFalse(path.isDrag, "a tap")
+        path.goes(to: CGPoint(x: 40, y: 500))
+        XCTAssertTrue(path.isDrag)
+        XCTAssertEqual(path.down, CGPoint(x: 350, y: 800), "on the tab bar, wherever it is now")
+        path.isOver()
+        XCTAssertEqual(path.moved, CGPoint(x: -310, y: -300), "still known when the end is told")
+    }
+
+    func testTwoFingersAreNeverADrag() {
+        var path = FingerPath()
+        XCTAssertTrue(path.comesDown(at: CGPoint(x: 100, y: 300)))
+        XCTAssertFalse(path.comesDown(at: CGPoint(x: 300, y: 300)), "the first one is followed")
+        path.goes(to: CGPoint(x: 20, y: 300))
+        XCTAssertFalse(path.isDrag, "a pinch")
+        path.isOver()
+        XCTAssertTrue(path.comesDown(at: CGPoint(x: 100, y: 300)))
+        path.goes(to: CGPoint(x: 20, y: 300))
+        XCTAssertTrue(path.isDrag, "the next one starts afresh")
+    }
+
+    /// Heard late, the finger is over the page by now; it came down on the bar.
+    func testALateSwipeFromTheBarChangesNothing() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let bar = SwipeZone.Marker(in: swiping)
+        bar.frame = CGRect(x: 0, y: 700, width: 400, height: 100)
+        window.addSubview(bar)
+        XCTAssertFalse(swiping.begin(PanStart(way: CGPoint(x: -300, y: -100), touched: nil, point: CGPoint(x: 350, y: 750), window: window)))
+        XCTAssertTrue(swiping.begin(PanStart(way: CGPoint(x: -300, y: -100), touched: nil, point: CGPoint(x: 350, y: 400), window: window)))
+    }
+
     func testTheMessageStaysClearOfTheButtons() {
         XCTAssertEqual(FeedbackPlace.below(110).gap(safeTop: 59, safeBottom: 34), 59)
         XCTAssertEqual(FeedbackPlace.below(0).gap(safeTop: 59, safeBottom: 34), 6)
