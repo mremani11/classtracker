@@ -52,6 +52,13 @@ public struct PhotoAudience: Sendable, Hashable {
         ticked = Set(picked).intersection(crews.map(\.id)).subtracting(posted)
     }
 
+    /// For a photo that is posted later, where some Crews have it: the only one left is ticked (the button that
+    /// opened this named it), of several none is. They didn't get it for a reason, so each has to be picked.
+    public init(crews: [Crew], alreadyIn posted: Set<String>) {
+        let left = crews.filter { !posted.contains($0.id) }
+        self.init(crews: crews, picked: left.count == 1 ? left.map(\.id) : [], posted: posted)
+    }
+
     public var usesList: Bool { crews.count >= Self.listFrom }
     /// Every Crew gets it, and none has it yet.
     public var isEveryone: Bool { posted.isEmpty && (ticked.isEmpty || ticked.count == crews.count) }

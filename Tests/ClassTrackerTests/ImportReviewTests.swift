@@ -581,6 +581,86 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(self.review([bio()]).items[0].joined, [])
     }
 
+    /// Saved as one class: Tuesdays 8:30 and Fridays 9:30.
+    private var savedAsOne: TimetableEntry {
+        var entry = existing([3, 6], start: 510)
+        entry.dayTimes = [6: DayTime(startMinute: 570, endMinute: 620)]
+        return entry
+    }
+
+    private func keptApart(_ classes: [ImportedClass], _ saved: TimetableEntry) -> ImportReview {
+        var review = review(classes, [saved])
+        XCTAssertEqual(review.items.count, 1)
+        XCTAssertTrue(review.canKeepApart(review.items[0]))
+        review.keepApart(review.items[0].id)
+        return review
+    }
+
+    func testKeepingApartASavedLectureAndANewLab() throws {
+        for lab in [6, 2] {   // after the lecture in the week, and before it
+            var review = keptApart([bio([3], 510, end: 560), bio([lab], 570, end: 620)], existing([3], start: 510))
+            let lecture = try XCTUnwrap(review.items.first { $0.draft.weekdays == [3] }), new = try XCTUnwrap(review.items.first { $0.draft.weekdays == [lab] })
+            XCTAssertEqual(lecture.match, .duplicate(existingID: "bio"))
+            XCTAssertEqual(new.match, .new)
+            let plan = try XCTUnwrap(review.plan())
+            XCTAssertEqual(plan.updates, [])
+            XCTAssertEqual(plan.inserts.map(\.entry.weekdays), [[lab]])
+
+            // The lecture has another time too: that's asked, and only that.
+            review = keptApart([bio([3], 520, end: 570), bio([lab], 570, end: 620)], existing([3], start: 510))
+            let changed = try XCTUnwrap(review.items.first { $0.draft.weekdays == [3] })
+            XCTAssertEqual(changed.match, .differs(existingID: "bio"))
+            XCTAssertNil(review.plan())
+            review.change(changed.id) { $0.decision = .replace }
+            let both = try XCTUnwrap(review.plan())
+            XCTAssertEqual(both.updates.map(\.entry.id), ["bio"])
+            XCTAssertEqual(both.updates.map(\.entry.startMinute), [520])
+            XCTAssertEqual(both.inserts.map(\.entry.weekdays), [[lab]])
+        }
+    }
+
+    func testWhatIsSavedAsOneStaysOne() throws {
+        // Friday is at 14:00 now; then on another day; then both days changed.
+        let changes: [([ImportedClass], [Date])] = [
+            ([bio([3], 510, end: 560), bio([6], 840, end: 890)], [date(2027, 1, 5, 8, 30), date(2027, 1, 8, 14)]),
+            ([bio([3], 510, end: 560), bio([4], 570, end: 620)], [date(2027, 1, 5, 8, 30), date(2027, 1, 6, 9, 30)]),
+            ([bio([3], 520, end: 570), bio([6], 840, end: 890)], [date(2027, 1, 5, 8, 40), date(2027, 1, 8, 14)]),
+        ]
+        for (found, after) in changes {
+            var review = review(found, [savedAsOne])
+            XCTAssertEqual(review.items.map(\.match), [.differs(existingID: "bio")])
+            let id = review.items[0].id
+            XCTAssertFalse(review.canKeepApart(review.items[0]))
+            review.keepApart(id)
+            XCTAssertEqual(review.items.count, 1)
+            XCTAssertNil(review.plan(), "asked first")
+            review.change(id) { $0.decision = .skip }
+            XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan(), "no second Friday")
+            review.change(id) { $0.decision = .replace }
+            let plan = try XCTUnwrap(review.plan())
+            XCTAssertEqual(plan.inserts, [])
+            XCTAssertEqual(plan.updates.map(\.entry.id), ["bio"])
+            XCTAssertEqual(starts(plan.updates[0].entry), after)
+        }
+        // Saved with one time for both days: the same.
+        let sameTime = review([bio([3], 510, end: 560), bio([6], 840, end: 890)], [existing([3, 6], start: 510)])
+        XCTAssertFalse(sameTime.canKeepApart(sameTime.items[0]))
+        // An old class of an earlier term says nothing.
+        var old = savedAsOne
+        old.termEnd = date(2026, 12, 18)
+        let new = review([bio([3], 510, end: 560), bio([6], 840, end: 890)], [old])
+        XCTAssertTrue(new.canKeepApart(new.items[0]))
+    }
+
+    func testWhatIsSaidAfterSaving() throws {
+        var chem = bio([2], 900, end: 950)
+        chem.name = "CHEM 110"
+        var review = review(tuesdayAndFriday + [chem])
+        review.setTerm(end: date(2027, 4, 9))
+        XCTAssertEqual(try XCTUnwrap(review.plan()).doneText, "2 classes added")
+        XCTAssertEqual(ImportReview.Plan(removals: ["bio"]).doneText, "Timetable changed")
+    }
+
     func testClassesWithExactDaysSavedApartStayApart() throws {
         func dates(_ c: ImportedClass, _ days: [Int]) -> ImportedClass {
             var c = c

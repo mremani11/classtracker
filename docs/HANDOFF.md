@@ -81,7 +81,7 @@ agrees, and it locks once the week starts. Cancellations: anyone can challenge w
   local notifications all work.
 - **Cost.** $0 until a friends test week is done; only then does someone pay the $99/yr Apple Developer Program.
 - **Friends test week (phase 1b, free):** Firebase free tier as temporary sync (anonymous auth + group invite
-  code; photos ~60 KB stored inside Firestore docs, since Cloud Storage needs the paid plan). Friends install
+  code; photos up to 110 KB stored inside Firestore docs, since Cloud Storage needs the paid plan). Friends install
   the same `.ipa` via iloader + SideStore with their own free Apple IDs.
 - **Phase 2 ($99):** same workflow signs and uploads to TestFlight (App Store Connect API key), CloudKit sync
   replaces Firebase (each member's own zone, shared read-only via CKShare), and the Location Push Service
@@ -170,7 +170,7 @@ switchable to live tracker data with a debug toggle.
 - **Home:** own stats first, then circle rank and gap; red banner from health checks.
 - **Session detail:** status with an honest explanation; resolve an Unverified class with a note or photo.
 - **Camera check-in + archive:** in-app AVFoundation camera only (no picker), only while inside the class region
-  during class; stamp time and class; compress (~200 KB, ~60 KB variant for Firebase). Private archive grid,
+  during class; stamp time and class; compress (up to 800 KB for the archive, a variant up to 110 KB for Firebase). Private archive grid,
   pin up to 3 per week to profile. Random photo-nudge time picked when the schedule is saved (local notification).
 - Keep the debug log screen reachable from settings.
 

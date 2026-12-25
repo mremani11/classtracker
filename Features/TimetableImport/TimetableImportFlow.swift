@@ -48,7 +48,7 @@ private struct ImportStartView: View {
                 PhotosPicker(selection: $picked, matching: .images) {
                     ScreenshotCard(reading: reading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .disabled(reading)
                 .accessibilityLabel(reading ? "Reading your screenshot" : "Use a screenshot, from your school’s site or anywhere else")
                 VStack(spacing: 0) {
@@ -103,16 +103,21 @@ private struct ImportStartView: View {
         }
         guard let data = try? await item.loadTransferable(type: Data.self),
               let result = try? await ScreenshotReader.classes(in: data) else {
-            problem = "We couldn’t read that picture. Try another one."
+            fail("We couldn’t read that picture. Try another one.")
             return
         }
         // Counts only: what the timetable says stays out of the log.
         TrackingLog.write("timetable.screenshot", ["found": result.classes.count, "unplaced": result.unplaced.count])
         if result.classes.isEmpty && result.unplaced.isEmpty && result.leftOut.isEmpty {
-            problem = "Try a screenshot where the days and times are easy to read, or type your classes in."
+            fail("Try a screenshot where the days and times are easy to read, or type your classes in.")
         } else {
             step = .check(result, await Task.detached { ScreenshotPicture.image(from: data) }.value)
         }
+    }
+
+    private func fail(_ text: String) {
+        problem = text
+        Haptics.warning()
     }
 
     private func row(_ title: String, _ detail: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -138,7 +143,7 @@ private struct ImportStartView: View {
             .frame(minHeight: 70)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 

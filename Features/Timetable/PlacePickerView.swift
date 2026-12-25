@@ -163,7 +163,9 @@ struct PlacePickerView: View {
             if results.isEmpty { searchError = "No results." }
         } catch {
             results = []
-            searchError = "Search failed: \(error.localizedDescription)"
+            // Nothing found comes as an error too.
+            searchError = (error as? MKError)?.code == .placemarkNotFound ? "No results."
+                : "The search didn’t work. Check your connection, or tap the place on the map."
         }
     }
 

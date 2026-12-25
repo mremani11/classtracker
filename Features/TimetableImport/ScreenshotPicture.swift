@@ -53,7 +53,7 @@ struct PictureCheckCard: View {
             .cardBackground()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("Check the days and times against your picture")
         .accessibilityHint("Opens your picture full screen")
         .fullScreenCover(isPresented: $showing) { PictureViewer(picture: picture) }
@@ -79,7 +79,7 @@ struct PictureViewer: View {
                         .background(.black.opacity(0.65), in: Circle())
                         .overlay { Circle().strokeBorder(.white.opacity(0.5)) }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityLabel("Close")
                 .padding(16)
             }

@@ -216,14 +216,16 @@ struct ImportReview: Equatable {
         // A day added for a move belongs to its class: it isn't another BIO 201 to compare with.
         let added = Set(followed.map(\.addedID))
         free.removeAll { added.contains($0.id) }
-        for sameSlot in [true, false] {
+        // First those that are there already, then a change on a day the saved class has (its lecture, not a new
+        // lab with the same name), then any.
+        for step in 1...3 {
             for item in items where matches[item.id] == nil {
                 let match = match(item, free)
                 switch match {
                 case .duplicate(let id), .otherDates(let id):
                     matches[item.id] = match
                     free.removeAll { $0.id == id }
-                case .differs(let id) where !sameSlot:
+                case .differs(let id) where step == 3 || (step == 2 && sharesADay(item, with: id)):
                     matches[item.id] = match
                     free.removeAll { $0.id == id }
                 default: break
@@ -257,6 +259,13 @@ struct ImportReview: Equatable {
             }
         }
     }
+
+    private func sharesADay(_ item: Item, with id: String) -> Bool {
+        guard let old = entry(id) else { return false }
+        return !weekdays(old).isDisjoint(with: item.draft.meetingWeekdays(calendar: calendar))
+    }
+
+    private func weekdays(_ e: TimetableEntry) -> Set<Int> { e.recurrence.dateWeekdays(calendar: calendar) ?? Set(e.weekdays) }
 
     private func match(_ item: Item, _ against: [ExistingClass]) -> ImportMatch {
         TimetableImport.match(plain(item), against: against, knowsFirstDay: item.hasOwnStart, knowsLastDay: item.hasOwnEnd, calendar: calendar)
@@ -493,9 +502,25 @@ struct ImportReview: Equatable {
         }
     }
 
+    /// The timetable has these times as one class too: one that is on days of several of them, or has several times
+    /// itself. Then a changed day is a change to that class, which keeps its past, its streak and what is "Not on".
+    func isSavedAsOne(_ item: Item) -> Bool {
+        guard item.joined.count > 1 else { return false }
+        let key = TimetableImport.nameKey(item.draft.name), added = Set(followed.map(\.addedID))
+        return existing.contains { e in
+            guard TimetableImport.nameKey(e.name) == key, !added.contains(e.id), CalendarDay(e.termEnd, calendar: calendar) >= today else { return false }
+            let days = weekdays(e)
+            let parts = item.joined.filter { !($0.recurrence?.dateWeekdays(calendar: calendar) ?? $0.weekdays).isDisjoint(with: days) }
+            return parts.count > 1 || e.times.slots(for: days).count > 1
+        }
+    }
+
+    /// Several times were taken as one class, and that can still be undone.
+    func canKeepApart(_ item: Item) -> Bool { item.joined.count > 1 && !item.isSkipped && !isSavedAsOne(item) }
+
     /// "They’re different classes": a lecture and its lab can have the same name.
     mutating func keepApart(_ id: String) {
-        guard let i = items.firstIndex(where: { $0.id == id }), items[i].joined.count > 1 else { return }
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].joined.count > 1, !isSavedAsOne(items[i]) else { return }
         let apart: [Item] = items[i].joined.map { item($0) }
         items.replaceSubrange(i...i, with: apart)
         rematch()
@@ -628,6 +653,11 @@ struct ImportReview: Equatable {
         }
 
         var isEmpty: Bool { inserts.isEmpty && updates.isEmpty && marks.isEmpty && removals.isEmpty }
+
+        /// Said once it's saved.
+        var doneText: String {
+            inserts.isEmpty ? "Timetable changed" : inserts.count == 1 ? "1 class added" : "\(inserts.count) classes added"
+        }
     }
 
     /// Everything that will be saved, or nil while something still has to be answered.

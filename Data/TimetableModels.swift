@@ -144,6 +144,8 @@ final class TimetableStore {
     /// The days with a time of their own are there but can't be read (`TimetableDayTimesStore`). Then the
     /// timetable isn't shown or changed either: it would have wrong times.
     private(set) var cannotReadDayTimes = false
+    /// Classes whose times weren't found when they were brought back, to say so until it's been read.
+    var timesNotFound: [String] = []
     @ObservationIgnored private let open: @MainActor () throws -> ModelContainer
 
     /// `open`: replaceable for tests.
@@ -171,18 +173,28 @@ final class TimetableStore {
     /// Takes the times that can't be read from the tracker's `schedule`, which has the right one under the id
     /// of every meeting. They have to be the same: those ids are also those of past classes, so another time
     /// would change what has been. Rooms of single days are lost. A copy of what was there is kept.
+    /// A class the tracker doesn't have like this gets one time for all its days, and is in `timesNotFound`.
     ///
     /// - Returns: false when the timetable can't be read either. Nothing has changed.
     @discardableResult
     func restoreDayTimes(from schedule: Schedule) -> Bool {
         guard let container, let classes = try? container.mainContext.fetch(FetchDescriptor<TimetableClass>()) else { return false }
+        let lost = namesWithoutTimes(in: schedule)
         var map: [String: [TimetableDayTimesStore.Version]] = [:]
         for entry in classes.map(\.entry) where !entry.isArchived {
             let days = TimetableConversion.dayTimes(of: entry, in: schedule)
             if !days.isEmpty { map[entry.id] = [.init(row: .init(entry), days: days)] }
         }
         TimetableDayTimesStore.replaceUnreadable(with: map)
+        timesNotFound = lost
         return retry()
+    }
+
+    /// The classes whose times the tracker can't tell either (`TimetableConversion.unknownTimes`).
+    func namesWithoutTimes(in schedule: Schedule, calendar: Calendar = .current) -> [String] {
+        let classes = (try? container?.mainContext.fetch(FetchDescriptor<TimetableClass>())) ?? []
+        let names = TimetableConversion.unknownTimes(classes.map(\.entry), in: schedule, calendar: calendar).map(\.name)
+        return Set(names).sorted()
     }
 }
 
@@ -193,11 +205,14 @@ enum TimetableSync {
     /// (which re-registers regions and class-start reminders). Test classes are preserved.
     ///
     /// `save`, `read`: replaceable for tests.
+    ///
+    /// - Returns: false when it isn't saved, or the tracker didn't get it.
+    @discardableResult
     static func push(_ context: ModelContext,
                      save: @MainActor (ModelContext) throws -> Void = { try $0.save() },
                      read: @MainActor (ModelContext) throws -> (classes: [TimetableClass], places: [TimetablePlace]) = {
                          (classes: try $0.fetch(FetchDescriptor<TimetableClass>()), places: try $0.fetch(FetchDescriptor<TimetablePlace>()))
-                     }) {
+                     }) -> Bool {
         var isSaved = true
         do { try save(context) } catch {
             isSaved = false
@@ -211,12 +226,12 @@ enum TimetableSync {
         } catch {
             // Not the same as an empty timetable: writing that would wipe the tracker's schedule.
             TrackingLog.write("timetable.fetch_failed", ["err": "\(error)"])
-            return
+            return false
         }
         guard !TimetableDayTimesStore.isUnreadable() else {
             // The same: the tracker keeps the right times it has.
             TrackingLog.write("timetable.day_times_unreadable")
-            return
+            return false
         }
         if isSaved {
             let rows = classes.filter { $0.archivedAt == nil }.map { ($0.classID, TimetableDayTimesStore.Row($0.entry)) }
@@ -231,5 +246,8 @@ enum TimetableSync {
                                              "meetings": schedule.meetings.count,
                                              "places": schedule.places.count])
         AppDataModel.shared.reload()
+        return isSaved
     }
+
+    static let problem = "That isn’t saved yet. Check that your iPhone has space left, then try again."
 }

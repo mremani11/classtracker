@@ -44,6 +44,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - The camera works from 5 minutes before class until 5 minutes after it ends. The only exception is a field trip.
 - Photos can only come from the in-app camera: no camera roll.
 - You choose who sees a photo: all your Crews, or just some. A Crew that doesn't get the photo still sees that you went.
+- A photo you didn't post, or that some Crews don't have, can still be posted from Me, on the photo itself, until the end of its week (Sunday night, like the feed). Also one you deleted from your Crews; it then starts without its old comments. It keeps the time it was taken, changes no score, and never goes to the same Crew twice. Posted offline, from here or from the camera, it goes out when there is a connection: a post from Sunday can arrive on Monday.
 
 ### Location is optional
 

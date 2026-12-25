@@ -476,5 +476,23 @@ final class ScreenTourTests: XCTestCase {
         t.app.typeText("\n")
         t.see(t.element("camera.post"), "Post photo")
         t.screenshot("camera-post-with-caption")
+
+        // Closed without posting: it says where the photo is, and it can still be posted from there.
+        t.tap(t.button("Retake photo"), above: false, "back to the camera")
+        t.tap(t.button("Close camera"), above: false, "the camera's close button")
+        t.seeGone(t.element("camera.shutter"), "the camera")
+        t.screenshot("camera-closed-without-posting")
+        t.openTab("Me")
+        t.tap(t.reading(E2E.className, "went, with a photo"), "the class I just photographed")
+        t.see(t.element("photo.post"), "Post to Crews, on my photo")
+        t.screenshot("me-photo-not-posted")
+        t.tap(t.element("photo.post"), "Post to Crews")
+        t.see(t.element("camera.post"), "Post photo, opened from Me")
+        t.screenshot("me-photo-post-later")
+        t.tapAway(t.element("camera.post"), "Post photo")
+        t.see(t.element("photo.delete"), "Delete from Crews, now that they have it")
+        t.seeGone(t.element("photo.post"), "Post to Crews, though every Crew has it")
+        t.screenshot("me-photo-posted-later")
+        t.tap(t.button("Close"), "the photo's close button")
     }
 }

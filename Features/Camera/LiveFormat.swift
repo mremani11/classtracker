@@ -62,18 +62,18 @@ struct LiveSetup: Equatable {
     var isGoodEnough: Bool { back.maxWidth >= 1920 && front.maxWidth >= 1280 }
 
     /// The first good enough setup the phone can keep up. If all of those would get it too hot in the end, the
-    /// first that starts: a photo takes seconds, and iOS pauses a camera that is too hot. Only when none of
-    /// them starts, a lesser one. Nil: nothing starts.
+    /// one that asks the least of it (the better one of equals): a photo takes seconds, and iOS pauses a camera
+    /// that is too hot. Only when none of them starts, a lesser one. Nil: nothing starts.
     /// `measure` tries one and says what it costs, nil when a camera has no such format.
     static func choose(from setups: [LiveSetup] = all, measure: (LiveSetup) -> Cost?) -> LiveSetup? {
-        var starts: LiveSetup?
+        var coolest: (setup: LiveSetup, pressure: Float)?
         for setup in setups {
-            if let starts, !setup.isGoodEnough { return starts }
+            if let coolest, !setup.isGoodEnough { return coolest.setup }
             guard let cost = measure(setup), cost.hardware <= 1 else { continue }
             if cost.pressure <= 1 || !setup.isGoodEnough { return setup }
-            starts = starts ?? setup
+            if coolest.map({ cost.pressure < $0.pressure }) ?? true { coolest = (setup, cost.pressure) }
         }
-        return starts
+        return coolest?.setup
     }
 }
 

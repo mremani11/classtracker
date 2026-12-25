@@ -142,6 +142,8 @@ The Crew names are plain text on the photo with a short line under the selected 
 Tap an upcoming class: [the choices](screens/04-class-not-on.jpg) → [done, with Undo](screens/04-class-not-on-done.jpg).
 Tap an unsure class: [Were you there?](screens/07-were-you-there-1.jpg) → [Who saw you?](screens/07-were-you-there-2-who-saw-you.jpg) → [waiting](screens/07-were-you-there-3-waiting.jpg) → [Ria saw you](screens/07-were-you-there-4-confirmed.jpg). "Write a note instead" also settles it.
 
+On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of the only Crew without it) while it can still be posted. It opens the posting screen below, with a ✕ instead of the arrow back.
+
 ### Camera
 [Taking it](screens/05-camera.jpg) → [caption and Crews](screens/05-camera-post.jpg). With three or more Crews: [two buttons](screens/05-camera-post-ten-crews.jpg) and a [tick list](screens/05-camera-choose-crews.jpg). No countdown, no "late" label, no retake counter.
 

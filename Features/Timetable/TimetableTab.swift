@@ -12,6 +12,7 @@ struct TimetableTab: View {
                 TimetableList()
             }
         }
+        .showsFeedback(.above(0))
     }
 }
 
@@ -235,8 +236,7 @@ private struct TimetableList: View {
         Section("Tracker") {
             Text(trackerSummary).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
             Button("Re-send timetable to tracker") {
-                TimetableSync.push(context)
-                refreshSummary()
+                push(done: "Timetable sent to the tracker")
             }
         }
         .cardRows()
@@ -261,22 +261,28 @@ private struct TimetableList: View {
         }
     }
 
+    /// Saves, and says how that went.
+    private func push(done: String) {
+        Feedback.shared.result(of: TimetableSync.push(context) ? nil : TimetableSync.problem, done: done)
+        refreshSummary()
+    }
+
     private func deleteClass(_ c: TimetableClass) {
+        let name = c.name   // it may be gone after this
         if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: .current) {
             c.update(from: archived)
         } else {
             ClassRoomStore.set("", for: c.classID)
             context.delete(c)
         }
-        TimetableSync.push(context)
-        refreshSummary()
+        push(done: "\(name) deleted")
     }
 
     private func deletePlace(_ p: TimetablePlace) {
         guard !isUsed(p) else { return }
+        let name = p.name
         context.delete(p)
-        TimetableSync.push(context)
-        refreshSummary()
+        push(done: "\(name) deleted")
     }
 
     private func refreshSummary() {
