@@ -131,6 +131,7 @@ final class JoinTests: XCTestCase {
 
     /// "See the board": the recap closes and Home leaves the window in the same step.
     func testFromTheRecapToTheBoard() async throws {
+        badges.shelf = { [] }
         recaps.check()
         try show(MainTabView().cameraRouting())
         try await until { self.recaps.onHome() != nil }

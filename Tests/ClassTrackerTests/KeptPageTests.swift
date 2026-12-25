@@ -7,7 +7,7 @@ import UIKit
 @MainActor
 final class KeptPageTests: XCTestCase {
     @MainActor @Observable
-    private final class Stage {
+    fileprivate final class Stage {
         var isOnScreen = true
         var textSize = DynamicTypeSize.large
     }
