@@ -79,12 +79,9 @@ struct MainTabView: View {
             if moving { made.formUnion(TabRouter.Tab.pages) }
         }
         .task {
-            // Not while the app opens: a moment later and one at a time, so that the first swipe has them ready.
+            // Not while the app opens: a moment later, so that the first swipe has them ready.
             try? await Task.sleep(for: .seconds(1.5))
-            for tab in TabRouter.Tab.pages where !made.contains(tab) {
-                made.insert(tab)
-                try? await Task.sleep(for: .seconds(0.3))
-            }
+            made.formUnion(TabRouter.Tab.pages)
         }
         .fullScreenCover(item: Binding(get: { router.stories }, set: { router.stories = $0 })) { request in
             StoriesView(request: request)

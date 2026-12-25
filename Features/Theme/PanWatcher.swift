@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Follows one finger over a whole screen (moving between the tabs, dragging Stories down). SwiftUI's own
 /// drag gesture either stops the lists under it from scrolling or gets cancelled by them; UIKit's lets the
@@ -55,7 +56,7 @@ struct PanWatcher: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var watcher: PanWatcher
-        let pan = UIPanGestureRecognizer()
+        let pan = FingerPan()
         private weak var touched: UIView?
         /// Between the first move and the end, which is told exactly once.
         private var isFollowing = false
@@ -74,7 +75,7 @@ struct PanWatcher: UIViewRepresentable {
         }
 
         @objc private func drag() {
-            follow(pan.state, moved: pan.translation(in: pan.view), speed: pan.velocity(in: pan.view))
+            follow(pan.state, moved: pan.moved, speed: pan.velocity(in: pan.view))
         }
 
         /// `moved`: from where the finger came down. All of it counts for where the drag ends. On a busy phone the
@@ -120,7 +121,7 @@ struct PanWatcher: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            var way = pan.translation(in: pan.view)
+            var way = pan.moved
             if way == .zero { way = pan.velocity(in: pan.view) }
             isAllowed = watcher.begins(PanStart(way: way, touched: touched, point: pan.location(in: nil), window: pan.view?.window))
             return isAllowed
@@ -131,6 +132,51 @@ struct PanWatcher: UIViewRepresentable {
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
             other is UIPanGestureRecognizer && other.view is UIScrollView
         }
+    }
+}
+
+/// A pan that also gets a drag it hears of too late. While the app is busy iOS keeps the finger's events, and
+/// then can hand over the last one only: already lifted, far from where it came down. UIKit's own pan never saw
+/// it move then, and gives up.
+final class FingerPan: UIPanGestureRecognizer {
+    /// From where the finger came down.
+    private(set) var moved = CGPoint.zero
+    private weak var finger: UITouch?
+    private var down = CGPoint.zero
+    /// As far as UIKit's pan waits before it's sure.
+    private static let sure: CGFloat = 10
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if finger == nil, let touch = touches.first {
+            finger = touch
+            down = touch.location(in: nil)
+            moved = .zero
+        }
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        look(touches)
+        super.touchesMoved(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        look(touches)
+        if state == .possible, let finger, touches.contains(finger), hypot(moved.x, moved.y) > Self.sure {
+            state = .began   // asks its delegate, as ever
+        }
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func reset() {
+        super.reset()
+        finger = nil
+    }
+
+    private func look(_ touches: Set<UITouch>) {
+        guard let finger, touches.contains(finger) else { return }
+        let now = finger.location(in: nil)
+        moved = CGPoint(x: now.x - down.x, y: now.y - down.y)
     }
 }
 
