@@ -59,7 +59,10 @@ final class PassingOverTests: XCTestCase {
             XCTAssertEqual(style.lift(1, side: .coming), 0)
             XCTAssertEqual(style.lift(1, side: .leaving), 0)
         }
-        XCTAssertLessThan(PassingStyle.words.opacity(0.5, side: .leaving), 0.2, "never two texts through each other")
+        for part in stride(from: CGFloat(0), through: 1, by: 0.1) {
+            let both = min(PassingStyle.words.opacity(1 - part, side: .leaving), PassingStyle.words.opacity(part, side: .coming))
+            XCTAssertEqual(both, 0, accuracy: 0.001, "never two texts through each other")
+        }
         XCTAssertEqual(PassingStyle.picture.opacity(0.2, side: .leaving), 1, "the new face appears on the old one")
         XCTAssertLessThan(PassingStyle.words.lift(0.5, side: .leaving), 0)
         XCTAssertGreaterThan(PassingStyle.words.lift(0.5, side: .coming), 0)

@@ -44,11 +44,11 @@ enum PassingStyle {
     /// A card or an outline: it only fades.
     case plain
 
-    /// How visible it is with `share` of it there. Words are nearly gone before the others come: two texts
+    /// How visible it is with `share` of it there. Words are gone before the others come: two texts
     /// through each other can't be read.
     func opacity(_ share: CGFloat, side: CrewSide) -> Double {
         switch self {
-        case .words: return Double(min(1, max(0, (share - 0.4) / 0.6)))
+        case .words: return Double(min(1, max(0, (share - 0.5) / 0.5)))
         case .picture: return side == .leaving ? 1 : Double(share)
         case .plain: return Double(share)
         }
