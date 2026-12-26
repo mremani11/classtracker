@@ -60,6 +60,8 @@ final class TendanceApp {
     /// Prefix of every screenshot name, e.g. "3-A".
     private let step: String
     private var shots = 0
+    /// Since the app was opened, a field had to be tapped again for the keyboard (`type`).
+    private var hasLostFocus = false
     /// What floats over the lower end of the content: the Snap button and the tab bar.
     private let bars: [XCUIElement]
 
@@ -82,6 +84,7 @@ final class TendanceApp {
             + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
         if let zone = E2E.timeZone { app.launchEnvironment["TZ"] = zone }
         app.launch()
+        hasLostFocus = false
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not start")
     }
 
@@ -225,12 +228,42 @@ final class TendanceApp {
     func scrollToEnd() { for _ in 0..<5 { app.swipeUp(velocity: .fast) } }
     func scrollToTop() { for _ in 0..<5 { app.swipeDown(velocity: .fast) } }
 
-    func type(_ text: String, into field: XCUIElement, _ what: String) {
-        tap(field, what)
+    /// Taps the field and types. On a busy machine iOS can lose its keyboard and take the focus back: then the field is
+    /// tapped once more, as a person would (and the run shows a warning). One that still has no focus fails, and so does
+    /// the second time since the app was opened: first taps that keep getting lost are the app's fault.
+    func type(_ text: String, into field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(field, what, file: file, line: line)
         // A new iPhone explains its keyboard first.
         let tip = app.buttons["Continue"].firstMatch
         if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch.exists, tip.exists { tip.tap() }
+        if !hasFocus(field, within: 5) {
+            let isFirstTime = !hasLostFocus
+            hasLostFocus = true
+            if isFirstTime {
+                screenshot("focus-lost-\(what)")
+                print("LOST TAP: \(step), \(what) had no keyboard focus; tapping it again")   // lib.sh warns
+                tap(field, what, file: file, line: line)
+            }
+            guard isFirstTime, hasFocus(field, within: 10) else {
+                screenshot("FAILED-focus-\(what)")
+                XCTFail(isFirstTime ? "\(what) doesn't take the keyboard focus, not even after a second tap"
+                    : "\(what) has no keyboard focus: the second time since the app was opened", file: file, line: line)
+                return
+            }
+        }
         field.typeText(text)
+    }
+
+    /// What is typed goes to this field, or to something in it.
+    private func hasFocus(_ field: XCUIElement, within timeout: TimeInterval) -> Bool {
+        let focused = everything.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            // Each in one go: asking for the frame of something that has just gone fails the test.
+            if let a = try? focused.snapshot().frame, let b = try? field.snapshot().frame, a.intersects(b) { return true }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        return false
     }
 
     // MARK: Seeing a picture

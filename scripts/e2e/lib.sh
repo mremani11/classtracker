@@ -54,8 +54,9 @@ app_log() {
 app_pid() { pgrep -f "$1/.*/ClassTracker.app/ClassTracker" | head -1; }
 
 # While a test runs: every second the app's state and the CPU time it has used, and how busy the Mac is
-# (logs/<name>-app-cpu.txt: time, UTC, process, state, CPU time, load). When the app is stuck this tells why: a
-# loop uses about a second of CPU per second, an app that waits or gets no turn uses nearly none.
+# (logs/<name>-app-cpu.txt: time, UTC, process, state, CPU time, load). When the app is stuck: a loop uses
+# about a second of CPU per second, an app that waits nearly none. On a very busy Mac a loop gets little too: then only
+# the look at its threads tells.
 watch_cpu() {
   local name=$1 sim=$2 pid="" line
   while sleep 1; do
@@ -135,7 +136,7 @@ ui_test() {
   if [ "$status" -ne 0 ]; then
     last=$(grep main_thread "$(app_log "$sim")" 2>/dev/null | tail -1)
     if [[ "$last" == *main_thread_stuck* ]]; then
-      echo "::error::The app was still stuck when the test ended: $(still_stuck "$name" "$(jq -r .t <<<"$last")"). About as much CPU time as time: a loop. Nearly none: it waited, or the Mac was too busy. See $name-app-cpu.txt and $name-app-threads-…txt in the logs artifact."
+      echo "::error::The app was still stuck when the test ended: $(still_stuck "$name" "$(jq -r .t <<<"$last")"). About as much CPU time as time: it was working all along, most likely a loop. Much less: it waited, or got few turns on a busy Mac, which doesn't rule out a loop. Where it was: $name-app-threads-…txt; the CPU time and the Mac's load: $name-app-cpu.txt (logs artifact)."
     fi
     xcrun simctl spawn "$sim" log show --last 5m --style compact --predicate 'process == "ClassTracker"' \
       2>/dev/null | grep -v com.apple.dt.xctest | tail -20000 > "$OUT/logs/$name-system-log.txt" || true
