@@ -149,7 +149,11 @@ public enum TimetableMerge {
                 } else if day < first {
                     out[day] = saved[day]
                 } else if day < last {
-                    out[day] = latest(lasting.filter { $0.last ?? .max >= day && !$0.paused.contains(day) }, until: day)?.week[weekday]
+                    // A day off in between: like the last one before it, or a repeating event that still runs.
+                    func runs(_ series: Series) -> Bool { series.last ?? .max >= day && !series.paused.contains(day) }
+                    let before = latest(lasting, until: day)
+                    let on = before.map(runs) == true ? before : latest(lasting.filter { !$0.listed.contains(weekday) && runs($0) }, until: day)
+                    out[day] = on?.week[weekday]
                 } else if let end = going.last {
                     if day <= end {
                         out[day] = time
