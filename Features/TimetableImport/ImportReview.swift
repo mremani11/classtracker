@@ -1075,9 +1075,13 @@ struct ImportReview: Equatable {
                     if let first = (from..<(from + 14)).first(where: { line.weekday($0) == day && isOn($0) }), first < line.days.count { seen.insert(first) }
                 }
             }
-            let last = item.hasOwnEnd ? lastDay(item).map(line.number) : nil
-            series.append((item: item, series: TimetableMerge.Series(week: found, from: from, last: last, seen: seen, listed: item.source.listedDays,
-                                                                            paused: Set(item.source.pausedDays.compactMap(line.exactNumber)))))
+            let last = item.hasOwnEnd ? lastDay(item) : nil, paused = Set(item.source.pausedDays.compactMap(line.exactNumber))
+            // Each weekday by itself, with its own last day, unless the user set one.
+            for (day, slot) in found.sorted(by: { $0.key < $1.key }) {
+                let end = last == item.source.lastDay ? item.source.weekdayEnds[day] ?? last : last
+                series.append((item: item, series: TimetableMerge.Series(week: [day: slot], from: from, last: end.map(line.number),
+                                                                        seen: seen.filter { line.weekday($0) == day }, listed: item.source.listedDays, paused: paused)))
+            }
         }
         // Pictures say nothing about the calendar's days, and the other way round.
         if series.contains(where: { !$0.series.seen.isEmpty }) { series.removeAll { $0.series.seen.isEmpty } }

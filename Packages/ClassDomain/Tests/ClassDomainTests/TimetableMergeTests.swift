@@ -83,6 +83,17 @@ final class TimetableMergeTests: XCTestCase {
         XCTAssertEqual(after(days((0, 100, [mon: nine])), all, looked: 27), days((0, 13, [mon: nine]), (14, 20, [mon: ten])))
     }
 
+    func testAWeekdayWhoseNewTimeWasNotSeenStays() {
+        // Both end on the 17th. Mondays are at ten after that; Wednesday the 20th wasn't looked at.
+        let saved = days((0, 100, [mon: nine, wed: nine]))
+        let ended = [series([mon: nine], 0, 13, looked: 14), series([wed: nine], 0, 13, looked: 14)]
+        XCTAssertEqual(after(saved, ended + [series([mon: ten], 14, nil, looked: 14)], looked: 14),
+                       days((0, 13, [mon: nine, wed: nine]), (14, 100, [mon: ten, wed: nine])))
+        // Mondays go on as they were: then Wednesdays did stop.
+        XCTAssertEqual(after(saved, [series([mon: nine], 0, nil, looked: 14), series([wed: nine], 0, 13, looked: 14)], looked: 14),
+                       days((0, 13, [mon: nine, wed: nine]), (14, 100, [mon: nine])))
+    }
+
     func testAPictureLeavesAChangeInItsOwnWeek() {
         let saved = days((0, 2, [mon: nine, thu: nine]), (3, 100, [mon: nine, thu: ten]))
         let picture = TimetableMerge.Series(week: [mon: ten, thu: nine], from: 0, last: nil, seen: [])

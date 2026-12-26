@@ -48,6 +48,8 @@ public struct DayLine: Hashable, Sendable {
 ///    changes that weekday. Such a change wasn't looked at, so it stays.
 /// 5. A series with a last day pushes a saved change back that would start sooner. After that day a saved change stays
 ///    when it still is a change then; if it only has the class go on as before, the series was right that it ends.
+///    Not when another weekday of the class got a new time after it and this one wasn't looked at since: then nobody
+///    knows its new time yet, and it stays as it is saved.
 public enum TimetableMerge {
     /// The class on the days of a `DayLine`, by number.
     public typealias Days = [Int: ClassSlot]
@@ -103,6 +105,7 @@ public enum TimetableMerge {
                              isOn: (Int) -> Bool = { _ in true }) -> Days {
         guard !found.isEmpty else { return saved }
         var out: Days = [:]
+        let had = Set(current.keys).union(saved.keys.map(line.weekday))
         for weekday in 1...7 {
             let dates = (0...max(until, 0)).filter { line.weekday($0) == weekday && isOn($0) }
             guard !dates.isEmpty else { continue }
@@ -139,7 +142,15 @@ public enum TimetableMerge {
             guard let going = latest(repeating, until: last) ?? latest(lasting, until: last) else { continue }
             let time = going.week[weekday], isListed = going.listed.contains(weekday)
             // Listed one by one: after the last one, a saved change can be right too.
-            let knownUntil = isListed ? last : looked.upperBound
+            let knownUntil = isListed ? last : max(looked.upperBound, last)
+            /// Another weekday of the class got a new time after that day, and this one wasn't looked at since.
+            func isUnknown(after end: Int) -> Bool {
+                !dates.contains { $0 > end && $0 <= looked.upperBound } && found.contains { series in
+                    series.week.keys.contains { other in
+                        other != weekday && had.contains(other) && (series.seen.filter { line.weekday($0) == other }.min() ?? -1) > end
+                    }
+                }
+            }
             let isGone = isListed && going.last == nil
                 && dates.filter { $0 > last && looked.contains($0) && goesOn(time, after: last, on: $0) != nil }.count > 1
 
@@ -157,6 +168,8 @@ public enum TimetableMerge {
                 } else if let end = going.last {
                     if day <= end {
                         out[day] = time
+                    } else if day > looked.upperBound, isUnknown(after: end) {
+                        out[day] = saved[day]
                     } else if day > looked.upperBound, let change = changes.last(where: { $0 <= day }), change > looked.upperBound {
                         // The first day it can start: its own, or the one after the end.
                         let start = dates[...n].firstIndex { $0 >= change && $0 > end } ?? n

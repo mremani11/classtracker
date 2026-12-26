@@ -681,7 +681,8 @@ final class ImportReviewTests: XCTestCase {
     }
 
     /// What the app gets of these series: the events in the days that are looked at.
-    private func looking(_ rows: [Row], from first: Int, days: Int, asRules: Bool, _ classes: [TimetableEntry], today: Int? = nil) -> ImportReview {
+    private func looking(_ rows: [Row], from first: Int, days: Int, asRules: Bool, _ classes: [TimetableEntry], today: Int? = nil,
+                         marked: [String: Set<CalendarDay>] = [:]) -> ImportReview {
         var events: [CalendarEvent] = []
         for row in rows {
             let until = row.to.map { day(number: $0).date(in: calendar)!.addingTimeInterval(86_000) }
@@ -696,7 +697,7 @@ final class ImportReviewTests: XCTestCase {
         }
         let range = DateInterval(start: day(number: first).date(in: calendar)!, end: day(number: first + days).date(in: calendar)!)
         let candidates = CalendarRepetition.candidates(events, in: range, calendar: calendar)
-        return review(candidates.flatMap(\.classes), classes, looked: day(number: first)...day(number: first + days - 1),
+        return review(candidates.flatMap(\.classes), classes, looked: day(number: first)...day(number: first + days - 1), marked: marked,
                       now: day(number: today ?? first).date(in: calendar)!.addingTimeInterval(6 * 3600))
     }
 
@@ -743,7 +744,13 @@ final class ImportReviewTests: XCTestCase {
         }
         XCTAssertEqual(all([old], from: now - 14).filter { $0.key < day(number: first) }, all([after], from: now - 14).filter { $0.key < day(number: first) },
                        "the past, and days that weren't looked at: \(why)")
-        let again = looking(rows, from: first, days: days, asRules: asRules, entries, today: today)
+        // Saving marks the cancelled days too.
+        var marked: [String: Set<CalendarDay>] = [:]
+        for mark in plan.marks { for id in mark.classIDs { marked[id, default: []].insert(mark.day) } }
+        for row in rows { for n in row.cancelled where n >= first && n < first + days && all([after], from: first)[day(number: n)] != nil {
+            XCTAssertTrue(marked.values.contains { $0.contains(day(number: n)) }, "day \(n) is cancelled: \(why)")
+        } }
+        let again = looking(rows, from: first, days: days, asRules: asRules, entries, today: today, marked: marked)
         XCTAssertEqual(again.items.map(\.isSkipped), again.items.map { _ in true }, "nothing to ask again: \(why)")
         XCTAssertEqual(again.plan()?.isEmpty, true, "nothing to save again: \(why)")
         return after
@@ -757,6 +764,19 @@ final class ImportReviewTests: XCTestCase {
                 let after = try importTwice(rows, from: first, asRules: asRules, existing([2, 4]), "on day \(first), rules: \(asRules)")
                 XCTAssertEqual(after.weekdays, [2, 4], "on day \(first), rules: \(asRules)")
             }
+        }
+    }
+
+    func testTwoWeekdaysAsTwoSeriesAreBothThere() throws {
+        // The same as two repeating events that say nothing about each other. On some days Wednesday isn't seen at its
+        // new time yet: it stays, and changes with the next import.
+        let rows = [Row(weekdays: [2], start: 540, from: -60, to: 13), Row(weekdays: [4], start: 540, from: -60, to: 13),
+                    Row(weekdays: [2], start: 600, from: 14, to: nil), Row(weekdays: [4], start: 600, from: 14, to: nil)]
+        for first in 1...13 {
+            let after = try importTwice(rows, from: first, asRules: true, existing([2, 4]), "on day \(first)")
+            XCTAssertEqual(after.weekdays, [2, 4], "on day \(first)")
+            let later = try importTwice(rows, from: 14, asRules: true, after, "on day \(first), and on day 14")
+            XCTAssertEqual([later.times.start(on: 2), later.times.start(on: 4)], [600, 600], "on day \(first)")
         }
     }
 

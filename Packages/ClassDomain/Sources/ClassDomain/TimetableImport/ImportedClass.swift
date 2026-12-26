@@ -38,6 +38,8 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     public var seenDays: [CalendarDay] = []
     /// Weekdays on which the calendar lists each class by itself, without a rule: it doesn't say if there are more.
     public var listedDays: Set<Int> = []
+    /// The last day of each weekday, where a repeating event gives one. Two of them can end in the same week.
+    public var weekdayEnds: [Int: CalendarDay] = [:]
     /// Days off that are certain: one repeating event had ended and the next one hadn't begun.
     public var pausedDays: [CalendarDay] = []
     /// A class seen only on the day it was moved to: the day it was moved from.

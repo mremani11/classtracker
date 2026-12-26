@@ -155,7 +155,7 @@ public enum CalendarRepetition {
             return e.originalStart.map { $0 != e.start } ?? (!usual.isEmpty && !usual.contains(Slot(e.start, minutes: e.minutes(calendar: calendar), calendar)))
         }
         let moved = all.filter(isMoved)
-        let slots = Dictionary(grouping: all.filter { !isMoved($0) }) { Slot($0.start, minutes: $0.minutes(calendar: calendar), calendar) }
+        let slots = withNextWeekday(Dictionary(grouping: all.filter { !isMoved($0) }) { Slot($0.start, minutes: $0.minutes(calendar: calendar), calendar) }, range, calendar)
             .sorted { ($0.key.start, $0.key.weekday) < ($1.key.start, $1.key.weekday) }
         let movedFrom = Set(moved.compactMap { e in e.originalStart.map { CalendarDay($0, calendar: calendar) } })
 
@@ -169,6 +169,7 @@ public enum CalendarRepetition {
             }
             out[i].weekdays.formUnion(c.weekdays)
             out[i].listedDays.formUnion(c.listedDays)
+            out[i].weekdayEnds.merge(c.weekdayEnds) { max($0, $1) }
             out[i].pausedDays = union(out[i].pausedDays, c.pausedDays)
             out[i].daysOff = union(out[i].daysOff, c.daysOff)
             out[i].cancelledDays = union(out[i].cancelledDays, c.cancelledDays)
@@ -193,6 +194,30 @@ public enum CalendarRepetition {
                 c.replaces = from
                 c.seenDays = [to]
                 out.append(c)
+            }
+        }
+        return out
+    }
+
+    /// A repeating event says on which weekdays it is. One that starts in the last days that were looked at has some of
+    /// them only after that: "Mondays and Wednesdays", and the dates end on Tuesday. Those are added as the event they
+    /// will be, unless that weekday was there already at this time.
+    private static func withNextWeekday(_ slots: [Slot: [CalendarEvent]], _ range: DateInterval, _ calendar: Calendar) -> [Slot: [CalendarEvent]] {
+        var out = slots
+        for event in slots.values.joined() where event.rule == .weekly(1) && !event.isDetached && event.ruleWeekdays.count > 1 {
+            let end = event.lastDay(calendar: calendar)
+            guard end != .unknown, let weekBefore = calendar.date(byAdding: .day, value: -6, to: event.start) else { continue }
+            for days in 1...6 {
+                guard let start = calendar.date(byAdding: .day, value: days, to: event.start), start >= range.end,
+                      event.ruleWeekdays.contains(calendar.component(.weekday, from: start)) else { continue }
+                if case .on(let last) = end, CalendarDay(start, calendar: calendar) > last { continue }
+                let slot = Slot(start, minutes: event.minutes(calendar: calendar), calendar)
+                guard !(out[slot] ?? []).contains(where: { $0.start >= weekBefore }) else { continue }
+                var next = event
+                next.start = start
+                next.end = start.addingTimeInterval(event.end.timeIntervalSince(event.start))
+                next.isCancelled = false
+                out[slot, default: []].append(next)
             }
         }
         return out
@@ -286,6 +311,7 @@ public enum CalendarRepetition {
                 c.lastDay = nil
                 c.asksLastDay = false
             }
+            if let last = c.lastDay { c.weekdayEnds = [slot.weekday: last] }
             c.pausedDays = c.daysOff.filter { day in
                 all.filter { CalendarDay($0.start, calendar: calendar) < day }.allSatisfy { event in
                     if event.rule != nil, case .on(let end) = event.lastDay(calendar: calendar) { return end < day }
