@@ -854,6 +854,29 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(all([after], from: 0)[jan(4)], [570])
     }
 
+    func testAnEndCountsOnceTheDaysAfterItWereLookedAt() throws {
+        // Monday 4 January, saved to April. The calendar has 9:00 until 17 January; from the 18th nobody has looked.
+        let rows = [Row(weekdays: [2, 4], start: 540, from: -60, to: 13)]
+        let short = looking(rows, from: 0, days: 14, asRules: true, [existing([2, 4])])
+        XCTAssertEqual(short.items.map(\.isSkipped), [true], "nothing asked")
+        XCTAssertEqual(try XCTUnwrap(short.plan()), ImportReview.Plan(), "nothing lost")
+        XCTAssertNil(short.rowLastDay(short.items[0]), "and no word about an end")
+        for days in [15, 17, 21] {
+            let past = looking(rows, from: 0, days: days, asRules: true, [existing([2, 4])])
+            XCTAssertEqual(past.items.map(\.match), [.differs(existingID: "bio")], "\(days) days")
+            XCTAssertNotNil(past.endsSooner(past.items[0]), "\(days) days")
+            XCTAssertEqual(past.rowLastDay(past.items[0]), date(2027, 1, 17))
+            let after = saved(try changingMine(past), existing([2, 4]), now: date(2027, 1, 4, 6))
+            XCTAssertEqual(all([after], from: 0).keys.max(), jan(13), "\(days) days")
+        }
+        // The new times are there: that's a change, not an end.
+        let changed = rows + [Row(weekdays: [2, 4], start: 600, from: 14, to: nil)]
+        for first in 0...13 {
+            let after = try importTwice(changed, from: first, asRules: true, existing([2, 4]), "on day \(first)")
+            XCTAssertEqual(after.termEnd, date(2027, 4, 9), "on day \(first)")
+        }
+    }
+
     func testWhatGoesIsSaid() throws {
         let stops = again([series(540, from: 4, until: 11)], changingInFebruary(), until: day(2, 7))
         let end = try XCTUnwrap(stops.endsSooner(stops.items[0]))
@@ -1004,9 +1027,10 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("until \(ClassText.date(date(2027, 1, 20)))"), "said before they tap: \(text)")
         let after = saved(try changingMine(all), entry)
         XCTAssertEqual(starts(after, days: 120), [4, 11, 18].map { date(2027, 1, $0, 9) })
-        // Two weeks don't say anything about February.
-        XCTAssertEqual(starts(saved(try changingMine(again([stops], entry)), entry), days: 36),
-                       [4, 11, 18].map { date(2027, 1, $0, 9) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
+        // Two weeks say nothing about what comes after the 20th.
+        let short = again([stops], entry)
+        XCTAssertEqual(short.items.map(\.isSkipped), [true])
+        XCTAssertEqual(try XCTUnwrap(short.plan()), ImportReview.Plan())
     }
 
     func testACalendarThatListsEachClassSaysItToo() throws {

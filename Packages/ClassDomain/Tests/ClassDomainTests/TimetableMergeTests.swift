@@ -69,7 +69,10 @@ final class TimetableMergeTests: XCTestCase {
         let saved = days((0, 13, [mon: nine]), (14, 27, [mon: ten]), (28, 100, [mon: nine]))
         XCTAssertEqual(after(saved, [series([mon: nine], 0, 13, looked: 13)]), saved, "the rest wasn't looked at")
         // It really ends: what was saved after it is only the same class going on.
-        XCTAssertEqual(after(days((0, 100, [mon: nine])), [series([mon: nine], 0, 13, looked: 13)]), days((0, 13, [mon: nine])))
+        let always = days((0, 100, [mon: nine]))
+        XCTAssertEqual(after(always, [series([mon: nine], 0, 13, looked: 14)], looked: 14), days((0, 13, [mon: nine])))
+        // Not looked at after it: nobody knows.
+        XCTAssertEqual(after(always, [series([mon: nine], 0, 13, looked: 13)]), always)
         // One class at another time doesn't change a repeating event.
         let once = TimetableMerge.Series(week: [mon: ten], from: 7, last: nil, seen: [7], listed: [mon])
         XCTAssertEqual(after(days((0, 100, [mon: nine])), [.init(week: [mon: nine], from: 0, last: nil, seen: [0]), once]),
@@ -89,9 +92,12 @@ final class TimetableMergeTests: XCTestCase {
         let ended = [series([mon: nine], 0, 13, looked: 14), series([wed: nine], 0, 13, looked: 14)]
         XCTAssertEqual(after(saved, ended + [series([mon: ten], 14, nil, looked: 14)], looked: 14),
                        days((0, 13, [mon: nine, wed: nine]), (14, 100, [mon: ten, wed: nine])))
-        // Mondays go on as they were: then Wednesdays did stop.
-        XCTAssertEqual(after(saved, [series([mon: nine], 0, nil, looked: 14), series([wed: nine], 0, 13, looked: 14)], looked: 14),
+        // Only Wednesdays end: that counts once Wednesday the 20th was looked at.
+        XCTAssertEqual(after(saved, [series([mon: nine], 0, nil, looked: 14), series([wed: nine], 0, 13, looked: 14)], looked: 14), saved)
+        XCTAssertEqual(after(saved, [series([mon: nine], 0, nil, looked: 16), series([wed: nine], 0, 13, looked: 16)], looked: 16),
                        days((0, 13, [mon: nine, wed: nine]), (14, 100, [mon: nine])))
+        // Both end, and Monday the 18th has nothing: the class is over, also on Wednesdays.
+        XCTAssertEqual(after(saved, ended, looked: 14), days((0, 13, [mon: nine, wed: nine])))
     }
 
     func testAPictureLeavesAChangeInItsOwnWeek() {

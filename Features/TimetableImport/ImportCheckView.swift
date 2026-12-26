@@ -93,14 +93,14 @@ struct ImportCheckView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(rows, id: \.element.id) { index, item in
-                        ImportRow(item: item, index: index, lastDay: review.shownLastDay(item), problem: review.problem(item)) { edit(item) }
+                        ImportRow(item: item, index: index, lastDay: review.rowLastDay(item), problem: review.problem(item)) { edit(item) }
                         details(item, review)
                     }
                 }
                 .padding(.horizontal, 4)
 
                 ForEach(questions, id: \.element.id) { _, item in
-                    HowOftenCard(item: item, lastDay: review.shownLastDay(item), draft: draftBinding(item.id)) { edit(item) }
+                    HowOftenCard(item: item, lastDay: review.rowLastDay(item), draft: draftBinding(item.id)) { edit(item) }
                     details(item, review).padding(.horizontal, 4)
                 }
 

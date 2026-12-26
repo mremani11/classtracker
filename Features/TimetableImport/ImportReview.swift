@@ -372,7 +372,9 @@ struct ImportReview: Equatable {
                     guard !mine.isEmpty || CalendarDay(old.termEnd, calendar: calendar) >= today else { continue }
                     let known = own.reduce(into: Set<Int>()) { $0.formUnion(weekdays($1)) }.union(mine.flatMap { $0.draft.weekdays })
                     let sharesDay = !known.isDisjoint(with: c.weekdays)
-                    guard sharesDay || (!mine.isEmpty && stops(old.id, matches)) else { continue }
+                    // A series that ended before this one: the class can have moved to another weekday.
+                    let follows = mine.contains { one in one.source.weekdayEnds.values.contains { $0 < firstDay(item) } }
+                    guard sharesDay || follows || (!mine.isEmpty && stops(old.id, matches)) else { continue }
                     // Of two with this name, the one with these times.
                     let sameTime = sharesDay && own.contains { p in
                         weekdays(p).intersection(c.weekdays).contains { p.times.start(on: $0) == c.times.start(on: $0) && p.times.end(on: $0) == c.times.end(on: $0) }
@@ -441,6 +443,12 @@ struct ImportReview: Equatable {
     private func lastDay(_ item: Item) -> CalendarDay? {
         if item.hasOwnEnd { return CalendarDay(item.draft.termEnd, calendar: calendar) }
         return item.asksLastDay ? nil : termEnd.map { CalendarDay($0, calendar: calendar) }
+    }
+
+    /// The last day to show with it. Not one that doesn't count for the class it belongs to.
+    func rowLastDay(_ item: Item) -> Date? {
+        if let id = item.existingID, together[id]?.openEnds.contains(item.id) == true { return nil }
+        return shownLastDay(item)
     }
 
     /// Its last day as far as anybody knows.
@@ -996,6 +1004,8 @@ struct ImportReview: Equatable {
         var afterDays: TimetableMerge.Days
         /// The days the calendar has it on.
         var seen: Set<Int>
+        /// Items with a last day that doesn't count yet: it wasn't looked at what comes after it.
+        var openEnds: Set<String>
         /// Nil: every week. Else the class is on in weeks like this one, or in the others.
         var isOnThisWeek: Bool?
         /// False: one class can't be like this (every week on one day, every two weeks on another).
@@ -1080,7 +1090,8 @@ struct ImportReview: Equatable {
             for (day, slot) in found.sorted(by: { $0.key < $1.key }) {
                 let end = last == item.source.lastDay ? item.source.weekdayEnds[day] ?? last : last
                 series.append((item: item, series: TimetableMerge.Series(week: [day: slot], from: from, last: end.map(line.number),
-                                                                        seen: seen.filter { line.weekday($0) == day }, listed: item.source.listedDays, paused: paused)))
+                                                                        seen: seen.filter { line.weekday($0) == day }, listed: item.source.listedDays, paused: paused,
+                                                                        isEndGiven: last != nil && last != item.source.lastDay)))
             }
         }
         // Pictures say nothing about the calendar's days, and the other way round.
@@ -1094,7 +1105,11 @@ struct ImportReview: Equatable {
         let afterDays = TimetableMerge.after(saved: beforeDays, current: weeks[0], found: series.map(\.series), looked: isPicture ? nil : looked, until: until, line: line, isOn: isOn)
 
         let before = TimetableMerge.stretches(beforeDays, until: until, line: line, ends: [savedEnd], isOn: isOn)
-        let after = TimetableMerge.stretches(afterDays, until: until, line: line, ends: series.compactMap { $0.series.last } + [savedEnd], isOn: isOn)
+        // An end that doesn't count yet isn't shown or saved.
+        let ends = isPicture ? [] : series.map(\.series).filter { one in
+            one.week.keys.contains { TimetableMerge.hasEnded(one, on: $0, found: series.map(\.series), looked: looked, line: line, isOn: isOn) }
+        }
+        let after = TimetableMerge.stretches(afterDays, until: until, line: line, ends: ends.compactMap(\.last) + [savedEnd], isOn: isOn)
         // Never offer what lacks a class that was seen, or what can't be saved like this.
         let isWhole = series.allSatisfy { one in one.series.seen.allSatisfy { afterDays[$0] == one.series.week[line.weekday($0)] } }
         if !isWhole || TimetableMerge.days(after, line: line, isOn: isOn) != afterDays { canChange = false }
@@ -1123,6 +1138,7 @@ struct ImportReview: Equatable {
         let lead = beforeDays == afterDays ? nil : new.last ?? series.last?.item.id
         return Together(items: mine.map(\.id), new: Set(new), lead: lead, before: before.map(part), after: after.map(part),
                         beforeDays: beforeDays, afterDays: afterDays, seen: series.reduce(into: []) { $0.formUnion($1.series.seen) },
+                        openEnds: Set(series.filter { one in one.series.last != nil && !ends.contains { $0 == one.series } }.map(\.item.id)),
                         isOnThisWeek: isOnThisWeek, canChange: canChange)
     }
 
