@@ -95,12 +95,17 @@ struct BadgeAgainCard: View {
     var badges: [BadgeShelf.Again]
     var open: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private static let tilts: [Double] = [-6, 5, -4]
 
     var body: some View {
         let words = BadgeWords.again(badges)
+        // Several badges with very large text: the words go below, so that they have the whole width.
+        let layout = typeSize.isAccessibilitySize && badges.count > 1
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
         Button(action: open) {
-            HStack(spacing: 14) {
+            layout {
                 HStack(spacing: -12) {
                     ForEach(Array(badges.prefix(Self.tilts.count).enumerated()), id: \.element.id) { i, item in
                         BadgeSquare(kind: item.badge.kind, size: 48, border: InverseCard.fill, borderWidth: 2)
@@ -113,8 +118,8 @@ struct BadgeAgainCard: View {
                 }
                 .foregroundStyle(InverseCard.text)
                 .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
             .background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))

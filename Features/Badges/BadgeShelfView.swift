@@ -150,6 +150,8 @@ struct BadgeShelfView: View {
             }
         }
         .multilineTextAlignment(.center)
+        // Bigger than this the longest words don't fit in half the screen and would be cut in two.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .frame(maxWidth: .infinity)
     }
 

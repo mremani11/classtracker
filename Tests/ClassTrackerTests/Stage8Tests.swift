@@ -235,7 +235,7 @@ final class Stage8CopyTests: XCTestCase {
         XCTAssertEqual([one.title, one.detail, one.spoken], ["Perfect week again", "That’s 15×", "Earned again: Perfect week, 15 times"])
         let two = BadgeWords.again([again(.perfectWeek, 15), again(.earlyBird, 9)])
         XCTAssertEqual([two.title, two.detail, two.spoken],
-                       ["Earned again", "Perfect week 15×, Early bird 9×", "Earned again: Perfect week, 15 times. Early bird, 9 times"])
+                       ["Earned again", "Perfect\u{00A0}week\u{00A0}15×, Early\u{00A0}bird\u{00A0}9×", "Earned again: Perfect week, 15 times. Early bird, 9 times"])
         XCTAssertEqual(BadgeWords.note(.init(kind: .comeback, times: 0, latest: nil), now: now, calendar: calendar), "Worn now",
                        "another Crew's, or it doesn't count any more: the phone can't tell")
         XCTAssertEqual(BadgeWords.goal(.init(kind: .photoStreak, progress: .classes(done: 4, of: 10)), now: now, calendar: calendar), "4 of 10 classes")

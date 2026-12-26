@@ -29,7 +29,9 @@ enum BadgeWords {
         if badges.count == 1, let one = badges.first {
             return ("\(title(one.badge.kind)) again", "That’s \(one.times)×", "Earned again: \(names)")
         }
-        return ("Earned again", badges.map { "\(title($0.badge.kind)) \($0.times)×" }.joined(separator: ", "), "Earned again: \(names)")
+        // A name and its count stay on one line.
+        let pairs = badges.map { "\(title($0.badge.kind)) \($0.times)×".replacingOccurrences(of: " ", with: "\u{00A0}") }
+        return ("Earned again", pairs.joined(separator: ", "), "Earned again: \(names)")
     }
 
     /// Under a badge still to get: how far along, or what it takes.
