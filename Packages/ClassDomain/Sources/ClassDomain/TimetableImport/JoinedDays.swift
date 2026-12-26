@@ -75,6 +75,7 @@ extension TimetableImport {
                 out.dayTimes[weekday] = day == DayTime() ? nil : day
             }
             out.weekdays.formUnion(c.weekdays)
+            out.listedDays.formUnion(c.listedDays)
             out.daysOff = Set(out.daysOff + c.daysOff).sorted()
             out.cancelledDays = Set(out.cancelledDays + c.cancelledDays).sorted()
             out.seenDays = Set(out.seenDays + c.seenDays).sorted()

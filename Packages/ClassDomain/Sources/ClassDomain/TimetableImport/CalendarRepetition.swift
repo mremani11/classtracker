@@ -168,6 +168,7 @@ public enum CalendarRepetition {
                 continue
             }
             out[i].weekdays.formUnion(c.weekdays)
+            out[i].listedDays.formUnion(c.listedDays)
             out[i].daysOff = union(out[i].daysOff, c.daysOff)
             out[i].cancelledDays = union(out[i].cancelledDays, c.cancelledDays)
             out[i].seenDays = union(out[i].seenDays, c.seenDays)
@@ -288,6 +289,7 @@ public enum CalendarRepetition {
         }
 
         // No rule, or several: only the days themselves.
+        c.listedDays = c.weekdays
         let present = known.union(movedFrom.intersection(weeks)).sorted()
         let last = present.last ?? first
         let steps = present.compactMap { weeks.firstIndex(of: $0) }

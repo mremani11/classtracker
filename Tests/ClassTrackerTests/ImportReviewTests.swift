@@ -662,6 +662,161 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(starts(sooner, days: 36), [4, 11, 18, 25].map { date(2027, 1, $0, 10) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
     }
 
+    // MARK: From the calendar to the saved class
+
+    /// One series, days as numbers from 4 January 2027 on.
+    private struct Row {
+        var weekdays: Set<Int>
+        var start: Int
+        var from: Int
+        var to: Int?
+    }
+
+    private func day(number n: Int) -> CalendarDay {
+        CalendarDay(calendar.date(byAdding: .day, value: n, to: date(2027, 1, 4))!, calendar: calendar)
+    }
+
+    /// What the app gets of these series: the events in the days that are looked at.
+    private func looking(_ rows: [Row], from first: Int, days: Int, asRules: Bool, _ classes: [TimetableEntry]) -> ImportReview {
+        var events: [CalendarEvent] = []
+        for row in rows {
+            let until = row.to.map { day(number: $0).date(in: calendar)!.addingTimeInterval(86_000) }
+            for n in first..<(first + days) where n >= row.from && n <= row.to ?? n {
+                let midnight = day(number: n).date(in: calendar)!
+                guard row.weekdays.contains(calendar.component(.weekday, from: midnight)) else { continue }
+                let start = calendar.date(bySettingHour: row.start / 60, minute: row.start % 60, second: 0, of: midnight)!
+                events.append(CalendarEvent(title: "BIO 201", start: start, end: start.addingTimeInterval(3000), rule: asRules ? .weekly(1) : nil,
+                                            ruleWeekdays: asRules ? row.weekdays : [], seriesEnd: asRules ? until : nil))
+            }
+        }
+        let range = DateInterval(start: day(number: first).date(in: calendar)!, end: day(number: first + days).date(in: calendar)!)
+        let candidates = CalendarRepetition.candidates(events, in: range, calendar: calendar)
+        return review(candidates.flatMap(\.classes), classes, looked: day(number: first)...day(number: first + days - 1),
+                      now: day(number: first).date(in: calendar)!.addingTimeInterval(6 * 3600))
+    }
+
+    /// Every class from day `first` on: its day and minute.
+    private func all(_ entries: [TimetableEntry], from first: Int) -> [CalendarDay: [Int]] {
+        let start = day(number: first).date(in: calendar)!
+        let schedule = TimetableConversion.schedule(entries: entries, places: [], preserving: Schedule(), calendar: calendar, now: start)
+        return Dictionary(grouping: schedule.occurrences(from: start, days: 130, calendar: calendar)) { CalendarDay($0.start, calendar: calendar) }
+            .mapValues { $0.map(\.meeting.startMinute) }
+    }
+
+    private func all(_ lines: [ImportReview.Line]) -> [CalendarDay: [Int]] {
+        var out: [CalendarDay: [Int]] = [:]
+        for line in lines {
+            var date = line.from
+            while date <= line.to {
+                let weekday = calendar.component(.weekday, from: date)
+                if line.draft.weekdays.contains(weekday), let start = line.draft.times.start(on: weekday) { out[CalendarDay(date, calendar: calendar), default: []].append(start) }
+                date = calendar.date(byAdding: .day, value: 1, to: date)!
+            }
+        }
+        return out
+    }
+
+    /// Imports, answers "Change mine", and imports the same again. Returns the class after it.
+    @discardableResult
+    private func importTwice(_ rows: [Row], from first: Int, days: Int = 14, asRules: Bool, _ old: TimetableEntry, _ why: String) throws -> TimetableEntry {
+        let then = day(number: first).date(in: calendar)!.addingTimeInterval(6 * 3600)
+        let review = looking(rows, from: first, days: days, asRules: asRules, [old])
+        let plan = try changingMine(review)
+        let after = saved(plan, old, now: then), entries = [after] + plan.inserts.map(\.entry), kept = all([after], from: first), every = all(entries, from: first)
+        for item in review.items {
+            if let lines = review.timelines(item) { XCTAssertEqual(all(lines.after).filter { $0.key >= day(number: first) }, kept, "saved as shown: \(why)") }
+            for seen in item.source.seenDays {
+                XCTAssertEqual(every[seen], [item.source.times.start(on: seen.weekday(in: calendar))!], "\(seen) is in the calendar: \(why)")
+            }
+        }
+        XCTAssertEqual(all([old], from: first - 14).filter { $0.key < day(number: first) }, all([after], from: first - 14).filter { $0.key < day(number: first) }, "the past: \(why)")
+        let again = looking(rows, from: first, days: days, asRules: asRules, entries)
+        XCTAssertEqual(again.items.map(\.isSkipped), again.items.map { _ in true }, "nothing to ask again: \(why)")
+        XCTAssertEqual(again.plan()?.isEmpty, true, "nothing to save again: \(why)")
+        return after
+    }
+
+    func testTwoWeekdaysThatChangeAreBothThere() throws {
+        // Mondays and Wednesdays, 9:00 until 17 January and 10:00 from the 18th.
+        let rows = [Row(weekdays: [2, 4], start: 540, from: -60, to: 13), Row(weekdays: [2, 4], start: 600, from: 14, to: nil)]
+        for first in 0...13 {
+            for asRules in [true, false] {
+                let after = try importTwice(rows, from: first, asRules: asRules, existing([2, 4]), "on day \(first), rules: \(asRules)")
+                XCTAssertEqual(after.weekdays, [2, 4], "on day \(first), rules: \(asRules)")
+            }
+        }
+    }
+
+    func testOnlyWednesdayChanges() throws {
+        let rows = [Row(weekdays: [2], start: 540, from: -60, to: nil), Row(weekdays: [4], start: 540, from: -60, to: 13), Row(weekdays: [4], start: 600, from: 14, to: nil)]
+        for asRules in [true, false] {
+            let after = try importTwice(rows, from: 2, days: 21, asRules: asRules, existing([2, 4]), "rules: \(asRules)")
+            XCTAssertEqual(after.times.start(on: 2), 540)
+            XCTAssertEqual(after.times.start(on: 4), 600)
+        }
+    }
+
+    func testAPauseBeforeTheNewTimes() throws {
+        // 9:00 until 17 January, nothing on the 18th, 10:00 from the 25th. Saved: 10:00 from the 18th.
+        let old = saved(try changingMine(review(split(), [existing([2])], looked: jan(4)...jan(31))), existing([2]))
+        let rows = [Row(weekdays: [2], start: 540, from: -60, to: 13), Row(weekdays: [2], start: 600, from: 21, to: nil)]
+        let review = looking(rows, from: 0, days: 28, asRules: true, [old])
+        let after = saved(try changingMine(review), old, now: day(number: 0).date(in: calendar)!.addingTimeInterval(6 * 3600))
+        XCTAssertNil(all([after], from: 0)[jan(18)], "it isn't on, so it can't be missed")
+        XCTAssertEqual(all([after], from: 0)[jan(25)], [600])
+    }
+
+    func testWhatGoesIsSaid() throws {
+        let stops = again([series(540, from: 4, until: 11)], changingInFebruary(), until: day(2, 7))
+        let end = try XCTUnwrap(stops.endsSooner(stops.items[0]))
+        XCTAssertEqual(end.nothing, jan(12)...day(2, 7))
+        XCTAssertTrue(ClassText.endsSooner(end.last, end.nothing, calendar: calendar).hasSuffix("Your classes after that go too."))
+    }
+
+    func testALaterPartGoesToTheClassWithItsTimes() throws {
+        // Two saved classes with one name; reading week splits the lecture in two.
+        var lecture = existing([2], start: 540), tutorial = existing([5], start: 840)
+        (lecture.id, tutorial.id) = ("lecture", "tutorial")
+        let rows = [Row(weekdays: [2], start: 540, from: -60, to: 6), Row(weekdays: [2], start: 540, from: 14, to: nil), Row(weekdays: [5], start: 840, from: -60, to: nil)]
+        let review = looking(rows, from: 0, days: 28, asRules: true, [tutorial, lecture])
+        for item in review.items { XCTAssertEqual(item.existingID, item.draft.weekdays == [5] ? "tutorial" : "lecture") }
+    }
+
+    private struct Random: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 29)
+        }
+    }
+
+    /// Any class on one or two weekdays, and any change of it, all the way: what is shown is saved, what is in the
+    /// calendar is there, the past stays, and the same calendar asks nothing more.
+    func testAnyChangeFromTheCalendarToTheSavedClass() throws {
+        var random = Random(state: 11)
+        let times = [540, 600, 660]
+        for round in 0..<150 {
+            let weekdays = Array(Set((0...Int.random(in: 0...1, using: &random)).map { _ in Int.random(in: 2...6, using: &random) })).sorted()
+            let old = times.randomElement(using: &random)!, new = times.randomElement(using: &random)!
+            let change = Int.random(in: 1...30, using: &random), first = Int.random(in: 0...6, using: &random)
+            let asRules = Bool.random(using: &random)
+            // All of its weekdays change, or one of them, as one series or one for each weekday.
+            let changing = Bool.random(using: &random) ? Set(weekdays) : [weekdays[0]], staying = Set(weekdays).subtracting(changing)
+            var rows = Bool.random(using: &random) ? [Row(weekdays: changing, start: old, from: -60, to: change - 1), Row(weekdays: changing, start: new, from: change, to: nil)]
+                : changing.sorted().flatMap { [Row(weekdays: [$0], start: old, from: -60, to: change - 1), Row(weekdays: [$0], start: new, from: change, to: nil)] }
+            if !staying.isEmpty { rows.append(Row(weekdays: staying, start: old, from: -60, to: nil)) }
+            var entry = existing(weekdays, start: old)
+            // Sometimes with a change saved already: the same one, or another day.
+            if Bool.random(using: &random) {
+                var edited = entry
+                (edited.startMinute, edited.endMinute) = (new, new + 50)
+                let starts = day(number: Bool.random(using: &random) ? change : Int.random(in: 8...40, using: &random)).date(in: calendar)!
+                entry = TimetableConversion.applyEdit(old: entry, edited: edited, now: date(2027, 1, 4, 6), calendar: calendar, startingOn: starts)
+            }
+            try importTwice(rows, from: first, asRules: asRules, entry, "round \(round): \(rows), from day \(first), rules: \(asRules)")
+        }
+    }
+
     func testAPictureOfTheseWeeksLeavesTheChange() throws {
         let entry = changingInFebruary()
         let after = saved(try changingMine(review([bio([2], 570, end: 620)], [entry])), entry)

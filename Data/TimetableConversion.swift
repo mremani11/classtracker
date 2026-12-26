@@ -179,7 +179,7 @@ enum TimetableConversion {
     private static func cut(_ meetings: [ClassMeeting], before day: Date, calendar: Calendar) -> [ClassMeeting] {
         let last = noonBefore(day, calendar: calendar)
         return meetings.compactMap { m -> ClassMeeting? in
-            guard m.termEnd > last else { return m }
+            guard m.termEnd > last else { return calendar.startOfDay(for: m.termStart) <= m.termEnd ? m : nil }
             var r = m
             r.termEnd = last
             return calendar.startOfDay(for: m.termStart) <= last ? r : nil

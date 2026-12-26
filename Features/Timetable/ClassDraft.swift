@@ -306,6 +306,14 @@ enum ClassText {
         }
     }
 
+    /// Said before "Change mine" ends a class: what the calendar has nothing for goes, also after those days.
+    static func endsSooner(_ last: CalendarDay, _ nothing: ClosedRange<CalendarDay>?, calendar: Calendar = .current) -> String {
+        func text(_ day: CalendarDay) -> String { day.date(in: calendar).map { date($0) } ?? "" }
+        guard let nothing else { return "In your calendar it stops on \(text(last)). Your classes after that go." }
+        let days = nothing.lowerBound == nothing.upperBound ? "on \(text(nothing.lowerBound))" : "from \(text(nothing.lowerBound)) to \(text(nothing.upperBound))"
+        return "Nothing in your calendar \(days). Your classes after that go too."
+    }
+
     /// A class with several times, a line for each: "Mon, 9:00 to 9:50", "From Jan 18: Mon, 10:00 to 10:50, until
     /// Apr 9". The last day of the class is always there, and so is a time without class in between.
     static func timeline(_ lines: [ImportReview.Line], now: Date = .now, calendar: Calendar = .current) -> String {

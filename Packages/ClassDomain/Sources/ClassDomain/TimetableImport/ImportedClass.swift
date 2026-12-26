@@ -36,6 +36,8 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     public var asksLastDay = false
     /// The days it was seen on, cancelled ones left out.
     public var seenDays: [CalendarDay] = []
+    /// Weekdays on which the calendar lists each class by itself, without a rule: it doesn't say if there are more.
+    public var listedDays: Set<Int> = []
     /// A class seen only on the day it was moved to: the day it was moved from.
     public var replaces: CalendarDay?
     /// Two course codes that could both be the class, the other one its room: the user picks (`name` is

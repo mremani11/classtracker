@@ -17,7 +17,7 @@ The thick line is how a class you photographed reaches your friends' boards.
 
 Classes that have been keep the time they had. A change ends the class's meetings and starts new ones under the same class id (`TimetableConversion.applyEdit`), so its streak and room go on, and "Not on" marks move along. When an import says the new times start later, the old meetings go on until the day before: the timetable then holds both (`TimetableConversion.periods`) and shows what's on now, with a line for what is coming. The room it has until then is kept beside the new one (`ClassRoomStore`, on this phone). The two meet at noon, not midnight, so the change is on one day in every time zone. Nothing about it is saved or sent in a new way.
 
-Importing such a class again follows one rule (`PeriodMerge`): up to the last day that was looked at the calendar wins, a saved period that only starts after that stays, and in between the class goes on as the calendar had it.
+Importing such a class again follows one rule, for each weekday apart (`TimetableMerge`): what was seen is on; after the last day the calendar says something about, the class goes on like that until the saved timetable changes that weekday.
 
 ## When saved data can't be read
 
