@@ -30,6 +30,7 @@ final class JoinTests: XCTestCase {
         window?.rootViewController = nil
         window = nil
         PhotoRouter.shared.cameraRequest = nil
+        Swiping.shared.reset()   // a failed test can leave a finger down
         recaps.interrupted()
         badges.finish()
         badges.shelf = BadgeCenter.liveShelf
@@ -159,16 +160,46 @@ final class JoinTests: XCTestCase {
     /// Half dragged in is enough to wait for.
     func testABadgeWaitsWhileStoriesAreSwipedIn() async throws {
         let badge = earnABadge(), swiping = Swiping.shared
+        swiping.width = 0   // or it's what the last test's screen left
         try show(MainTabView().cameraRouting())
-        try await until("it's laid out") { swiping.width > 0 && self.window?.rootViewController?.view.window != nil }
-        XCTAssertTrue(swiping.begin(PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)))
-        swiping.move(CGPoint(x: -100, y: 0))
+        try await until("it's laid out") { swiping.width > 0 }
+        drag()
+        // From the finger's first move on, without a frame in between.
+        badges.look()
+        XCTAssertTrue(badges.showing.isEmpty)
+        XCTAssertTrue(badges.isDue)
         try await aMoment()
+        XCTAssertNotNil(swiping.storiesDrawn, "the drag must still be under way, or this proves nothing")
         XCTAssertTrue(badges.showing.isEmpty)
         XCTAssertNil(open)
         swiping.reset()
         XCTAssertEqual(TabRouter.shared.shown, .home)
         try await until("once they're gone") { self.badges.showing == [badge] && self.open != nil }
+    }
+
+    /// It was already on its way up when the finger brought Stories in.
+    func testABadgeThatIsJustComingUpMakesWayForStories() async throws {
+        let badge = earnABadge(), swiping = Swiping.shared
+        swiping.width = 0
+        try show(MainTabView().cameraRouting())
+        try await until("it's laid out") { swiping.width > 0 }
+        badges.look()
+        XCTAssertEqual(badges.showing, [badge])
+        drag()
+        try await until("it makes way") { self.badges.showing.isEmpty && self.open == nil }
+        XCTAssertTrue(badges.isDue)
+        XCTAssertFalse((UserDefaults.standard.stringArray(forKey: badgeKey) ?? []).contains(badge.id), "not seen")
+        try await aMoment()
+        XCTAssertNotNil(swiping.storiesDrawn)
+        XCTAssertNil(open, "nor does its cover come after all")
+        swiping.reset()
+        try await until("it comes after them") { self.badges.showing == [badge] && self.open != nil }
+    }
+
+    /// Stories, half dragged in from Home.
+    private func drag() {
+        XCTAssertTrue(Swiping.shared.begin(PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)))
+        Swiping.shared.move(CGPoint(x: -100, y: 0))
     }
 
     /// One earned again: its small card lies over the pages, so never over Stories.
@@ -198,8 +229,7 @@ final class JoinTests: XCTestCase {
 
         // A swipe brings Stories in: the card goes at once, and once seen it stays away.
         let swiping = Swiping.shared
-        XCTAssertTrue(swiping.begin(PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)))
-        swiping.move(CGPoint(x: -100, y: 0))
+        drag()
         XCTAssertNotNil(swiping.storiesDrawn)
         for _ in 0..<50 where !badges.againCard.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(badges.againCard.isEmpty, "it doesn't stay, long before its own time is over")

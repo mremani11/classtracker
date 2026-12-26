@@ -90,7 +90,8 @@ struct MainTabView: View {
         .onChange(of: reduceMotion, initial: true) { _, calm in swiping.reduceMotion = calm }
         .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
-        .onChange(of: router.stories?.id, initial: true) { _, _ in swiping.screenChanged() }
+        // The first time only when Stories are open already: nothing has changed then, and it would end a drag.
+        .onChange(of: router.stories?.id, initial: true) { old, new in if old != new || new != nil { swiping.screenChanged() } }
         // The card of a badge leaves with them, also when they're only dragged in; one I haven't seen comes after.
         .onChange(of: swiping.storiesDrawn?.id) { _, id in if id != nil { BadgeCenter.shared.standAside() } }
         .onChange(of: swiping.isBarAway) { _, _ in AccessibilityNotification.ScreenChanged().post() }
