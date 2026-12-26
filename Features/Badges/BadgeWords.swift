@@ -8,12 +8,28 @@ enum BadgeWords {
         kind == .gettingBetter ? "Getting better" : BadgeCopy.title(kind)
     }
 
-    /// Under an earned badge: "New today", "Once", "3 times". One I wear that isn't on this Crew's shelf
-    /// can be from another Crew or not count any more; the phone can't tell which, so it doesn't say.
-    static func times(_ row: BadgeShelf.Earned, now: Date, calendar: Calendar) -> String {
+    /// On a badge: "15×". Nil for one earned once (or one whose count isn't known): no clutter.
+    static func count(_ times: Int) -> String? { times > 1 ? "\(times)×" : nil }
+
+    /// "Perfect week, 15 times", as VoiceOver says it.
+    static func spoken(_ kind: BadgeKind, times: Int) -> String {
+        times > 1 ? "\(title(kind)), \(times) times" : title(kind)
+    }
+
+    /// Under an earned badge, when there's more to say than its count. One I wear that isn't on this Crew's
+    /// shelf can be from another Crew or not count any more; the phone can't tell which, so it doesn't say.
+    static func note(_ row: BadgeShelf.Earned, now: Date, calendar: Calendar) -> String? {
         guard let latest = row.latest, row.times > 0 else { return "Worn now" }
-        if calendar.isDate(latest.earnedAt, inSameDayAs: now) { return "New today" }
-        return row.times == 1 ? "Once" : "\(row.times) times"
+        return calendar.isDate(latest.earnedAt, inSameDayAs: now) ? "New today" : nil
+    }
+
+    /// The small card for badges I had already: "Perfect week again", "That’s 15×".
+    static func again(_ badges: [BadgeShelf.Again]) -> (title: String, detail: String, spoken: String) {
+        let names = badges.map { spoken($0.badge.kind, times: $0.times) }.joined(separator: ". ")
+        if badges.count == 1, let one = badges.first {
+            return ("\(title(one.badge.kind)) again", "That’s \(one.times)×", "Earned again: \(names)")
+        }
+        return ("Earned again", badges.map { "\(title($0.badge.kind)) \($0.times)×" }.joined(separator: ", "), "Earned again: \(names)")
     }
 
     /// Under a badge still to get: how far along, or what it takes.

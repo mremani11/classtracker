@@ -104,7 +104,9 @@ final class Stage8BadgeTests: XCTestCase {
         XCTAssertEqual(badges.first?.periodStart, at(2026, 11, 2, 10))
         XCTAssertEqual(badges.first?.earnedAt, at(2026, 11, 11, 10, 50))
         XCTAssertEqual(count(.photoStreak, "me", run(9)), 0)
-        XCTAssertEqual(count(.photoStreak, "me", run(25)), 1, "one per run")
+        XCTAssertEqual(count(.photoStreak, "me", run(19)), 1)
+        XCTAssertEqual(count(.photoStreak, "me", run(25)), 2, "one for each full ten")
+        XCTAssertEqual(Set(earned("me", run(30)).filter { $0.kind == .photoStreak }.map(\.id)).count, 3)
     }
 
     func testPhotoStreakBreaksOnAClassWithoutAPhoto() {
@@ -176,6 +178,45 @@ final class Stage8BadgeTests: XCTestCase {
         XCTAssertEqual(count(.fullHouse, "me", houseDay(bigger, misses: ["dev"]), crew: bigger), 0)
         // Someone who left the Crew doesn't count.
         XCTAssertEqual(count(.fullHouse, "me", houseDay(crew + ["ex"], misses: ["ex"]), crew: crew), 1)
+    }
+
+    /// Whoever joins sends their whole history: what they missed before isn't the Crew's.
+    func testSomeoneJoiningLaterTakesNothingAway() {
+        let bigger = crew + ["dev"]
+        func badges(_ m: String, _ kind: BadgeKind, _ sessions: [SessionSummary], joined: [String: Date]) -> Int {
+            Badges.earned(by: m, sessions: sessions, terms: [], calendar: newYork, at: later, crew: bigger, joined: joined)
+                .filter { $0.kind == kind }.count
+        }
+        let sessions = houseDay(bigger, misses: ["dev"])
+        XCTAssertEqual(badges("me", .fullHouse, sessions, joined: ["dev": at(2026, 11, 10)]), 1)
+        XCTAssertEqual(badges("dev", .fullHouse, sessions, joined: ["dev": at(2026, 11, 10)]), 0)
+        XCTAssertEqual(badges("me", .fullHouse, sessions, joined: ["dev": at(2026, 11, 2)]), 0, "in the Crew by then")
+        XCTAssertEqual(badges("me", .fullHouse, sessions, joined: [:]), 0, "not known: as if always there")
+
+        // Getting better: my jump was the biggest until Dev's older, bigger one arrived.
+        let bad = missed(session(at(2026, 11, 3, 9))), good = session(at(2026, 11, 3, 13))
+        let up = [bad, good, session(at(2026, 11, 10, 9))]                       // 50 → 100
+        let dev = [missed(session(at(2026, 11, 3, 9), member: "dev")), session(at(2026, 11, 10, 9), member: "dev")]   // 0 → 100
+        XCTAssertEqual(badges("me", .gettingBetter, up, joined: [:]), 1)
+        XCTAssertEqual(badges("me", .gettingBetter, up + dev, joined: [:]), 0)
+        XCTAssertEqual(badges("me", .gettingBetter, up + dev, joined: ["dev": at(2026, 11, 20)]), 1)
+    }
+
+    /// A whole school year adds up: 30 perfect weeks are 30.
+    func testAWholeYearAddsUp() {
+        let year = (0..<30).map { session(at(2026, 9, 7, 8).adding(hours: 168 * Double($0))) }
+            + (0..<30).map { session(at(2026, 9, 8, 8).adding(hours: 168 * Double($0))) }
+        let badges = Badges.earned(by: "me", sessions: year, terms: [], calendar: newYork, at: at(2027, 9, 1))
+        let times = Dictionary(uniqueKeysWithValues: Badges.tallies(badges).map { ($0.kind, $0.times) })
+        XCTAssertEqual(times[.perfectWeek], 30)
+        XCTAssertEqual(times[.earlyBird], 30)
+        XCTAssertEqual(times[.tenStreak], 6)
+        XCTAssertEqual(Set(badges.map(\.id)).count, badges.count)
+    }
+
+    func testABadgeSavedBeforeRoundsStillOpens() throws {
+        let old = #"{"kind":"tenStreak","classID":"bio","classLabel":"BIO","earnedAt":100,"periodStart":0}"#
+        XCTAssertNil(try JSONDecoder().decode(Badge.self, from: Data(old.utf8)).round)
     }
 
     func testNewBadgesDontChangeScores() {
