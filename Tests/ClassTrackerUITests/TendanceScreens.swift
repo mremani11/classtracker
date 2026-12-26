@@ -187,6 +187,19 @@ final class TendanceApp {
         (timeout == 0 ? element.exists : element.waitForExistence(timeout: timeout)) && isInView(element, coveredFrom: coveredFrom)
     }
 
+    /// Waits until it's the picked one. `tap()` can return before the app has heard the finger go up, so its state
+    /// right after a tap can still be the old one. Never taps again: a tap that does nothing has to fail.
+    func seePicked(_ element: XCUIElement, timeout: TimeInterval = 10, _ message: String,
+                   file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.exists, element.isSelected { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        screenshot("FAILED-\(message)")
+        XCTFail("\(message) (after \(Int(timeout)) s)", file: file, line: line)
+    }
+
     func seeGone(_ element: XCUIElement, timeout: TimeInterval = 30, _ what: String,
                  file: StaticString = #filePath, line: UInt = #line) {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
@@ -319,7 +332,7 @@ final class TendanceApp {
         let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
         if !shown.isHittable { scrollToTop() }
         tap(shown, "\(name) at the top", file: file, line: line)
-        XCTAssertTrue(shown.isSelected, "\(name) should now be the Crew shown", file: file, line: line)
+        seePicked(shown, "\(name) should now be the Crew shown", file: file, line: line)
     }
 
     /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo".
