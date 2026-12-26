@@ -126,16 +126,15 @@ final class Swiping {
 
     /// Picked by its name.
     func pickCrew(_ id: String) {
-        waiting?.cancel()
-        waiting = nil
         let from = crewDrawn
-        passing = nil
         if let from, from != id, crewIDs().contains(id) {
             turn += 1
             crewPart = 0
             crewMove = CrewMove(from: from, to: id, isPicked: true)
         }
-        if id != selectedCrewID() { selectCrew(id) }
+        // Loaded in full a little later, like after a swipe: not in the middle of the glide.
+        passing = id == selectedCrewID() ? nil : Passing(crewID: id, over: selectedCrewID())
+        settleCrewSoon()
     }
 
     /// Both Crews are drawn now, still as the old one looks: over to the new one.
@@ -149,6 +148,7 @@ final class Swiping {
 
     private func settleCrewSoon() {
         waiting?.cancel()
+        waiting = nil
         guard passing != nil else { return }
         let pause = self.pause
         waiting = Task { [weak self] in
@@ -247,15 +247,16 @@ final class Swiping {
     /// False: not a swipe between pages. Nothing moves yet: something else can still get the finger.
     func begin(_ start: PanStart) -> Bool {
         let shown = router.shown
-        guard !isClosing, start.isSideways || (shown == .stories && start.isDown), !hasOpenedScreen(shown), !start.isOnPushedScreen,
+        guard !isClosing, start.isSideways || shown == .stories, !hasOpenedScreen(shown), !start.isOnPushedScreen,
               !start.isInTextField else { return false }
         let step = PageStep(finger: start.way.x)
         let under = zones.allObjects.filter { ($0.tab == nil || $0.tab == shown) && start.isInside($0) && $0.moves(step) }
         // A row that scrolls by itself, or the tab bar.
         guard under.allSatisfy({ $0.goes != nil }) else { return false }
         guard start.isSideways else {
-            guard !start.isOnScrolledList else { return false }
-            drag = Drag(page: PageDrag(step: step, hasPage: false), target: .down)
+            // Up or slanting on a photo: taken, so that letting go isn't a tap. A list scrolls with it.
+            guard start.isDown ? !start.isOnScrolledList : !start.isOnList else { return false }
+            drag = Drag(page: PageDrag(step: step, hasPage: false), target: start.isDown ? .down : .nothing)
             return true
         }
         guard !start.isOnSidewaysScroller else { return false }
@@ -270,7 +271,7 @@ final class Swiping {
             drag.isUnderWay = true
             self.drag = drag
             // Home's photo changes on its own: pages that still glide go on.
-            if drag.target != .content {
+            if drag.target != .content, drag.target != .nothing {
                 turn += 1
                 waiting?.cancel()
                 start(drag)
@@ -283,7 +284,7 @@ final class Swiping {
     /// The first move: what it goes to is drawn from now on.
     private func start(_ drag: Drag) {
         switch drag.target {
-        case .content: break
+        case .content, .nothing: break
         case .crew(let next):
             endEditing()
             tabShift = 0
@@ -330,7 +331,7 @@ final class Swiping {
         let width = drag.target == .content ? min(160, self.width) : self.width
         let lands = speed.map { drag.page.lands(finger: finger.x, speed: $0.x, width: width) } ?? false
         if lands { Haptics.tap() }
-        if drag.target == .content {
+        if drag.target == .content || drag.target == .nothing {
             if lands { withAnimation(glide) { land(drag) } }
             return
         }
@@ -352,7 +353,7 @@ final class Swiping {
         case .tab(let tab):
             if let leaving = router.stories { passingStories = leaving }
             router.select(tab)
-        case .down, .end: break
+        case .down, .nothing, .end: break
         }
     }
 
@@ -360,7 +361,7 @@ final class Swiping {
 
     private func shift(_ target: SwipeTarget, to value: CGFloat) {
         switch target {
-        case .content: break
+        case .content, .nothing: break
         case .crew: crewPart = min(1, abs(value))
         case .down: drop = min(1, value)
         case .tab, .end: tabShift = value

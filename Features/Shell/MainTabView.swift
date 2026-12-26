@@ -16,6 +16,8 @@ struct MainTabView: View {
     @Environment(\.colorScheme) private var look
     /// Tabs that were on screen, or soon can be: made once, then kept.
     @State private var made: Set<TabRouter.Tab> = []
+    /// The status bar has the camera's cut-out next to it: hiding the clock doesn't move the pages.
+    @State private var hasCutOut = false
     @State private var gate: CheckInGate.Result = .refused(.noClassNow)
     @ObservedObject private var camera = PhotoRouter.shared
     private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
@@ -60,6 +62,7 @@ struct MainTabView: View {
                 }
             }
             .background(Theme.background.ignoresSafeArea())
+            .onChange(of: geo.safeAreaInsets.top, initial: true) { _, top in if top > 24 { hasCutOut = true } }
             .onChange(of: geo.size.width, initial: true) { _, width in swiping.width = width }
             .onChange(of: geo.size.height + geo.safeAreaInsets.top + inset, initial: true) { _, height in swiping.height = height }
             .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown))
@@ -82,8 +85,8 @@ struct MainTabView: View {
         .background {
             PanWatcher(begins: { swiping.begin($0) }, moves: { swiping.move($0) }, ends: { swiping.end($0, speed: $1) })
         }
-        // The clock is black in the light look, and Stories are dark.
-        .statusBarHidden(look == .light && swiping.isBarAway)
+        // The clock is black in the light look, and Stories are dark. On an iPhone SE its room would go with it.
+        .statusBarHidden(look == .light && swiping.isBarAway && hasCutOut)
         .onChange(of: reduceMotion, initial: true) { _, calm in swiping.reduceMotion = calm }
         .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }

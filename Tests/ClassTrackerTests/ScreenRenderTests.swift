@@ -519,9 +519,11 @@ final class ScreenRenderTests: XCTestCase {
         XCTAssertEqual(list.contentOffset.y, 120, accuracy: 1, "scrolled where it was")
         XCTAssertNil(board.view.window)
 
-        // Stories fill the screen: nothing is behind them.
+        // Stories fill the screen: nothing is behind them, and their first photo has been seen.
+        SeenPhotosStore.shared.forgetAll()
         router.select(.stories)
         try await settle(1.5)
+        XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "landed: the photo on screen is seen, no other")
         XCTAssertTrue(navigations(window.rootViewController).isEmpty, "Home behind Stories")
         XCTAssertEqual(Swiping.shared.landed, router.stories?.id)
         XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "Stories are blank")

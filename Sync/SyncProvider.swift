@@ -37,6 +37,10 @@ final class SyncProvider {
     /// (`CrewListenerPlan`): this week's summaries, photo posts and cancellations, the group and its
     /// members (`GroupSnapshot.loaded` says what is missing). Live Crews only: screens read
     /// `SocialModel.crewSnapshots`, which also covers the Crew on screen and the fake ones.
+    ///
+    /// A Crew that comes on screen keeps its copy here, and one that leaves it brings its last one (`keep`):
+    /// something to show while the other listener set answers. Only to look at: what is signed or changed goes
+    /// by `SocialModel.snapshot` and the Crew's own sync.
     private(set) var otherCrewSnapshots: [String: GroupSnapshot] = [:]
 
     /// A Crew whose answer was lost and that turned out to be there (`finishStartedCrew`), until the next one is
@@ -212,8 +216,9 @@ final class SyncProvider {
         for (id, task) in lightTasks where !others.contains(id) {
             task.cancel()
             lightTasks[id] = nil
-            otherCrewSnapshots[id] = nil
         }
+        let mine = otherCrewSnapshots.filter { live && crews.crew($0.key) != nil }
+        if mine.count != otherCrewSnapshots.count { otherCrewSnapshots = mine }   // called often: no redraw for nothing
         if !live {
             // Nobody watches them now: remove their listeners and forget the instances.
             for sync in syncs.values { sync.stopListening() }
@@ -232,6 +237,12 @@ final class SyncProvider {
                 }
             }
         }
+    }
+
+    /// The last state of a Crew that was on screen, until its light listener set has answered.
+    func keep(_ snapshot: GroupSnapshot) {
+        guard isFirebaseConfigured, !DataFlags.useFakeData, crews.crew(snapshot.group.id) != nil else { return }
+        otherCrewSnapshots[snapshot.group.id] = snapshot
     }
 
     /// Photos, signatures and "Not on this week" flags the servers of my Crews hadn't answered yet when

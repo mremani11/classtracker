@@ -230,6 +230,9 @@ struct PanStart {
         under.contains { ($0 as? UIScrollView).map { $0.contentSize.width > $0.bounds.width + 1 } ?? false }
     }
 
+    /// In something that scrolls.
+    var isOnList: Bool { under.contains { $0 is UIScrollView } }
+
     /// In a list that still has something above.
     var isOnScrolledList: Bool {
         under.contains { ($0 as? UIScrollView).map { $0.contentOffset.y > -$0.adjustedContentInset.top + 1 } ?? false }

@@ -27,6 +27,7 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, a Crew on the Board, Stories down, or Home's photo. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
 - Home, the Board and Me are kept as they were left (`KeptPage`) and are in the window only while they can be seen. Stories are made afresh each time.
 - **Stories count as watched only once they have come to rest** (`Swiping.landed`). Dragged in and let go, no photo is seen and no conversation is loaded.
+- **A Crew stays readable while it's being loaded in full.** The one coming on screen keeps its light copy and the one leaving keeps its last state (`SyncProvider.otherCrewSnapshots`), so the Board never empties. Those copies are only looked at: the bet's page and every signature go by the Crew's own full state.
 - On the Board nothing is a page: `PassingOver` draws both Crews' values in one place. What a tap opens is always the Crew whose name is picked (`openFromBoard`), and rows and the bet can't be tapped until the Board has settled.
 
 ## Not in the picture

@@ -172,6 +172,9 @@ final class ScreenTourTests: XCTestCase {
         t.drag(from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.4, dy: 0.5), velocity: .slow)
         t.seeGone(t.element("tab.home"), "the tab bar, after a swipe that was let go")
         XCTAssertEqual(t.storyPlace, first, "A swipe must never change the photo")
+        t.drag(from: CGVector(dx: 0.6, dy: 0.6), to: CGVector(dx: 0.6, dy: 0.45))
+        t.drag(from: CGVector(dx: 0.8, dy: 0.6), to: CGVector(dx: 0.6, dy: 0.5))
+        XCTAssertEqual(t.storyPlace, first, "Nor a drag up or slanting")
         t.element("stories.next").tap()
         Thread.sleep(forTimeInterval: 1)
         XCTAssertNotEqual(t.storyPlace, first, "A tap on the right is the next photo")
@@ -211,8 +214,11 @@ final class ScreenTourTests: XCTestCase {
         // A friend's face starts at that friend.
         let face = t.app.buttons.matching(NSPredicate(
             format: "(label ENDSWITH ', new photos' OR label ENDSWITH ', photos seen') AND NOT identifier BEGINSWITH 'crews.pick'")).firstMatch
+        t.see(face, "a friend with photos")
+        let friend = face.label.components(separatedBy: ",")[0]
         t.tap(face, "a friend with photos")
-        t.see(t.element("feed.comments"), "Stories, from a friend's face")
+        let comments = t.see(t.element("feed.comments"), "Stories, from a friend's face")
+        XCTAssertTrue(comments.label.contains("\(friend)’s photo"), "Stories should start at \(friend), not at “\(comments.label)”")
         t.tap(t.element("stories.close"), "Stories' close button")
         t.seeGone(t.element("feed.comments"), "Stories, closed")
     }

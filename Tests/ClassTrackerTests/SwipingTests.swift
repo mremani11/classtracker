@@ -230,6 +230,28 @@ final class SwipingTests: XCTestCase {
         XCTAssertFalse(swiping.begin(down), "only Stories go down")
     }
 
+    /// Up or slanting: taken, so the photo doesn't get it for a tap, and nothing moves.
+    func testADragInStoriesIsNeverATap() async throws {
+        let up = PanStart(way: CGPoint(x: 0, y: -10), touched: nil, point: .zero, window: nil)
+        XCTAssertFalse(swiping.begin(up), "on the Board the list scrolls")
+        router.openStories()
+        swiping.screenChanged()
+        try await until("they land") { swiping.landed != nil }
+        for way in [CGPoint(x: 0, y: -10), CGPoint(x: 10, y: 10), CGPoint(x: -10, y: -10)] {
+            let before = Date.now
+            XCTAssertTrue(swiping.begin(PanStart(way: way, touched: nil, point: .zero, window: nil)))
+            swiping.move(CGPoint(x: way.x * 30, y: way.y * 30))
+            XCTAssertEqual(inWindow(), [.stories])
+            XCTAssertTrue(swiping.isBarAway)
+            swiping.end(CGPoint(x: way.x * 30, y: way.y * 30), speed: CGPoint(x: way.x * 100, y: way.y * 100))
+            XCTAssertEqual(router.shown, .stories)
+            XCTAssertGreaterThanOrEqual(swiping.dragEndedAt, before, "a tap at this moment doesn't count")
+        }
+        // At the end of Stories there's a list: it scrolls.
+        let list = UIScrollView()
+        XCTAssertFalse(swiping.begin(PanStart(way: CGPoint(x: 0, y: -10), touched: list, point: .zero, window: nil)))
+    }
+
     func testClosedFromOutside() async throws {
         router.select(.home)
         router.openStories()
@@ -322,14 +344,21 @@ final class SwipingTests: XCTestCase {
     func testACrewPickedByItsNameGoesOverInPlace() async throws {
         swiping.pickCrew("c")
         XCTAssertEqual(swiping.boardCrewID, "c")
-        XCTAssertEqual(loaded, ["c"], "at once, also for its bet")
+        XCTAssertEqual(loaded, [], "not while it glides")
         XCTAssertEqual(swiping.crewMove, Swiping.CrewMove(from: "a", to: "c", isPicked: true))
         XCTAssertEqual(swiping.crewPart, 0, "still as the old one looks")
         swiping.glideCrew()
         try await until("it settles") { swiping.crewMove == nil }
         expectAtRest()
+        try await until("loaded in full") { loaded == ["c"] }
+        XCTAssertEqual(swiping.boardCrewID, "c")
         swiping.pickCrew("c")
         XCTAssertNil(swiping.crewMove, "it's there already")
+        // Its bet, right after the tap: never the other Crew's.
+        swiping.pickCrew("a")
+        var whenOpened: String?
+        swiping.openFromBoard { whenOpened = selected }
+        XCTAssertEqual(whenOpened, "a")
     }
 
     // MARK: The finger itself

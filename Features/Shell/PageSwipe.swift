@@ -16,6 +16,8 @@ enum SwipeTarget: Equatable {
     case tab(TabRouter.Tab)
     /// Stories, down over the tab they were opened from.
     case down
+    /// Neither sideways nor down in Stories: nothing moves, and it's no tap either.
+    case nothing
     /// Nothing that way: the page gives a little and comes back.
     case end
 

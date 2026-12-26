@@ -37,6 +37,11 @@ final class SocialModel {
     /// (`SnapshotHub`). Replaceable for tests.
     static var liveSync: @MainActor () -> (any SyncService)? = { SyncProvider.shared.firebaseSync }
 
+    /// Where my real Crews and the ones not on screen come from. Another one only in tests.
+    @ObservationIgnored private let provider: SyncProvider
+
+    init(provider: SyncProvider? = nil) { self.provider = provider ?? .shared }
+
     private(set) var snapshot: GroupSnapshot?
     /// Me, as the circle sees me (opt-out flag and pins included).
     private(set) var me: Member?
@@ -169,6 +174,8 @@ final class SocialModel {
         observeTask?.cancel()
         observeTask = nil
         sync = service
+        // The Crew that leaves the screen stays readable (`crewSnapshots`) until its light set answers.
+        if let snapshot, !isFake { provider.keep(snapshot) }
         snapshot = nil
         me = nil
         pushedPins = false
@@ -242,11 +249,11 @@ final class SocialModel {
 
     /// The latest state of every Crew I'm in, by Crew id, the one on screen included, with real and with
     /// fake data. A real Crew is missing until it has loaded, and the ones not on screen carry this
-    /// week only: rank them with `Scoring.weeklyLeaderboard`, list with `feed(at:calendar:)`, and look
+    /// week only (the one that has just come on screen too, until all of it is here): rank them with `Scoring.weeklyLeaderboard`, list with `feed(at:calendar:)`, and look
     /// at `GroupSnapshot.loaded` for the rest.
     var crewSnapshots: [String: GroupSnapshot] {
         if isFake { return fakeSnapshots }
-        var all = SyncProvider.shared.otherCrewSnapshots
+        var all = provider.otherCrewSnapshots
         if let snapshot { all[snapshot.group.id] = snapshot }
         return all
     }
