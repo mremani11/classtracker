@@ -130,8 +130,13 @@ public enum TimetableMerge {
             func latest(_ all: [Series], until day: Int) -> Series? {
                 all.compactMap { series in series.lastSeen(weekday, until: day, line).map { (series: series, day: $0) } }.max { $0.day < $1.day }?.series
             }
+            // One class at another time while a repeating event runs is only that: nothing goes on like it.
+            let lasting = mine.filter { series in
+                guard series.listed.contains(weekday), let day = series.lastSeen(weekday, until: last, line) else { return true }
+                return !mine.contains { !$0.listed.contains(weekday) && $0.from <= day && $0.last ?? .max >= day }
+            }
             let repeating = mine.filter { !$0.listed.contains(weekday) && $0.last ?? .max > last }
-            guard let going = latest(repeating, until: last) ?? latest(mine, until: last) else { continue }
+            guard let going = latest(repeating, until: last) ?? latest(lasting, until: last) else { continue }
             let time = going.week[weekday], isListed = going.listed.contains(weekday)
             // Listed one by one: after the last one, a saved change can be right too.
             let knownUntil = isListed ? last : looked.upperBound
@@ -144,7 +149,7 @@ public enum TimetableMerge {
                 } else if day < first {
                     out[day] = saved[day]
                 } else if day < last {
-                    out[day] = latest(mine.filter { $0.last ?? .max >= day && !$0.paused.contains(day) }, until: day)?.week[weekday]
+                    out[day] = latest(lasting.filter { $0.last ?? .max >= day && !$0.paused.contains(day) }, until: day)?.week[weekday]
                 } else if let end = going.last {
                     if day <= end {
                         out[day] = time

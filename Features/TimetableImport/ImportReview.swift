@@ -1017,8 +1017,8 @@ struct ImportReview: Equatable {
         }
     }
 
-    /// Everything from a calendar goes this way. Nil: a picture of a class without a coming change, or a class that
-    /// gets another rhythm or exact days as a whole, where there is nothing to put together.
+    /// Everything from a calendar goes this way. Nil: a picture of a class without a coming change, a class with exact
+    /// days, or one that gets another rhythm as a whole, where there is nothing to put together.
     private func findTogether(_ classID: String, _ matches: [String: ImportMatch]) -> Together? {
         let own = periods(of: classID)
         let mine = items.filter { $0.decision != .keepBoth && matches[$0.id]?.savedID.map(TimetableConversion.classID(fromMeetingID:)) == classID }
@@ -1029,6 +1029,7 @@ struct ImportReview: Equatable {
 
         // One rhythm for all of it.
         let rhythm = current.recurrence
+        if rhythm.isExactDates { return nil }
         func isRhythm(_ other: MeetingRecurrence?) -> Bool {
             switch (rhythm, other) {
             case (.weekly, .weekly?): return true

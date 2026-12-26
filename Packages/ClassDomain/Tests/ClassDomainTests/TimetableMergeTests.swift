@@ -76,6 +76,13 @@ final class TimetableMergeTests: XCTestCase {
                        days((0, 6, [mon: nine]), (7, 13, [mon: ten]), (14, 100, [mon: nine])))
     }
 
+    func testOneClassAtAnotherTimeEndsWithItsSeries() {
+        // The last class of a series was at ten, once.
+        let once = TimetableMerge.Series(week: [mon: ten], from: 14, last: nil, seen: [14], listed: [mon])
+        let all = [TimetableMerge.Series(week: [mon: nine], from: 0, last: 15, seen: [0, 7]), once]
+        XCTAssertEqual(after(days((0, 100, [mon: nine])), all, looked: 27), days((0, 13, [mon: nine]), (14, 20, [mon: ten])))
+    }
+
     func testAPictureLeavesAChangeInItsOwnWeek() {
         let saved = days((0, 2, [mon: nine, thu: nine]), (3, 100, [mon: nine, thu: ten]))
         let picture = TimetableMerge.Series(week: [mon: ten, thu: nine], from: 0, last: nil, seen: [])
