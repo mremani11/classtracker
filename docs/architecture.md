@@ -28,7 +28,7 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - Home, the Board and Me are kept as they were left (`KeptPage`) and are in the window only while they can be seen. Stories are made afresh each time.
 - **Stories count as watched only once they have come to rest** (`Swiping.landed`). Dragged in and let go, no photo is seen and no conversation is loaded.
 - What comes by itself (a new badge, full screen or as a card) waits while Stories are on the screen or being swiped in (`ScreenTurn`, `BadgeCenter.standAside`).
-- **A Crew stays readable while it's being loaded in full.** The one coming on screen keeps its light copy and the one leaving keeps its last state (`SyncProvider.otherCrewSnapshots`), so the Board never empties. Those copies are only looked at: the bet's page and every signature go by the Crew's own full state.
+- **A Crew stays readable while it's being loaded in full.** The one coming on screen keeps its light copy and the one leaving keeps its last state (`SyncProvider.otherCrewSnapshots`), so the Board never empties. Those copies are only looked at: the bet's page and every signature go by the Crew's own full state. When that takes more than a few seconds the Board says "Loading…" in place of "Ends Sunday night".
 - On the Board nothing is a page: `PassingOver` draws both Crews' values in one place. What a tap opens is always the Crew whose name is picked (`openFromBoard`), and rows and the bet can't be tapped until the Board has settled.
 
 ## Not in the picture

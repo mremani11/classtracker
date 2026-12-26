@@ -107,7 +107,8 @@ private struct BoardPage: View {
                         Text("This week").font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.ink)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Text("Ends Sunday night").font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
+                        // It takes the place of the other line, so nothing moves.
+                        Text(isOldCopy ? "Loading…" : "Ends Sunday night").font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, -4)
@@ -124,6 +125,9 @@ private struct BoardPage: View {
         .refreshable { await PullToRefresh.run() }
         .coveredStatusBar(over: topPhoto)
     }
+
+    /// This Crew's server is taking its time: what's here is what the phone had.
+    private var isOldCopy: Bool { social.isLate && shown.id == social.selectedCrewID && shown.snapshot != nil }
 
     // MARK: The list
 

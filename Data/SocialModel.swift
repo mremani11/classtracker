@@ -60,6 +60,11 @@ final class SocialModel {
     /// can't be reached.
     @ObservationIgnored var unreachableFakeCrews: [String: Double] = [:]
     @ObservationIgnored private var observeTask: Task<Void, Never>?
+    /// The Crew on screen still hasn't answered after a few seconds: what's shown of it is an older copy.
+    private(set) var isLate = false
+    @ObservationIgnored private var lateTask: Task<Void, Never>?
+    /// How long an answer may take before the Board says so. A normal change of Crew is much quicker.
+    @ObservationIgnored var patience: Duration = .seconds(4)
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
     /// Shared photos and selfies, the most recent ones: decoded, a photo is about 3.5 MB.
@@ -95,6 +100,9 @@ final class SocialModel {
         guard let snapshot, let me else { return false }
         return snapshot.group.memberIDs.contains(me.id)
     }
+
+    /// I'm in no Crew, or no longer in this one. A Crew that hasn't answered yet is not "no Crew".
+    var hasNoCrew: Bool { selectedCrewID == nil || (snapshot != nil && !inGroup) }
 
     var circleName: String? { snapshot?.group.name }
 
@@ -173,6 +181,9 @@ final class SocialModel {
     private func attach(_ service: (any SyncService)?) {
         observeTask?.cancel()
         observeTask = nil
+        lateTask?.cancel()
+        lateTask = nil
+        if isLate { isLate = false }
         sync = service
         // The Crew that leaves the screen stays readable (`crewSnapshots`) until its light set answers.
         if let snapshot, !isFake { provider.keep(snapshot) }
@@ -185,11 +196,18 @@ final class SocialModel {
             didChange()
             return
         }
+        let patience = self.patience
+        lateTask = Task { [weak self] in
+            try? await Task.sleep(for: patience)
+            guard let self, !Task.isCancelled, self.snapshot == nil else { return }
+            self.isLate = true
+        }
         observeTask = Task { [weak self] in
             let member = try? await service.currentMember()
             for await snap in await service.observeGroup() {
                 guard let self, !Task.isCancelled else { return }
                 self.snapshot = snap
+                if self.isLate { self.isLate = false }
                 self.me = member.flatMap { snap.member($0.id) } ?? member
                 self.revision += 1
                 self.didChange()
@@ -227,12 +245,12 @@ final class SocialModel {
 
     /// The Crews I can switch between (fake ones in fake data mode), in joining order.
     var crewChoices: [CrewMembership] {
-        isFake ? (fake?.crews ?? []) : SyncProvider.shared.crews.crews
+        isFake ? (fake?.crews ?? []) : provider.crews.crews
     }
 
     /// The Crew on screen.
     var selectedCrewID: String? {
-        isFake ? shownFakeCrewID : SyncProvider.shared.crews.selectedID
+        isFake ? shownFakeCrewID : provider.crews.selectedID
     }
 
     /// Shows another of my Crews on Home, the feed and the bet.

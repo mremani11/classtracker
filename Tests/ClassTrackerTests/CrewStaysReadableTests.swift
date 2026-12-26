@@ -45,6 +45,7 @@ final class CrewStaysReadableTests: XCTestCase {
                          })
         })
         let social = SocialModel(provider: provider)
+        social.patience = .milliseconds(300)
 
         // On screen: the first, all of it. The other has what its light set brought: this week, without the bet.
         let full = FakeSync(seed: a, calendar: .current, now: { Date() })
@@ -64,6 +65,8 @@ final class CrewStaysReadableTests: XCTestCase {
         XCTAssertEqual(social.crewSnapshots[a.group.id]?.group.id, a.group.id, "and so is the one it takes over from")
         // Nothing to sign with: the bet's page goes by the Crew's own full state only.
         XCTAssertFalse(social.inGroup)
+        XCTAssertFalse(social.hasNoCrew, "the bet's page waits, it doesn't say I have no Crew")
+        XCTAssertFalse(social.isLate, "not a word in the first moments")
         XCTAssertNil(social.settings(at: .now))
         XCTAssertEqual(social.crewSnapshots[b.group.id]?.loaded.contains(.bet), false)
 
@@ -72,7 +75,20 @@ final class CrewStaysReadableTests: XCTestCase {
         social.refresh()
         XCTAssertEqual(Set(social.crewSnapshots.keys), [a.group.id, b.group.id])
 
+        for _ in 0..<250 where !social.isLate { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(social.isLate, "then the Board says it's an older copy")
+        // Back to the first one, which answers.
+        provider.select(a.group.id)
+        SocialModel.liveSync = { full }
+        social.refresh()
+        XCTAssertFalse(social.isLate)
+        for _ in 0..<250 where social.snapshot == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(social.isLate, "a quick answer is never announced")
+        XCTAssertFalse(social.hasNoCrew)
+
         // Not mine, or fake data: nothing is kept.
+        XCTAssertTrue(SocialModel(provider: SyncProvider(isFirebaseConfigured: false, store: CircleStore(defaults: UserDefaults(suiteName: suite + "-none")!))).hasNoCrew)
         var strange = light
         strange.group.id = "not-mine"
         provider.keep(strange)
