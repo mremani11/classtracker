@@ -45,6 +45,7 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(router.stories?.crewID, "b")
         mine = ["a"]
         XCTAssertNil(router.homeCrewID, "I left it")
+        router.stories = nil
         router.select(.stories)
         XCTAssertNotNil(router.stories)
         XCTAssertNil(router.stories?.crewID, "Stories of all my Crews, not of nobody's")
@@ -59,9 +60,13 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(router.tab, .home)
         router.pickOnHome("a")
         router.select(.stories)
-        XCTAssertEqual(router.tab, .home, "Stories open over the tab")
+        XCTAssertEqual(router.tab, .home, "where they go back to")
+        XCTAssertEqual(router.shown, .stories)
+        let open = router.stories?.id
+        router.select(.stories)
+        XCTAssertEqual(router.stories?.id, open, "a second tap on the icon starts nothing over")
         router.select(.me)
-        XCTAssertEqual(router.tab, .me)
+        XCTAssertEqual(router.shown, .me)
         router.select(.stories)
         XCTAssertNil(router.stories?.crewID, "only Home's pick carries over")
         router.openBoard()
@@ -210,12 +215,12 @@ final class Stage4FixTests: XCTestCase {
             window.rootViewController = nil
         }
         TabRouter.shared.openStories()
-        try await until { window.rootViewController?.presentedViewController != nil }
-        let stories = window.rootViewController?.presentedViewController
+        try await until { Swiping.shared.landed != nil && Swiping.shared.landed == TabRouter.shared.stories?.id }
         PhotoRouter.shared.openCamera(occurrenceID: "bio:20260115")
         try await until { PhotoRouter.shared.cameraRequest != nil }
         XCTAssertNil(TabRouter.shared.stories)
-        try await until { window.rootViewController?.presentedViewController.map { $0 !== stories } ?? false }
+        try await until { window.rootViewController?.presentedViewController != nil }
+        XCTAssertNil(Swiping.shared.storiesDrawn)
         await ScreenCloser.closeAll()
         PhotoRouter.shared.cameraRequest = nil
     }

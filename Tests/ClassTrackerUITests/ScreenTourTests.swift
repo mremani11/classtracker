@@ -133,48 +133,88 @@ final class ScreenTourTests: XCTestCase {
         t.pickCrew("All")
     }
 
-    /// Home's photos, then Home, the Board's Crews, Me and all the way back. Stops at the first swipe that doesn't
-    /// get where it should.
+    /// Home's photos, then Home, Stories, the Board's Crews, Me and all the way back. Stops at the first swipe that
+    /// doesn't get where it should.
     @MainActor
     private func swipeThroughThePages(_ t: TendanceApp) -> Bool {
         func shows(_ name: String) -> Bool {
-            let shown = t.app.buttons.matching(identifier: "crews.pick.\(name)").allElementsBoundByIndex.first { $0.isHittable }
-            guard shown?.isSelected != true else { return true }
-            XCTFail("\(name) should be the Crew on the Board")
-            return false
+            let names = t.app.buttons.matching(identifier: "crews.pick.\(name)")
+            let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
+            t.seePicked(shown, "\(name) should be the Crew on the Board")
+            return shown.exists && shown.isSelected
         }
         guard t.swipe(next: true, at: 0.3, to: "home") else { return false }
         t.screenshot("swipe-home-next-photo")
         t.scrollToEnd()
+        guard t.swipe(next: true, to: "stories") else { return false }
+        t.screenshot("swipe-stories")
+        tapThroughStories(t)
         // Lab Rats was picked on Home before, and is the last of the two.
-        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: true, to: "me") else { return false }
+        guard t.swipe(next: true, to: "board"), shows("Lab Rats") else { return false }
+        XCTAssertFalse(t.element("stories.close").exists, "Stories must be gone while the Board is on screen")
+        guard t.swipe(next: true, to: "me") else { return false }
         t.screenshot("swipe-me")
         XCTAssertFalse(t.element("crews.pick.Lab Rats").exists, "Home and the Board must be gone while Me is on screen, for VoiceOver too")
         guard t.swipe(next: false, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), shows("Front Row Club") else { return false }
         t.screenshot("swipe-board-other-crew")
-        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), t.swipe(next: false, to: "home")
-        else { return false }
+        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), shows("Front Row Club"),
+              t.swipe(next: false, to: "stories"), t.swipe(next: false, to: "home") else { return false }
         t.screenshot("swipe-back-home")
         return true
+    }
+
+    /// A tap changes the photo; a finger that goes sideways and comes back doesn't.
+    @MainActor
+    private func tapThroughStories(_ t: TendanceApp) {
+        XCTAssertFalse(t.element("crews.pick.All").exists, "Home must be gone behind Stories")
+        let first = t.storyPlace
+        XCTAssertNotEqual(first, "", "Stories should say which photo is on")
+        t.drag(from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.4, dy: 0.5), velocity: .slow)
+        t.seeGone(t.element("tab.home"), "the tab bar, after a swipe that was let go")
+        XCTAssertEqual(t.storyPlace, first, "A swipe must never change the photo")
+        t.element("stories.next").tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertNotEqual(t.storyPlace, first, "A tap on the right is the next photo")
+        t.element("stories.back").tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(t.storyPlace, first, "A tap on the left is the last one")
     }
 
     /// With a finger: the pages, then Stories down.
     @MainActor
     private func swiping(_ t: TendanceApp) {
         // One that goes wrong is reported once; the tour goes on from Home.
-        if !swipeThroughThePages(t) { t.openTab("Home") }
+        if !swipeThroughThePages(t) {
+            if t.element("stories.close").exists { t.element("stories.close").tap() }
+            t.openTab("Home")
+        }
         t.scrollToTop()
 
         t.openTab("Stories")
         t.see(t.element("feed.comments"), "Stories")
-        Thread.sleep(forTimeInterval: 1)
         XCTAssertFalse(t.element("crews.pick.All").exists, "Home must be gone behind Stories")
-        XCTAssertFalse(t.element("tab.home").exists, "The tab bar must be gone behind Stories")
         t.drag(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.5, dy: 0.46), velocity: .slow)
         XCTAssertTrue(t.element("feed.comments").exists, "Let go early, Stories stay")
         t.drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.8))
         t.seeGone(t.element("feed.comments"), "Stories, dragged down")
+        t.seePicked(t.element("tab.home"), "Dragged down, Stories go back to Home")
         t.screenshot("stories-dragged-down")
+
+        // Opened somewhere else, they go back there.
+        t.openTab("Me")
+        t.openTab("Stories")
+        t.drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.8))
+        t.seeGone(t.element("feed.comments"), "Stories, dragged down again")
+        t.seePicked(t.element("tab.me"), "Dragged down, Stories go back to Me")
+        t.openTab("Home")
+
+        // A friend's face starts at that friend.
+        let face = t.app.buttons.matching(NSPredicate(
+            format: "(label ENDSWITH ', new photos' OR label ENDSWITH ', photos seen') AND NOT identifier BEGINSWITH 'crews.pick'")).firstMatch
+        t.tap(face, "a friend with photos")
+        t.see(t.element("feed.comments"), "Stories, from a friend's face")
+        t.tap(t.element("stories.close"), "Stories' close button")
+        t.seeGone(t.element("feed.comments"), "Stories, closed")
     }
 
     @MainActor

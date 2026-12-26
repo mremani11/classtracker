@@ -212,12 +212,13 @@ struct WriteBetView: View {
                             .padding(.horizontal, 17)
                             .padding(.vertical, 8)
                             .frame(minHeight: 46)
-                            .background(on ? Printed.dark(.ink) : Printed.deskChip, in: Capsule())
+                            .pickSpot(idea.label)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .pickedCapsule(Picked(id: BetCopy.ideas.first { $0.text == text }?.label), color: Printed.dark(.ink), others: Printed.deskChip)
         }
     }
 

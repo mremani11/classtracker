@@ -80,12 +80,16 @@ struct MeTab: View {
     private func content(now: Date) -> some View {
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
         let classes = MeCalendar.classes(in: week, now: now)
+        let shown = span == .month ? Scoring.monthInterval(containing: month, calendar: calendar) : week
+        let shownClasses = span == .month ? MeCalendar.classes(in: shown, now: now) : classes
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header(classes, now: now)
+                // One for both, so that the line under Week or Month glides.
+                title(titleWords(shownClasses, in: shown, now: now))
                 switch span {
                 case .week: weekView(classes, week: week, now: now)
-                case .month: monthView(now: now)
+                case .month: monthView(shownClasses, interval: shown, now: now)
                 }
             }
             .padding(.horizontal, 16)
@@ -129,6 +133,18 @@ struct MeTab: View {
         .padding(.bottom, 16)
     }
 
+    private func titleWords(_ classes: [CalendarClass], in interval: DateInterval, now: Date) -> String {
+        let score = ClassCalendar.score(classes)
+        switch span {
+        case .week:
+            return CrewCopy.week(went: score.went, counted: score.counted, left: ClassCalendar.left(classes),
+                                 showsLeft: classes.contains { $0.id == selectedID })
+        case .month:
+            return CrewCopy.month(went: score.went, counted: score.counted, isThisMonth: interval.contains(now),
+                                  name: interval.start.formatted(.dateTime.month(.wide)))
+        }
+    }
+
     private func title(_ text: String) -> some View {
         // One line as drawn; with large text the choice goes under the title.
         ViewThatFits(in: .horizontal) {
@@ -158,6 +174,7 @@ struct MeTab: View {
             spanButton("Week", .week)
             spanButton("Month", .month)
         }
+        .pickedLine(Picked(id: span == .week ? "Week" : "Month"), color: Theme.accentLine, bottom: 5)
     }
 
     private func spanButton(_ text: String, _ value: Span) -> some View {
@@ -175,10 +192,8 @@ struct MeTab: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 10)
                 .frame(minHeight: 44)
-                .overlay(alignment: .bottom) {
-                    if on { Capsule().fill(Theme.accentLine).frame(width: 20, height: 3).padding(.bottom, 5) }
-                }
                 .contentShape(Rectangle())
+                .pickSpot(text)
         }
         .buttonStyle(.pressable)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -188,11 +203,9 @@ struct MeTab: View {
 
     @ViewBuilder
     private func weekView(_ classes: [CalendarClass], week: DateInterval, now: Date) -> some View {
-        let score = ClassCalendar.score(classes)
         let selected = classes.first { $0.id == selectedID }
         let crew = CrewScreens.crew(social.selectedCrewID, now: now)
         let days = ClassCalendar.weekDays(of: week, classes: classes, calendar: calendar)
-        title(CrewCopy.week(went: score.went, counted: score.counted, left: ClassCalendar.left(classes), showsLeft: selected != nil))
         Text(gap(crew))
             .font(.figtree(.subheadline, .semibold))
             .foregroundStyle(Theme.accentLine)
@@ -281,13 +294,9 @@ struct MeTab: View {
     // MARK: Month
 
     @ViewBuilder
-    private func monthView(now: Date) -> some View {
-        let interval = Scoring.monthInterval(containing: month, calendar: calendar)
-        let classes = MeCalendar.classes(in: interval, now: now)
-        let score = ClassCalendar.score(classes)
+    private func monthView(_ classes: [CalendarClass], interval: DateInterval, now: Date) -> some View {
         let isThisMonth = interval.contains(now)
         let name = interval.start.formatted(.dateTime.month(.wide))
-        title(CrewCopy.month(went: score.went, counted: score.counted, isThisMonth: isThisMonth, name: name))
         HStack(spacing: 0) {
             arrow(.chevronLeft, label: "Previous month", enabled: MeCalendar.earliest(now: now) < interval.start) { move(-1) }
             Text(calendar.isDate(interval.start, equalTo: now, toGranularity: .year) ? name

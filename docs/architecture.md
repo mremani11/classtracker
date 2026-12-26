@@ -22,6 +22,13 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - **Days with another time than the rest of their class** (`timetable.dayTimes.v1` in the App Group, `TimetableDayTimesStore`): the timetable isn't shown or changed, and the tracker keeps the times it has. If they stay unreadable, the user can have them restored from the tracker's schedule; a copy is kept.
 - **Photo list and saved JSON that make no sense:** a copy is kept before anything new is saved (`PhotoStore.recoverIndex`, `SavedJSON`).
 
+## Moving between the pages
+
+- `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, a Crew on the Board, Stories down, or Home's photo. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
+- Home, the Board and Me are kept as they were left (`KeptPage`) and are in the window only while they can be seen. Stories are made afresh each time.
+- **Stories count as watched only once they have come to rest** (`Swiping.landed`). Dragged in and let go, no photo is seen and no conversation is loaded.
+- On the Board nothing is a page: `PassingOver` draws both Crews' values in one place. What a tap opens is always the Crew whose name is picked (`openFromBoard`), and rows and the bet can't be tapped until the Board has settled.
+
 ## Not in the picture
 
 - **No server code.** Firebase stores data and checks who may read or write it; every score is worked out on the phones.

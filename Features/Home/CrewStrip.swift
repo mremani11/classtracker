@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The Crew names over the photo on Home and the Board: plain text, a short line under the picked one,
-/// an apricot dot for unseen photos. With many Crews they slide sideways and the arrow opens the list.
+/// The Crew names over the photo on Home and the Board: plain text, a short line under the picked one that
+/// glides to the next, an apricot dot for unseen photos. With many Crews they slide sideways and the arrow opens the list.
 struct CrewStrip: View {
     struct Item: Identifiable, Hashable {
         /// Nil: "All".
@@ -14,23 +14,37 @@ struct CrewStrip: View {
 
     var items: [Item]
     var selected: String?
+    /// On the Board, while it goes from one Crew to another: where the line is.
+    var move: (from: String, to: String, part: CGFloat)?
     var pick: (String?) -> Void
     var openList: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// More names than this always slide.
     static let mostCentred = 4
 
+    private static func id(_ crewID: String?) -> String { Item(crewID: crewID, name: "").id }
+
+    private var picked: Picked {
+        guard let move else { return Picked(id: Self.id(selected)) }
+        return Picked(id: move.from, next: move.to, part: move.part)
+    }
+
     var body: some View {
-        if items.count > Self.mostCentred {
-            sliding
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 2) { names(items) }
-                    .fixedSize()
-                    .frame(maxWidth: .infinity)
+        Group {
+            if items.count > Self.mostCentred {
                 sliding
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    names(items)
+                        .fixedSize()
+                        .frame(maxWidth: .infinity)
+                    sliding
+                }
             }
         }
+        .animation(Picked.glide(reduceMotion: reduceMotion), value: selected)
     }
 
     /// The picked one stays in sight, next to "All".
@@ -45,7 +59,7 @@ struct CrewStrip: View {
     private var sliding: some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) { names(slidingOrder) }
+                names(slidingOrder)
                     .padding(.trailing, 24)
             }
             .mask(LinearGradient(stops: [.init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
@@ -65,36 +79,45 @@ struct CrewStrip: View {
     }
 
     private func names(_ list: [Item]) -> some View {
-        ForEach(list) { item in
-            let on = item.crewID == selected
-            Button {
-                Haptics.tap()
-                pick(item.crewID)
-            } label: {
-                Text(item.name)
-                    .font(.figtree(size: 17, on ? .bold : .medium, relativeTo: .headline))
-                    .lineLimit(1)
-                    .foregroundStyle(on ? .white : PhotoText.soft)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .overlay(alignment: .bottom) {
-                        if on {
-                            Capsule().fill(.white).frame(width: 20, height: 3).padding(.bottom, 5)
-                        }
+        HStack(spacing: 2) { ForEach(list, content: name) }
+            .pickedLine(picked, color: .white, bottom: 5)
+    }
+
+    private func name(_ item: Item) -> some View {
+        let on = item.crewID == selected
+        let share = picked.share(item.id)
+        return Button {
+            Haptics.tap()
+            pick(item.crewID)
+        } label: {
+            // Bold is wider: its room is always kept, so the names stay put when another one is picked.
+            Text(item.name)
+                .font(.figtree(size: 17, .bold, relativeTo: .headline))
+                .foregroundStyle(.white)
+                .opacity(share)
+                .overlay {
+                    Text(item.name)
+                        .font(.figtree(size: 17, .medium, relativeTo: .headline))
+                        .foregroundStyle(PhotoText.soft)
+                        .fixedSize()
+                        .opacity(1 - share)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .overlay(alignment: .topTrailing) {
+                    if item.hasNew && !on {
+                        Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(.top, 11).padding(.trailing, 3)
                     }
-                    .overlay(alignment: .topTrailing) {
-                        if item.hasNew && !on {
-                            Circle().fill(Theme.accent).frame(width: 7, height: 7).padding(.top, 11).padding(.trailing, 3)
-                        }
-                    }
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(item.hasNew && !on ? "\(item.name), new photos" : item.name)
-            .accessibilityAddTraits(on ? .isSelected : [])
-            .accessibilityIdentifier("crews.pick.\(item.name)")
+                }
+                .contentShape(Rectangle())
+                .pickSpot(item.id)
         }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(item.hasNew && !on ? "\(item.name), new photos" : item.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("crews.pick.\(item.name)")
     }
 }
 

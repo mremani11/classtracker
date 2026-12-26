@@ -291,6 +291,8 @@ final class TendanceApp {
 
     func openTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         tap(element("tab.\(label.lowercased())"), above: false, "the \(label) tab", file: file, line: line)
+        // The bar shows it has arrived, and only then makes room.
+        if label == "Stories" { seeGone(element("tab.home"), "the tab bar, over Stories", file: file, line: line) }
     }
 
     /// One finger over the screen, between two points of it (0…1).
@@ -300,15 +302,26 @@ final class TendanceApp {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    /// Swipes to the page to the right (or to the left), and looks at the tab bar. False, and one failure, when
+    /// Swipes to the page to the right (or to the left), and waits until it's there. False, and one failure, when
     /// it ended somewhere else: the swipes after it start from there, so they'd say nothing.
     @discardableResult
     func swipe(next: Bool, at y: CGFloat = 0.66, to tab: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
         drag(from: CGVector(dx: next ? 0.9 : 0.1, dy: y), to: CGVector(dx: next ? 0.1 : 0.9, dy: y))
-        guard !element("tab.\(tab)").isSelected else { return true }
-        screenshot("FAILED-swipe-to-\(tab)")
-        XCTFail("The swipe should end on \(tab)", file: file, line: line)
-        return false
+        guard tab == "stories" else {
+            seePicked(element("tab.\(tab)"), "The swipe should end on \(tab)", file: file, line: line)
+            return element("tab.\(tab)").isSelected
+        }
+        // They fill the screen: no bar to look at.
+        seeGone(element("tab.home"), timeout: 10, "the tab bar, after a swipe to Stories", file: file, line: line)
+        let isThere = !element("tab.home").exists && element("stories.close").waitForExistence(timeout: 5)
+        if !isThere { XCTFail("The swipe should end on Stories", file: file, line: line) }
+        return isThere
+    }
+
+    /// Which photo is on in Stories: "Friend 2 of 5, photo 1 of 3".
+    var storyPlace: String {
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Friend ' AND label CONTAINS ', photo '")).firstMatch
+        return line.waitForExistence(timeout: 10) ? line.label : ""
     }
 
     /// Picks a Crew by its name on the photo (Home and the Board).

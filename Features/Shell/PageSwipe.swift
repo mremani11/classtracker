@@ -7,27 +7,54 @@ enum PageStep: Int {
     init(finger x: CGFloat) { self = x < 0 ? .next : .back }
 }
 
-/// What a sideways swipe on a tab moves.
+/// What a swipe moves.
 enum SwipeTarget: Equatable {
     /// What's under the finger has something of its own that way (Home's photos).
     case content
+    /// The Board's Crew, in place: the page doesn't move.
     case crew(String)
     case tab(TabRouter.Tab)
+    /// Stories, down over the tab they were opened from.
+    case down
     /// Nothing that way: the page gives a little and comes back.
     case end
 
+    /// Sideways. In Stories always to the page beside it: only a tap changes the photo.
+    ///
     /// - Parameters:
+    ///   - tab: the page on screen, Stories included.
     ///   - contentMoves: what's under the finger still has something that way.
     ///   - crewIDs: my Crews, in the order of the names on the Board.
     ///   - crewID: the one on the Board (unknown: the first, as the Board does).
     static func decide(_ step: PageStep, on tab: TabRouter.Tab, contentMoves: Bool, crewIDs: [String], crewID: String?) -> SwipeTarget {
-        if contentMoves { return .content }
+        if contentMoves, tab != .stories { return .content }
         if tab == .board, !crewIDs.isEmpty {
             let i = (crewID.flatMap(crewIDs.firstIndex(of:)) ?? 0) + step.rawValue
             if crewIDs.indices.contains(i) { return .crew(crewIDs[i]) }
         }
-        let i = tab.page + step.rawValue
-        return TabRouter.Tab.pages.indices.contains(i) ? .tab(TabRouter.Tab.pages[i]) : .end
+        return TabRouter.Tab(rawValue: tab.rawValue + step.rawValue).map { .tab($0) } ?? .end
+    }
+}
+
+/// Where the pages and the bar's highlight are while something moves.
+enum PageRow {
+    /// - Parameters:
+    ///   - place: how many pages to the right of the one on screen.
+    ///   - shift: how far the row is moved, in pages.
+    /// - Returns: `x` in pages. With Reduce Motion the pages don't slide: one fades into the other.
+    static func pose(place: Int, shift: CGFloat, reduceMotion: Bool) -> (x: CGFloat, opacity: Double) {
+        let x = CGFloat(place) + shift
+        return reduceMotion ? (0, Double(max(0, 1 - abs(x)))) : (x, 1)
+    }
+
+    /// The bar's highlight, in icons from the left.
+    /// - Parameters:
+    ///   - under: the tab Stories go back to.
+    ///   - drop: how far Stories are down over that tab (0…1); nil: they aren't over it.
+    static func highlight(shown: TabRouter.Tab, under: TabRouter.Tab, shift: CGFloat, drop: CGFloat?) -> CGFloat {
+        let here = CGFloat(shown.rawValue)
+        if let drop { return here + (CGFloat(under.rawValue) - here) * drop }
+        return min(CGFloat(TabRouter.Tab.allCases.count - 1), max(0, here - shift))
     }
 }
 

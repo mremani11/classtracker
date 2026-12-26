@@ -135,7 +135,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 - **iPhone.** Frame 402 × 874 pt. The app also supports iOS 17.
 - **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar until that class has its photo.
-- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Board · Me, and on the Board through the Crews first. Stories opens over everything, so a swipe goes past it; dragging it down closes it.
+- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Stories · Board · Me, in the order of the bar. In Stories a swipe always leaves for the page beside it; only a tap changes the photo, and dragging down closes it. On the Board a swipe goes through the Crews first: the page stays and its content changes in place.
 - **Every action answers** (owner's decision, December 2026): a short message with a haptic when something worked or didn't, and something to see while it's under way.
 
 ## Visual style
@@ -153,7 +153,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Home.** The newest unseen photo fills the top. Crew names (All / Lab Rats / Roomies) run along the top as plain text to switch Crews; with many Crews they slide sideways and an arrow opens the full list. Below: friends' pictures, then two Crew cards with your rank, your % next to the picture and % of the person beside you, and the gap. Small cards appear here for a cancelled-class vote or a friend asking you to confirm them. On Sunday the recap takes over the top.
 
-**Stories.** Tap through one friend after another. Comment bar and two quick reactions at the bottom.
+**Stories.** Tap through one friend after another; a swipe goes to Home or the Board. Comment bar and two quick reactions at the bottom.
 
 **Comments.** The photo on top, reactions with the faces of who reacted, then the comments. The composer shows "6/10"; after you comment it becomes "You've commented · Edit".
 

@@ -148,9 +148,10 @@ final class JoinTests: XCTestCase {
         let badge = earnABadge()
         TabRouter.shared.openStories()
         try show(MainTabView().cameraRouting())
-        try await until { self.open != nil }
+        try await until("Stories fill the screen") { Swiping.shared.landed != nil }
         try await aMoment()
         XCTAssertTrue(badges.showing.isEmpty)
+        XCTAssertNil(open)
         TabRouter.shared.stories = nil
         try await until("after Stories") { self.badges.showing == [badge] && self.open != nil }
     }

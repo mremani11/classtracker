@@ -8,8 +8,9 @@ final class PageSwipeTests: XCTestCase {
         .decide(step, on: tab, contentMoves: content, crewIDs: crews, crewID: crew)
     }
 
-    func testTheTabsAreSideBySideWithoutStories() {
-        XCTAssertEqual(target(.next, on: .home), .tab(.board))
+    func testThePagesAreInTheOrderOfTheBar() {
+        XCTAssertEqual(target(.next, on: .home), .tab(.stories))
+        XCTAssertEqual(target(.back, on: .board), .tab(.stories))
         XCTAssertEqual(target(.back, on: .me), .tab(.board))
         XCTAssertEqual(target(.back, on: .home), .end)
         XCTAssertEqual(target(.next, on: .me), .end)
@@ -19,12 +20,47 @@ final class PageSwipeTests: XCTestCase {
         XCTAssertEqual(target(.next, on: .board, crew: "a"), .crew("b"))
         XCTAssertEqual(target(.next, on: .board, crew: "c"), .tab(.me))
         XCTAssertEqual(target(.back, on: .board, crew: "c"), .crew("b"))
-        XCTAssertEqual(target(.back, on: .board, crew: "a"), .tab(.home))
+        XCTAssertEqual(target(.back, on: .board, crew: "a"), .tab(.stories))
         XCTAssertEqual(target(.next, on: .board, crew: "one I left"), .crew("b"), "the Board then shows the first")
         for crews in [[], ["a"]] {
             XCTAssertEqual(target(.next, on: .board, crews: crews, crew: crews.first), .tab(.me))
-            XCTAssertEqual(target(.back, on: .board, crews: crews, crew: crews.first), .tab(.home))
+            XCTAssertEqual(target(.back, on: .board, crews: crews, crew: crews.first), .tab(.stories))
         }
+    }
+
+    /// Only a tap changes the photo.
+    func testASwipeInStoriesAlwaysLeaves() {
+        for content in [false, true] {
+            XCTAssertEqual(target(.next, on: .stories, content: content), .tab(.board))
+            XCTAssertEqual(target(.back, on: .stories, content: content), .tab(.home))
+        }
+    }
+
+    func testTheHighlightGoesWithThePages() {
+        func at(_ shown: TabRouter.Tab, under: TabRouter.Tab = .home, shift: CGFloat = 0, drop: CGFloat? = nil) -> CGFloat {
+            PageRow.highlight(shown: shown, under: under, shift: shift, drop: drop)
+        }
+        XCTAssertEqual(at(.home), 0)
+        XCTAssertEqual(at(.home, shift: -0.4), 0.4, accuracy: 0.001)
+        // It lands: the other page is the one on screen, and nothing jumps.
+        XCTAssertEqual(at(.home, shift: -0.7), at(.stories, shift: 0.3), accuracy: 0.001)
+        XCTAssertEqual(at(.board, shift: 0.25), 1.75, accuracy: 0.001)
+        XCTAssertEqual(at(.home, shift: 0.1), 0, "it doesn't leave the bar")
+        XCTAssertEqual(at(.me, shift: -0.1), 3)
+        // Stories over the tab they were opened from.
+        XCTAssertEqual(at(.stories, under: .me, drop: 1), 3)
+        XCTAssertEqual(at(.stories, under: .me, drop: 0.5), 2)
+        XCTAssertEqual(at(.stories, under: .me, drop: 0), 1)
+    }
+
+    func testReduceMotionFadesInsteadOfSliding() {
+        XCTAssertEqual(PageRow.pose(place: 1, shift: -0.25, reduceMotion: false).x, 0.75, accuracy: 0.001)
+        XCTAssertEqual(PageRow.pose(place: 1, shift: -0.25, reduceMotion: false).opacity, 1)
+        let coming = PageRow.pose(place: 1, shift: -0.25, reduceMotion: true), leaving = PageRow.pose(place: 0, shift: -0.25, reduceMotion: true)
+        XCTAssertEqual(coming.x, 0)
+        XCTAssertEqual(coming.opacity, 0.25, accuracy: 0.001)
+        XCTAssertEqual(leaving.x, 0)
+        XCTAssertEqual(leaving.opacity, 0.75, accuracy: 0.001)
     }
 
     func testWhatIsUnderTheFingerComesFirst() {
