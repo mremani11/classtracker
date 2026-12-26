@@ -199,18 +199,23 @@ final class Swiping {
     }
 
     // MARK: Stories, up and down
+    //
+    // A view hears only of the first change to what it reads, with that change's animation. So what starts a
+    // glide goes into one `withAnimation`, and the bar is told before the pages.
 
     /// Opened by a tap: up from below, over their tab.
     private func rise(_ id: UUID) {
         turn += 1
         let turn = self.turn
-        risen = id
-        drop = 1
-        isMovingDown = true
-        isMovingTabs = false
-        tabShift = 0
-        passingStories = nil
-        withAnimation(reduceMotion ? glide : .snappy(duration: 0.35)) { drop = 0 } completion: {
+        isClosing = false
+        withAnimation(reduceMotion ? glide : .snappy(duration: 0.35)) {
+            risen = id
+            drop = 0
+            isMovingDown = true
+            isMovingTabs = false
+            tabShift = 0
+            passingStories = nil
+        } completion: {
             if turn == self.turn { self.settle() }
         }
     }
@@ -220,14 +225,13 @@ final class Swiping {
         guard let id = router.stories?.id, !isClosing else { return }
         turn += 1
         let turn = self.turn
-        if !isMovingDown {
-            risen = id
-            drop = 0
-            isMovingDown = true
-        }
         isClosing = true
         bringBar()
-        withAnimation(reduceMotion ? glide : .easeOut(duration: 0.22)) { drop = 1 } completion: {
+        withAnimation(reduceMotion ? glide : .easeOut(duration: 0.22)) {
+            risen = id
+            isMovingDown = true
+            drop = 1
+        } completion: {
             guard turn == self.turn, self.router.stories?.id == id else { return }
             self.router.stories = nil
             self.settle()
@@ -265,9 +269,12 @@ final class Swiping {
         if !drag.isUnderWay {
             drag.isUnderWay = true
             self.drag = drag
-            turn += 1
-            waiting?.cancel()
-            start(drag)
+            // Home's photo changes on its own: pages that still glide go on.
+            if drag.target != .content {
+                turn += 1
+                waiting?.cancel()
+                start(drag)
+            }
         }
         shift(drag.target, to: drag.target == .down ? CloseDrag.offset(finger: finger.y) / max(1, height)
               : drag.page.shift(finger: finger.x, width: width))
@@ -276,7 +283,7 @@ final class Swiping {
     /// The first move: what it goes to is drawn from now on.
     private func start(_ drag: Drag) {
         switch drag.target {
-        case .content: return
+        case .content: break
         case .crew(let next):
             endEditing()
             tabShift = 0
@@ -284,13 +291,14 @@ final class Swiping {
             crewPart = 0
             crewMove = crewDrawn.map { CrewMove(from: $0, to: next) }
         case .down:
+            bringBar()
             tabShift = 0
             isMovingTabs = false
             risen = router.stories?.id
             isMovingDown = true
-            bringBar()
         case .tab, .end:
             if drag.page.hasPage { endEditing() }
+            bringBar()
             crewMove = nil
             crewPart = 0
             drop = 0
@@ -308,7 +316,6 @@ final class Swiping {
                 }
             }
             isMovingTabs = true
-            bringBar()
         }
     }
 
@@ -323,6 +330,10 @@ final class Swiping {
         let width = drag.target == .content ? min(160, self.width) : self.width
         let lands = speed.map { drag.page.lands(finger: finger.x, speed: $0.x, width: width) } ?? false
         if lands { Haptics.tap() }
+        if drag.target == .content {
+            if lands { withAnimation(glide) { land(drag) } }
+            return
+        }
         // The new page becomes the one on screen and the shift goes to 0 together: the pages glide there.
         withAnimation(glide) {
             if lands { land(drag) }
@@ -360,6 +371,12 @@ final class Swiping {
 
     /// Everything has come to rest: only the page on screen is left.
     private func settle() {
+        if router.stories == nil {
+            bringBar()
+        } else if !isBarAway {
+            // Only now: its highlight has been seen to arrive.
+            withAnimation(.snappy(duration: 0.25)) { isBarAway = true }
+        }
         isMovingTabs = false
         swiped = []
         crewMove = nil
@@ -370,12 +387,6 @@ final class Swiping {
         passingStories = nil
         risen = router.stories?.id
         landed = risen
-        if risen == nil {
-            bringBar()
-        } else if !isBarAway {
-            // Only now: its highlight has been seen to arrive.
-            withAnimation(.snappy(duration: 0.25)) { isBarAway = true }
-        }
     }
 
     /// Everything where it belongs, at once: the app goes away, or the page under the finger did.
@@ -434,6 +445,7 @@ struct SideBySide: ViewModifier {
             .environment(\.isPageOnScreen, isAroundOnScreen && isDrawn)
             .offset(x: pose.x * swiping.width)
             .opacity(isDrawn ? pose.opacity : 0)
+            .animation(nil, value: isDrawn)   // it's put in its place at once, then it moves
             .allowsHitTesting(isShown)
             .accessibilityHidden(!isShown)
     }

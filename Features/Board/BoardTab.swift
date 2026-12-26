@@ -434,29 +434,34 @@ private struct BetStrip: View {
     var open: () -> Void
 
     private struct Look: Equatable {
+        /// Only the Crews I looked at lately have their bet here. Until it comes the paper is empty: "no bet
+        /// yet" could be a lie.
+        var isHere: Bool
         /// Nil: no bet yet.
         var text: String?
-        var note: String?
     }
 
-    /// Nil while the Crew's bet isn't here.
-    private func look(_ crew: CrewLook) -> Look? {
+    private func look(_ crew: CrewLook) -> Look {
+        guard let snapshot = crew.snapshot, snapshot.loaded.contains(.bet) else { return Look(isHere: false) }
+        return Look(isHere: true, text: Self.text(snapshot.settings(at: now)))
+    }
+
+    private func note(_ crew: CrewLook) -> String? {
         guard let snapshot = crew.snapshot, snapshot.loaded.contains(.bet) else { return nil }
-        let settings = snapshot.settings(at: now)
-        return Look(text: Self.text(settings), note: waiting(snapshot, settings))
+        return waiting(snapshot, snapshot.settings(at: now))
     }
 
     var body: some View {
-        if let paper = pair.having({ look($0) != nil }) {
+        if let paper = pair.having({ $0.snapshot != nil }) {
             CrewBlend(alignment: .top) { strip(paper.pair).passes(paper.side, .plain) }
         }
     }
 
     private func strip(_ pair: CrewPair) -> some View {
-        let bet = look(shown)?.text
+        let bet = look(shown)
         return VStack(spacing: 0) {
             Button(action: open) {
-                PassingOver(pair: pair, value: { look($0)?.text }) { words($0) }
+                PassingOver(pair: pair, value: { look($0) }) { words($0) }
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
@@ -467,9 +472,10 @@ private struct BetStrip: View {
             }
             .buttonStyle(.pressable)
             .padding(.horizontal, 10)
-            .accessibilityLabel(bet.map { "The bet: \(BetCopy.sentence($0))" } ?? "No bet yet")
+            .disabled(!bet.isHere)
+            .accessibilityLabel(!bet.isHere ? "The bet is loading" : bet.text.map { "The bet: \(BetCopy.sentence($0))" } ?? "No bet yet")
             .accessibilityHint("Opens the bet")
-            PassingOver(pair: pair, value: { look($0)?.note }) { note in
+            PassingOver(pair: pair, value: { note($0) }) { note in
                 if let note {
                     Text(note).font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.accentLine).padding(.top, 14)
                 }
@@ -478,15 +484,16 @@ private struct BetStrip: View {
         .padding(.top, 2)
     }
 
-    private func words(_ text: String?) -> some View {
-        VStack(spacing: 0) {
+    private func words(_ look: Look) -> some View {
+        let text = look.text
+        return VStack(spacing: 0) {
             // Who it's about, printed as on the paper. A bet that is a sentence of its own says it itself.
             if let text, BetWording.finishesTheLine(text) {
                 Text(BetCopy.line)
                     .font(.figtree(.footnote))
                     .foregroundStyle(Theme.Bet.paperMute)
             }
-            Text(text ?? "no bet yet. make one?")
+            Text(look.isHere ? text ?? "no bet yet. make one?" : " ")
                 .font(.handwriting(size: 31, relativeTo: .title))
                 .foregroundStyle(Theme.Bet.pen)
                 .lineLimit(3)
