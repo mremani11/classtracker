@@ -10,7 +10,8 @@ enum SessionAdapter {
     ///   streaks run across edits and across a class's weekdays.
     /// - Minutes from `ClassDomain.Attendance` on the presence intervals (grace windows, no
     ///   double-counted overlaps).
-    /// - `isTest` from the meeting, unless `countTestClasses` (then always false).
+    /// - `isTest` from the meeting, unless `countTestClasses` (then always false). A deleted test class has no
+    ///   meeting any more: its id still says what it was (`TimetableConversion.isTimetableMeeting`).
     /// - Local resolutions applied (note, photo).
     /// - **In-class photos applied**: the first archive photo taken for the session inside its photo
     ///   window (5 min before start to 5 min after end) becomes its `photoID`, which counts the class
@@ -25,6 +26,9 @@ enum SessionAdapter {
                           resolutions: [String: SessionResolution], countTestClasses: Bool,
                           classPhotos: [PhotoRecord] = [], now: Date = .now,
                           calendar: Calendar = .current) -> [SessionSummary] {
+        func isTest(_ meetingID: String, _ meeting: ClassMeeting?) -> Bool {
+            !countTestClasses && (meeting?.isTest ?? !TimetableConversion.isTimetableMeeting(meetingID))
+        }
         let meetings = Dictionary(schedule.meetings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let photosBySession = Dictionary(grouping: classPhotos, by: \.occurrenceID)
         func firstClassPhoto(_ id: String, start: Date, end: Date) -> PhotoRecord? {
@@ -66,8 +70,7 @@ enum SessionAdapter {
                 classID: TimetableConversion.classID(fromMeetingID: rec.meetingID),
                 classLabel: meeting?.className ?? "Class",
                 scheduledStart: rec.scheduledStart, scheduledEnd: rec.scheduledEnd,
-                minutesPresent: minutes, status: status,
-                isTest: countTestClasses ? false : (meeting?.isTest ?? false))
+                minutesPresent: minutes, status: status, isTest: isTest(rec.meetingID, meeting))
             return withPhoto(apply(resolutions[rec.occurrenceID], to: summary))
         }
 
@@ -84,7 +87,7 @@ enum SessionAdapter {
             let meeting = meetings[e.meetingID]
             return e.summary(memberID: memberID, classID: TimetableConversion.classID(fromMeetingID: e.meetingID),
                              classLabel: meeting?.className ?? "Class",
-                             isTest: countTestClasses ? false : (meeting?.isTest ?? false))
+                             isTest: isTest(e.meetingID, meeting))
         }
         return out.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
