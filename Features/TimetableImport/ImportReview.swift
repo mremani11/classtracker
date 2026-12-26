@@ -756,6 +756,8 @@ struct ImportReview: Equatable {
             var room: String
             /// The new times start on this day, and until then the class goes on as it is. Nil: like any edit.
             var startsOn: CalendarDay?
+            /// The saved period this comes from: it has that one's room, unless another one was found.
+            var period: TimetableEntry?
         }
 
         struct Mark: Equatable {
@@ -892,7 +894,7 @@ struct ImportReview: Equatable {
         func saved(_ p: TimetableEntry, from: CalendarDay) -> Stretch {
             var entry = p
             (entry.id, entry.termStart) = (old.id, old.termStart)
-            return Stretch(from: from, until: nil, isFound: false, change: Plan.Change(entry: entry, room: "", startsOn: from))
+            return Stretch(from: from, until: nil, isFound: false, change: Plan.Change(entry: entry, room: "", startsOn: from, period: p))
         }
         var all: [Stretch] = [], seen: Set<String> = []
         for item in items where item.existingID == old.id {
@@ -927,7 +929,7 @@ struct ImportReview: Equatable {
             var entry = period
             (entry.id, entry.termStart) = (old.id, item.hasOwnStart ? min(old.termStart, draft.termStart) : old.termStart)
             entry.termEnd = draft.termEnd
-            return Plan.Change(entry: entry, room: "", startsOn: startsOn)
+            return Plan.Change(entry: entry, room: "", startsOn: startsOn, period: period)
         }
         // The import knows nothing about buildings: a changed class keeps the one it had.
         draft.placeID = old.placeID
@@ -943,7 +945,7 @@ struct ImportReview: Equatable {
             draft.termStart = min(old.termStart, draft.termStart)
         }
         guard let entry = draft.entry(id: old.id, now: now, calendar: calendar) else { return nil }
-        return Plan.Change(entry: entry, room: draft.room, startsOn: startsOn)
+        return Plan.Change(entry: entry, room: draft.room, startsOn: startsOn, period: period)
     }
 }
 

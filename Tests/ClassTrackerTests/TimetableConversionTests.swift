@@ -275,6 +275,23 @@ final class TimetableConversionTests: XCTestCase {
         XCTAssertEqual(TimetableConversion.periods(bio(), now: date(2026, 2, 10, 8), calendar: calendar), [bio()])
     }
 
+    func testOnlyWhatIsStillOnIsShown() {
+        let entry = changingLater()   // Tue and Thu, from Tuesday the 24th on at 11:00
+        func shown(_ e: TimetableEntry, _ now: Date) -> [Int] { TimetableConversion.shownPeriods(e, now: now, calendar: calendar).map(\.startMinute) }
+        XCTAssertEqual(shown(entry, date(2026, 2, 10, 8)), [600, 660])
+        XCTAssertEqual(shown(entry, date(2026, 2, 19, 10, 30)), [600, 660], "the last one at the old time is on")
+        XCTAssertEqual(shown(entry, date(2026, 2, 19, 11)), [660])
+        XCTAssertEqual(shown(entry, date(2026, 2, 24, 8)), [660])
+        XCTAssertEqual(shown(bio(), date(2026, 2, 10, 8)), [600])
+        // It stops before the change.
+        var short = entry
+        short.termEnd = date(2026, 2, 20)
+        XCTAssertEqual(shown(short, date(2026, 2, 10, 8)), [600])
+        // An ordinary edit after today's class: the next one is at the new time.
+        let edited = TimetableConversion.applyEdit(old: bio(), edited: movedToEleven(), now: date(2026, 2, 10, 14), calendar: calendar)
+        XCTAssertEqual(shown(edited, date(2026, 2, 10, 14)), [660])
+    }
+
     func testMarksStayThroughAChangeThatStartsLater() throws {
         let now = date(2026, 2, 10, 8)
         var before = TimetableConversion.schedule(entries: [bio()], places: [science], preserving: Schedule(), calendar: calendar, now: now)

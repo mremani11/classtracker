@@ -25,7 +25,7 @@ final class ImportSaverTests: XCTestCase {
         AppGroup.defaults.set(recurrences, forKey: TimetableRecurrenceStore.key)
         AppGroup.defaults.set(moves, forKey: FollowedMoveStore.key)
         AppGroup.defaults.set(dayTimes, forKey: TimetableDayTimesStore.key)
-        for id in ["saver-bio", "saver-lab"] { ClassRoomStore.set("", for: id) }
+        for id in ["saver-bio", "saver-lab"] { ClassRoomStore.forget(id) }
     }
 
     private func context() throws -> ModelContext {
@@ -238,6 +238,14 @@ final class ImportSaverTests: XCTestCase {
         XCTAssertEqual(off.map { CalendarDay($0.scheduledStart, calendar: calendar) }, [day(2), day(12)])
         XCTAssertEqual(off.map { ClassText.minute(of: $0.scheduledStart, calendar: calendar) }, [540, 840])
 
+        // The list: what's on now, and what is coming.
+        let shown = ClassNowText(try XCTUnwrap(try saved(context).first)) { _ in nil }
+        XCTAssertEqual([shown.now.startMinute, shown.now.endMinute], [540, 590])
+        XCTAssertEqual(shown.place, "SCI 1")
+        XCTAssertEqual(shown.coming.count, 1)
+        XCTAssertTrue(shown.coming[0].hasPrefix("From \(ClassText.date(day(10).date(in: calendar)!)): "))
+        XCTAssertTrue(shown.coming[0].hasSuffix(" at \(ClassText.time(840))"), "the same room isn't said again")
+
         // One streak through the change, here and in the Crews: every class before and after it has the same id.
         let days = schedule.occurrences(from: calendar.date(byAdding: .day, value: -7, to: .now)!, days: 28, calendar: calendar)
         let records = days.map { occ -> VisitRecord in
@@ -251,6 +259,51 @@ final class ImportSaverTests: XCTestCase {
 
         // The same calendar again.
         XCTAssertEqual(try XCTUnwrap(try review().plan()), ImportReview.Plan())
+    }
+
+    func testANewRoomComesWithTheNewTimes() throws {
+        TrackingEngine.shared.schedule = Schedule()
+        let context = try context(), calendar = Calendar.current
+        context.insert(TimetableClass(entry: entry("saver-bio", "BIO 201")))
+        try context.save()
+        ClassRoomStore.set("SCI 1", for: "saver-bio")
+        func change(_ start: Int, from first: Int, until last: Int? = nil, room: String?) -> ImportedClass {
+            var c = ImportedClass(name: "BIO 201", weekdays: Set(1...7), startMinute: start, endMinute: start + 50, room: room, recurrence: .weekly)
+            c.firstDay = day(first)
+            c.lastDay = last.map(day)
+            return c
+        }
+        func importing(_ found: [ImportedClass]) throws {
+            var review = ImportReview(result: TimetableImportResult(classes: TimetableImport.ordered(found)), existing: try saved(context))
+            for item in review.items where !item.isSkipped { review.change(item.id) { $0.decision = .replace } }
+            _ = try ImportSaver.save(try XCTUnwrap(review.plan()), in: context, push: { _ in })
+        }
+        func shown() throws -> ClassNowText { ClassNowText(try XCTUnwrap(try saved(context).first)) { _ in nil } }
+
+        try importing([change(840, from: 10, room: "LAB 2")])
+        XCTAssertEqual(try shown().place, "SCI 1")
+        XCTAssertTrue(try shown().coming[0].hasSuffix(" · LAB 2"))
+        XCTAssertEqual(ClassRoomStore.room(for: "saver-bio"), "LAB 2", "the form has what comes after")
+        // The change is put off: each keeps its own room.
+        try importing([change(540, from: 0, until: 14, room: nil), change(840, from: 15, room: nil)])
+        XCTAssertEqual(try saved(context).first?.effectiveFrom, day(15).date(in: calendar))
+        XCTAssertEqual(try shown().place, "SCI 1")
+        XCTAssertTrue(try shown().coming[0].hasSuffix(" · LAB 2"))
+
+        // An edit of the building gives what goes on another id, not another room.
+        let model = try XCTUnwrap(try context.fetch(FetchDescriptor<TimetableClass>()).first), before = model.entry
+        var edited = before
+        edited.placeID = "sci"
+        let after = TimetableConversion.applyEdit(old: before, edited: edited, now: .now, calendar: calendar)
+        model.update(from: after)
+        ClassRoomStore.follow(before, to: after)
+        XCTAssertEqual(try shown().place, "SCI 1")
+
+        // Once it has changed, there is nothing to tell.
+        let later = ClassNowText(after, at: calendar.date(byAdding: .day, value: 16, to: .now)!) { _ in nil }
+        XCTAssertEqual([later.now.startMinute, later.coming.count], [840, 0])
+        XCTAssertEqual(later.place, "LAB 2")
+        XCTAssertNil(later.changesOn)
     }
 
     func testMarksThatDontWorkAreReported() throws {

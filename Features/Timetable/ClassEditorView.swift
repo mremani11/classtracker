@@ -38,6 +38,8 @@ struct ClassEditorView: View {
 
     var body: some View {
         Form {
+            if let change { changeSection(change) }
+
             if let existing {
                 NextClassesSection(classID: existing.classID)
             }
@@ -60,7 +62,8 @@ struct ClassEditorView: View {
                 Section {
                     EmptyView()
                 } footer: {
-                    Text("Changes start with the next class that hasn't begun. Past classes stay as they were.")
+                    Text(change?.changesOn.map { "Changes to days, times and room start on \(ClassText.date($0)). Past classes stay as they were." }
+                         ?? "Changes start with the next class that hasn't begun. Past classes stay as they were.")
                 }
             }
 
@@ -115,6 +118,29 @@ struct ClassEditorView: View {
         .cardRows()
     }
 
+    /// Set while it still has other times until some day. The form has the ones after that.
+    private var change: ClassNowText? {
+        guard let existing else { return nil }
+        let text = ClassNowText(existing.entry) { id in allPlaces.first { $0.placeID == id }?.name }
+        return text.changesOn == nil ? nil : text
+    }
+
+    private func changeSection(_ change: ClassNowText) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(ClassText.summary(ClassDraft(entry: change.now))) · \(change.place)")
+                ForEach(change.coming, id: \.self) { Text($0).foregroundStyle(Theme.inkMute) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+        } header: {
+            Text("Now")
+        } footer: {
+            if let day = change.changesOn { Text("The days, times and room below are the ones from \(ClassText.date(day)).") }
+        }
+        .cardRows()
+    }
+
     private var currentPlace: PlaceDraft? {
         if let p = newPlace { return PlaceDraft(name: p.name, latitude: p.latitude, longitude: p.longitude, radius: p.radius) }
         if let p = buildings.first(where: { $0.placeID == draft.placeID }) {
@@ -152,7 +178,10 @@ struct ClassEditorView: View {
             context.insert(TimetablePlace(place: newPlace))
         }
         if let existing {
-            existing.update(from: TimetableConversion.applyEdit(old: existing.entry, edited: edited, now: .now, calendar: calendar))
+            let before = existing.entry
+            let after = TimetableConversion.applyEdit(old: before, edited: edited, now: .now, calendar: calendar)
+            existing.update(from: after)
+            ClassRoomStore.follow(before, to: after)
         } else {
             context.insert(TimetableClass(entry: edited))
         }

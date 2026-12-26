@@ -15,7 +15,7 @@ The thick line is how a class you photographed reaches your friends' boards.
 
 ## When a class changes its time
 
-Classes that have been keep the time they had. A change ends the class's meetings and starts new ones under the same class id (`TimetableConversion.applyEdit`), so its streak and room go on, and "Not on" marks move along. When an import says the new times start later, the old meetings go on until the day before: the timetable then holds both (`TimetableConversion.periods`) and shows the new times. Nothing about it is saved or sent in a new way.
+Classes that have been keep the time they had. A change ends the class's meetings and starts new ones under the same class id (`TimetableConversion.applyEdit`), so its streak and room go on, and "Not on" marks move along. When an import says the new times start later, the old meetings go on until the day before: the timetable then holds both (`TimetableConversion.periods`) and shows what's on now, with a line for what is coming. The room it has until then is kept beside the new one (`ClassRoomStore`, on this phone). Nothing about it is saved or sent in a new way.
 
 ## When saved data can't be read
 

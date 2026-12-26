@@ -201,6 +201,24 @@ enum TimetableConversion {
         return before + [current]
     }
 
+    /// The periods to show: the one that's on now first, then what is still to come. One with no classes left
+    /// says nothing any more, and neither does one that would start after the class's last day.
+    static func shownPeriods(_ entry: TimetableEntry, now: Date, calendar: Calendar) -> [TimetableEntry] {
+        let all = periods(entry, now: now, calendar: calendar)
+        guard let current = all.last, all.count > 1 else { return all }
+        let today = CalendarDay(now, calendar: calendar), minute = ClassTime.minute(of: now, calendar: calendar)
+        let running = all.dropLast().filter { p in
+            ClassDays.all(weekdays: Set(p.weekdays), recurrence: p.recurrence, from: max(today, CalendarDay(p.termStart, calendar: calendar)),
+                          to: CalendarDay(p.termEnd, calendar: calendar), calendar: calendar)
+                .contains { $0 > today || (p.times.end(on: $0.weekday(in: calendar)) ?? p.endMinute) > minute }
+        }
+        let comes = calendar.startOfDay(for: firstDay(current)) <= calendar.startOfDay(for: current.termEnd)
+        return running + (comes || running.isEmpty ? [current] : [])
+    }
+
+    /// The first day a period's times are for.
+    static func firstDay(_ period: TimetableEntry) -> Date { max(period.termStart, period.effectiveFrom ?? period.termStart) }
+
     /// The meetings of each revision, by weekday, the revision that starts first at the front.
     private static func byRevision(_ meetings: [ClassMeeting]) -> [(id: String, meetings: [ClassMeeting])] {
         Dictionary(grouping: meetings) { m in m.id.range(of: "#d", options: .backwards).map { String(m.id[..<$0.lowerBound]) } ?? m.id }

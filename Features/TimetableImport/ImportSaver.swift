@@ -23,6 +23,7 @@ enum ImportSaver {
         // (`TimetableRecurrenceStore`, `TimetableDayTimesStore`).
         let recurrences = AppGroup.defaults.data(forKey: TimetableRecurrenceStore.key)
         let dayTimes = AppGroup.defaults.data(forKey: TimetableDayTimesStore.key)
+        var edits: [(before: TimetableEntry, after: TimetableEntry)] = []
         var added: [TimetableClass] = [], changed: [(model: TimetableClass, before: TimetableEntry)] = []
         do {
             for change in plan.inserts {
@@ -34,8 +35,10 @@ enum ImportSaver {
                 guard let old = classes.first(where: { $0.classID == change.entry.id && $0.archivedAt == nil }) else { throw Problem.classIsGone }
                 let before = old.entry
                 changed.append((old, before))
-                old.update(from: TimetableConversion.applyEdit(old: before, edited: change.entry, now: now, calendar: calendar,
-                                                             startingOn: change.startsOn?.date(in: calendar)))
+                let after = TimetableConversion.applyEdit(old: before, edited: change.entry, now: now, calendar: calendar,
+                                                          startingOn: change.startsOn?.date(in: calendar))
+                edits.append((before, after))
+                old.update(from: after)
             }
             for id in plan.removals {
                 guard let old = classes.first(where: { $0.classID == id && $0.archivedAt == nil }) else { throw Problem.classIsGone }
@@ -60,8 +63,13 @@ enum ImportSaver {
             throw error
         }
 
-        for change in plan.inserts + plan.updates where !change.room.isEmpty {
-            ClassRoomStore.set(change.room, for: change.entry.id)
+        for change in plan.inserts where !change.room.isEmpty { ClassRoomStore.set(change.room, for: change.entry.id) }
+        // A class that changes later keeps its room until then. As they are now: the first change can replace one
+        // that the next one needs.
+        let rooms = plan.updates.map { change in change.period.map { ClassRoomStore.rooms(of: $0).shared } }
+        for (n, change) in plan.updates.enumerated() {
+            if change.startsOn != nil { ClassRoomStore.keep(edits[n].before, until: edits[n].after, now: now, calendar: calendar) }
+            if let room = change.room.isEmpty ? rooms[n] : change.room { ClassRoomStore.set(room, for: change.entry.id) }
         }
         FollowedMoveStore.update(adding: plan.links, removing: plan.unlinks, now: now, calendar: calendar)
         push(context)

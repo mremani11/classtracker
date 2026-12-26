@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import SwiftData
 import UIKit
 import ClassDomain
 import ClassSync
@@ -120,6 +121,48 @@ final class ScreenRenderTests: XCTestCase {
                     .background(Theme.background)
             }
         }
+    }
+
+    /// A class with other times from next week on: in the list, on its own screen, and as the question about it.
+    func testAClassThatChangesLater() throws {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: .now), id = "render-bio"
+        func day(_ n: Int) -> Date { calendar.date(byAdding: .day, value: n, to: today)! }
+        defer { ClassRoomStore.forget(id) }
+        ClassRoomStore.set("SCI 101", for: id)
+        let old = TimetableEntry(id: id, name: "BIO 201", weekdays: [2, 4], startMinute: 540, endMinute: 590, termStart: day(-30), termEnd: day(90))
+        let container = try ModelContainer(for: TimetableClass.self, TimetablePlace.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let model = TimetableClass(entry: old)
+        container.mainContext.insert(model)
+        try container.mainContext.save()
+
+        var found = ImportedClass(name: "BIO 201", weekdays: [2, 4], startMinute: 600, endMinute: 650, room: "LAB 2", recurrence: .weekly)
+        found.id = "1"
+        found.firstDay = CalendarDay(day(10), calendar: calendar)
+        let result = TimetableImportResult(classes: [found])
+        let question = NavigationStack { ImportCheckView(result: result, onDone: {}) }.modelContainer(container)
+        try shoot("import-changes-later") { question }
+        try shoot("import-changes-later-large", dark: false) { question.environment(\.dynamicTypeSize, .accessibility3) }
+
+        var review = ImportReview(result: result, existing: [old])
+        XCTAssertNotNil(review.startsLater(review.items[0]))
+        review.change("1") { $0.decision = .replace }
+        _ = try ImportSaver.save(try XCTUnwrap(review.plan()), in: container.mainContext, push: { _ in })
+        let text = ClassNowText(model.entry) { _ in nil }
+        XCTAssertEqual(text.place, "SCI 101")
+        XCTAssertEqual(text.coming.count, 1)
+        let list = List {
+            Section("Classes") {
+                ClassRow(entry: text.now, index: 0, place: text.place, coming: text.coming, off: [])
+                ClassRow(entry: old, index: 1, place: "SCI 101", off: [])
+            }
+            .cardRows()
+        }
+        .themedList()
+        try shoot("timetable-changes-later") { list }
+        try shoot("timetable-changes-later-large", dark: false) { list.environment(\.dynamicTypeSize, .accessibility3) }
+        let editor = NavigationStack { ClassEditorView(existing: model) }.modelContainer(container)
+        try shoot("class-changes-later") { editor }
+        try shoot("class-changes-later-large", dark: false) { editor.environment(\.dynamicTypeSize, .accessibility3) }
     }
 
     /// The joining screens, up to the largest text.
