@@ -91,7 +91,7 @@ extension GroupSnapshot {
                             memberIDs: group.memberIDs, sessions: summaries, posts: posts,
                             reactions: reactions, comments: comments, agreementText: stakeText,
                             inTheBet: inTheBet(at: stakeTime), improvement: improvement, terms: terms,
-                            calendar: calendar, at: now)
+                            joined: Badges.joined(members), calendar: calendar, at: now)
     }
 
     /// The classes a member marked "Not on this week" (occurrence ids).

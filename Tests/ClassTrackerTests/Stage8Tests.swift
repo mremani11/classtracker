@@ -221,10 +221,22 @@ final class Stage8CopyTests: XCTestCase {
             .init(kind: .comeback, times: times, latest: ClassDomain.Badge(kind: .comeback, classID: "", classLabel: "", earnedAt: earned, periodStart: earned))
         }
         let old = now.addingTimeInterval(-9 * 86_400)
-        XCTAssertEqual(BadgeWords.times(row(1, now), now: now, calendar: calendar), "New today")
-        XCTAssertEqual(BadgeWords.times(row(1, old), now: now, calendar: calendar), "Once")
-        XCTAssertEqual(BadgeWords.times(row(3, old), now: now, calendar: calendar), "3 times")
-        XCTAssertEqual(BadgeWords.times(.init(kind: .comeback, times: 0, latest: nil), now: now, calendar: calendar), "Worn now",
+        XCTAssertEqual(BadgeWords.note(row(1, now), now: now, calendar: calendar), "New today")
+        XCTAssertNil(BadgeWords.note(row(3, old), now: now, calendar: calendar), "the count is on the badge")
+        XCTAssertEqual(BadgeWords.count(15), "15×")
+        XCTAssertNil(BadgeWords.count(1))
+        XCTAssertNil(BadgeWords.count(0))
+        XCTAssertEqual(BadgeWords.spoken(.perfectWeek, times: 15), "Perfect week, 15 times")
+        XCTAssertEqual(BadgeWords.spoken(.perfectWeek, times: 1), "Perfect week")
+        func again(_ kind: BadgeKind, _ times: Int) -> BadgeShelf.Again {
+            .init(badge: ClassDomain.Badge(kind: kind, classID: "", classLabel: "", earnedAt: old, periodStart: old), times: times)
+        }
+        let one = BadgeWords.again([again(.perfectWeek, 15)])
+        XCTAssertEqual([one.title, one.detail, one.spoken], ["Perfect week again", "That’s 15×", "Earned again: Perfect week, 15 times"])
+        let two = BadgeWords.again([again(.perfectWeek, 15), again(.earlyBird, 9)])
+        XCTAssertEqual([two.title, two.detail, two.spoken],
+                       ["Earned again", "Perfect week 15×, Early bird 9×", "Earned again: Perfect week, 15 times. Early bird, 9 times"])
+        XCTAssertEqual(BadgeWords.note(.init(kind: .comeback, times: 0, latest: nil), now: now, calendar: calendar), "Worn now",
                        "another Crew's, or it doesn't count any more: the phone can't tell")
         XCTAssertEqual(BadgeWords.goal(.init(kind: .photoStreak, progress: .classes(done: 4, of: 10)), now: now, calendar: calendar), "4 of 10 classes")
         XCTAssertEqual(BadgeWords.rarity(others: ["Jo"], crewSize: 6), "Only you and Jo have this one.")
@@ -337,6 +349,63 @@ final class Stage8StoreTests: XCTestCase {
         relaunched.check(first, fake: true, now: now)
         XCTAssertEqual(relaunched.showing.count, 1, "fake badges are remembered apart")
     }
+
+    func testABadgeEarnedAgainGetsTheSmallCard() {
+        let defaults = UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!
+        let now = Date()
+        func week(_ kind: BadgeKind, _ weeksAgo: Double) -> ClassDomain.Badge {
+            ClassDomain.Badge(kind: kind, classID: "", classLabel: "", earnedAt: now.addingTimeInterval(-weeksAgo * 7 * 86_400 - 60),
+                              periodStart: now.addingTimeInterval(-(weeksAgo + 1) * 7 * 86_400 - 60))
+        }
+        let old = [week(.perfectWeek, 4), week(.perfectWeek, 3)]
+        // Straight after the update: what came in the meantime is old news.
+        defaults.set(old.map(\.id), forKey: BadgeCenter.key(fake: false))
+        let center = BadgeCenter(defaults: defaults)
+        center.check(old + [week(.perfectWeek, 1)], fake: false, now: now)
+        XCTAssertTrue(center.showing.isEmpty && center.againCard.isEmpty)
+
+        // The next one, together with a first one: the full screen, then the card.
+        let new = old + [week(.perfectWeek, 1), week(.perfectWeek, 0), week(.comeback, 0)]
+        center.check(new, fake: false, now: now)
+        XCTAssertEqual(center.showing.map(\.kind), [.comeback])
+        XCTAssertTrue(center.againCard.isEmpty, "not under the full screen")
+        // The camera opens first: nothing has been seen, and all of it comes back.
+        center.standAside()
+        center.check(new, fake: false, now: now)
+        center.finish()
+        XCTAssertEqual(center.againCard.map(\.times), [4])
+        center.againCameUp()
+        center.standAside()
+        XCTAssertTrue(center.againCard.isEmpty)
+        center.check(new, fake: false, now: now)
+        XCTAssertTrue(center.showing.isEmpty && center.againCard.isEmpty, "seen once is seen")
+    }
+
+    /// The last look is kept for each Crew, and only once everything it found has been seen.
+    func testEachCrewHasItsOwnLastLook() {
+        let defaults = UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!
+        let day = 86_400.0, start = Date(timeIntervalSince1970: 1_797_000_000)
+        func house(_ n: Double) -> ClassDomain.Badge {
+            ClassDomain.Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: start.addingTimeInterval(n * day),
+                              periodStart: start.addingTimeInterval((n - 1) * day))
+        }
+        let center = BadgeCenter(defaults: defaults)
+        func look(_ badges: [ClassDomain.Badge], _ crewID: String, _ at: Double, zone: String = "America/Toronto") -> [Int] {
+            center.check(badges, fake: false, crewID: crewID, zone: TimeZone(identifier: zone)!, now: start.addingTimeInterval(at * day))
+            XCTAssertTrue(center.showing.isEmpty)
+            return center.againCard.map(\.times)
+        }
+        XCTAssertEqual(look([house(-3)], "a", 0.1), [], "this Crew's first look")
+        XCTAssertEqual(look([house(-3), house(-1), house(0)], "b", 0.2), [], "another Crew's history")
+        XCTAssertEqual(look([house(-3), house(1)], "a", 1.1), [2])
+        // The camera came first, and I'm back four days later: still not seen, so it still comes.
+        center.standAside()
+        XCTAssertEqual(look([house(-3), house(1)], "a", 5), [2])
+        center.againCameUp()
+        XCTAssertEqual(look([house(-3), house(1)], "a", 5.1), [])
+        XCTAssertEqual(look([house(-3), house(1), house(5)], "a", 5.2, zone: "America/Vancouver"), [], "after a flight")
+        XCTAssertEqual(look([house(-3), house(1), house(5), house(6)], "a", 6.1, zone: "America/Vancouver"), [4])
+    }
 }
 
 /// The whole stage with fake data, as on the phone, and every screen drawn once.
@@ -394,6 +463,45 @@ final class Stage8FakeDataTests: XCTestCase {
         XCTAssertEqual(Set(story.clips.map(\.day)).count, story.clips.count)
     }
 
+    /// I open the app on Monday: first Friday's saved classes, a moment later the server's.
+    func testFridaysDataDoesntLoseAFullHouse() {
+        let day = 86_400.0, friday = Date(timeIntervalSince1970: 1_797_000_000), monday = friday.addingTimeInterval(3 * day)
+        let house = ClassDomain.Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: friday.addingTimeInterval(0.5 * day),
+                                      periodStart: friday.addingTimeInterval(-0.5 * day))
+        for isOnline in [true, false] {
+            let center = BadgeCenter(defaults: UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!)
+            var crew = BadgeCenter.ShelfCrew(id: "c", version: 1, isLive: true), shelf: [ClassDomain.Badge] = []
+            center.crew = { crew }
+            center.shelf = { shelf }
+            func open(_ at: Date) {
+                center.cameBack()
+                center.lookAgain()
+                center.look(now: at)
+                XCTAssertTrue(center.isDue && center.showing.isEmpty, "more may be coming in")
+            }
+            open(friday)
+            center.look(now: friday.addingTimeInterval(4.5))
+            XCTAssertFalse(center.isDue)
+
+            open(monday)
+            if !isOnline {
+                // No connection: this look sees Friday's data and doesn't count.
+                crew.isOnline = false
+                center.look(now: monday.addingTimeInterval(5))
+                XCTAssertFalse(center.isDue)
+                crew.isOnline = true
+                open(monday.addingTimeInterval(3600))
+            }
+            let start = isOnline ? monday : monday.addingTimeInterval(3600)
+            crew.version = 2
+            shelf = [house]
+            center.look(now: start.addingTimeInterval(2))
+            XCTAssertTrue(center.isDue, "quiet again first")
+            center.look(now: start.addingTimeInterval(6.5))
+            XCTAssertEqual(center.showing, [house], "online on Monday: \(isOnline)")
+        }
+    }
+
     func testABadgeMomentCanBeShownAgain() {
         BadgeCenter.shared.showNewestAgain()
         XCTAssertEqual(BadgeCenter.shared.showing.count, 1)
@@ -447,6 +555,10 @@ final class Stage8FakeDataTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        // GitHub keeps this folder (`rendered-screens`), as for ScreenRenderTests.
+        if let folder = ProcessInfo.processInfo.environment["SHOTS_FOLDER"] {
+            try image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("\(name).jpg"))
+        }
         return image
     }
 
@@ -567,6 +679,40 @@ final class Stage8FakeDataTests: XCTestCase {
         try await show("badge-shelf", BadgeShelfView())
         try await show("badge-shelf-light", light: true, BadgeShelfView())
         try await show("badge-shelf-large", BadgeShelfView().dynamicTypeSize(.accessibility2))
+        func many(_ counts: [(BadgeKind, Int)]) -> [ClassDomain.Badge] {
+            counts.flatMap { kind, times in
+                (1...times).map { n in
+                    let end = now.addingTimeInterval(-Double(n) * 7 * 86_400)
+                    return ClassDomain.Badge(kind: kind, classID: "", classLabel: "", earnedAt: end, periodStart: end.addingTimeInterval(-7 * 86_400))
+                }
+            }
+        }
+        let year = BadgeShelfView.Sample(badges: many([(.perfectWeek, 15), (.earlyBird, 9), (.comeback, 1), (.fullMonth, 3), (.fullHouse, 104),
+                                                       (.tenStreak, 12), (.sleepInSpecialist, 2)]) + [badge],
+                                         worn: [.perfectWeek, .earlyBird])
+        try await show("badge-shelf-counts", BadgeShelfView(sample: year))
+        try await show("badge-shelf-counts-light", light: true, BadgeShelfView(sample: year))
+        try await show("badge-shelf-counts-large", BadgeShelfView(sample: year).dynamicTypeSize(.accessibility5))
+        try await show("badge-shelf-empty", BadgeShelfView(sample: .init()))
+        try await show("badge-shelf-empty-light", light: true, BadgeShelfView(sample: .init()))
+        try await show("badge-new-twice", NewBadgeView(badge: badge, times: 2, others: ["Jo"], crewSize: 6, hasPhoto: true,
+                                                       onWear: {}, onPhoto: {}, onClose: {}))
+        let perfect = BadgeShelf.Again(badge: year.badges[0], times: 15), early = BadgeShelf.Again(badge: badge, times: 9)
+        let house = BadgeShelf.Again(badge: many([(.fullHouse, 1)])[0], times: 104)
+        func cards() -> some View {
+            VStack(spacing: 30) {
+                BadgeAgainCard(badges: [perfect]) {}
+                BadgeAgainCard(badges: [perfect, early, house]) {}
+                BadgeRow(badges: [.init(kind: .perfectWeek, times: 15), .init(kind: .earlyBird, times: 9), .init(kind: .comeback, times: 1),
+                                  .init(kind: .fullHouse, times: 104)])
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+        }
+        try await show("badge-again", cards())
+        try await show("badge-again-light", light: true, cards())
+        try await show("badge-again-large", cards().dynamicTypeSize(.accessibility5))
         try await show("badge-icons", VStack {
             ForEach(BadgeKind.allCases, id: \.self) { kind in
                 HStack { BadgeSquare(kind: kind, size: 60); MissingBadgeSquare(kind: kind); Text(BadgeWords.title(kind)) }

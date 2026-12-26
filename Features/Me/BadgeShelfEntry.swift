@@ -1,7 +1,7 @@
 import SwiftUI
 import ClassDomain
 
-/// The row of my badges on Me: my four latest kinds, newest first. Tapping it opens the shelf
+/// The row of my badges on Me: my four latest kinds, newest first, each with how often. Tapping it opens the shelf
 /// (`BadgeShelfView`).
 struct BadgeShelfEntry: View {
     /// Mine, newest first (`HomeStats.badges`).
@@ -9,17 +9,17 @@ struct BadgeShelfEntry: View {
     var open: () -> Void
 
     var body: some View {
-        let kinds = Array(badges.map(\.kind).uniqued().prefix(4))
+        let latest = Array(Badges.tallies(badges).prefix(4))
         Button(action: open) {
             Group {
-                if kinds.isEmpty {
+                if latest.isEmpty {
                     Text("No badges yet. Go to every class for a week to earn your first.")
                         .font(.figtree(.footnote))
                         .foregroundStyle(Theme.inkMute)
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, 4)
                 } else {
-                    BadgeRow(kinds: kinds)
+                    BadgeRow(badges: latest)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -33,16 +33,16 @@ struct BadgeShelfEntry: View {
 
 /// Up to four badges side by side, as drawn on Me and on a friend's page.
 struct BadgeRow: View {
-    var kinds: [BadgeKind]
+    var badges: [BadgeTally]
 
     private static let tilts: [Double] = [-5, 4, -3, 5]
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            ForEach(Array(kinds.enumerated()), id: \.element) { i, kind in
+            ForEach(Array(badges.enumerated()), id: \.element.kind) { i, badge in
                 VStack(spacing: 8) {
-                    BadgeTile(kind: kind, tilt: Self.tilts[i % Self.tilts.count])
-                    Text(BadgeCopy.title(kind))
+                    BadgeTile(kind: badge.kind, times: badge.times, tilt: Self.tilts[i % Self.tilts.count])
+                    Text(BadgeWords.title(badge.kind))
                         .font(.figtree(.caption))
                         .tracking(-0.13)
                         .foregroundStyle(Theme.inkSoft)
@@ -52,7 +52,7 @@ struct BadgeRow: View {
                 }
                 .frame(maxWidth: 86)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Badge: \(BadgeCopy.title(kind)). \(BadgeCopy.blurb(kind))")
+                .accessibilityLabel("Badge: \(BadgeWords.spoken(badge.kind, times: badge.times)). \(BadgeCopy.blurb(badge.kind))")
             }
         }
         // No spacer: its gap would make the row, and with it the whole page, wider than the screen allows.

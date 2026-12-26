@@ -2,34 +2,44 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// The badge shelf (`docs/design/screens/10-badge-shelf.jpg`): my picture with the badges I wear, all
-/// the ones I earned (tap to wear, up to 3) and the ones still to get. Works pushed in a navigation
-/// stack or presented; it brings its own back arrow.
+/// The badge shelf (`docs/design/screens/10-badge-shelf.jpg`): my picture with the badges I wear, and the
+/// whole set, every badge in its own place: the ones I earned in colour with how often (tap to wear, up to
+/// 3), the others as an outline with what's still missing. Works pushed in a navigation stack or
+/// presented; it brings its own back arrow.
 struct BadgeShelfView: View {
+    /// Made-up badges, to look at the shelf in a state the fake data doesn't have.
+    struct Sample {
+        var badges: [ClassDomain.Badge] = []
+        var worn: [BadgeKind] = []
+        var sessions: [SessionSummary] = []
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var error: String?
 
+    private let sample: Sample?
+
     private var social: SocialModel { SocialModel.shared }
     private var model: AppDataModel { AppDataModel.shared }
 
-    init() {}
+    init(sample: Sample? = nil) { self.sample = sample }
 
     var body: some View {
         let now = Date()
         let calendar = Calendar.current
         let memberID = social.me?.id ?? model.stats?.me.id ?? ""
-        let badges = model.stats?.badges ?? []
-        let worn = social.wornBadges(memberID)
+        let badges = sample?.badges ?? model.stats?.badges ?? []
+        let worn = sample?.worn ?? social.wornBadges(memberID)
         let shelf = BadgeShelf.build(badges: badges, worn: worn, memberID: memberID,
-                                     sessions: Array(model.mySessions.values),
+                                     sessions: sample?.sessions ?? Array(model.mySessions.values),
                                      comingThisMonth: comingThisMonth(now: now, calendar: calendar),
                                      calendar: calendar, at: now)
         ScrollView {
             VStack(spacing: 0) {
-                WornBadgesAvatar(memberID: memberID, name: social.name(memberID), size: 150)
+                WornBadgesAvatar(memberID: memberID, name: social.name(memberID), size: 150, badges: worn)
                     .animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.65),
                                value: worn)
                     .padding(.top, 18)
@@ -46,12 +56,8 @@ struct BadgeShelfView: View {
                 if let error {
                     InlineError(message: error).padding(.top, 8)
                 }
-                earnedGrid(shelf.earned, worn: worn, badges: badges, now: now, calendar: calendar)
-                    .padding(.top, 26)
-                if !shelf.stillToGet.isEmpty {
-                    stillToGet(shelf.stillToGet, now: now, calendar: calendar)
-                        .padding(.top, shelf.earned.isEmpty ? 0 : 44)
-                }
+                collection(shelf.collection, worn: worn, badges: badges, now: now, calendar: calendar)
+                    .padding(.top, 28)
             }
             .foregroundStyle(Theme.ink)
             .padding(.bottom, 28)
@@ -73,47 +79,78 @@ struct BadgeShelfView: View {
         return "Pick up to \(WornBadges.maxWorn) to wear on your picture"
     }
 
-    // MARK: Earned
+    // MARK: The set
 
-    private func earnedGrid(_ rows: [BadgeShelf.Earned], worn: [BadgeKind], badges: [ClassDomain.Badge], now: Date,
+    private static let square: CGFloat = 76
+
+    private func collection(_ places: [BadgeShelf.Place], worn: [BadgeKind], badges: [ClassDomain.Badge], now: Date,
                             calendar: Calendar) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top),
-                            count: typeSize.isAccessibilitySize ? 2 : 4)
-        return LazyVGrid(columns: columns, spacing: 20) {
-            ForEach(rows) { row in
-                let on = worn.contains(row.kind)
-                let title = BadgeWords.title(row.kind)
-                let times = BadgeWords.times(row, now: now, calendar: calendar)
-                Button { toggle(row.kind, worn: worn, badges: badges) } label: {
-                    VStack(spacing: 0) {
-                        BadgeSquare(kind: row.kind, size: 76, border: on ? Theme.ink : nil)
-                            .overlay(alignment: .bottomTrailing) {
-                                if on { WornTick().offset(x: 5, y: 6) }
-                            }
-                        Text(title)
-                            .font(.figtree(.footnote, .semibold))
-                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                            .minimumScaleFactor(0.8)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 9)
-                        Text(times)
-                            .font(.figtree(.caption))
-                            .foregroundStyle(Theme.inkMute)
-                            .padding(.top, 3)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
+                            count: typeSize.isAccessibilitySize ? 2 : 3)
+        return LazyVGrid(columns: columns, spacing: 26) {
+            ForEach(places) { place in
+                switch place {
+                case .earned(let row): earned(row, isWorn: worn.contains(row.kind), worn: worn, badges: badges, now: now, calendar: calendar)
+                case .toGet(let goal): toGet(goal, now: now, calendar: calendar)
                 }
-                .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(title), \(times)")
-                .accessibilityValue(on ? "On your picture" : "")
-                .accessibilityHint(on ? "Takes it off your picture" : "Puts it on your picture. \(BadgeWords.toGet(row.kind))")
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction { toggle(row.kind, worn: worn, badges: badges) }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
+    }
+
+    private func earned(_ row: BadgeShelf.Earned, isWorn: Bool, worn: [BadgeKind], badges: [ClassDomain.Badge], now: Date,
+                        calendar: Calendar) -> some View {
+        let note = BadgeWords.note(row, now: now, calendar: calendar)
+        return Button { toggle(row.kind, worn: worn, badges: badges) } label: {
+            cell(title: BadgeWords.title(row.kind), detail: note) {
+                BadgeSquare(kind: row.kind, size: Self.square, border: isWorn ? Theme.ink : nil)
+                    .overlay(alignment: .topTrailing) {
+                        // Grows away from the badge's icon, however long it is.
+                        BadgeCount(times: row.times)
+                            .alignmentGuide(.trailing) { $0[.leading] + 24 }
+                            .offset(y: -9)
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if isWorn { WornTick().offset(x: 5, y: 6) }
+                    }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([BadgeWords.spoken(row.kind, times: row.times), note].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(isWorn ? "On your picture" : "")
+        .accessibilityHint(isWorn ? "Takes it off your picture" : "Puts it on your picture. \(BadgeWords.toGet(row.kind))")
+        .accessibilityAddTraits(isWorn ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { toggle(row.kind, worn: worn, badges: badges) }
+    }
+
+    private func toGet(_ goal: BadgeShelf.Goal, now: Date, calendar: Calendar) -> some View {
+        let title = BadgeWords.title(goal.kind)
+        let detail = BadgeWords.goal(goal, now: now, calendar: calendar)
+        return cell(title: title, detail: detail) { MissingBadgeSquare(kind: goal.kind, size: Self.square) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title), not yet. \(detail)")
+    }
+
+    private func cell(title: String, detail: String?, @ViewBuilder square: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            square()
+            Text(title)
+                .font(.figtree(.footnote, .semibold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .padding(.top, 9)
+            if let detail {
+                Text(detail)
+                    .font(.figtree(.caption))
+                    .foregroundStyle(Theme.inkMute)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 3)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     private func toggle(_ kind: BadgeKind, worn: [BadgeKind], badges: [ClassDomain.Badge]) {
@@ -129,34 +166,6 @@ struct BadgeShelfView: View {
         }
         withAnimation { error = message }
         if message == nil { Haptics.tap() } else { Haptics.warning() }
-    }
-
-    // MARK: Still to get
-
-    private func stillToGet(_ goals: [BadgeShelf.Goal], now: Date, calendar: Calendar) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Still to get")
-                .titleFont(size: 22, relativeTo: .title2)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 8)
-            ForEach(goals) { goal in
-                let title = BadgeWords.title(goal.kind)
-                let detail = BadgeWords.goal(goal, now: now, calendar: calendar)
-                HStack(spacing: 14) {
-                    MissingBadgeSquare(kind: goal.kind)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title).font(.figtree(.headline))
-                        Text(detail).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 9)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(title), not yet. \(detail)")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
     }
 
     /// My classes this month that haven't got a result yet.
