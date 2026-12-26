@@ -24,6 +24,8 @@ enum E2E {
     /// Where PNG copies of the screenshots go (TEST_RUNNER_E2E_SCREENSHOT_DIR); they are also
     /// attached to the result bundle.
     static var screenshotDir: String? { env["E2E_SCREENSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 } }
+    /// The time zone the app runs in, where it's afternoon now (TEST_RUNNER_E2E_TIME_ZONE; scripts/e2e/lib.sh).
+    static var timeZone: String? { env["E2E_TIME_ZONE"].flatMap { $0.isEmpty ? nil : $0 } }
 }
 
 /// The colours of the simulated camera's pictures (`UITestCamera`), to find them on a screenshot.
@@ -78,6 +80,7 @@ final class TendanceApp {
         app.launchArguments = (testMode ? ["-uitest"] : []) + (classInProgress ? ["-uitest-class-in-progress"] : [])
             + (madeUpCrews ? ["-uitest-crews"] : [])
             + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
+        if let zone = E2E.timeZone { app.launchEnvironment["TZ"] = zone }
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not start")
     }
