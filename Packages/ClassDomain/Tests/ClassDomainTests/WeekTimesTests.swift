@@ -121,6 +121,17 @@ final class WeekTimesTests: XCTestCase {
         XCTAssertEqual(join(parts, [saved("a", tue, 510)]).count, 1)
     }
 
+    func testTheDaysOfOneSavedClassAreJoinedBesideAnother() {
+        func saved(_ id: String, _ days: Set<Int>) -> ExistingClass {
+            ExistingClass(id: id, name: "BIO 201", weekdays: days, startMinute: 510, endMinute: 560, firstDay: jan(4), lastDay: jan(29))
+        }
+        let all = [found([tue], 510, 560), found([fri], 570, 620), found([2], 840, 890)]
+        let joined = join(all, [saved("lecture", [tue, fri]), saved("lab", [2])])
+        XCTAssertEqual(Set(joined.map(\.weekdays)), [[tue, fri], [2]])
+        XCTAssertEqual(Set(joined.map(\.id)).count, 2)
+        XCTAssertEqual(join(all, [saved("lecture", [tue, fri])]).count, 1)
+    }
+
     func testMatchAndClashLookAtEachDay() throws {
         let joined = try XCTUnwrap(join([found([tue], 510, 560), found([fri], 570, 620)]).first)
         var saved = ExistingClass(id: "bio", name: "Bio 201", weekdays: [tue, fri], startMinute: 510, endMinute: 560, dayTimes: bio.days,

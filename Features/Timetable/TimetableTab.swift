@@ -162,10 +162,11 @@ private struct TimetableList: View {
         let _ = AppDataModel.shared.lastLoaded
         let next = NextClasses.of(c.classID)
         let off = next.filter { NotOnThisWeekStore.isMarked($0.id) }
+        let text = ClassNowText(c.entry) { id in places.first { $0.placeID == id }?.name }
         return NavigationLink {
             ClassEditorView(existing: c)
         } label: {
-            ClassRow(entry: c.entry, index: index, place: placeText(c), off: off.map(\.start))
+            ClassRow(entry: text.now, index: index, place: text.place, coming: text.coming, off: off.map(\.start))
         }
         .swipeActions(edge: .leading) {
             if let first = next.first {
@@ -242,18 +243,6 @@ private struct TimetableList: View {
         .cardRows()
     }
 
-    /// The room when there is one, else the watched building, else "No place".
-    private func placeText(_ c: TimetableClass) -> String {
-        ClassText.rooms(sharedPlaceText(c), c.entry.dayTimes)
-    }
-
-    private func sharedPlaceText(_ c: TimetableClass) -> String? {
-        let room = ClassRoomStore.room(for: c.classID)
-        if !room.isEmpty { return room }
-        guard c.placeID != ClassMeeting.noPlaceID else { return nil }
-        return places.first { $0.placeID == c.placeID }?.name ?? "Unknown place"
-    }
-
     /// Used by any class, current or past (past sessions still point at it).
     private func isUsed(_ p: TimetablePlace) -> Bool {
         p.kind == .building && classes.contains { c in
@@ -268,11 +257,15 @@ private struct TimetableList: View {
     }
 
     private func deleteClass(_ c: TimetableClass) {
+        guard !c.hasUnreadablePast else {
+            errorText = "Its past classes can’t be read right now, so nothing was changed. Try again in a moment."
+            return
+        }
         let name = c.name   // it may be gone after this
         if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: .current) {
             c.update(from: archived)
         } else {
-            ClassRoomStore.set("", for: c.classID)
+            ClassRoomStore.forget(c.classID)
             context.delete(c)
         }
         push(done: "\(name) deleted")
@@ -308,10 +301,13 @@ private struct RingChoice: Identifiable {
     var id: String { kind.rawValue }
 }
 
-private struct ClassRow: View {
+/// One class in the list: when and where it is now, then what changes later (`ClassNowText`).
+struct ClassRow: View {
     var entry: TimetableEntry
     var index: Int
+    /// The room when there is one, else the watched building, else "No place".
     var place: String
+    var coming: [String] = []
     /// The coming classes marked "Not on this week".
     var off: [Date]
 
@@ -326,6 +322,12 @@ private struct ClassRow: View {
                 Text(details)
                     .font(.figtree(.caption))
                     .foregroundStyle(Theme.inkMute)
+                ForEach(coming, id: \.self) { line in
+                    Text(line)
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(Theme.inkMute)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if !off.isEmpty {
                     HStack(spacing: 6) {
                         Image(systemName: "calendar.badge.minus").accessibilityHidden(true)

@@ -30,6 +30,12 @@ enum SavedJSON {
     static func read<T: Decodable>(_ type: T.Type, key: String, from defaults: UserDefaults) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }
         if let value = try? JSONDecoder().decode(type, from: data) { return value }
+        setAside(data, key: key, in: defaults)
+        return nil
+    }
+
+    /// Keeps a copy of what can't be read, once.
+    static func setAside(_ data: Data, key: String, in defaults: UserDefaults) {
         let copies = key + ".unreadable"
         var kept = defaults.array(forKey: copies) as? [Data] ?? []
         if !kept.contains(data) {
@@ -37,7 +43,6 @@ enum SavedJSON {
             defaults.set(kept, forKey: copies)
             TrackingLog.write("saved.set_aside", ["key": key, "bytes": data.count])
         }
-        return nil
     }
 }
 

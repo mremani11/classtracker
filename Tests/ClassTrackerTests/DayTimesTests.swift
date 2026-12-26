@@ -355,6 +355,47 @@ final class DayTimesTests: XCTestCase {
         }
     }
 
+    /// A class's earlier meetings can't be read: they're those the tracker has, and nothing is saved over them.
+    func testEarlierMeetingsThatCannotBeReadAreNotTakenForNone() throws {
+        let before = TrackingEngine.shared.schedule, copies = TimetableClass.retiredCopiesKey + ".unreadable"
+        defer {
+            TrackingEngine.shared.schedule = before
+            AppGroup.defaults.removeObject(forKey: copies)
+        }
+        var later = bio()
+        later.startMinute = 600
+        later.endMinute = 650
+        let entry = TimetableConversion.applyEdit(old: bio(), edited: later, now: date(1, 12, 7), calendar: calendar, startingOn: date(2, 1))
+        TrackingEngine.shared.schedule = schedule(entry, now: date(1, 12, 7))
+        let context = try context(), model = TimetableClass(entry: entry)
+        context.insert(model)
+        model.retiredMeetingsData = Data("not json".utf8)
+        XCTAssertEqual(model.entry, entry)
+        XCTAssertNil(AppGroup.defaults.array(forKey: copies), "reading changes nothing")
+
+        var renamed = model.entry
+        renamed.name = "Biology"
+        model.update(from: TimetableConversion.applyEdit(old: model.entry, edited: renamed, now: date(1, 12, 7), calendar: calendar))
+        XCTAssertEqual(model.entry.retired.map(\.id), entry.retired.map(\.id))
+        XCTAssertEqual(AppGroup.defaults.array(forKey: copies) as? [Data], [Data("not json".utf8)])
+
+        // The tracker's copy can't be read either: nothing is saved at all.
+        let tracked = AppGroup.defaults.data(forKey: "schedule.v1"), trackerCopies = AppGroup.defaults.object(forKey: "schedule.v1.unreadable")
+        defer {
+            AppGroup.defaults.set(tracked, forKey: "schedule.v1")
+            AppGroup.defaults.set(trackerCopies, forKey: "schedule.v1.unreadable")
+        }
+        model.retiredMeetingsData = Data("not json".utf8)
+        XCTAssertFalse(model.hasUnreadablePast)
+        AppGroup.defaults.set(Data("?".utf8), forKey: "schedule.v1")
+        XCTAssertTrue(model.hasUnreadablePast)
+        try context.save()
+        XCTAssertThrowsError(try ImportSaver.save(ImportReview.Plan(updates: [.init(entry: later, room: "")]), in: context, push: { _ in }))
+        XCTAssertFalse(TimetableSync.push(context))
+        XCTAssertEqual(model.retiredMeetingsData, Data("not json".utf8))
+        XCTAssertEqual(AppGroup.defaults.data(forKey: "schedule.v1"), Data("?".utf8))
+    }
+
     func testTimesThatCannotBeReadAreNotTakenForNone() throws {
         let before = TrackingEngine.shared.schedule
         defer { TrackingEngine.shared.schedule = before }
