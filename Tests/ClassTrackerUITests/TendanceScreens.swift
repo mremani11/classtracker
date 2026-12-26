@@ -24,6 +24,8 @@ enum E2E {
     /// Where PNG copies of the screenshots go (TEST_RUNNER_E2E_SCREENSHOT_DIR); they are also
     /// attached to the result bundle.
     static var screenshotDir: String? { env["E2E_SCREENSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 } }
+    /// The time zone the app runs in, where it's afternoon now (TEST_RUNNER_E2E_TIME_ZONE; scripts/e2e/lib.sh).
+    static var timeZone: String? { env["E2E_TIME_ZONE"].flatMap { $0.isEmpty ? nil : $0 } }
 }
 
 /// The colours of the simulated camera's pictures (`UITestCamera`), to find them on a screenshot.
@@ -78,6 +80,7 @@ final class TendanceApp {
         app.launchArguments = (testMode ? ["-uitest"] : []) + (classInProgress ? ["-uitest-class-in-progress"] : [])
             + (madeUpCrews ? ["-uitest-crews"] : [])
             + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
+        if let zone = E2E.timeZone { app.launchEnvironment["TZ"] = zone }
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not start")
     }
@@ -185,6 +188,19 @@ final class TendanceApp {
     /// Only looks: on the screen as it is now, without scrolling.
     func isShowing(_ element: XCUIElement, within timeout: TimeInterval = 0) -> Bool {
         (timeout == 0 ? element.exists : element.waitForExistence(timeout: timeout)) && isInView(element, coveredFrom: coveredFrom)
+    }
+
+    /// Waits until it's the picked one. `tap()` can return before the app has heard the finger go up, so its state
+    /// right after a tap can still be the old one. Never taps again: a tap that does nothing has to fail.
+    func seePicked(_ element: XCUIElement, timeout: TimeInterval = 10, _ message: String,
+                   file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.exists, element.isSelected { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        screenshot("FAILED-\(message)")
+        XCTFail("\(message) (after \(Int(timeout)) s)", file: file, line: line)
     }
 
     func seeGone(_ element: XCUIElement, timeout: TimeInterval = 30, _ what: String,
@@ -319,7 +335,7 @@ final class TendanceApp {
         let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
         if !shown.isHittable { scrollToTop() }
         tap(shown, "\(name) at the top", file: file, line: line)
-        XCTAssertTrue(shown.isSelected, "\(name) should now be the Crew shown", file: file, line: line)
+        seePicked(shown, "\(name) should now be the Crew shown", file: file, line: line)
     }
 
     /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo".
