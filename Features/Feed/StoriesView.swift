@@ -113,7 +113,7 @@ struct StoriesView: View {
 
     /// Opened by the shell, like the one on Home: "See the board" then closes it and leaves Stories in one step.
     private func playRecap(_ recap: Recap) {
-        if let id = social.selectedCrewID { RecapCenter.shared.open(RecapTurn.Card(crewID: id, recap: recap)) }
+        if let id = social.selectedCrewID { RecapCenter.shared.open(RecapTurn.Card(crewID: id, recap: recap), fromStories: true) }
     }
 
     private func watch(_ id: String) {

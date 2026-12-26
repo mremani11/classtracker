@@ -91,7 +91,7 @@ struct MainTabView: View {
         .onChange(of: router.tab, initial: true) { _, tab in made.insert(tab) }
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
         .onChange(of: router.stories?.id, initial: true) { _, _ in swiping.screenChanged() }
-        // A new badge that isn't up yet comes after them, also when they're only dragged in.
+        // The card of a badge leaves with them, also when they're only dragged in; one I haven't seen comes after.
         .onChange(of: swiping.storiesDrawn?.id) { _, id in if id != nil { BadgeCenter.shared.standAside() } }
         .onChange(of: swiping.isBarAway) { _, _ in AccessibilityNotification.ScreenChanged().post() }
         .onChange(of: swiping.isMovingTabs) { _, moving in

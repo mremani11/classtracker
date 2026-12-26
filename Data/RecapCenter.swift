@@ -104,10 +104,11 @@ final class RecapCenter {
 
     // MARK: Full screen
 
-    /// I tapped it on Home. Not while something else is just coming up over Home.
-    func open(_ card: RecapTurn.Card, now: Date = .now) {
+    /// I tapped it on Home, or at the end of Stories. Not while something else is just coming up: Stories over Home,
+    /// or the camera.
+    func open(_ card: RecapTurn.Card, fromStories: Bool = false, now: Date = .now) {
         let screen = ScreenTurn.current
-        guard !screen.camera, !screen.other else { return }
+        guard !screen.camera, !screen.other, fromStories == (TabRouter.shared.stories != nil) else { return }
         // One that was asked for and never came up: it comes after this.
         BadgeCenter.shared.standAside()
         change { $0.open(card, at: now) }

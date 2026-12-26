@@ -10,7 +10,8 @@ import ClassSync
 /// phone which badges were already on the shelf.
 ///
 /// It comes by itself, so only when nothing else is on screen (`ScreenTurn`). A recap waiting on Home is no
-/// reason to wait. If the camera has to open meanwhile, the badge hasn't been seen and comes back after.
+/// reason to wait. If the camera has to open meanwhile, the badge hasn't been seen and comes back after. The same
+/// for Stories, from the moment a swipe brings them in.
 @MainActor
 @Observable
 final class BadgeCenter {
@@ -112,7 +113,7 @@ final class BadgeCenter {
               isFresh: !crew.isLive || crew.isOnline, now: now)
     }
 
-    /// The camera opens, or something I tapped: what's showing hasn't been seen and comes again after.
+    /// The camera opens, Stories come in, or something I tapped: what's showing hasn't been seen and comes again after.
     func standAside() {
         guard !showing.isEmpty || !again.isEmpty else { return }
         let wasSeen = showing.isEmpty && againWasSeen

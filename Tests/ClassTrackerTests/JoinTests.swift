@@ -156,6 +156,73 @@ final class JoinTests: XCTestCase {
         try await until("after Stories") { self.badges.showing == [badge] && self.open != nil }
     }
 
+    /// Half dragged in is enough to wait for.
+    func testABadgeWaitsWhileStoriesAreSwipedIn() async throws {
+        let badge = earnABadge(), swiping = Swiping.shared
+        try show(MainTabView().cameraRouting())
+        try await until("it's laid out") { swiping.width > 0 && self.window?.rootViewController?.view.window != nil }
+        XCTAssertTrue(swiping.begin(PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)))
+        swiping.move(CGPoint(x: -100, y: 0))
+        try await aMoment()
+        XCTAssertTrue(badges.showing.isEmpty)
+        XCTAssertNil(open)
+        swiping.reset()
+        XCTAssertEqual(TabRouter.shared.shown, .home)
+        try await until("once they're gone") { self.badges.showing == [badge] && self.open != nil }
+    }
+
+    /// One earned again: its small card lies over the pages, so never over Stories.
+    func testTheSmallCardNeitherStartsNorStaysOverStories() async throws {
+        let now = Date.now, week = 7 * 86_400.0
+        func perfect(_ weeksAgo: Double) -> ClassDomain.Badge {
+            ClassDomain.Badge(kind: .perfectWeek, classID: "", classLabel: "", earnedAt: now.addingTimeInterval(-weeksAgo * week - 60),
+                              periodStart: now.addingTimeInterval(-(weeksAgo + 1) * week - 60))
+        }
+        let old = perfect(3), new = perfect(0)
+        UserDefaults.standard.set([old.id], forKey: badgeKey)
+        UserDefaults.standard.set(["circle-1": now.timeIntervalSince1970], forKey: BadgeCenter.lookedKey(fake: true))
+        func isSeen() -> Bool { (UserDefaults.standard.stringArray(forKey: badgeKey) ?? []).contains(new.id) }
+        badges.shelf = { [old, new] }
+        badges.lookAgain()
+
+        TabRouter.shared.openStories()
+        try show(MainTabView().cameraRouting())
+        try await until("Stories fill the screen") { Swiping.shared.landed != nil }
+        try await aMoment()
+        XCTAssertTrue(badges.againCard.isEmpty, "it doesn't start")
+        XCTAssertTrue(badges.isDue)
+        XCTAssertFalse(isSeen())
+
+        TabRouter.shared.stories = nil
+        try await until("it comes after them") { self.badges.againCard.map(\.times) == [2] && isSeen() }
+
+        // A swipe brings Stories in: the card goes at once, and once seen it stays away.
+        let swiping = Swiping.shared
+        XCTAssertTrue(swiping.begin(PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)))
+        swiping.move(CGPoint(x: -100, y: 0))
+        XCTAssertNotNil(swiping.storiesDrawn)
+        for _ in 0..<50 where !badges.againCard.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(badges.againCard.isEmpty, "it doesn't stay, long before its own time is over")
+        swiping.reset()
+        try await aMoment()
+        XCTAssertTrue(badges.againCard.isEmpty)
+        XCTAssertFalse(badges.isDue)
+    }
+
+    /// Home's recap doesn't come up over Stories; the one at the end of Stories does.
+    func testTheRecapAndStories() throws {
+        recaps.check()
+        let card = try XCTUnwrap(recaps.onHome())
+        TabRouter.shared.openStories()
+        recaps.open(card)
+        XCTAssertNil(recaps.turn.open)
+        XCTAssertNotNil(recaps.onHome(), "it goes on waiting")
+        recaps.open(card, fromStories: true)
+        XCTAssertNotNil(recaps.turn.open)
+        recaps.close()
+        XCTAssertNil(recaps.onHome(), "watched there is watched")
+    }
+
     /// The badge and I ask for the screen at the same moment, and what I tapped wins.
     func testTappingTheRecapPutsAWaitingBadgeAside() throws {
         let badge = earnABadge()

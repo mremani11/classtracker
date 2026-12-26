@@ -164,7 +164,7 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 
 - **The shelf is the whole set**, three next to each other in a fixed order: earned ones in colour, the others as a dashed outline with their progress. There is no separate "Still to get" list. The teasing badge is only there once earned, last.
 - **How often:** "15×" in a small `ink` pill on the badge's top right corner, on the shelf, on Me and on a friend's page. Nothing for one earned once. VoiceOver: "Perfect week, 15 times". Not on the badges on a picture: too small to read there. With very large text the row on Me and a friend's page goes two by two.
-- **Earned again:** a card in the message pill's colours at the top for about 4 seconds ("Perfect week again. That's 15×"), one card however many came. A tap opens the shelf. No confetti, no full screen.
+- **Earned again:** a card in the message pill's colours at the top for about 4 seconds ("Perfect week again. That's 15×"), one card however many came. A tap opens the shelf. No confetti, no full screen. Never over Stories: it leaves when they come in, and one not seen yet waits until they're gone.
 
 [Settings](screens/11-settings.jpg), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
 
