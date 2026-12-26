@@ -5,7 +5,8 @@ extension TimetableImport {
     ///
     /// Only when nothing speaks against it: the same name, rhythm and dates, and each weekday once. With two
     /// times on one weekday it isn't clear which belong together, so then they all stay apart, and so do
-    /// classes that the timetable already has apart. What was joined is in `parts`, to take it apart again.
+    /// classes that the timetable already has apart (each with its own days). What was joined is in `parts`, to
+    /// take it apart again.
     ///
     /// - Parameter existing: the saved classes that count, so without the days added for a class that was moved.
     public static func joinedByDay(_ classes: [ImportedClass], existing: [ExistingClass] = [], calendar: Calendar) -> [ImportedClass] {
@@ -20,10 +21,14 @@ extension TimetableImport {
         var joined: [Int: ImportedClass] = [:], gone: Set<Int> = []
         for family in families where family.count > 1 {
             let members = family.map { classes[$0] }
-            guard Set(members.flatMap(\.weekdays)).count == members.reduce(0, { $0 + $1.weekdays.count }),
-                  Set(members.compactMap { saved($0, in: existing, calendar) }).count < 2 else { continue }
-            joined[family[0]] = join(members)
-            gone.formUnion(family.dropFirst())
+            guard Set(members.flatMap(\.weekdays)).count == members.reduce(0, { $0 + $1.weekdays.count }) else { continue }
+            let owners = members.map { saved($0, in: existing, calendar) }
+            let ids = Set(owners.compactMap { $0 }).sorted()
+            let together: [[Int]] = ids.count < 2 ? [family] : ids.map { id in zip(family, owners).filter { $0.1 == id }.map(\.0) }
+            for one in together where one.count > 1 {
+                joined[one[0]] = join(one.map { classes[$0] })
+                gone.formUnion(one.dropFirst())
+            }
         }
         return classes.indices.filter { !gone.contains($0) }.map { joined[$0] ?? classes[$0] }
     }

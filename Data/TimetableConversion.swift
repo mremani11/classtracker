@@ -10,6 +10,10 @@ import ClassDomain
 /// started": when a class that already had sessions is edited, its old meetings are kept in
 /// `retired`, and new meetings (a new `revision`, so new meeting ids) start on the cutover day:
 /// today, or tomorrow if today's session of the class has already started (see `cutoverDay`).
+///
+/// A change can also start later ("from 18 January at 10:00", `applyEdit(startingOn:)`). Then the entry already
+/// has the new times with `effectiveFrom` on that day, and the meetings in `retired` go on until the day before:
+/// one class with one id, so its streak, room, marks and photos stay with it (`periods`).
 struct TimetableEntry: Equatable {
     var id: String
     var name: String
@@ -27,7 +31,8 @@ struct TimetableEntry: Equatable {
     var revision: Int = 0
     /// First day the current revision applies (nil = from the term start).
     var effectiveFrom: Date?
-    /// Meetings of earlier revisions, kept so past sessions keep their class and place.
+    /// Meetings of earlier revisions, kept so past sessions keep their class and place. While a change is
+    /// still to come, also those that go on until then.
     var retired: [ClassMeeting] = []
     /// Set when the class was deleted: no current meetings any more, history stays.
     var archivedAt: Date?
@@ -120,9 +125,10 @@ enum TimetableConversion {
     /// already started: tomorrow if any occurrence of the class's current meetings today has
     /// started (now ≥ its start minus the 10-minute grace), otherwise today. Today's started (or
     /// finished) session then keeps its old meeting, so its visit record keeps its class and place.
+    /// The same for meetings that go on until a later change.
     static func cutoverDay(_ entry: TimetableEntry, now: Date, calendar: Calendar) -> Date {
         let today = calendar.startOfDay(for: now)
-        let todays = Schedule(places: [], meetings: currentMeetings(entry, calendar: calendar))
+        let todays = Schedule(places: [], meetings: allMeetings(entry, calendar: calendar))
             .occurrences(on: today, calendar: calendar)
         guard todays.contains(where: { now >= $0.start.addingTimeInterval(-sessionStartGrace) }) else { return today }
         return calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
@@ -147,6 +153,101 @@ enum TimetableConversion {
         }
     }
 
+    /// These meetings, none of them on `day` or later. One that would have started later goes.
+    private static func cut(_ meetings: [ClassMeeting], before day: Date, calendar: Calendar) -> [ClassMeeting] {
+        let last = calendar.startOfDay(for: day).addingTimeInterval(-1)
+        return meetings.compactMap { m -> ClassMeeting? in
+            guard m.termEnd > last else { return m }
+            var r = m
+            r.termEnd = last
+            return calendar.startOfDay(for: m.termStart) <= last ? r : nil
+        }
+    }
+
+    // MARK: A change that is still to come
+
+    /// The class as it is from today on, one entry for each stretch with its own times, first to last. Usually
+    /// that's just `entry`. While a change is still to come, what goes on until then comes first, with the term it
+    /// still has and an id of its own (`<classID>#r<revision>`; `classID(fromMeetingID:)` gives the class).
+    static func periods(_ entry: TimetableEntry, now: Date, calendar: Calendar) -> [TimetableEntry] {
+        let today = calendar.startOfDay(for: now)
+        let running = entry.retired.filter { $0.termEnd >= today }
+        guard !entry.isArchived, !running.isEmpty, let from = entry.effectiveFrom else { return [entry] }
+        let before = byRevision(running).map { id, meetings -> TimetableEntry in
+            var e = entry
+            e.id = id
+            e.placeID = meetings[0].placeID
+            e.weekdays = meetings.map(\.weekday)
+            (e.startMinute, e.endMinute) = (meetings[0].startMinute, meetings[0].endMinute)
+            e.dayTimes = [:]
+            for m in meetings {
+                var day = DayTime(room: entry.dayTimes[m.weekday]?.room)
+                if m.startMinute != e.startMinute || m.endMinute != e.endMinute {
+                    day.startMinute = m.startMinute
+                    day.endMinute = m.endMinute
+                }
+                if day != DayTime() { e.dayTimes[m.weekday] = day }
+            }
+            e.termStart = meetings.map(\.termStart).min() ?? entry.termStart
+            e.termEnd = calendar.startOfDay(for: meetings.map(\.termEnd).max() ?? entry.termEnd)
+            e.recurrence = MeetingRecurrence.resolved(meetings[0].recurrence)
+            e.effectiveFrom = nil
+            e.retired = []
+            return e
+        }
+        var current = entry
+        // From tomorrow: an ordinary edit after today's class, which is no reason to call it another period.
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today), from > tomorrow { current.termStart = max(entry.termStart, from) }
+        return before + [current]
+    }
+
+    /// The meetings of each revision, by weekday, the revision that starts first at the front.
+    private static func byRevision(_ meetings: [ClassMeeting]) -> [(id: String, meetings: [ClassMeeting])] {
+        Dictionary(grouping: meetings) { m in m.id.range(of: "#d", options: .backwards).map { String(m.id[..<$0.lowerBound]) } ?? m.id }
+            .map { (id: $0.key, meetings: $0.value.sorted { $0.weekday < $1.weekday }) }
+            .sorted { ($0.meetings[0].termEnd, $0.id) < ($1.meetings[0].termEnd, $1.id) }
+    }
+
+    /// An edit while a change is still to come is one to the times after it, which are the ones in the form. What
+    /// goes on until then keeps its times, and follows the edit in its name, place, and first and last day.
+    private static func followRunning(_ result: inout TimetableEntry, _ old: TimetableEntry, cutover: Date, calendar: Calendar) {
+        let running = old.retired.filter { $0.termEnd >= cutover }
+        guard !running.isEmpty else { return }
+        let edited = result
+        let first = max(cutover, calendar.startOfDay(for: edited.termStart)), last = calendar.startOfDay(for: edited.termEnd)
+        let startsLater = first > cutover && !calendar.isDate(old.termStart, inSameDayAs: edited.termStart)
+        guard edited.placeID != old.placeID || startsLater else {
+            // Never cut into what has been.
+            let end = max(last, cutover.addingTimeInterval(-1))
+            result.retired = old.retired.compactMap { m -> ClassMeeting? in
+                guard m.termEnd >= cutover else { return m }
+                var m = m
+                m.className = edited.name
+                m.termEnd = min(m.termEnd, end)
+                return calendar.startOfDay(for: m.termStart) <= m.termEnd ? m : nil
+            }
+            return
+        }
+        // Past classes keep their place, so the coming ones need ids of their own.
+        var retired = cut(old.retired, before: cutover, calendar: calendar)
+        var revision = edited.revision
+        for one in byRevision(running) {
+            revision += 1
+            let next = revision
+            retired += one.meetings.compactMap { m -> ClassMeeting? in
+                var m = m
+                m.id = meetingID(classID: old.id, revision: next, weekday: m.weekday)
+                m.className = edited.name
+                m.placeID = edited.placeID
+                m.termStart = max(m.termStart, first)
+                m.termEnd = min(m.termEnd, last)
+                return m.termStart <= m.termEnd ? m : nil
+            }
+        }
+        result.retired = retired
+        result.revision = revision + 1
+    }
+
     // MARK: Edits
 
     /// Applies an edit made at `now` (pure: the caller passes the clock). `edited` carries the new
@@ -160,7 +261,10 @@ enum TimetableConversion {
     /// - Anything else changed but the class had no days before the cutover: replaced in place. If that
     ///   gives it a session that has already started (added for 14:00, moved to 12:00 at 13:00), it gets
     ///   new meeting ids all the same: like a class added now, it isn't asked about what was before.
-    static func applyEdit(old: TimetableEntry, edited: TimetableEntry, now: Date, calendar: Calendar) -> TimetableEntry {
+    ///
+    /// - Parameter start: the first day of the new times, when they come from a calendar. Everything the class has
+    ///   goes on until the day before, and nothing it had after that stays. Never before the cutover day.
+    static func applyEdit(old: TimetableEntry, edited: TimetableEntry, now: Date, calendar: Calendar, startingOn start: Date? = nil) -> TimetableEntry {
         var result = edited
         result.id = old.id
         result.revision = old.revision
@@ -177,9 +281,20 @@ enum TimetableConversion {
             || !calendar.isDate(old.termEnd, inSameDayAs: edited.termEnd)
             || old.recurrence != edited.recurrence
         let cutover = cutoverDay(old, now: now, calendar: calendar)
-        guard schedulingChanged else { return result }
+        if let start, schedulingChanged || old.retired.contains(where: { $0.termEnd >= cutover }) {
+            let first = max(calendar.startOfDay(for: start), cutover)
+            result.retired = cut(allMeetings(old, calendar: calendar), before: first, calendar: calendar)
+            result.revision = old.revision + 1
+            result.effectiveFrom = first
+            return result
+        }
+        guard schedulingChanged else {
+            if old.name != edited.name { followRunning(&result, old, cutover: cutover, calendar: calendar) }
+            return result
+        }
         guard hasPast(old, today: cutover, calendar: calendar) else {
             if hasStarted(result, now: now, calendar: calendar) { result.revision = old.revision + 1 }
+            followRunning(&result, old, cutover: cutover, calendar: calendar)
             return result
         }
 
@@ -193,6 +308,9 @@ enum TimetableConversion {
     /// Returns nil when the class never had a past day, so it can be removed outright.
     static func archive(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> TimetableEntry? {
         guard !entry.isArchived else { return entry }
+        var entry = entry
+        // What would go on until a later change stops too.
+        entry.retired = cut(entry.retired, before: cutoverDay(entry, now: today, calendar: calendar), calendar: calendar)
         guard hasPast(entry, today: today, calendar: calendar) else {
             return entry.retired.isEmpty ? nil : {
                 var e = entry

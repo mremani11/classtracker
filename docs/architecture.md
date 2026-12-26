@@ -13,6 +13,10 @@ The thick line is how a class you photographed reaches your friends' boards.
 5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
 6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.
 
+## When a class changes its time
+
+Classes that have been keep the time they had. A change ends the class's meetings and starts new ones under the same class id (`TimetableConversion.applyEdit`), so its streak and room go on, and "Not on" marks move along. When an import says the new times start later, the old meetings go on until the day before: the timetable then holds both (`TimetableConversion.periods`) and shows the new times. Nothing about it is saved or sent in a new way.
+
 ## When saved data can't be read
 
 Unreadable is never the same as empty: nothing may be saved over it.

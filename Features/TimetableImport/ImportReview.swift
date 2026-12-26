@@ -61,12 +61,8 @@ struct ImportReview: Equatable {
             return decision == .skip
         }
 
-        var existingID: String? {
-            switch match {
-            case .new: return nil
-            case .duplicate(let id), .otherDates(let id), .differs(let id): return id
-            }
-        }
+        /// The saved class. Its match can be one stretch of it, while a change is still to come.
+        var existingID: String? { match.savedID.map(TimetableConversion.classID(fromMeetingID:)) }
     }
 
     /// Something we saw but don't take for a class.
@@ -112,6 +108,9 @@ struct ImportReview: Equatable {
     private(set) var leftOut: [LeftOut] = []
     var unplaced: [String]
     let existing: [TimetableEntry]
+    /// The same classes in stretches with one set of times (`TimetableConversion.periods`): what was found is
+    /// compared with these.
+    private let periods: [TimetableEntry]
     /// One term for everything that has no dates of its own.
     private(set) var termStart: Date
     /// Nil until the user sets it: a picture never says when the term ends.
@@ -131,6 +130,8 @@ struct ImportReview: Equatable {
          now: Date = .now, calendar: Calendar = .current) {
         let active = existing.filter { !$0.isArchived }
         self.existing = active
+        let periods = active.flatMap { TimetableConversion.periods($0, now: now, calendar: calendar) }
+        self.periods = periods
         self.marked = marked
         self.followed = followed
         self.now = now
@@ -145,7 +146,11 @@ struct ImportReview: Equatable {
         termEndIsFromClasses = known != nil
         unplaced = result.unplaced
         // The same class at other times on other days is one class.
-        let current = active.map(plainExisting).filter { e in e.lastDay >= today && !followed.contains { $0.addedID == e.id } }
+        let current = periods.map(plainExisting).map { e -> ExistingClass in
+            var e = e
+            e.id = TimetableConversion.classID(fromMeetingID: e.id)
+            return e
+        }.filter { e in e.lastDay >= today && !followed.contains { $0.addedID == e.id } }
         for c in TimetableImport.joinedByDay(result.classes, existing: current, calendar: calendar) {
             if let last = Self.over(c, today: today, calendar: calendar) {
                 let text = last.date(in: calendar).map(ClassText.shortDay) ?? ""
@@ -175,7 +180,7 @@ struct ImportReview: Equatable {
         var c = found
         // A class seen only on the day it was moved to: a move of the one we have.
         if let from = c.replaces, let to = c.seenDays.first, let start = c.startMinute,
-           let old = existing.first(where: { TimetableImport.nameKey($0.name) == TimetableImport.nameKey(c.name) && days($0, from, from) == [from] }) {
+           let old = periods.first(where: { TimetableImport.nameKey($0.name) == TimetableImport.nameKey(c.name) && days($0, from, from) == [from] }) {
             c = ImportedClass(id: found.id, name: old.name, weekdays: Set(old.weekdays), startMinute: old.startMinute, endMinute: old.endMinute,
                               recurrence: old.recurrence)
             c.dayTimes = old.dayTimes
@@ -190,7 +195,23 @@ struct ImportReview: Equatable {
 
     // MARK: Compared with the timetable
 
-    /// The days a saved class meets, both ends included.
+    /// The stretches of a saved class, the first one first.
+    private func periods(of classID: String) -> [TimetableEntry] { periods.filter { TimetableConversion.classID(fromMeetingID: $0.id) == classID } }
+
+    /// The part of the saved class that was matched: what "yours" is.
+    func savedPeriod(for item: Item) -> TimetableEntry? { period(item.match.savedID) }
+    private func period(_ id: String?) -> TimetableEntry? { id.flatMap { id in periods.first { $0.id == id } } }
+
+    /// The days a saved class meets, both ends included, whatever its times are then.
+    private func classDays(_ e: TimetableEntry, _ from: CalendarDay, _ to: CalendarDay) -> [CalendarDay] {
+        Set(periods(of: e.id).flatMap { days($0, from, to) }).sorted()
+    }
+
+    private func shifted(_ day: CalendarDay, by days: Int) -> CalendarDay {
+        day.date(in: calendar).flatMap { calendar.date(byAdding: .day, value: days, to: $0) }.map { CalendarDay($0, calendar: calendar) } ?? day
+    }
+
+    /// The days one stretch of a saved class meets, both ends included.
     private func days(_ e: TimetableEntry, _ from: CalendarDay, _ to: CalendarDay) -> [CalendarDay] {
         let first = CalendarDay(e.termStart, calendar: calendar), last = CalendarDay(e.termEnd, calendar: calendar)
         return ClassDays.all(weekdays: Set(e.weekdays), recurrence: e.recurrence, from: max(from, first), to: min(to, last), calendar: calendar)
@@ -205,13 +226,15 @@ struct ImportReview: Equatable {
     /// class that is already there is matched at most once, so a second meeting of BIO 201 isn't taken for
     /// a changed first one.
     mutating func rematch() {
-        var free = existing.map(plainExisting)
+        var free = periods.map(plainExisting)
         var matches: [String: ImportMatch] = [:]
         for item in items {
-            guard let id = item.sameAs, let old = free.first(where: { $0.id == id }) else { continue }
-            let match = match(item, [old])
-            matches[item.id] = match == .new ? .differs(existingID: id) : match
-            free.removeAll { $0.id == id }
+            let own = free.filter { TimetableConversion.classID(fromMeetingID: $0.id) == item.sameAs }
+            guard let last = own.last else { continue }
+            var found = match(item, own)
+            if found == .new { found = .differs(existingID: last.id) }
+            matches[item.id] = found
+            free.removeAll { $0.id == found.savedID }
         }
         // A day added for a move belongs to its class: it isn't another BIO 201 to compare with.
         let added = Set(followed.map(\.addedID))
@@ -220,7 +243,9 @@ struct ImportReview: Equatable {
         // lab with the same name), then any.
         for step in 1...3 {
             for item in items where matches[item.id] == nil {
-                let match = match(item, free)
+                // Not the rest of a class that something was matched with already.
+                let taken = step < 3 ? [] : Set(matches.values.compactMap { $0.savedID.map(TimetableConversion.classID(fromMeetingID:)) })
+                let match = match(item, taken.isEmpty ? free : free.filter { !taken.contains(TimetableConversion.classID(fromMeetingID: $0.id)) })
                 switch match {
                 case .duplicate(let id), .otherDates(let id):
                     matches[item.id] = match
@@ -232,6 +257,7 @@ struct ImportReview: Equatable {
                 }
             }
         }
+        matchLaterTimes(&matches)
         for i in items.indices {
             let match = matches[items[i].id] ?? .new
             if match != items[i].match {
@@ -244,8 +270,9 @@ struct ImportReview: Equatable {
         let changing = Set(items.filter { $0.decision == .replace }.compactMap(\.existingID))
         for i in items.indices {
             let item = items[i]
-            let others = existing.filter { !changing.contains($0.id) && $0.id != item.existingID }
-            let clash = item.isSkipped ? nil : TimetableImport.clashes(planned(item), with: others.map(plainExisting), calendar: calendar).first?.id
+            let others = existing.filter { !changing.contains($0.id) && $0.id != item.existingID }.flatMap { periods(of: $0.id) }
+            let clash = item.isSkipped ? nil : TimetableImport.clashes(planned(item), with: others.map(plainExisting), calendar: calendar).first
+                .map { TimetableConversion.classID(fromMeetingID: $0.id) }
             if clash != item.clash {
                 items[i].clash = clash
                 items[i].keepsClash = false
@@ -260,15 +287,66 @@ struct ImportReview: Equatable {
         }
     }
 
+    /// A class that gets another time during the term is found as two: one that stops, and one that starts after
+    /// it. When one of them is a saved class, so is the other, and the change of time is the one question.
+    private func matchLaterTimes(_ matches: inout [String: ImportMatch]) {
+        let byStart = items.sorted { firstDay($0) < firstDay($1) }
+        for (n, item) in byStart.enumerated() where matches[item.id] == nil && item.hasOwnStart {
+            let key = TimetableImport.nameKey(plain(item).name)
+            // The one just before it first.
+            for other in Array(byStart[..<n].reversed()) + Array(byStart[(n + 1)...]) {
+                guard !key.isEmpty, TimetableImport.nameKey(plain(other).name) == key, let old = period(matches[other.id]?.savedID),
+                      isOver(other, before: item, old) || isOver(item, before: other, old) else { continue }
+                let found = match(item, [plainExisting(old)])
+                if found != .new {
+                    matches[item.id] = found
+                    break
+                }
+            }
+        }
+        // It stops because of the change, which is asked about with the one that comes after it.
+        for item in items {
+            guard case .otherDates(let id)? = matches[item.id], item.hasOwnEnd, let old = period(id), let last = lastDay(item),
+                  last < CalendarDay(old.termEnd, calendar: calendar) else { continue }
+            let isAsked = items.contains { other in
+                guard let match = matches[other.id], match.savedID.map(TimetableConversion.classID(fromMeetingID:)) == TimetableConversion.classID(fromMeetingID: id),
+                      other.decision != .keepBoth, isOver(item, before: other, old) else { return false }
+                if case .duplicate = match { return false } else { return true }
+            }
+            var endless = plain(item)
+            endless.lastDay = nil
+            if isAsked, case .duplicate = TimetableImport.match(endless, against: [plainExisting(old)], knowsFirstDay: item.hasOwnStart, calendar: calendar) {
+                matches[item.id] = .duplicate(existingID: id)
+            }
+        }
+    }
+
+    private func firstDay(_ item: Item) -> CalendarDay { item.hasOwnStart ? max(CalendarDay(item.draft.termStart, calendar: calendar), today) : today }
+
+    /// The calendar has the one until some day, and the other only after that.
+    private func isOver(_ a: Item, before b: Item, _ old: TimetableEntry) -> Bool {
+        guard b.hasOwnStart else { return false }
+        if a.hasOwnEnd { return CalendarDay(a.draft.termEnd, calendar: calendar) < firstDay(b) }
+        // A calendar that lists each class doesn't say that it stops, but the saved class would have gone on.
+        guard let lookedAt, a.asksLastDay || a.source.recurrence == nil, let last = (a.source.seenDays + a.source.cancelledDays).max(),
+              last < firstDay(b) else { return false }
+        return !days(old, shifted(last, by: 1), lookedAt.upperBound).isEmpty
+    }
+
     private func sharesADay(_ item: Item, with id: String) -> Bool {
-        guard let old = entry(id) else { return false }
+        guard let old = period(id) else { return false }
         return !weekdays(old).isDisjoint(with: item.draft.meetingWeekdays(calendar: calendar))
     }
 
     private func weekdays(_ e: TimetableEntry) -> Set<Int> { e.recurrence.dateWeekdays(calendar: calendar) ?? Set(e.weekdays) }
 
     private func match(_ item: Item, _ against: [ExistingClass]) -> ImportMatch {
-        TimetableImport.match(plain(item), against: against, knowsFirstDay: item.hasOwnStart, knowsLastDay: item.hasOwnEnd, calendar: calendar)
+        let match = TimetableImport.match(plain(item), against: against, knowsFirstDay: item.hasOwnStart, knowsLastDay: item.hasOwnEnd, calendar: calendar)
+        // A picture of the times that go on until a change: it doesn't say until when.
+        if case .otherDates(let id) = match, !item.hasOwnStart, !item.hasOwnEnd, id != TimetableConversion.classID(fromMeetingID: id) {
+            return .duplicate(existingID: id)
+        }
+        return match
     }
 
     private func plain(_ item: Item) -> ImportedClass {
@@ -328,8 +406,8 @@ struct ImportReview: Equatable {
     /// found one starts.
     private func isOn(_ item: Item, _ day: CalendarDay) -> Bool {
         let c = planned(item)
-        if let old = existingClass(for: item), days(old, day, day) == [day],
-           item.isSkipped || (item.decision == .replace && day < (c.firstDay ?? day)) { return true }
+        if let old = existingClass(for: item), classDays(old, day, day) == [day],
+           item.isSkipped || (item.decision == .replace && day < (item.hasOwnStart ? changesOn(item) : c.firstDay ?? day)) { return true }
         guard !item.isSkipped else { return false }
         return !ClassDays.all(weekdays: c.weekdays, recurrence: c.recurrence ?? .weekly, from: max(day, c.firstDay ?? day),
                               to: min(day, c.lastDay ?? day), calendar: calendar).isEmpty
@@ -363,8 +441,15 @@ struct ImportReview: Equatable {
             let key = TimetableImport.nameKey(item.draft.name)
             let all = items.filter { $0.id == item.id || $0.existingID == old.id || TimetableImport.nameKey($0.draft.name) == key }.map(\.source)
             let accounted = Set(all.flatMap { $0.seenDays + $0.cancelledDays + $0.moves.map(\.from) })
-            let until = min(lookedAt.upperBound, item.source.lastDay ?? lookedAt.upperBound)
-            missing.formUnion(Set(days(old, lookedAt.lowerBound, until)).subtracting(accounted))
+            var from = lookedAt.lowerBound, until = min(lookedAt.upperBound, item.source.lastDay ?? lookedAt.upperBound)
+            // Each day with one of them, when it was found as two: one time until some day, another after it.
+            for other in items where other.id != item.id && other.existingID == old.id {
+                if item.hasOwnStart, firstDay(other) < firstDay(item), let last = other.source.lastDay ?? other.source.seenDays.max(), last < firstDay(item) {
+                    from = max(from, shifted(last, by: 1))
+                }
+                if other.hasOwnStart, firstDay(item) < firstDay(other), other.decision == .replace { until = min(until, shifted(firstDay(other), by: -1)) }
+            }
+            missing.formUnion(Set(classDays(old, from, until)).subtracting(accounted))
         }
         return (open(cancelled), open(missing.subtracting(cancelled)))
     }
@@ -377,7 +462,7 @@ struct ImportReview: Equatable {
             let link = current.first { $0.from == m.from }
             // The day we have for it, when the calendar has another one now.
             let replaces = link.flatMap { $0.to == m.to && $0.startMinute == m.startMinute && $0.endMinute == m.endMinute ? nil : $0 }
-            let isThere = existing.contains { e in
+            let isThere = periods.contains { e in
                 e.id != replaces?.addedID && names.contains(TimetableImport.nameKey(e.name)) && e.times.start(on: m.to.weekday(in: calendar)) == m.startMinute && days(e, m.to, m.to) == [m.to]
             }
             let isOver = m.to < today || (m.to == today && (m.endMinute ?? m.startMinute) <= ClassText.minute(of: now, calendar: calendar))
@@ -400,7 +485,9 @@ struct ImportReview: Equatable {
     }
 
     private func isAbout(_ link: FollowedMove, _ item: Item) -> Bool {
-        if let owner = items.first(where: { $0.existingID == link.classID }) { return owner.id == item.id }
+        let owners = items.filter { $0.existingID == link.classID }
+        // Found as two, one after the other: the one that's on then.
+        if let owner = owners.filter({ $0.hasOwnStart && firstDay($0) <= link.from }).max(by: { firstDay($0) < firstDay($1) }) ?? owners.first { return owner.id == item.id }
         // The class has another id by now: the one at that day and time.
         guard let name = entry(link.addedID)?.name, let weekday = link.from.weekday(in: calendar) else { return false }
         return items.first {
@@ -506,22 +593,47 @@ struct ImportReview: Equatable {
     /// itself. Then a changed day is a change to that class, which keeps its past, its streak and what is "Not on".
     func isSavedAsOne(_ item: Item) -> Bool {
         guard item.joined.count > 1 else { return false }
-        let key = TimetableImport.nameKey(item.draft.name), added = Set(followed.map(\.addedID))
-        return existing.contains { e in
-            guard TimetableImport.nameKey(e.name) == key, !added.contains(e.id), CalendarDay(e.termEnd, calendar: calendar) >= today else { return false }
+        return savedLike(item).contains { e in
             let days = weekdays(e)
-            let parts = item.joined.filter { !($0.recurrence?.dateWeekdays(calendar: calendar) ?? $0.weekdays).isDisjoint(with: days) }
-            return parts.count > 1 || e.times.slots(for: days).count > 1
+            return item.joined.filter { !weekdays($0).isDisjoint(with: days) }.count > 1 || e.times.slots(for: days).count > 1
         }
     }
 
-    /// Several times were taken as one class, and that can still be undone.
-    func canKeepApart(_ item: Item) -> Bool { item.joined.count > 1 && !item.isSkipped && !isSavedAsOne(item) }
+    /// The saved classes with its name that aren't over.
+    private func savedLike(_ item: Item) -> [TimetableEntry] {
+        let key = TimetableImport.nameKey(item.draft.name), added = Set(followed.map(\.addedID))
+        return periods.filter { TimetableImport.nameKey($0.name) == key && !added.contains($0.id) && CalendarDay($0.termEnd, calendar: calendar) >= today }
+    }
 
-    /// "They’re different classes": a lecture and its lab can have the same name.
+    private func weekdays(_ c: ImportedClass) -> Set<Int> { c.recurrence?.dateWeekdays(calendar: calendar) ?? c.weekdays }
+
+    /// Times on days that the saved class doesn't have, while all of its own days are still there: these came
+    /// on top (a new lab), so they can be a class of their own.
+    private func addedParts(_ item: Item) -> [ImportedClass] {
+        for e in savedLike(item) {
+            let days = weekdays(e)
+            let new = item.joined.filter { weekdays($0).isDisjoint(with: days) }, rest = item.joined.filter { !new.contains($0) }
+            if !new.isEmpty, days.isSubset(of: Set(rest.flatMap { weekdays($0) })) { return new }
+        }
+        return []
+    }
+
+    /// Several times were taken as one class, and that can still be undone.
+    func canKeepApart(_ item: Item) -> Bool {
+        item.joined.count > 1 && !item.isSkipped && (!isSavedAsOne(item) || !addedParts(item).isEmpty)
+    }
+
+    /// "They’re different classes": a lecture and its lab can have the same name. The days of a class that is
+    /// saved as one stay together.
     mutating func keepApart(_ id: String) {
-        guard let i = items.firstIndex(where: { $0.id == id }), items[i].joined.count > 1, !isSavedAsOne(items[i]) else { return }
-        let apart: [Item] = items[i].joined.map { item($0) }
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].joined.count > 1 else { return }
+        var classes = items[i].joined
+        if isSavedAsOne(items[i]) {
+            let new = addedParts(items[i])
+            guard !new.isEmpty else { return }
+            classes = TimetableImport.joinedByDay(classes.filter { !new.contains($0) }, calendar: calendar) + new
+        }
+        let apart: [Item] = classes.map { item($0) }
         items.replaceSubrange(i...i, with: apart)
         rematch()
     }
@@ -628,7 +740,8 @@ struct ImportReview: Equatable {
     struct Plan: Equatable {
         /// New classes, with their room.
         var inserts: [Change] = []
-        /// Classes that change, by the user's choice only. The entry carries the existing class's id.
+        /// Classes that change, by the user's choice only. The entry carries the existing class's id. One class
+        /// can be here more than once, for times that follow each other: in that order.
         var updates: [Change] = []
         /// Days to mark "Not on", or to put back on.
         var marks: [Mark] = []
@@ -641,6 +754,8 @@ struct ImportReview: Equatable {
         struct Change: Equatable {
             var entry: TimetableEntry
             var room: String
+            /// The new times start on this day, and until then the class goes on as it is. Nil: like any edit.
+            var startsOn: CalendarDay?
         }
 
         struct Mark: Equatable {
@@ -667,21 +782,15 @@ struct ImportReview: Equatable {
         for item in items {
             let old = existingClass(for: item)
             var ids = old.map { [$0.id] } ?? []
-            var placeID = ClassMeeting.noPlaceID
             if !item.isSkipped {
-                var draft = item.draft
-                // The import knows nothing about buildings: a changed class keeps the one it had.
                 if let old, item.decision == .replace {
-                    draft.placeID = old.placeID
-                    placeID = old.placeID
-                    if item.sameAs != nil { draft.name = old.name }
-                    guard let changes = replace(old, with: draft, item, makeID) else { return nil }
-                    out.updates += changes.updates
-                    out.inserts += changes.inserts
-                    ids += changes.inserts.map(\.entry.id)
+                    if !out.updates.contains(where: { $0.entry.id == old.id }) {
+                        guard let changes = self.changes(to: old) else { return nil }
+                        out.updates += changes
+                    }
                 } else {
-                    guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
-                    out.inserts.append(Plan.Change(entry: entry, room: draft.room))
+                    guard let entry = item.draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
+                    out.inserts.append(Plan.Change(entry: entry, room: item.draft.room))
                     ids = [entry.id]
                 }
             }
@@ -700,7 +809,7 @@ struct ImportReview: Equatable {
             for moves in extra.values.sorted(by: { $0[0].to < $1[0].to }) {
                 var draft = item.draft
                 draft.name = name
-                draft.placeID = old?.placeID ?? placeID
+                draft.placeID = old?.placeID ?? ClassMeeting.noPlaceID
                 draft.dayTimes = [:]
                 draft.startMinute = moves[0].startMinute
                 draft.endMinute = moves[0].endMinute ?? min(moves[0].startMinute + 50, 24 * 60 - 1)
@@ -713,9 +822,7 @@ struct ImportReview: Equatable {
                 guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
                 out.inserts.append(Plan.Change(entry: entry, room: moves[0].room ?? ""))
                 for m in moves {
-                    // A class that changes later on is two: the one that is on that day.
-                    let isSecond = ids.count > 1 && m.from >= CalendarDay(item.draft.termStart, calendar: calendar)
-                    guard let id = isSecond ? ids[1] : ids.first else { continue }
+                    guard let id = ids.first else { continue }
                     out.links.append(FollowedMove(classID: id, from: m.from, usualStart: usualStart(item, m.from), to: m.to,
                                                   startMinute: m.startMinute, endMinute: m.endMinute, addedID: entry.id))
                 }
@@ -741,36 +848,111 @@ struct ImportReview: Equatable {
         return item.source.times.start(on: weekday) ?? item.draft.times.start(on: weekday) ?? 0
     }
 
-    /// "Change mine". Past classes stay as they were in every case (`TimetableConversion.applyEdit`).
-    private func replace(_ old: TimetableEntry, with draft: ClassDraft, _ item: Item, _ makeID: () -> String) -> Plan? {
-        var draft = draft
+    /// The first day of the new times, when the class goes on as it is until then.
+    func startsLater(_ item: Item) -> Date? {
+        guard case .differs = item.match, let old = existingClass(for: item), hasClass(old, before: firstDay(item)) else { return nil }
+        return firstDay(item).date(in: calendar)
+    }
+
+    /// The day the saved class changes: the first day of the new times, or already the day after the old ones
+    /// stop in the calendar (Mondays until the 11th, Tuesdays from the 19th: none on Monday the 18th). Not when
+    /// the new times would be on in between.
+    private func changesOn(_ item: Item) -> CalendarDay {
+        let first = firstDay(item)
+        let ends = items.filter { $0.id != item.id && $0.existingID == item.existingID && $0.hasOwnEnd }.compactMap(lastDay).filter { $0 < first }
+        guard let last = ends.max() else { return first }
+        let next = max(shifted(last, by: 1), today)
+        guard next < first else { return first }
+        let between = ClassDays.all(weekdays: item.draft.weekdays, recurrence: item.draft.recurrence(now: now, calendar: calendar) ?? .weekly,
+                                    from: next, to: shifted(first, by: -1), calendar: calendar)
+        return between.isEmpty ? next : first
+    }
+
+    /// It still has a class from now to the day before `day`.
+    private func hasClass(_ old: TimetableEntry, before day: CalendarDay) -> Bool {
+        guard day > today else { return false }
+        return periods(of: old.id).contains { p in days(p, today, shifted(day, by: -1)).contains { !isOver(p, on: $0) } }
+    }
+
+    /// "Change mine": what changes about one saved class, first to last. It stays one class whatever happens, so
+    /// its streak, room, marks and photos stay, and past classes stay as they were (`TimetableConversion.applyEdit`).
+    ///
+    /// Each stretch that was found takes the place of the saved one from its first day on. A saved stretch after
+    /// it stays if the user left it, or if the calendar wasn't looked at that far ahead.
+    private func changes(to old: TimetableEntry) -> [Plan.Change]? {
+        struct Stretch {
+            var from: CalendarDay
+            /// Nil: it goes on.
+            var until: CalendarDay?
+            var isFound: Bool
+            var change: Plan.Change
+        }
+        let own = periods(of: old.id), isChanging = own.count > 1
+        func start(_ p: TimetableEntry) -> CalendarDay { max(CalendarDay(max(p.termStart, p.effectiveFrom ?? p.termStart), calendar: calendar), today) }
+        func saved(_ p: TimetableEntry, from: CalendarDay) -> Stretch {
+            var entry = p
+            (entry.id, entry.termStart) = (old.id, old.termStart)
+            return Stretch(from: from, until: nil, isFound: false, change: Plan.Change(entry: entry, room: "", startsOn: from))
+        }
+        var all: [Stretch] = [], seen: Set<String> = []
+        for item in items where item.existingID == old.id {
+            guard let period = savedPeriod(for: item) else { continue }
+            seen.insert(period.id)
+            guard item.decision == .replace else {
+                all.append(saved(period, from: max(start(period), firstDay(item))))
+                continue
+            }
+            let first = changesOn(item)
+            let startsOn = isChanging || startsLater(item) != nil ? first : nil
+            guard let change = changed(old, period, item, startsOn: startsOn) else { return nil }
+            all.append(Stretch(from: first, until: item.hasOwnEnd ? lastDay(item) : nil, isFound: true, change: change))
+        }
+        for p in own where !seen.contains(p.id) {
+            let from = start(p)
+            if !all.contains(where: { $0.isFound && $0.from <= from && ($0.until ?? from) >= from }) { all.append(saved(p, from: from)) }
+        }
+        all.sort { ($0.from, $0.isFound ? 1 : 0) < ($1.from, $1.isFound ? 1 : 0) }
+        // What comes before the first change is there already.
+        return all.drop { !$0.isFound }.enumerated().map { n, stretch -> Plan.Change in
+            var change = stretch.change
+            if n > 0 { change.startsOn = stretch.from }
+            return change
+        }
+    }
+
+    private func changed(_ old: TimetableEntry, _ period: TimetableEntry, _ item: Item, startsOn: CalendarDay?) -> Plan.Change? {
+        var draft = item.draft
+        if case .otherDates = item.match {
+            // Only its dates change.
+            var entry = period
+            (entry.id, entry.termStart) = (old.id, item.hasOwnStart ? min(old.termStart, draft.termStart) : old.termStart)
+            entry.termEnd = draft.termEnd
+            return Plan.Change(entry: entry, room: "", startsOn: startsOn)
+        }
+        // The import knows nothing about buildings: a changed class keeps the one it had.
+        draft.placeID = old.placeID
+        if item.sameAs != nil { draft.name = old.name }
         // What was found says nothing about a room we have: it stays, like the class's own.
         for (weekday, day) in old.dayTimes where day.room != nil && draft.dayTimes[weekday]?.room == nil {
             draft.dayTimes[weekday, default: DayTime()].room = day.room
         }
-        if case .otherDates = item.match {
-            // Only its dates change.
-            var entry = old
-            if item.hasOwnStart { entry.termStart = min(old.termStart, draft.termStart) }
-            entry.termEnd = draft.termEnd
-            return Plan(updates: [Plan.Change(entry: entry, room: "")])
-        }
-        let first = CalendarDay(draft.termStart, calendar: calendar)
-        if item.hasOwnStart, first > today, let before = calendar.date(byAdding: .day, value: -1, to: draft.termStart),
-           days(old, today, CalendarDay(before, calendar: calendar)).contains(where: { !isOver(old, on: $0) }) {
-            // The new time starts later: until then the old one goes on, as a class of its own.
-            var until = old
-            until.termEnd = min(old.termEnd, before)
-            guard let entry = draft.entry(id: makeID(), now: now, calendar: calendar) else { return nil }
-            return Plan(inserts: [Plan.Change(entry: entry, room: draft.room)], updates: [Plan.Change(entry: until, room: "")])
-        }
         if !item.hasOwnStart {
             // A picture doesn't say when it starts: that stays as it was.
             draft.termStart = old.termStart
-        } else if first <= today {
+        } else if startsOn != nil || CalendarDay(draft.termStart, calendar: calendar) <= today {
             draft.termStart = min(old.termStart, draft.termStart)
         }
         guard let entry = draft.entry(id: old.id, now: now, calendar: calendar) else { return nil }
-        return Plan(updates: [Plan.Change(entry: entry, room: draft.room)])
+        return Plan.Change(entry: entry, room: draft.room, startsOn: startsOn)
+    }
+}
+
+private extension ImportMatch {
+    /// The id of the saved class, or of one stretch of it (`TimetableConversion.periods`).
+    var savedID: String? {
+        switch self {
+        case .new: return nil
+        case .duplicate(let id), .otherDates(let id), .differs(let id): return id
+        }
     }
 }

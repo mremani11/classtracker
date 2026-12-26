@@ -34,7 +34,8 @@ enum ImportSaver {
                 guard let old = classes.first(where: { $0.classID == change.entry.id && $0.archivedAt == nil }) else { throw Problem.classIsGone }
                 let before = old.entry
                 changed.append((old, before))
-                old.update(from: TimetableConversion.applyEdit(old: before, edited: change.entry, now: now, calendar: calendar))
+                old.update(from: TimetableConversion.applyEdit(old: before, edited: change.entry, now: now, calendar: calendar,
+                                                             startingOn: change.startsOn?.date(in: calendar)))
             }
             for id in plan.removals {
                 guard let old = classes.first(where: { $0.classID == id && $0.archivedAt == nil }) else { throw Problem.classIsGone }
@@ -49,7 +50,8 @@ enum ImportSaver {
             }
             try commit(context)
         } catch {
-            for (model, before) in changed { model.update(from: before) }
+            // A class can be changed more than once: back to how it was at first.
+            for (model, before) in changed.reversed() { model.update(from: before) }
             for model in added { context.delete(model) }
             context.rollback()
             AppGroup.defaults.set(recurrences, forKey: TimetableRecurrenceStore.key)

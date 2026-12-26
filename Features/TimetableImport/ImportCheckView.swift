@@ -172,7 +172,7 @@ struct ImportCheckView: View {
                 DayQuestion(title: "Last day", date: nil, earliest: item.draft.termStart) { self.review?.setLastDay(item.id, $0) }
             }
         }
-        if let old = review.existingClass(for: item) { difference(item, old, review) }
+        if let old = review.savedPeriod(for: item) { difference(item, old, review) }
         if !item.isSkipped, let other = review.clashingClass(for: item) {
             QuestionCard("You already have \(other.name) then", "Yours: \(ClassText.summary(ClassDraft(entry: other), showsEnd: true))") {
                 ChoicePill(title: "It’s the same class", selected: false, wraps: true) { change(item) { $0.sameAs = other.id } }
@@ -207,7 +207,7 @@ struct ImportCheckView: View {
         case .differs:
             QuestionCard("You already have \(old.name)", """
                 Yours: \(ClassText.summary(ClassDraft(entry: old), showsEnd: true))
-                Found: \(ClassText.summary(item.draft, showsEnd: true))
+                Found\(review.startsLater(item).map { " from \(ClassText.date($0))" } ?? ""): \(ClassText.summary(item.draft, showsEnd: true))
                 """) {
                 ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
                 // The same class with the same days: a second one would only be there twice.
