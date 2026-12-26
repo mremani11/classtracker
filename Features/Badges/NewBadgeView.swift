@@ -4,7 +4,8 @@ import ClassDomain
 import ClassSync
 
 extension View {
-    /// Shows a new badge full screen when there is one (`BadgeCenter`). Put it once on the tab shell.
+    /// Shows a new badge full screen when there is one, and one earned again on a small card (`BadgeCenter`).
+    /// Put it once on the tab shell.
     func newBadgeMoments() -> some View { modifier(NewBadgeMoments()) }
 }
 
@@ -39,6 +40,99 @@ private struct NewBadgeMoments: ViewModifier {
             .fullScreenCover(isPresented: Binding(get: { !center.showing.isEmpty }, set: { if !$0 { center.finish() } })) {
                 NewBadgeFlow(badges: center.showing)
             }
+            .overlay(alignment: .top) { BadgeAgainHost() }
+    }
+}
+
+/// The small card for badges I had already: comes in at the top, goes by itself, and a tap opens the shelf.
+private struct BadgeAgainHost: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsShelf = false
+
+    private var center: BadgeCenter { BadgeCenter.shared }
+
+    private var slide: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return AnyTransition.move(edge: .top).combined(with: .opacity)
+    }
+
+    var body: some View {
+        let badges = center.againCard
+        ZStack(alignment: .top) {
+            if !badges.isEmpty {
+                BadgeAgainCard(badges: badges) {
+                    center.putAgainAway()
+                    showsShelf = true
+                }
+                .highPriorityGesture(DragGesture(minimumDistance: 12).onEnded { if $0.translation.height < -10 { center.putAgainAway() } })
+                .accessibilityAction(.escape) { center.putAgainAway() }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .transition(slide)
+                .task(id: badges.map(\.id)) {
+                    center.againCameUp()
+                    Haptics.tap()
+                    if UIAccessibility.isVoiceOverRunning {
+                        // After a full screen closes, VoiceOver first reads what's behind it.
+                        try? await Task.sleep(for: .seconds(1.2))
+                        guard !Task.isCancelled else { return }
+                        var spoken = AttributedString(BadgeWords.again(badges).spoken)
+                        spoken.accessibilitySpeechAnnouncementPriority = .high
+                        AccessibilityNotification.Announcement(spoken).post()
+                    }
+                    try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 15 : 4.5))
+                    if !Task.isCancelled { center.putAgainAway() }
+                }
+            }
+        }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy(duration: 0.35), value: badges)
+        .fullScreenCover(isPresented: $showsShelf) { BadgeShelfView().tendanceTheme() }
+    }
+}
+
+/// "Perfect week again. That’s 15×", or all that came at once. In the colours of the message pill.
+struct BadgeAgainCard: View {
+    var badges: [BadgeShelf.Again]
+    var open: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private static let tilts: [Double] = [-6, 5, -4]
+
+    var body: some View {
+        let words = BadgeWords.again(badges)
+        // Several badges with very large text: the words go below, so that they have the whole width.
+        let layout = typeSize.isAccessibilitySize && badges.count > 1
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
+        Button(action: open) {
+            layout {
+                HStack(spacing: -12) {
+                    ForEach(Array(badges.prefix(Self.tilts.count).enumerated()), id: \.element.id) { i, item in
+                        BadgeSquare(kind: item.badge.kind, size: 48, border: InverseCard.fill, borderWidth: 2)
+                            .rotationEffect(.degrees(Self.tilts[i]))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(words.title).font(.figtree(.subheadline, .semibold))
+                    Text(words.detail).font(badges.count == 1 ? .figtree(.title3, .bold) : .figtree(.subheadline))
+                }
+                .foregroundStyle(InverseCard.text)
+                .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words.spoken)
+        .accessibilityHint("Opens all your badges")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, open)
+        .accessibilityIdentifier("badge.again")
     }
 }
 
@@ -71,8 +165,9 @@ struct NewBadgeFlow: View {
                     PlaceBadgeView(kind: badge.kind, item: placing, crewID: social.snapshot?.group.id,
                                    onClose: { self.placing = nil }, onDone: next)
                 } else {
-                    NewBadgeView(badge: badge, others: others(badge.kind),
-                                 crewSize: social.snapshot?.members.count ?? 1, hasPhoto: photo(badge) != nil, error: error,
+                    NewBadgeView(badge: badge, times: times(badge.kind), others: others(badge.kind),
+                                 // The Crew can't know who else has a full term: terms stay on each phone.
+                                 crewSize: badge.kind == .fullTerm ? 1 : social.snapshot?.members.count ?? 1, hasPhoto: photo(badge) != nil, error: error,
                                  onWear: { wear(badge.kind) }, onPhoto: { placing = photo(badge) }, onClose: next)
                         .id(badge.id)
                 }
@@ -110,6 +205,11 @@ struct NewBadgeFlow: View {
         next()
     }
 
+    /// How often I have it, as on the shelf.
+    private func times(_ kind: BadgeKind) -> Int {
+        max(1, AppDataModel.shared.stats?.badges.filter { $0.kind == kind }.count ?? 1)
+    }
+
     private func photo(_ badge: ClassDomain.Badge) -> FeedItem? {
         guard let snapshot = social.snapshot, let me = social.me else { return nil }
         return BadgeShelf.photo(for: badge, by: me.id, posts: snapshot.posts, sessions: snapshot.summaries,
@@ -119,7 +219,7 @@ struct NewBadgeFlow: View {
     private func others(_ kind: BadgeKind) -> [String] {
         guard let snapshot = social.snapshot else { return [] }
         return BadgeShelf.holders(of: kind, memberIDs: snapshot.group.memberIDs, sessions: snapshot.summaries,
-                                  calendar: social.calendar, at: .now)
+                                  joined: Badges.joined(snapshot.members), calendar: social.calendar, at: .now)
             .filter { $0 != social.me?.id }
             .map { social.name($0) }
     }
@@ -128,6 +228,8 @@ struct NewBadgeFlow: View {
 /// The new-badge moment (`docs/design/screens/10-badge-new.jpg`), in the badge's colour.
 struct NewBadgeView: View {
     let badge: ClassDomain.Badge
+    /// More than 1 when a kind came twice before I looked.
+    var times: Int = 1
     /// Names of the other Crew members who have it.
     var others: [String]
     var crewSize: Int
@@ -156,11 +258,25 @@ struct NewBadgeView: View {
                                 .shadow(color: Printed.hex(0x14202A).opacity(0.28), radius: 15, x: 0, y: 18)
                         }
                         .rotationEffect(.degrees(shown || reduceMotion ? -9 : -40))
+                        .overlay(alignment: .topTrailing) {
+                            if let count = BadgeWords.count(times) {
+                                Text(count)
+                                    .titleFont(size: 34, relativeTo: .title)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 5)
+                                    .background(ink, in: Capsule())
+                                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                                    .accessibilityHidden(true)
+                                    .offset(x: 18, y: -14)
+                            }
+                        }
                         .scaleEffect(shown || reduceMotion ? 1 : 0.3)
                         .opacity(shown ? 1 : 0)
                     Text(BadgeWords.title(badge.kind))
                         .titleFont(size: 52, relativeTo: .largeTitle)
                         .minimumScaleFactor(0.6)
+                        .accessibilityLabel(BadgeWords.spoken(badge.kind, times: times))
                         .accessibilityAddTraits(.isHeader)
                         .padding(.top, 70)
                     Text(line)

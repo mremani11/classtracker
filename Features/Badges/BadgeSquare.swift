@@ -142,6 +142,33 @@ struct BadgeSquare: View {
     }
 }
 
+/// "15×" on the corner of a badge. Nothing for one earned once. VoiceOver: `BadgeWords.spoken` where it's used.
+struct BadgeCount: View {
+    var times: Int
+    /// The text's size: 15 on the shelf, 12 on the small tiles.
+    var size: CGFloat = 15
+    /// The thin edge around it: the colour behind the badge.
+    var edge: Color = Theme.background
+
+    var body: some View {
+        if let text = BadgeWords.count(times) {
+            Text(text)
+                .font(.figtree(size: size, .bold, relativeTo: .footnote))
+                .monospacedDigit()
+                .foregroundStyle(Theme.background)
+                .padding(.horizontal, size * 0.45)
+                .padding(.vertical, size * 0.12)
+                .background(Theme.ink, in: Capsule())
+                .padding(2)
+                .background(edge, in: Capsule())
+                .fixedSize()
+                // Bigger than this it would hide the badge.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// A badge still to get: the same shape as a dashed outline.
 struct MissingBadgeSquare: View {
     var kind: BadgeKind
