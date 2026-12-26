@@ -429,6 +429,7 @@ private struct SystemPostLine: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
+            .accessibilityLabel(post.text)   // not the icon's name too, which iOS reads from the disk first
             .accessibilityHint("Opens the board")
         }
     }

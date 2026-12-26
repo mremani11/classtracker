@@ -1,7 +1,7 @@
 import UIKit
 import ClassDomain
 
-/// Closes everything that's open over the app: Stories, the recap, any sheet, alert or share sheet,
+/// Closes everything that's open over the app: the recap, any sheet, alert or share sheet,
 /// however deep. SwiftUI can't present from the root while something else is up, and the camera has to
 /// come first: the photo is how a class counts.
 @MainActor
@@ -24,7 +24,7 @@ enum ScreenCloser {
         if closed { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
-    /// Something covers the tabs: Stories, the camera, a photo, a sheet, a question.
+    /// Something covers the pages: the camera, a photo, a sheet, a question. Stories are a page of their own.
     static var isAnythingOpen: Bool { roots.contains { $0.presentedViewController != nil } }
 
     private static var roots: [UIViewController] {
@@ -37,6 +37,6 @@ extension ScreenTurn {
     @MainActor static var current: ScreenTurn {
         let camera = PhotoRouter.shared
         return ScreenTurn(recap: RecapCenter.shared.turn.holdsTheScreen(at: .now), camera: camera.isOpening || camera.cameraRequest != nil,
-                          stories: TabRouter.shared.stories != nil, other: ScreenCloser.isAnythingOpen)
+                          stories: Swiping.shared.storiesDrawn != nil, other: ScreenCloser.isAnythingOpen)
     }
 }

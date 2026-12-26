@@ -63,6 +63,10 @@ enum TimetableConversion {
         return String(id[..<hash])
     }
 
+    /// A meeting of the timetable, by its id, also when the class is gone. Anything else is a test class: those
+    /// have always had a plain UUID.
+    static func isTimetableMeeting(_ id: String) -> Bool { id.contains("#") }
+
     // MARK: Entry -> meetings
 
     /// The meetings of the current revision (none when archived), carrying the entry's recurrence

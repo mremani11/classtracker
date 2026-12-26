@@ -107,7 +107,7 @@ The recap is the moment people screenshot and share, and it gives the weekly wip
 - **The gap, not the rank.** Home says "11% behind Jo", in the Board's own percentages, next to both pictures (owner's decision, December 2026; it used to count classes), so nobody feels they're out of it.
 - **Comebacks.** Missing isn't the end: the next class attended after a miss earns comeback credit and a **Comeback badge**.
 - **Streaks** per class, with "Best: 14 · back at it Thursday?" after a break.
-- **Badges are rare, earned and visible to the Crew.** A new one can go on your profile or on the photo that earned it. A shelf shows them all, and you choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week (every one of your classes that week, not just one course), 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
+- **Badges are rare, earned and visible to the Crew.** A new one can go on your profile or on the photo that earned it. The set of badges is fixed, and each can be earned again and again: "15×" says how often (25 classes in a row are two times 10 in a row). A shelf shows the whole set, every badge in its own place, the missing ones with what's left to do. The first of a kind gets a full screen, one earned again only a small card with the new count. Teasing ones are never something to aim for and never celebrated. You choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week (every one of your classes that week, not just one course), 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
 - Weekly, monthly and season boards. The weekly one is loud; the season one is calmer.
 
 ## Notifications
@@ -135,7 +135,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 - **iPhone.** Frame 402 × 874 pt. The app also supports iOS 17.
 - **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; when a class is on, a "Snap BIO 201" button sits just above the tab bar until that class has its photo.
-- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Board · Me, and on the Board through the Crews first. Stories opens over everything, so a swipe goes past it; dragging it down closes it.
+- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Stories · Board · Me, in the order of the bar. In Stories a swipe always leaves for the page beside it; only a tap changes the photo, and dragging down closes it. On the Board a swipe goes through the Crews first: the page stays and its content changes in place.
 - **Every action answers** (owner's decision, December 2026): a short message with a haptic when something worked or didn't, and something to see while it's under way.
 
 ## Visual style
@@ -153,7 +153,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Home.** The newest unseen photo fills the top. Crew names (All / Lab Rats / Roomies) run along the top as plain text to switch Crews; with many Crews they slide sideways and an arrow opens the full list. Below: friends' pictures, then two Crew cards with your rank, your % next to the picture and % of the person beside you, and the gap. Small cards appear here for a cancelled-class vote or a friend asking you to confirm them. On Sunday the recap takes over the top.
 
-**Stories.** Tap through one friend after another. Comment bar and two quick reactions at the bottom.
+**Stories.** Tap through one friend after another; a swipe goes to Home or the Board. Comment bar and two quick reactions at the bottom.
 
 **Comments.** The photo on top, reactions with the faces of who reacted, then the comments. The composer shows "6/10"; after you comment it becomes "You've commented · Edit".
 

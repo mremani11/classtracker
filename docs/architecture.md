@@ -9,7 +9,7 @@ The thick line is how a class you photographed reaches your friends' boards.
 1. The camera saves the photo to `PhotoStore`. From here the class counts, even offline.
 2. `SessionAdapter` combines the timetable, class results and photos into your sessions.
 3. `AppDataModel` updates your stats and publishes changed results to every Crew.
-4. If you tap **Post photo**, `SocialModel` sends a small copy only to the Crews you ticked.
+4. If you tap **Post photo**, `SocialModel` sends a small copy only to the Crews you ticked. A Crew that hasn't loaded yet gets it too: the phone keeps the post until the server has it, also after a restart, and that Crew then counts as having it.
 5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
 6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.
 
@@ -21,6 +21,15 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - **App started before the first unlock after a restart:** saved settings read as if they were never saved. `TrackingEngine.isSavedDataUnread` holds back location, reminders and results until they can be read.
 - **Days with another time than the rest of their class** (`timetable.dayTimes.v1` in the App Group, `TimetableDayTimesStore`): the timetable isn't shown or changed, and the tracker keeps the times it has. If they stay unreadable, the user can have them restored from the tracker's schedule; a copy is kept.
 - **Photo list and saved JSON that make no sense:** a copy is kept before anything new is saved (`PhotoStore.recoverIndex`, `SavedJSON`).
+
+## Moving between the pages
+
+- `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, a Crew on the Board, Stories down, or Home's photo. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
+- Home, the Board and Me are kept as they were left (`KeptPage`) and are in the window only while they can be seen. Stories are made afresh each time.
+- **Stories count as watched only once they have come to rest** (`Swiping.landed`). Dragged in and let go, no photo is seen and no conversation is loaded.
+- What comes by itself (a new badge, full screen or as a card) waits while Stories are on the screen or being swiped in (`ScreenTurn`, `BadgeCenter.standAside`).
+- **A Crew stays readable while it's being loaded in full.** The one coming on screen keeps its light copy and the one leaving keeps its last state (`SyncProvider.otherCrewSnapshots`), so the Board never empties. Those copies are only looked at: the bet's page and every signature go by the Crew's own full state. When that takes more than a few seconds the Board says "Loading…" in place of "Ends Sunday night".
+- On the Board nothing is a page: `PassingOver` draws both Crews' values in one place. What a tap opens is always the Crew whose name is picked (`openFromBoard`), and rows and the bet can't be tapped until the Board has settled.
 
 ## Not in the picture
 

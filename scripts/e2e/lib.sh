@@ -11,6 +11,20 @@ SHOTS="$(cd "$OUT/screenshots" && pwd)"
 XCTESTRUN=$(ls "$DERIVED_DATA"/Build/Products/*.xctestrun 2>/dev/null | head -1)
 [ -n "$XCTESTRUN" ] || { echo "::error::No .xctestrun file: was the app built for testing?"; exit 1; }
 
+# Tests that need "this week" to have something in it run the app in a time zone where it's between 17:00 and
+# 18:00 now, whatever the hour here. The week can't end halfway through, and on a Monday the made-up Crews already
+# have classes and photos. Sets HOURS_FROM_UTC. The app gets it from TendanceApp.launch.
+use_afternoon() {
+  local hour
+  hour=$((10#$(date -u +%H)))
+  HOURS_FROM_UTC=$((17 - hour))
+  [ "$HOURS_FROM_UTC" -le 14 ] || HOURS_FROM_UTC=$((HOURS_FROM_UTC - 24))
+  # These names count the other way: Etc/GMT-3 is three hours ahead of UTC.
+  APP_TIME_ZONE=$(printf 'Etc/GMT%+d' $((-HOURS_FROM_UTC)))
+  export TEST_RUNNER_E2E_TIME_ZONE=$APP_TIME_ZONE
+  echo "The app runs in $APP_TIME_ZONE, where it's $(TZ=$APP_TIME_ZONE date '+%A %H:%M')"
+}
+
 # Turns a phone on (or waits until it is). It keeps the runner busy for minutes after that; the tests pass
 # during it, and it never got quiet in the time worth waiting, so nothing waits for it.
 boot() {

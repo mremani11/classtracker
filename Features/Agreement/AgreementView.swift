@@ -96,7 +96,7 @@ struct AgreementView: View {
                     CrewSwitcher().labelStyle(.iconOnly).tint(.white).frame(minWidth: 44, minHeight: 44)
                 }
                 .padding(.horizontal, 10)
-                if !social.inGroup {
+                if social.hasNoCrew {
                     DeskNote(title: "No Crew yet", text: "The bet lives in a Crew. To join or start one, go to Me and tap the button at the top right.")
                         .padding(.horizontal, 20)
                 } else if let snapshot, let settings {

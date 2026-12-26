@@ -99,7 +99,7 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 
 ## Motion
 
-Celebrate winners, new badges and milestones only. Nothing happens on a miss. With Reduce Motion on, use fades. Stories and the reel advance on tap; don't put a visible countdown on them.
+Celebrate winners, new badges and milestones only. Nothing happens on a miss. With Reduce Motion on, use fades. Highlights glide (see below). Stories and the reel advance on tap; don't put a visible countdown on them.
 
 ## Feedback and swiping
 
@@ -109,8 +109,11 @@ Decided by the owner in December 2026, after trying the app on a phone. The pict
 - **Pressed:** everything tappable dims to 70% and shrinks to 97% (`.pressable`); it only dims with Reduce Motion.
 - **One way to say it:** percentages in the Board's head to head and rows, on Home, on Me and on a friend's page. Two people who would show the same number without being level get a decimal (88.9% and 89.5%).
 - **Waiting:** the button that started it shows a spinner or says so ("Saving…"), and can't be tapped twice.
-- **Sideways:** Home · Board · Me follow the finger, on the Board the Crews first. What has its own sideways move keeps it: rows of names or faces, and Home's photo until its last one. The first and last page give a little and come back.
-- **Stories:** dragged down it follows the finger, shrinks a little and shows the tab behind it. Past 140 pt or with a flick it closes, else it goes back. A sideways swipe is next or back.
+- **Sideways:** Home · Stories · Board · Me follow the finger. What has its own sideways move keeps it: rows of names or faces, and Home's photo until its last one. The first and last page give a little and come back.
+- **Stories:** opened by a tap they come up from below over the tab; dragged down they follow the finger, shrink a little and show that tab. Past 140 pt or with a flick they close, else they go back. A photo changes with a tap only, never with a drag, whichever way. In the light look the clock is hidden (not on an iPhone SE, where the pages would jump): it would be black on black.
+- **From Crew to Crew on the Board:** the page never moves. The title, the names, the cards and the paper stay; faces fade into each other, bars grow or shrink, and names and numbers leave upwards while the new ones come from below, all as far as the finger is. What is the same in both Crews doesn't move. Extra rows fold away.
+- **One highlight that glides:** the bar's follows the finger from icon to icon and lights up each one it passes; a tap glides it too. It arrives on Stories before the bar slips away, and the bar is back as soon as a finger moves Stories. The line under a Crew name (Home, Board, comments) and under Week or Month glides too, and so does the filling of "how often" and of the bet ideas.
+- **Reduce Motion:** pages, Stories and highlights fade instead of sliding, and words fade in their place.
 
 ## Screens
 
@@ -128,10 +131,10 @@ Decided by the owner in December 2026, after trying the app on a phone. The pict
 
 **The Crew cards now differ from the pictures** (owner's decision, December 2026): under the name stand my picture and % and those of the person next to me, then "11% behind Jo" instead of "1 behind Jo". Level with several: their pictures over each other. Alone in a Crew: only me.
 
-The Crew names are plain text on the photo with a short line under the selected one. No pills, no bar. An apricot dot means unseen photos.
+The Crew names are plain text on the photo with a short line under the selected one, which glides. No pills, no bar. An apricot dot means unseen photos.
 
 ### Stories and comments
-[Stories](screens/02-stories.jpg): one friend after another, not one class after another. Tap right for next, left for back.
+[Stories](screens/02-stories.jpg): one friend after another, not one class after another. Tap right for next, left for back; a sideways swipe leaves Stories.
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
 ### Board
@@ -157,7 +160,13 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 [Import](screens/09-timetable-1-import.jpg) → [check what was found](screens/09-timetable-2-check.jpg) → [pick exact lab days](screens/09-timetable-3-lab-days.jpg).
 
 ### Badges and settings
-[New badge](screens/10-badge-new.jpg), [on the photo](screens/10-badge-on-photo.jpg), [shelf](screens/10-badge-shelf.jpg). [Settings](screens/11-settings.jpg), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
+[New badge](screens/10-badge-new.jpg), [on the photo](screens/10-badge-on-photo.jpg), [shelf](screens/10-badge-shelf.jpg). What the pictures don't show (owner, December 2026):
+
+- **The shelf is the whole set**, three next to each other in a fixed order: earned ones in colour, the others as a dashed outline with their progress. There is no separate "Still to get" list. The teasing badge is only there once earned, last.
+- **How often:** "15×" in a small `ink` pill on the badge's top right corner, on the shelf, on Me and on a friend's page. Nothing for one earned once. VoiceOver: "Perfect week, 15 times". Not on the badges on a picture: too small to read there. With very large text the row on Me and a friend's page goes two by two.
+- **Earned again:** a card in the message pill's colours at the top for about 4 seconds ("Perfect week again. That's 15×"), one card however many came. A tap opens the shelf. No confetti, no full screen. Never over Stories: it leaves when they come in, and one not seen yet waits until they're gone.
+
+[Settings](screens/11-settings.jpg), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
 
 ### Field trips
 [Plan](screens/12-trip-plan.jpg), [private reason](screens/12-trip-plan-private.jpg), [your week](screens/12-trip-week.jpg), [camera](screens/12-trip-camera.jpg), [post](screens/12-trip-camera-post.jpg), [what friends see](screens/12-trip-friend-view.jpg), [yearbook page](screens/12-trip-yearbook.jpg).

@@ -4,20 +4,20 @@ import ClassSync
 
 /// Stories (`docs/design/screens/02-stories.jpg`): one friend after another, unseen first. Tap the right
 /// side for next, the left for back; nothing moves on its own. It covers the whole screen and looks the
-/// same in light and dark. Watching a photo marks it as seen on this phone. Dragging it down closes it, and a
-/// sideways swipe goes to the next or the last photo.
+/// same in light and dark. Watching a photo marks it as seen on this phone. Only a tap changes the photo: a
+/// sideways swipe leaves for the page beside it, and dragging it down closes it (`Swiping`).
 struct StoriesView: View {
     let request: TabRouter.StoriesRequest
+    /// It has come to rest on the screen. Until then (half dragged in, it can still go back) nothing counts as
+    /// watched and nothing is asked for but the picture.
+    var isUp: Bool
 
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whose photos; nil: all my Crews. Changes when I go on to another Crew at the end.
     @State private var crewID: String?
     /// Fixed when it opens, so photos becoming seen don't reorder anyone.
     @State private var run: StoryRun
     @State private var commenting: StoryPhoto?
-    @State private var recap: ShownRecap?
     @State private var hasSelfie = false
     /// My photo, while it asks whether to delete it.
     @State private var deleting: SocialModel.PhotoToDelete?
@@ -26,18 +26,13 @@ struct StoriesView: View {
     @State private var conversations = ConversationHolder()
     /// Where the name and class on the photo end; the selfie and the tapping start below.
     @State private var headerBottom: CGFloat = 0
-    /// How far it's dragged down.
-    @State private var dropped: CGFloat = 0
-    @State private var dragsDown = false
-    /// When the last drag let go: what's under the finger then wasn't tapped.
-    @State private var draggedAt = Date.distantPast
     /// The last tap on the photo, and what was on before it.
     @State private var lastTap: (at: Date, before: StoryRun)?
-    @State private var height: CGFloat = 800
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(request: TabRouter.StoriesRequest) {
+    init(request: TabRouter.StoriesRequest, isUp: Bool = true) {
         self.request = request
+        self.isUp = isUp
         _crewID = State(initialValue: request.crewID)
         _run = State(initialValue: Self.makeRun(crewID: request.crewID, start: request.start))
     }
@@ -55,6 +50,9 @@ struct StoriesView: View {
     }
 
     private var social: SocialModel { SocialModel.shared }
+    private var swiping: Swiping { Swiping.shared }
+
+    private func close() { swiping.closeStories() }
 
     /// The photo with the conversation of the Crew named on it.
     private func shown(_ photo: StoryPhoto) -> StoryPhoto {
@@ -70,34 +68,19 @@ struct StoriesView: View {
             if let photo {
                 playing(photo)
             } else {
-                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: { dismiss() },
+                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: close,
                             back: run.people.isEmpty ? nil : { go { $0.back() } }, watch: watch,
-                            playRecap: { recap = ShownRecap(recap: $0) })
+                            playRecap: playRecap)
             }
         }
         .foregroundStyle(.white)
-        .modifier(FollowsTheFinger(dropped: dropped, height: height))
-        .background { PanWatcher(begins: dragBegins, moves: { if dragsDown { dropped = CloseDrag.offset(finger: $0.y) } }, ends: dragEnds) }
-        .onHeight { height = max(1, $0) }
-        .accessibilityAction(.escape) { dismiss() }
-        .task {
-            // Once it has slid in, the tab behind it goes, until it's dragged or closed.
-            try? await Task.sleep(for: .seconds(0.7))
-            if !Task.isCancelled, !dragsDown { Swiping.shared.storiesFill(request.id) }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase != .active else { return }
-            // The finger's end may never come.
-            dragsDown = false
-            dropped = 0
-            Swiping.shared.storiesFill(request.id)
-        }
-        .showsFeedback(.below(max(120, headerBottom)))   // under the bin and the ✕
-        .preferredColorScheme(.dark)
+        .accessibilityAction(.escape, close)
+        .showsFeedback(.below(max(120, headerBottom)), isOn: isUp)   // under the bin and the ✕
+        .environment(\.colorScheme, .dark)
         // A Crew's reactions and comments stay from its first photo until Stories closes.
-        .onChange(of: photo?.crewID, initial: true) { _, id in conversations.hold(id) }
+        .onChange(of: isUp ? photo?.crewID : nil, initial: true) { _, id in conversations.hold(id) }
         .onDisappear {
-            // Comments and the recap open over this without closing it.
+            // Comments open over this without closing it.
             if TabRouter.shared.stories?.id != request.id { conversations.releaseAll() }
         }
         // Opened before a Crew had loaded: its photos come in now.
@@ -106,70 +89,31 @@ struct StoriesView: View {
         }
         // Deleted, by me or by a friend, also while it's on screen: on to the next one.
         .onChange(of: CrewScreens.postIDs) { _, posts in run.keep(in: posts) }
+        // Heard late, the photo can have taken the finger of a swipe for a tap: only the swipe counts.
+        .onChange(of: swiping.dragEndedAt) { _, _ in
+            if let tap = lastTap, Date.now.timeIntervalSince(tap.at) < 0.15 { run = tap.before }
+            lastTap = nil
+        }
         .deletePhotoQuestion($deleting, delete: delete)
-        .onChange(of: run.current?.id, initial: true) { _, id in
+        .onChange(of: isUp ? run.current?.id : nil, initial: true) { _, id in
             if let id { SeenPhotosStore.shared.mark(id) }
         }
         .fullScreenCover(item: $commenting) { photo in
             CommentsScreen(photo: run.photo(photo.id) ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
-        }
-        .background {
-            Color.clear.fullScreenCover(item: $recap) { shown in
-                RecapScreen(recap: shown.recap, onClose: { close(shown) }, onSeeBoard: {
-                    close(shown)
-                    TabRouter.shared.openBoard()
-                })
-            }
-        }
-    }
-
-    // MARK: Dragging
-
-    private func dragBegins(_ start: PanStart) -> Bool {
-        dragsDown = start.isDown && !start.isOnScrolledList
-        if dragsDown { Swiping.shared.storiesMove() }
-        return dragsDown || (start.isSideways && !start.isOnSidewaysScroller)
-    }
-
-    private func dragEnds(_ moved: CGPoint, speed: CGPoint?) {
-        draggedAt = .now
-        guard dragsDown else {
-            guard let speed else { return }
-            let step = PageStep(finger: moved.x)
-            if PageDrag(step: step, hasPage: true).lands(finger: moved.x, speed: speed.x, width: 160) {
-                // Heard late, the photo can have taken the same finger for a tap: only the swipe counts.
-                if let tap = lastTap, Date.now.timeIntervalSince(tap.at) < 0.15 { run = tap.before }
-                lastTap = nil
-                if step == .next { go { $0.next() } } else { go { $0.back() } }
-            }
-            return
-        }
-        if let speed, CloseDrag.closes(finger: moved.y, speed: speed.y) {
-            withAnimation(.easeOut(duration: 0.2)) { dropped = height * 1.1 } completion: {
-                // It's already off the screen: no second slide.
-                var still = Transaction()
-                still.disablesAnimations = true
-                withTransaction(still) { dismiss() }
-            }
-        } else {
-            withAnimation(reduceMotion ? .linear(duration: 0.1) : .snappy(duration: 0.25)) { dropped = 0 } completion: {
-                if dropped == 0, !dragsDown { Swiping.shared.storiesFill(request.id) }
-            }
-            dragsDown = false
+                .preferredColorScheme(.dark)   // as dark as Stories, on a light phone too
         }
     }
 
     /// A tap on the photo.
     private func tapped(_ move: (inout StoryRun) -> Void) {
-        guard Date.now.timeIntervalSince(draggedAt) > 0.15, dropped == 0 else { return }
+        guard Date.now.timeIntervalSince(swiping.dragEndedAt) > 0.15, !swiping.isMovingTabs, !swiping.areStoriesOver else { return }
         lastTap = (at: .now, before: run)
         go(move)
     }
 
-    /// Watched here is watched: Home doesn't offer it again.
-    private func close(_ shown: ShownRecap) {
-        if let id = social.selectedCrewID { RecapCenter.shared.watched(RecapTurn.Card(crewID: id, recap: shown.recap)) }
-        recap = nil
+    /// Opened by the shell, like the one on Home: "See the board" then closes it and leaves Stories in one step.
+    private func playRecap(_ recap: Recap) {
+        if let id = social.selectedCrewID { RecapCenter.shared.open(RecapTurn.Card(crewID: id, recap: recap), fromStories: true) }
     }
 
     private func watch(_ id: String) {
@@ -238,10 +182,10 @@ struct StoriesView: View {
             HStack(spacing: 0) {
                 Button { tapped { $0.back() } } label: { Color.clear.contentShape(Rectangle()) }
                     .frame(width: geo.size.width * 0.33)
-                    .accessibilityLabel("Back")
+                    .accessibilityLabel("Previous photo")
                     .accessibilityIdentifier("stories.back")
                 Button { tapped { $0.next() } } label: { Color.clear.contentShape(Rectangle()) }
-                    .accessibilityLabel("Next")
+                    .accessibilityLabel("Next photo")
                     .accessibilityIdentifier("stories.next")
             }
         }
@@ -273,7 +217,7 @@ struct StoriesView: View {
                 .accessibilityLabel("Delete photo")
                 .accessibilityIdentifier("stories.delete")
             }
-            Button { dismiss() } label: {
+            Button(action: close) {
                 SVGIcon.close.stroked(size: 20, lineWidth: 2.2)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -392,21 +336,20 @@ struct StoriesView: View {
     }
 }
 
-/// Stories on their way down: smaller, rounded, with the tab they were opened from showing behind them.
-private struct FollowsTheFinger: ViewModifier {
-    var dropped: CGFloat
-    var height: CGFloat
-
+/// Stories over the tab they were opened from: on their way up, or down again under the finger. Smaller, rounded,
+/// with the tab showing behind them. With Reduce Motion they fade.
+struct HangsOverItsTab: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let part = min(1, dropped / height)
+        let part = Swiping.shared.storiesDrop ?? 0, height = Swiping.shared.height
+        let down = reduceMotion ? 0 : part * height
         content
-            .mask { RoundedRectangle(cornerRadius: min(44, dropped), style: .continuous).ignoresSafeArea() }
+            .mask { RoundedRectangle(cornerRadius: min(44, down), style: .continuous).ignoresSafeArea() }
             .scaleEffect(reduceMotion ? 1 : 1 - 0.1 * part)
-            .offset(y: dropped)
+            .offset(y: down)
             .background { Color.black.opacity(0.6 * (1 - part)).ignoresSafeArea() }
-            .presentationBackground(.clear)
+            .opacity(reduceMotion ? 1 - part : 1)
     }
 }
 

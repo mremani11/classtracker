@@ -64,19 +64,162 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertEqual(try BadgeShelf.toggling(.fullHouse, worn: [.fullHouse], earned: []), [])
     }
 
-    func testOnlyNewBadgesGetAMoment() {
+    private func first(_ badges: [Badge], seen: Set<String>?) -> [Badge] {
+        BadgeShelf.newOnes(badges, seen: seen, last: yesterday, at: now).first
+    }
+
+    private func again(_ badges: [Badge], seen: Set<String>?) -> [BadgeShelf.Again] {
+        BadgeShelf.newOnes(badges, seen: seen, last: yesterday, at: now).again
+    }
+
+    /// I looked on Tuesday, with this Crew on screen.
+    private var yesterday: BadgeShelf.LastLook {
+        .init(inThisCrew: now.adding(hours: -24), anywhere: now.adding(hours: -24))
+    }
+
+    /// Full houses on the last `n` finished days, the newest first.
+    private func houses(_ n: Int) -> [Badge] {
+        (1...n).map { badge(.fullHouse, at(2026, 12, 16 - $0), at(2026, 12, 17 - $0)) }
+    }
+
+    func testTheFirstOfAKindGetsTheBigMoment() {
         let comeback = weekly(.comeback, weeksAgo: 1), better = weekly(.gettingBetter, weeksAgo: 1)
-        XCTAssertEqual(BadgeShelf.toCelebrate([comeback], seen: [], at: now), [comeback])
-        XCTAssertEqual(BadgeShelf.toCelebrate([comeback], seen: [comeback.id], at: now), [])
-        XCTAssertEqual(BadgeShelf.toCelebrate([comeback, better], seen: [], at: now).count, 2)
-        XCTAssertEqual(BadgeShelf.toCelebrate([comeback, better], seen: nil, at: now).count, 1, "not a queue on the first day")
-        XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.comeback, weeksAgo: 4)], seen: [], at: now), [], "too long ago")
-        XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.sleepInSpecialist, weeksAgo: 1)], seen: [], at: now), [])
-        // A second comeback is worth it, a second perfect week isn't.
-        XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.comeback, weeksAgo: 5), comeback], seen: [], at: now), [comeback])
+        XCTAssertEqual(first([comeback], seen: []), [comeback])
+        XCTAssertEqual(first([comeback], seen: [comeback.id]), [])
+        XCTAssertEqual(first([comeback, better], seen: []).count, 2)
+        XCTAssertEqual(first([comeback, better], seen: nil).count, 1, "not a queue on the first day")
+        XCTAssertEqual(first([weekly(.comeback, weeksAgo: 4)], seen: []), [], "too long ago")
+        XCTAssertEqual(first([weekly(.sleepInSpecialist, weeksAgo: 1)], seen: []), [])
+        XCTAssertEqual(first([weekly(.perfectWeek, weeksAgo: 1)], seen: []), [weekly(.perfectWeek, weeksAgo: 1)])
+        // Two of a new kind since I last looked: one moment, the newest.
+        let days = [2.0, 1].map { badge(.fullHouse, monday.adding(hours: -24 * $0), monday.adding(hours: -24 * ($0 - 1))) }
+        XCTAssertEqual(first(days, seen: []), [days[1]])
+        XCTAssertEqual(again(days, seen: []), [])
+        // Never more than three, however many come at once.
+        let many = [BadgeKind.comeback, .gettingBetter, .perfectWeek, .earlyBird, .fullMonth].map { weekly($0, weeksAgo: 1) }
+        XCTAssertEqual(first(many, seen: []).count, 3)
+    }
+
+    func testEarningOneAgainSaysTheNewCount() {
+        let fifteen = (1...15).map { weekly(.perfectWeek, weeksAgo: Double($0)) }
+        let old = Set(fifteen.dropFirst().map(\.id))
+        XCTAssertEqual(again(fifteen, seen: old), [.init(badge: fifteen[0], times: 15)])
+        XCTAssertEqual(first(fifteen, seen: old), [], "no full screen")
+        XCTAssertEqual(again(fifteen, seen: old.union([fifteen[0].id])), [], "once")
+        // Several at once are one list, a kind only once, with the count on the shelf.
+        let early = (1...9).map { weekly(.earlyBird, weeksAgo: Double($0)) }
+        let both = again(fifteen + early, seen: old.union(early.dropFirst().map(\.id)))
+        XCTAssertEqual(both.count, 2)
+        XCTAssertEqual(Set(both.map(\.times)), [15, 9])
+        XCTAssertEqual(Set(both.map(\.badge)), [fifteen[0], early[0]])
+        // Slept in again: nothing.
+        XCTAssertEqual(again((1...3).map { weekly(.sleepInSpecialist, weeksAgo: Double($0)) }, seen: []), [])
+    }
+
+    func testOldRepeatsAreNeverReplayed() {
+        let fifteen = (1...15).map { weekly(.perfectWeek, weeksAgo: Double($0)) }
+        // A new phone.
+        XCTAssertEqual(BadgeShelf.newOnes(fifteen, seen: nil, at: now), .init())
+        // An update: this phone never looked for repeats, or a rule has just added some.
+        let extra = Badge(kind: .tenStreak, classID: "bio", classLabel: "BIO", earnedAt: monday, periodStart: monday.adding(hours: -900), round: 2)
+        let ten = badge(.tenStreak, monday.adding(hours: -900), monday.adding(hours: -500), classID: "bio")
+        XCTAssertEqual(BadgeShelf.newOnes(fifteen + [ten, extra], seen: [ten.id], last: .init(), at: now), .init())
+        // More than two weeks old: not even when it wasn't seen.
+        XCTAssertEqual(again(Array(fifteen.dropFirst(2)), seen: []), [])
+    }
+
+    func testAThirdFriendsHistoryIsOldNews() {
+        // Two people never have a Full house. The third joins this morning, and twelve past days become one.
+        var last = yesterday
+        last.newestJoin = at(2026, 12, 16, 9)
+        let history = houses(12)
+        XCTAssertEqual(BadgeShelf.newOnes(history, seen: [], last: last, at: now), .init())
+        XCTAssertEqual(BadgeShelf.newOnes(houses(1), seen: [], last: last, at: now), .init(), "nor the big moment for just one")
+        XCTAssertEqual(BadgeShelf.newOnes([weekly(.gettingBetter, weeksAgo: 1)], seen: [], last: last, at: now), .init())
+        // Never "again" to someone who never had one, even when nobody knows when they joined.
+        XCTAssertEqual(again(history, seen: []), [])
+        // Our first real one, seen together with that history (some of it older than two weeks): the big moment.
+        let ours = badge(.fullHouse, at(2026, 12, 17), at(2026, 12, 18))
+        XCTAssertEqual(BadgeShelf.newOnes([ours] + houses(15), seen: [], last: last, at: at(2026, 12, 18, 9)), .init(first: [ours]))
+        // The next real one is news.
+        let real = badge(.fullHouse, at(2026, 12, 17), at(2026, 12, 18))
+        last.inThisCrew = now
+        last.anywhere = now
+        XCTAssertEqual(BadgeShelf.newOnes([real] + history, seen: Set(history.map(\.id)), last: last, at: at(2026, 12, 18, 9)).again,
+                       [.init(badge: real, times: 13)])
+        // My own badges have nothing to do with who joined.
         let perfect = weekly(.perfectWeek, weeksAgo: 1)
-        XCTAssertEqual(BadgeShelf.toCelebrate([weekly(.perfectWeek, weeksAgo: 5), perfect], seen: [], at: now), [])
-        XCTAssertEqual(BadgeShelf.toCelebrate([perfect], seen: [], at: now), [perfect])
+        XCTAssertEqual(BadgeShelf.newOnes([perfect], seen: [], last: last, at: now).first, [perfect])
+    }
+
+    func testAnotherCrewsHistoryIsOldNews() {
+        let days = houses(12), better = weekly(.gettingBetter, weeksAgo: 1)
+        let never = BadgeShelf.LastLook(inThisCrew: nil, anywhere: now.adding(hours: -2))
+        // I had one in the Crew I came from, and never looked with this one.
+        XCTAssertEqual(BadgeShelf.newOnes(days + [better], seen: [days[3].id], last: never, at: now), .init())
+        XCTAssertEqual(BadgeShelf.newOnes([days[0]], seen: [], last: never, at: now), .init(), "nor the first of a kind")
+        // Back in a Crew after a week: only what came since, however much more there is.
+        let weekAgo = BadgeShelf.LastLook(inThisCrew: at(2026, 12, 14, 12), anywhere: at(2026, 12, 18))
+        XCTAssertEqual(BadgeShelf.newOnes(days, seen: [days[11].id], last: weekAgo, at: now).again, [.init(badge: days[0], times: 12)])
+        XCTAssertEqual(BadgeShelf.newOnes(Array(days.dropFirst(4)), seen: [days[11].id], last: weekAgo, at: now), .init())
+        // My own first badge is news whatever Crew is on screen.
+        let perfect = weekly(.perfectWeek, weeksAgo: 1)
+        XCTAssertEqual(BadgeShelf.newOnes([perfect], seen: [], last: never, at: now).first, [perfect])
+    }
+
+    func testAFlightWestMakesNoNewEarlyBirds() {
+        var last = yesterday
+        last.inAnotherZone = true
+        let early = (1...8).map { weekly(.earlyBird, weeksAgo: Double($0)) }
+        XCTAssertEqual(BadgeShelf.newOnes(early, seen: [early[4].id], last: last, at: now), .init())
+        XCTAssertEqual(BadgeShelf.newOnes([early[0]], seen: [], last: last, at: now), .init())
+        // A perfect week is one anywhere.
+        let perfect = weekly(.perfectWeek, weeksAgo: 1)
+        XCTAssertEqual(BadgeShelf.newOnes([perfect], seen: [], last: last, at: now).first, [perfect])
+        // Looked again there: from now on they count.
+        XCTAssertEqual(again(early, seen: Set(early.dropFirst().map(\.id))), [.init(badge: early[0], times: 8)])
+    }
+
+    func testAResultThatSettlesLateIsStillNews() {
+        // Sunday evening's class was unsure until Monday evening; I looked on Monday at noon.
+        let perfect = [weekly(.perfectWeek, weeksAgo: 1), weekly(.perfectWeek, weeksAgo: 2)]
+        func seenAt(_ look: Date) -> [BadgeShelf.Again] {
+            BadgeShelf.newOnes(perfect, seen: [perfect[1].id], last: .init(inThisCrew: look, anywhere: look), at: now).again
+        }
+        XCTAssertEqual(seenAt(monday.adding(hours: 12)).map(\.times), [2])
+        XCTAssertEqual(seenAt(monday.adding(hours: 47)).count, 1)
+        XCTAssertEqual(seenAt(monday.adding(hours: 49)), [], "longer than anything takes to settle")
+    }
+
+    func testTheSameWeekInAnotherTimeZoneIsStillSeen() {
+        let seen = weekly(.perfectWeek, weeksAgo: 1)
+        var abroad = seen
+        abroad.periodStart = seen.periodStart.adding(hours: -6)
+        abroad.earnedAt = seen.earnedAt.adding(hours: -6)
+        XCTAssertEqual(BadgeShelf.newOnes([abroad], seen: [seen.id], at: now), .init())
+        abroad.periodStart = seen.periodStart.adding(hours: -14)   // Toronto to Tokyo
+        abroad.earnedAt = seen.earnedAt.adding(hours: -14)
+        XCTAssertEqual(BadgeShelf.newOnes([abroad], seen: [seen.id], at: now), .init())
+        // The next day is another day, and another class another badge.
+        let monday = badge(.fullHouse, self.monday, self.monday.adding(hours: 24))
+        let sunday = badge(.fullHouse, self.monday.adding(hours: -24), self.monday)
+        XCTAssertEqual(again([sunday, monday], seen: [sunday.id]).map(\.badge), [monday])
+        XCTAssertFalse(BadgeShelf.isSeen(weekly(.fullTerm, weeksAgo: 1, classID: "bio"), in: [weekly(.fullTerm, weeksAgo: 1, classID: "econ").id]))
+    }
+
+    func testTheSetKeepsItsPlaces() {
+        let ten = BadgeShelf.order.filter { !$0.isTeasing }
+        XCTAssertEqual(shelf([]).collection.map(\.id), ten)
+        let s = shelf([weekly(.fullHouse, weeksAgo: 1), weekly(.fullHouse, weeksAgo: 2)], worn: [.comeback])
+        XCTAssertEqual(s.collection.map(\.id), ten, "earning one moves nothing")
+        XCTAssertEqual(s.collection.filter { if case .earned = $0 { true } else { false } }.map(\.id), [.comeback, .fullHouse])
+        XCTAssertEqual(shelf([weekly(.sleepInSpecialist, weeksAgo: 1)]).collection.map(\.id), ten + [.sleepInSpecialist])
+    }
+
+    func testTallies() {
+        let badges = [weekly(.comeback, weeksAgo: 3), weekly(.perfectWeek, weeksAgo: 4), weekly(.perfectWeek, weeksAgo: 1)]
+        XCTAssertEqual(Badges.tallies(badges), [.init(kind: .perfectWeek, times: 2), .init(kind: .comeback, times: 1)])
+        XCTAssertEqual(Badges.tallies([]), [])
     }
 
     func testWhoElseHasIt() {

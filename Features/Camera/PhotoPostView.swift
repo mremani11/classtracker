@@ -44,6 +44,8 @@ struct PhotoPostView: View {
 
     private var social: SocialModel { SocialModel.shared }
     private var isLater: Bool { retake == nil }
+    /// Also while the Crew on screen is still loading, like right after a class reminder: the post waits for it.
+    private var hasCrews: Bool { !social.crewChoices.isEmpty }
     /// Nothing was sent from here yet.
     private var isUnsent: Bool { failure == nil && posted == hadIt }
 
@@ -83,7 +85,7 @@ struct PhotoPostView: View {
         } selfie: {
             if let selfie { SelfieInset(selfie).accessibilityHidden(true) }
         } bottom: {
-            if social.inGroup { captionField }
+            if hasCrews { captionField }
         }
         .frame(minHeight: 340, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -136,14 +138,13 @@ struct PhotoPostView: View {
     @ViewBuilder
     private var controls: some View {
         VStack(spacing: 0) {
-            if social.inGroup {
+            if hasCrews {
                 crewButtons
                     .disabled(posting)
                     .padding(.horizontal, 16)
                 line.padding(.top, 10)
             } else {
-                Text(social.crewChoices.isEmpty ? "Saved. Only you can see it."
-                                                : "Saved. Your crews haven't loaded, so it can't be posted right now.")
+                Text("Saved. Only you can see it.")
                     .font(.figtree(.footnote))
                     .foregroundStyle(Theme.inkMute)
                     .multilineTextAlignment(.center)
@@ -225,7 +226,7 @@ struct PhotoPostView: View {
     }
 
     /// Post (rather than just close) on the button.
-    private var willPost: Bool { social.inGroup && !audience.chosen.isEmpty }
+    private var willPost: Bool { hasCrews && !audience.chosen.isEmpty }
 
     private var buttonTitle: String {
         if isUnsent, isLater || willPost { return "Post photo" }

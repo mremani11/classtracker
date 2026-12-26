@@ -22,7 +22,8 @@ final class UpdateTests: XCTestCase {
         old.see(old.button("Home"), above: false, "the old app's tab bar")
         old.screenshot("home")
 
-        // A class on every weekday, at a place picked on the map.
+        // A class on all seven days, at a place picked on the map. Its first day is today: with Monday to Friday
+        // only, Me would rightly be empty after the update on a Saturday or Sunday.
         old.tap(old.button("Timetable"), above: false, "the old Timetable tab")
         old.tap(old.button("Add class"), "Add class")
         old.type(Self.className, into: old.app.textFields["Name (e.g. Bio 101)"], "the class's name")
@@ -37,7 +38,7 @@ final class UpdateTests: XCTestCase {
         old.screenshot("place")
         XCTAssertTrue(use.isEnabled, "No pin on the map")
         use.tap()
-        for day in ["Mon", "Tue", "Wed", "Thu", "Fri"] { old.tap(old.button(day), day) }
+        for day in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] { old.tap(old.button(day), day) }
         old.screenshot("class")
         old.tap(old.button("Save"), "Save")
         old.see(old.reading(Self.className), "the class in the old timetable")
@@ -52,7 +53,9 @@ final class UpdateTests: XCTestCase {
         expectFirstScreen(new, "after the update")
 
         new.openTab("Me")
-        new.see(new.reading("BIO"), "the class from the old app on Me")
+        // Its square in the week, by the full name (the line under my name only says "BIO"). Today's is there at any
+        // hour: one that's over stays on Me.
+        new.see(new.reading(Self.className, as: .button), "the class from the old app on Me")
         new.screenshot("me")
         new.tap(new.element("me.settings"), "the Settings button on Me")
         new.see(new.reading("Class reminders"), "Settings")

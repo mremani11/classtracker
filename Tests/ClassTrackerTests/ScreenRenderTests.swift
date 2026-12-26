@@ -380,6 +380,42 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// With the finger half way: the pages, the bar's highlight between two icons, and one Crew's Board becoming
+    /// the other's in place.
+    func testHalfWay() throws {
+        preview(.newPhoto)
+        let swiping = Swiping.shared
+        defer { swiping.reset() }
+        func drag(_ way: CGPoint, _ finger: CGPoint) {
+            swiping.reset()
+            XCTAssertTrue(swiping.begin(PanStart(way: way, touched: nil, point: .zero, window: nil)))
+            swiping.move(finger)
+        }
+        let left = CGPoint(x: -10, y: 0), right = CGPoint(x: 10, y: 0)
+        func shootDrag(_ name: String, _ way: CGPoint, _ finger: CGPoint) throws {
+            let image = draw(MainTabView(), style: .dark, wait: 0.9) { _ in drag(way, finger) }
+            XCTAssertGreaterThan(Self.distinctColors(image), 4, "\(name) is blank")
+            try keep(image, as: name)
+            swiping.reset()
+        }
+        router.select(.home)
+        SeenPhotosStore.shared.forgetAll()
+        try shootDrag("half-home-stories", left, CGPoint(x: -160, y: 0))
+        XCTAssertTrue(SeenPhotosStore.shared.seen.isEmpty, "half dragged in and let go, nothing was watched")
+        router.select(.stories)
+        try shootDrag("half-stories-board", left, CGPoint(x: -200, y: 0))
+        router.stories = nil
+        router.openStories()
+        try shootDrag("half-stories-down", CGPoint(x: 0, y: 10), CGPoint(x: 0, y: 300))
+        router.stories = nil
+        router.openBoard(crewID: "circle-1")
+        for (name, x) in [("quarter", -100), ("half", -201), ("three-quarters", -300)] {
+            try shootDrag("\(name)-board-crews", left, CGPoint(x: CGFloat(x), y: 0))
+        }
+        XCTAssertEqual(swiping.boardCrewID, "circle-1")
+        try shootDrag("half-board-stories", right, CGPoint(x: 200, y: 0))
+    }
+
     /// Typing the reason on a vote card, then swiping away: the keyboard goes, the words stay.
     func testSwipingAwayFromAFieldEndsTyping() async throws {
         await FakeMoments.undoubtedCancellation()
@@ -482,6 +518,19 @@ final class ScreenRenderTests: XCTestCase {
         XCTAssertTrue(try page("home again") === home, "the same one, not a new one")
         XCTAssertEqual(list.contentOffset.y, 120, accuracy: 1, "scrolled where it was")
         XCTAssertNil(board.view.window)
+
+        // Stories fill the screen: nothing is behind them, and their first photo has been seen.
+        SeenPhotosStore.shared.forgetAll()
+        router.select(.stories)
+        try await settle(1.5)
+        XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "landed: the photo on screen is seen, no other")
+        XCTAssertTrue(navigations(window.rootViewController).isEmpty, "Home behind Stories")
+        XCTAssertEqual(Swiping.shared.landed, router.stories?.id)
+        XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "Stories are blank")
+        Swiping.shared.closeStories()
+        try await settle(1)
+        XCTAssertNil(router.stories)
+        XCTAssertTrue(try page("home after Stories") === home)
     }
 
     /// A tab that shows its root, pushes a list, and then has a class start (the Snap button comes up).
