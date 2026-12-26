@@ -114,7 +114,7 @@ final class E2EScenarioTests: XCTestCase {
         // Two Crews: "All crews" is on by default. Pick Lab Rats.
         XCTAssertTrue(a.see(a.crewChoice("All crews"), "All crews").isSelected, "All crews should be on by default")
         a.tap(a.crewChoice(E2E.crewA), "the Lab Rats button")
-        XCTAssertTrue(a.crewChoice(E2E.crewA).isSelected, "Lab Rats should now be picked")
+        a.seePicked(a.crewChoice(E2E.crewA), "Lab Rats should now be picked")
         XCTAssertFalse(a.crewChoice(E2E.crewB).isSelected, "Roomies should not be picked")
         XCTAssertFalse(a.crewChoice("All crews").isSelected, "All crews should be off now")
         a.type(E2E.caption + "\n", into: a.element("camera.caption"), "the caption field")
