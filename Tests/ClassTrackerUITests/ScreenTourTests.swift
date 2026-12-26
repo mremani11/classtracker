@@ -379,7 +379,7 @@ final class ScreenTourTests: XCTestCase {
     }
 
     /// The system's photo picker is another process, but its pictures are in the tree. The phone's own
-    /// sample pictures are years old, so the one of today is the script's.
+    /// sample pictures are years old and say which year; the script's is from now and doesn't.
     @MainActor
     private func pickNewestPhoto(_ t: TendanceApp) -> Bool {
         let photos = t.app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
@@ -387,9 +387,8 @@ final class ScreenTourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         let all = photos.allElementsBoundByIndex
         print("Pictures in the picker: \(all.map(\.label))")
-        let month = Date().formatted(.dateTime.month(.wide).locale(Locale(identifier: "en_US")))
-        let day = Date().formatted(.dateTime.day())
-        guard let mine = all.first(where: { $0.label.contains("\(month) \(day)") }) ?? all.first else { return false }
+        guard let mine = all.first(where: { $0.label.range(of: #"\b\d{4}\b"#, options: .regularExpression) == nil }) ?? all.first
+        else { return false }
         mine.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         return true
     }
