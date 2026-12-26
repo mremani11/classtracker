@@ -76,6 +76,7 @@ extension TimetableImport {
             }
             out.weekdays.formUnion(c.weekdays)
             out.listedDays.formUnion(c.listedDays)
+            out.pausedDays = Set(out.pausedDays + c.pausedDays).sorted()
             out.daysOff = Set(out.daysOff + c.daysOff).sorted()
             out.cancelledDays = Set(out.cancelledDays + c.cancelledDays).sorted()
             out.seenDays = Set(out.seenDays + c.seenDays).sorted()

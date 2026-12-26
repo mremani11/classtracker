@@ -144,7 +144,7 @@ final class ScreenRenderTests: XCTestCase {
         try shoot("import-changes-later-large", dark: false) { question.environment(\.dynamicTypeSize, .accessibility3) }
 
         var review = ImportReview(result: result, existing: [old])
-        XCTAssertNotNil(review.startsLater(review.items[0]))
+        XCTAssertNotNil(review.timelines(review.items[0]))
         review.change("1") { $0.decision = .replace }
         _ = try ImportSaver.save(try XCTUnwrap(review.plan()), in: container.mainContext, push: { _ in })
         // Imported once more: the class stops before its new times start.

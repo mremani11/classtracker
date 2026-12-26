@@ -21,8 +21,9 @@ final class TimetableMergeTests: XCTestCase {
         return .init(week: week, from: from, last: last, seen: Set(seen), listed: listed ? Set(week.keys) : [])
     }
 
-    private func after(_ saved: TimetableMerge.Days, _ found: [TimetableMerge.Series], looked: Int = 13) -> TimetableMerge.Days {
-        TimetableMerge.after(saved: saved, weekdays: Set(saved.keys.map(line.weekday)), found: found, looked: looked, until: 100, line: line)
+    private func after(_ saved: TimetableMerge.Days, _ found: [TimetableMerge.Series], from first: Int = 0, looked: Int = 13) -> TimetableMerge.Days {
+        let current = Dictionary(saved.filter { $0.key < 7 }.map { (line.weekday($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
+        return TimetableMerge.after(saved: saved, current: current, found: found, looked: first...looked, until: 100, line: line)
     }
 
     func testTheLine() {
@@ -53,10 +54,33 @@ final class TimetableMergeTests: XCTestCase {
         let wednesdays = series([wed: nine], 0, nil, looked: 13, listed: true)
         XCTAssertEqual(after(saved, [series([mon: nine], 0, nil, looked: 13, listed: true, truly: 6), wednesdays]), saved, "a holiday")
         XCTAssertEqual(after(saved, [wednesdays]), days((0, 100, [wed: nine])), "two of them")
-        // Wednesdays became Thursdays.
+        // A new weekday doesn't say that another one stopped.
         let moved = [series([mon: nine], 0, nil, looked: 13, listed: true), series([wed: nine], 0, nil, looked: 13, listed: true, truly: 6),
                      series([thu: nine], 10, nil, looked: 13, listed: true)]
-        XCTAssertEqual(after(saved, moved), days((0, 6, [mon: nine, wed: nine]), (7, 100, [mon: nine, thu: nine])))
+        XCTAssertEqual(after(saved, moved), days((0, 9, [mon: nine, wed: nine]), (10, 100, [mon: nine, wed: nine, thu: nine])))
+    }
+
+    func testDaysBeforeTheFirstOneLookedAtStay() {
+        let saved = days((0, 100, [wed: nine]))
+        XCTAssertEqual(after(saved, [series([thu: nine], 21, nil, looked: 33)], from: 20, looked: 33), days((0, 19, [wed: nine]), (20, 100, [thu: nine])))
+    }
+
+    func testATemporaryTime() {
+        let saved = days((0, 13, [mon: nine]), (14, 27, [mon: ten]), (28, 100, [mon: nine]))
+        XCTAssertEqual(after(saved, [series([mon: nine], 0, 13, looked: 13)]), saved, "the rest wasn't looked at")
+        // It really ends: what was saved after it is only the same class going on.
+        XCTAssertEqual(after(days((0, 100, [mon: nine])), [series([mon: nine], 0, 13, looked: 13)]), days((0, 13, [mon: nine])))
+        // One class at another time doesn't change a repeating event.
+        let once = TimetableMerge.Series(week: [mon: ten], from: 7, last: nil, seen: [7], listed: [mon])
+        XCTAssertEqual(after(days((0, 100, [mon: nine])), [.init(week: [mon: nine], from: 0, last: nil, seen: [0]), once]),
+                       days((0, 6, [mon: nine]), (7, 13, [mon: ten]), (14, 100, [mon: nine])))
+    }
+
+    func testAPictureLeavesAChangeInItsOwnWeek() {
+        let saved = days((0, 2, [mon: nine, thu: nine]), (3, 100, [mon: nine, thu: ten]))
+        let picture = TimetableMerge.Series(week: [mon: ten, thu: nine], from: 0, last: nil, seen: [])
+        let after = TimetableMerge.after(saved: saved, current: [mon: nine, thu: nine], found: [picture], looked: nil, until: 100, line: line)
+        XCTAssertEqual(after, days((0, 100, [mon: ten, thu: ten])))
     }
 
     func testStretches() {

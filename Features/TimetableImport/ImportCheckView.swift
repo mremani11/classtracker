@@ -544,6 +544,14 @@ private struct HowOftenCard: View {
                     .padding(.trailing, -10)
                     .padding(.top, -8)
             }
+            if item.isLone, let day = item.source.seenDays.first {
+                Text("We only saw it on \(ClassText.dates([day])).").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute).padding(.top, 10)
+                ChoicePill(title: "Only that day", selected: draft.howOften == .exactDays && draft.dates == [day], wraps: true) {
+                    draft.howOften = .exactDays
+                    draft.dates = [day]
+                }
+                .padding(.top, 8)
+            }
             HowOftenPicker(selection: $draft.howOften)
                 .padding(.top, 14)
             if draft.howOften == .everyTwoWeeks {

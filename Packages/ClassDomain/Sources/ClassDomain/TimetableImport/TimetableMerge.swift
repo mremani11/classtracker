@@ -40,14 +40,14 @@ public struct DayLine: Hashable, Sendable {
 /// What a class looks like after an import, when "Change mine" is chosen. Decided **for each weekday apart**, because
 /// a calendar can have a class on two weekdays as two series, seen on different days and changed on different days:
 ///
-/// 1. A class that was seen is on, at its time.
-/// 2. After the last day that says something about a weekday, it goes on as the calendar had it, until the saved
-///    timetable changes that weekday. Such a change wasn't looked at, so it stays.
-/// 3. A series that says itself when it ends is over then, and pushes a saved change that would start sooner back.
-/// 4. A weekday the calendar has nothing for is over. One missing class says nothing yet (a holiday), unless the class
-///    has a new weekday since. Days like that are asked about one by one.
-///
-/// Before the first class seen on a weekday, the saved ones stay, for the same reason.
+/// 1. Days before the first one that was looked at stay as they are.
+/// 2. A class that was seen is on, at its time. A cancelled or moved one was there too: that is marked, not changed.
+/// 3. A saved class that wasn't seen stays, and is asked about by itself ("Not in your calendar on ..."). Unless the
+///    series said that it ended before that day, or, where the calendar lists each class, two in a row are missing.
+/// 4. After the last day that was looked at, the class goes on as the calendar had it, until the saved timetable
+///    changes that weekday. Such a change wasn't looked at, so it stays.
+/// 5. A series with a last day pushes a saved change back that would start sooner. After that day a saved change stays
+///    when it still is a change then; if it only has the class go on as before, the series was right that it ends.
 public enum TimetableMerge {
     /// The class on the days of a `DayLine`, by number.
     public typealias Days = [Int: ClassSlot]
@@ -73,17 +73,20 @@ public enum TimetableMerge {
         public var from: Int
         /// Its own last day. Nil: it doesn't say.
         public var last: Int?
-        /// The days it was seen on, also the cancelled ones. None: a picture, which shows this week.
+        /// The days the calendar has it on, also cancelled ones and ones that were moved away.
         public var seen: Set<Int>
         /// Weekdays on which the calendar lists each class by itself: nothing is known after the last one.
         public var listed: Set<Int>
+        /// Days on which it is certainly not on: between two repeating events.
+        public var paused: Set<Int>
 
-        public init(week: [Int: ClassSlot], from: Int, last: Int?, seen: Set<Int>, listed: Set<Int> = []) {
+        public init(week: [Int: ClassSlot], from: Int, last: Int?, seen: Set<Int>, listed: Set<Int> = [], paused: Set<Int> = []) {
             self.week = week
             self.from = from
             self.last = last
             self.seen = seen
             self.listed = listed
+            self.paused = paused
         }
 
         fileprivate func lastSeen(_ weekday: Int, until day: Int, _ line: DayLine) -> Int? {
@@ -92,74 +95,72 @@ public enum TimetableMerge {
     }
 
     /// - Parameters:
-    ///   - weekdays: those the saved class has at any time from today on.
-    ///   - looked: the last day that was looked at. A picture: today.
+    ///   - current: the week of the class as it is today, to know what is a change.
+    ///   - looked: the first and the last day that were looked at. Nil: a picture, which speaks for this week.
     ///   - until: the last day to think about.
     ///   - isOn: the class can meet in this week (every two weeks).
-    public static func after(saved: Days, weekdays: Set<Int>, found: [Series], looked: Int, until: Int, line: DayLine,
+    public static func after(saved: Days, current: [Int: ClassSlot], found: [Series], looked: ClosedRange<Int>?, until: Int, line: DayLine,
                              isOn: (Int) -> Bool = { _ in true }) -> Days {
         guard !found.isEmpty else { return saved }
-        var seen: Days = [:]
-        for series in found { for day in series.seen { seen[day] = series.week[line.weekday(day)] } }
-        let isPicture = seen.isEmpty
-        var firstSeen: [Int: Int] = [:], lastSeen: [Int: Int] = [:]
-        for day in seen.keys {
-            let weekday = line.weekday(day)
-            firstSeen[weekday] = min(firstSeen[weekday] ?? day, day)
-            lastSeen[weekday] = max(lastSeen[weekday] ?? day, day)
-        }
-        /// Since when the class is on a weekday it never had.
-        let fresh = firstSeen.filter { !weekdays.contains($0.key) }.map(\.value)
-
-        var out = seen
+        var out: Days = [:]
         for weekday in 1...7 {
             let dates = (0...max(until, 0)).filter { line.weekday($0) == weekday && isOn($0) }
-            let changes = zip(dates, dates.dropFirst()).filter { saved[$0] != saved[$1] }.map(\.1)
-            /// The saved timetable changed this weekday after `day`, and that has started by `date`.
-            func changed(after day: Int, by date: Int) -> Bool { changes.contains { $0 > day && $0 <= date } }
+            guard !dates.isEmpty else { continue }
+            let before = [current[weekday]] + dates.map { saved[$0] }
+            let changes = dates.enumerated().filter { before[$0.offset] != saved[$0.element] }.map(\.element)
+            /// This time, until the saved timetable changes the weekday after `day`.
+            func goesOn(_ time: ClassSlot?, after day: Int, on date: Int) -> ClassSlot? {
+                changes.contains { $0 > day && $0 <= date } ? saved[date] : time
+            }
             let mine = found.filter { $0.week[weekday] != nil }
+            guard let looked else {
+                for day in dates { out[day] = goesOn(mine.last?.week[weekday], after: -1, on: day) }
+                continue
+            }
 
-            if isPicture {
-                for day in dates { out[day] = changed(after: 0, by: day) ? saved[day] : mine.last?.week[weekday] }
+            var seen: Days = [:]
+            for series in mine { for day in series.seen where line.weekday(day) == weekday { seen[day] = series.week[weekday] } }
+            guard let first = seen.keys.min(), let last = seen.keys.max() else {
+                let isGone = dates.filter { looked.contains($0) && saved[$0] != nil }.count > 1
+                for day in dates { out[day] = isGone && day >= looked.lowerBound ? goesOn(nil, after: looked.upperBound, on: day) : saved[day] }
                 continue
             }
-            guard let first = firstSeen[weekday], let last = lastSeen[weekday] else {
-                let expected = dates.filter { $0 <= looked && saved[$0] != nil }.count
-                let isGone = expected > 1 || (expected == 1 && !fresh.isEmpty)
-                for day in dates { out[day] = isGone && !changed(after: looked, by: day) ? nil : saved[day] }
-                continue
+
+            // What says how it goes on: a repeating event that isn't over, else what was seen last.
+            func latest(_ all: [Series], until day: Int) -> Series? {
+                all.compactMap { series in series.lastSeen(weekday, until: day, line).map { (series: series, day: $0) } }.max { $0.day < $1.day }?.series
             }
-            let missing = dates.filter { $0 > last && $0 <= looked }.count
-            let stopped = missing > 1 || (missing == 1 && fresh.contains { $0 > last })
-            for day in dates where seen[day] == nil {
-                guard day > first else {
+            let repeating = mine.filter { !$0.listed.contains(weekday) && $0.last ?? .max > last }
+            guard let going = latest(repeating, until: last) ?? latest(mine, until: last) else { continue }
+            let time = going.week[weekday], isListed = going.listed.contains(weekday)
+            // Listed one by one: after the last one, a saved change can be right too.
+            let knownUntil = isListed ? last : looked.upperBound
+            let isGone = isListed && going.last == nil
+                && dates.filter { $0 > last && looked.contains($0) && goesOn(time, after: last, on: $0) != nil }.count > 1
+
+            for (n, day) in dates.enumerated() {
+                if let slot = seen[day] {
+                    out[day] = slot
+                } else if day < first {
                     out[day] = saved[day]
-                    continue
-                }
-                let active = mine.compactMap { series -> (series: Series, seen: Int)? in
-                    guard series.from <= day, series.last ?? day >= day, let last = series.lastSeen(weekday, until: day, line) else { return nil }
-                    // Listed, and another one came after it: it doesn't come back by itself.
-                    let isOver = series.last == nil && series.listed.contains(weekday)
-                        && mine.contains { ($0.lastSeen(weekday, until: day, line) ?? -1) > last }
-                    return isOver ? nil : (series, last)
-                }.max { $0.seen < $1.seen }?.series
-                guard let active else {
-                    // Its series has ended. A saved change after that stays, but not as these very times again.
-                    let ended = mine.max { ($0.lastSeen(weekday, until: day, line) ?? -1) < ($1.lastSeen(weekday, until: day, line) ?? -1) }
-                    let stays = day > looked && changed(after: looked, by: day) && saved[day] != ended?.week[weekday]
-                    out[day] = stays ? saved[day] : nil
-                    continue
-                }
-                let time = active.week[weekday], isListed = active.listed.contains(weekday)
-                if active.last != nil {
-                    out[day] = time
-                } else if isListed, day > last, stopped {
-                    out[day] = changed(after: looked, by: day) ? saved[day] : nil
+                } else if day < last {
+                    out[day] = latest(mine.filter { $0.last ?? .max >= day && !$0.paused.contains(day) }, until: day)?.week[weekday]
+                } else if let end = going.last {
+                    if day <= end {
+                        out[day] = time
+                    } else if day > looked.upperBound, let change = changes.last(where: { $0 <= day }), change > looked.upperBound {
+                        // The first day it can start: its own, or the one after the end.
+                        let start = dates[...n].firstIndex { $0 >= change && $0 > end } ?? n
+                        let previous = start == 0 ? current[weekday] : out[dates[start - 1]]
+                        out[day] = saved[day] == previous ? nil : saved[day]
+                    }
                 } else {
-                    out[day] = changed(after: isListed ? last : looked, by: day) ? saved[day] : time
+                    out[day] = isGone ? goesOn(nil, after: looked.upperBound, on: day) : goesOn(time, after: knownUntil, on: day)
                 }
             }
         }
+        // Classes in a week it isn't on: the caller sees that they don't fit.
+        for series in found { for day in series.seen where !isOn(day) { out[day] = series.week[line.weekday(day)] } }
         return out
     }
 

@@ -38,6 +38,8 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     public var seenDays: [CalendarDay] = []
     /// Weekdays on which the calendar lists each class by itself, without a rule: it doesn't say if there are more.
     public var listedDays: Set<Int> = []
+    /// Days off that are certain: one repeating event had ended and the next one hadn't begun.
+    public var pausedDays: [CalendarDay] = []
     /// A class seen only on the day it was moved to: the day it was moved from.
     public var replaces: CalendarDay?
     /// Two course codes that could both be the class, the other one its room: the user picks (`name` is
@@ -357,6 +359,8 @@ public enum TimetableImport {
         func found(_ from: CalendarDay, _ to: CalendarDay) -> [CalendarDay] {
             ClassDays.all(weekdays: i.weekdays, recurrence: i.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
         }
+        // Saved for single days, and seen on some of those: it's that one, however often it is.
+        if i.recurrence == nil, !i.seenDays.isEmpty, case .dates(let days) = e.recurrence { return Set(i.seenDays).isSubset(of: days) }
         if knowsFirstDay, let first = i.firstDay, first < e.firstDay, found(first, e.firstDay).contains(where: { $0 < e.firstDay }) { return false }
         guard let last = i.lastDay, i.recurrence?.isExactDates != true else { return true }
         if last > e.lastDay, found(e.lastDay, last).contains(where: { $0 > e.lastDay }) { return false }
