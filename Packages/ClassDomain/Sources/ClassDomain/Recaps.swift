@@ -226,9 +226,10 @@ public enum Recaps {
             longestStreak: longestStreak(memberIDs: memberIDs, sessions: sessions, before: interval.end, at: now),
             newBadges: badges,
             mostImproved: improvement.flatMap {
-                // Someone who joined later doesn't take it from whoever had it. A Crew that only just began: everyone.
+                // Someone who joined later doesn't take Getting Better from whoever had it. Nobody had: everyone.
+                let gains = Badges.improvements(crew: memberIDs, sessions: sessions, period: $0.to, previous: $0.from, at: now)
                 let then = Badges.crew(memberIDs, by: $0.to.start, joined: joined)
-                return Badges.improvements(crew: then.isEmpty ? memberIDs : then, sessions: sessions, period: $0.to, previous: $0.from, at: now).first
+                return gains.first { then.contains($0.memberID) && $0.points >= Badges.gettingBetterMinimumPoints } ?? gains.first
             },
             weeksWon: period == .week ? [] : weeksWon(memberIDs: memberIDs, sessions: sessions, in: interval,
                                                        calendar: calendar, at: now),

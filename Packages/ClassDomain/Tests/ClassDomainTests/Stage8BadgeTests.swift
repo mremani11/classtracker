@@ -216,6 +216,16 @@ final class Stage8BadgeTests: XCTestCase {
         XCTAssertEqual(recap([:]).mostImproved?.memberID, "dev")
         let justBegun = Dictionary(uniqueKeysWithValues: bigger.map { ($0, at(2026, 11, 11)) })
         XCTAssertEqual(recap(justBegun).mostImproved?.memberID, "dev", "a Crew that began that week: everyone")
+
+        // I was there first, but my gain is too small for the badge (67 → 80 %): Dev has it, and the recap says so.
+        let small: [SessionSummary] = [missed(session(at(2026, 11, 3, 9))), session(at(2026, 11, 3, 13)), session(at(2026, 11, 4, 13))]
+            + [missed(session(at(2026, 11, 10, 9)))] + (0..<4).map { session(at(2026, 11, 11 + $0, 9)) }
+        let joined = ["dev": at(2026, 11, 11)]
+        let mixed = Recaps.build(period: .week, interval: week, memberIDs: bigger, sessions: small + dev,
+                                 improvement: (Badges.previousWeek(week, calendar: newYork), week), joined: joined, calendar: newYork, at: later)
+        XCTAssertEqual(mixed.mostImproved?.memberID, "dev")
+        XCTAssertEqual(badges("me", .gettingBetter, small + dev, joined: joined), 0)
+        XCTAssertEqual(badges("dev", .gettingBetter, small + dev, joined: joined), 1)
     }
 
     /// A whole school year adds up: 30 perfect weeks are 30.

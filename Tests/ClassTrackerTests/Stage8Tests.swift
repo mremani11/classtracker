@@ -463,6 +463,45 @@ final class Stage8FakeDataTests: XCTestCase {
         XCTAssertEqual(Set(story.clips.map(\.day)).count, story.clips.count)
     }
 
+    /// I open the app on Monday: first Friday's saved classes, a moment later the server's.
+    func testFridaysDataDoesntLoseAFullHouse() {
+        let day = 86_400.0, friday = Date(timeIntervalSince1970: 1_797_000_000), monday = friday.addingTimeInterval(3 * day)
+        let house = ClassDomain.Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: friday.addingTimeInterval(0.5 * day),
+                                      periodStart: friday.addingTimeInterval(-0.5 * day))
+        for isOnline in [true, false] {
+            let center = BadgeCenter(defaults: UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!)
+            var crew = BadgeCenter.ShelfCrew(id: "c", version: 1, isLive: true), shelf: [ClassDomain.Badge] = []
+            center.crew = { crew }
+            center.shelf = { shelf }
+            func open(_ at: Date) {
+                center.cameBack()
+                center.lookAgain()
+                center.look(now: at)
+                XCTAssertTrue(center.isDue && center.showing.isEmpty, "more may be coming in")
+            }
+            open(friday)
+            center.look(now: friday.addingTimeInterval(4.5))
+            XCTAssertFalse(center.isDue)
+
+            open(monday)
+            if !isOnline {
+                // No connection: this look sees Friday's data and doesn't count.
+                crew.isOnline = false
+                center.look(now: monday.addingTimeInterval(5))
+                XCTAssertFalse(center.isDue)
+                crew.isOnline = true
+                open(monday.addingTimeInterval(3600))
+            }
+            let start = isOnline ? monday : monday.addingTimeInterval(3600)
+            crew.version = 2
+            shelf = [house]
+            center.look(now: start.addingTimeInterval(2))
+            XCTAssertTrue(center.isDue, "quiet again first")
+            center.look(now: start.addingTimeInterval(6.5))
+            XCTAssertEqual(center.showing, [house], "online on Monday: \(isOnline)")
+        }
+    }
+
     func testABadgeMomentCanBeShownAgain() {
         BadgeCenter.shared.showNewestAgain()
         XCTAssertEqual(BadgeCenter.shared.showing.count, 1)

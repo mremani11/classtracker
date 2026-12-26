@@ -1,5 +1,7 @@
 import Foundation
+import Network
 import Observation
+import UIKit
 import ClassDomain
 import ClassSync
 
@@ -36,15 +38,53 @@ final class BadgeCenter {
         return home.stats?.badges
     }
 
+    /// The Crew the shelf is worked out with. Replaceable for tests.
+    struct ShelfCrew {
+        /// "": none.
+        var id = ""
+        /// Another number whenever newer data came in.
+        var version = 0
+        var newestJoin: Date?
+        /// A real one: the phone first gets what it had saved, maybe Friday's classes, and the server's answers after.
+        var isLive = false
+        /// There's a connection, so what has come in by the quiet moment is the server's.
+        var isOnline = true
+    }
+
+    @ObservationIgnored var crew: @MainActor () -> ShelfCrew = BadgeCenter.liveCrew
+
+    static func liveCrew() -> ShelfCrew {
+        let social = SocialModel.shared
+        return ShelfCrew(id: social.selectedCrewID ?? "", version: social.revision,
+                         newestJoin: social.snapshot?.members.compactMap(\.joinedAt).max(),
+                         isLive: !social.isFake && social.selectedCrewID != nil,
+                         isOnline: connection.currentPath.status == .satisfied)
+    }
+
+    private static let connection: NWPathMonitor = {
+        let monitor = NWPathMonitor()
+        monitor.start(queue: DispatchQueue(label: "badges.connection"))
+        return monitor
+    }()
+
     private let defaults: UserDefaults
+    @ObservationIgnored private var settling = RecapSettling()
     @ObservationIgnored private var shownKey = ""
     @ObservationIgnored private var againWasSeen = false
     /// The look whose badges are on screen or waiting: it counts as done once they've all been seen.
-    @ObservationIgnored private var openLook: (fake: Bool, crewID: String, at: Date, zone: String)?
+    @ObservationIgnored private var openLook: (fake: Bool, crewID: String, at: Date, zone: String, isFresh: Bool)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        _ = Self.connection   // it needs a moment before it knows
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil,
+                                               queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cameBack() }
+        }
     }
+
+    /// Back from the background: what's in memory is as old as the saved copy.
+    func cameBack() { settling.restart() }
 
     /// Real and fake badges are remembered apart.
     static func key(fake: Bool) -> String { fake ? "badges.seen.v1.fake" : "badges.seen.v1" }
@@ -55,8 +95,8 @@ final class BadgeCenter {
 
     func lookAgain() { if !isDue { isDue = true } }
 
-    /// Looks for new badges on my shelf, if it's time and nothing is on screen; still `isDue` if not. The
-    /// examples a new user sees have none.
+    /// Looks for new badges on my shelf, if it's time, nothing is on screen and nothing newer is coming in
+    /// (`RecapSettling`, as for the recap); still `isDue` if not. The examples a new user sees have none.
     func look(now: Date = .now) {
         guard isDue, !DataFlags.showsExamples, ScreenTurn.current.isFreeForABadge, let badges = shelf() else { return }
         guard showing.isEmpty else {
@@ -64,11 +104,12 @@ final class BadgeCenter {
             showing = []
             return
         }
+        let crew = self.crew()
+        if crew.isLive, settling.wait(crewID: crew.id, version: crew.version, at: now) != nil { return }
         RecapCenter.shared.giveUp()
         isDue = false
-        let social = SocialModel.shared
-        check(badges, fake: AppDataModel.shared.isFake, crewID: social.selectedCrewID ?? "",
-              newestJoin: social.snapshot?.members.compactMap(\.joinedAt).max(), now: now)
+        check(badges, fake: AppDataModel.shared.isFake, crewID: crew.id, newestJoin: crew.newestJoin,
+              isFresh: !crew.isLive || crew.isOnline, now: now)
     }
 
     /// The camera opens, or something I tapped: what's showing hasn't been seen and comes again after.
@@ -81,7 +122,9 @@ final class BadgeCenter {
         if !wasSeen { isDue = true }
     }
 
-    func check(_ badges: [ClassDomain.Badge], fake: Bool, crewID: String = "", newestJoin: Date? = nil,
+    /// - Parameter isFresh: false without a connection: the badges are from what the phone had saved, so this
+    ///   doesn't count as the last look, and what comes in later is still news.
+    func check(_ badges: [ClassDomain.Badge], fake: Bool, crewID: String = "", newestJoin: Date? = nil, isFresh: Bool = true,
                zone: TimeZone = .current, now: Date) {
         let key = Self.key(fake: fake)
         let seen = defaults.stringArray(forKey: key).map(Set.init)
@@ -95,7 +138,7 @@ final class BadgeCenter {
         showing = new.first
         again = new.again
         againWasSeen = false
-        openLook = (fake, crewID, now, zone.identifier)
+        openLook = (fake, crewID, now, zone.identifier, isFresh)
         // What gets a moment is remembered only once it has been seen (`finish`, `againCameUp`).
         let coming = Set(new.first.map(\.id) + new.again.map(\.id))
         remember(badges.filter { !coming.contains($0.id) })
@@ -109,6 +152,7 @@ final class BadgeCenter {
     private func closeLook() {
         guard let look = openLook, showing.isEmpty, again.isEmpty || againWasSeen else { return }
         openLook = nil
+        guard look.isFresh else { return }
         var looked = looks(fake: look.fake)
         looked[look.crewID] = look.at.timeIntervalSince1970
         defaults.set(looked, forKey: Self.lookedKey(fake: look.fake))
