@@ -50,6 +50,34 @@ app_log() {
   find "$HOME/Library/Developer/CoreSimulator/Devices/$1/data/Containers/Shared" -name tracking-log.jsonl 2>/dev/null | head -1
 }
 
+# The app's process on this phone, if it's open.
+app_pid() { pgrep -f "$1/.*/ClassTracker.app/ClassTracker" | head -1; }
+
+# While a test runs: every second the app's state and the CPU time it has used, and how busy the Mac is
+# (logs/<name>-app-cpu.txt: time, UTC, process, state, CPU time, load). When the app is stuck this tells why: a
+# loop uses about a second of CPU per second, an app that waits or gets no turn uses nearly none.
+watch_cpu() {
+  local name=$1 sim=$2 pid="" line
+  while sleep 1; do
+    line=$([ -n "$pid" ] && ps -o pid=,state=,time= -p "$pid")
+    if [ -z "$line" ]; then pid=$(app_pid "$sim"); continue; fi
+    echo "$(date -u '+%s %H:%M:%S') $line $(sysctl -n vm.loadavg)"
+  done >> "$OUT/logs/$name-app-cpu.txt"
+}
+
+# still_stuck <name> <when, from the app's log>: how long the app was stuck at the end, and the CPU time it used.
+still_stuck() {
+  local since
+  since=$(jq -rn --arg t "$2" '$t | fromdateiso8601')
+  awk -v since="$since" '
+    function seconds(t,  part, n, i, sum) { n = split(t, part, ":"); for (i = 1; i <= n; i++) sum = sum * 60 + part[i]; return sum }
+    $1 >= since { if (!first) { first = $1; pid = $3; before = seconds($5) } if ($3 == pid) { last = $1; after = seconds($5) } }
+    END {
+      if (last > first) printf "at least %d s, and used %.1f s of CPU time in the last %d s", last - since, after - before, last - first
+      else printf "for an unknown time (no CPU times of it)"
+    }' "$OUT/logs/$1-app-cpu.txt"
+}
+
 # While a test runs: writes down what every thread of the app is doing (logs/<name>-app-threads-<n>.txt)
 # when the app says it's stuck (UITestHooks.watchMainThread), or the test takes a FAILED picture. At most 6.
 watch_app() {
@@ -66,10 +94,12 @@ watch_app() {
     if [ "${now:-0}" -gt "$stuck" ]; then stuck=$now; why=stuck; fi
     if [ "$failed" = false ] && [ -n "$(find "$SHOTS" -name '*FAILED*' -newer "$start" -print -quit)" ]; then failed=true; why=failed; fi
     [ -n "$why" ] || continue
-    pid=$(pgrep -f "$sim/.*/ClassTracker.app/ClassTracker" | head -1)
+    pid=$(app_pid "$sim")
     [ -n "$pid" ] || continue
     n=$((n + 1))
-    sample "$pid" 2 -file "$OUT/logs/$name-app-threads-$n-$why.txt" >/dev/null 2>&1
+    # Few looks, and the names of the functions read first, while the app is still there. A longer one once took a busy
+    # Mac two minutes, and the next time the app was stuck went by unseen.
+    sample "$pid" 1 10 -mayDie -file "$OUT/logs/$name-app-threads-$n-$why.txt" >/dev/null 2>&1
     uptime >> "$OUT/logs/$name-app-threads-$n-$why.txt"
     [ "$n" -lt 6 ] || return
   done
@@ -78,10 +108,12 @@ watch_app() {
 # ui_test <name> <simulator> <Class/test> <.xctestrun> [VAR=value ...]: runs one UI test on a phone that is
 # on; its exit code is xcodebuild's.
 ui_test() {
-  local name=$1 sim=$2 test=$3 run=$4 status watcher
+  local name=$1 sim=$2 test=$3 run=$4 status watcher cpu_watcher last
   shift 4
   watch_app "$name" "$sim" &
   watcher=$!
+  watch_cpu "$name" "$sim" &
+  cpu_watcher=$!
   for attempt in 1 2; do
     rm -rf "$OUT/results/$name.xcresult"
     env "$@" TEST_RUNNER_E2E_SCREENSHOT_DIR="$SHOTS" \
@@ -98,11 +130,12 @@ ui_test() {
     echo "xcodebuild didn't see the simulator; trying once more"
     sleep 20
   done
-  kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  kill "$watcher" "$cpu_watcher" 2>/dev/null; wait "$watcher" "$cpu_watcher" 2>/dev/null
   grep -o "LOST TAP: .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
   if [ "$status" -ne 0 ]; then
-    if [ "$(grep main_thread "$(app_log "$sim")" 2>/dev/null | tail -1 | grep -c main_thread_stuck)" = 1 ]; then
-      echo "::error::The app froze and never answered again. Where it is stuck: $name-app-threads-…txt in the logs artifact."
+    last=$(grep main_thread "$(app_log "$sim")" 2>/dev/null | tail -1)
+    if [[ "$last" == *main_thread_stuck* ]]; then
+      echo "::error::The app was still stuck when the test ended: $(still_stuck "$name" "$(jq -r .t <<<"$last")"). About as much CPU time as time: a loop. Nearly none: it waited, or the Mac was too busy. See $name-app-cpu.txt and $name-app-threads-…txt in the logs artifact."
     fi
     xcrun simctl spawn "$sim" log show --last 5m --style compact --predicate 'process == "ClassTracker"' \
       2>/dev/null | grep -v com.apple.dt.xctest | tail -20000 > "$OUT/logs/$name-system-log.txt" || true
