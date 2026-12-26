@@ -262,7 +262,7 @@ final class SocialModel {
     private func service(for groupID: String?) -> (any SyncService)? {
         guard let groupID else { return sync }
         if isFake { return fake?.syncs[groupID] }
-        return SyncProvider.shared.sync(for: groupID)
+        return provider.sync(for: groupID)
     }
 
     /// The latest state of every Crew I'm in, by Crew id, the one on screen included, with real and with
@@ -531,12 +531,15 @@ final class SocialModel {
     /// Posts a photo's share variant (up to 110 KB), with an optional one-line caption, to the feed of each
     /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`). The
     /// photo's selfie, if it has one (`PhotoStore.add(_:occurrence:takenAt:selfie:)`), goes with it.
+    ///
+    /// Also right after the app opened from a reminder, or after changing Crew: a Crew that hasn't loaded gets it
+    /// all the same. Its sync remembers the post on this phone until the server has it (`FirebaseSync.publishPhoto`).
     func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
-        guard sync != nil, inGroup else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
-        guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
+        guard !crewChoices.isEmpty else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
+        guard let data = myPhotos.data(for: record, variant: .share) else {
             return PhotoPostResult(failure: "The photo file is missing.")
         }
-        let selfie = PhotoStore.shared.selfieData(for: record)
+        let selfie = myPhotos.selfieData(for: record)
         var metadata = record.syncMetadata
         metadata.caption = caption
         var result = PhotoPostResult()
@@ -544,7 +547,7 @@ final class SocialModel {
         var copies: [String: String] = [:]
         for groupID in groupIDs {
             guard let service = service(for: groupID) else {
-                failed.append((groupID: groupID, reason: SocialErrorText.notInCircle))
+                failed.append((groupID: groupID, reason: "you’re not in that Crew any more."))
                 continue
             }
             do {
@@ -552,7 +555,7 @@ final class SocialModel {
                 result.posted.append(groupID)
                 copies[groupID] = id
                 // Fake ids are in-memory only; remember real ones (for summaries and profile pins).
-                if !isFake { PhotoStore.shared.markShared(record.id, photoID: id, groupID: groupID) }
+                if !isFake { myPhotos.markShared(record.id, photoID: id, groupID: groupID) }
                 if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }
                 TrackingLog.write("social.photo_posted", ["photo": id, "group": groupID, "bytes": data.count])
             } catch {

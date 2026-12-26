@@ -97,4 +97,80 @@ final class CrewStaysReadableTests: XCTestCase {
         provider.observeOtherCrews()
         XCTAssertTrue(provider.otherCrewSnapshots.isEmpty)
     }
+
+    // MARK: Posting before the Crew has loaded
+
+    private struct NoAnswer: Error {}
+
+    /// Two Crews that never load. `signsIn`: whether this phone still knows who I am.
+    private func loading(signsIn: Bool) async throws -> (social: SocialModel, provider: SyncProvider, record: PhotoRecord) {
+        let db = try await FirestoreSelfTest.offlineFirestore()
+        let store = CircleStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        // Their own ids: nothing another test wrote is in them.
+        store.crews = CrewList(crews: ["lab", "room"].map { CrewMembership(groupID: "\($0)-\(suite)", groupName: $0, inviteCode: "ABCDEF") })
+        let provider = SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { "me" }, makeSync: { id, name, store in
+            FirebaseSync(groupID: id, fallbackDisplayName: name, db: db, store: store,
+                         archive: SharedPhotoArchive(jpeg: { _ in nil }, notShared: { _, _ in }),
+                         identity: {
+                             if !signsIn { throw NoAnswer() }
+                             return "me"
+                         })
+        })
+        let social = SocialModel(provider: provider)
+        SocialModel.liveSync = { provider.firebaseSync }
+        social.refresh()
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        social.myPhotos = PhotoStore(directory: directory)
+        let now = Date.now, start = now.addingTimeInterval(-60)
+        let meeting = ClassMeeting(id: "bio#r0#d3", className: "Bio 101", placeID: "sci", weekday: 3, startMinute: 600, endMinute: 650,
+                                   termStart: .distantPast, termEnd: .distantFuture)
+        let record = try social.myPhotos.add(ProcessedPhoto(archive: Data([1]), share: Data([2])),
+                                             occurrence: ClassOccurrence(meeting: meeting, start: start, end: start.addingTimeInterval(3000)),
+                                             takenAt: now)
+        return (social, provider, record)
+    }
+
+    func testAPhotoPostedWhileTheCrewLoadsGoesOutOnceAndOnlyThere() async throws {
+        let (social, provider, record) = try await loading(signsIn: true)
+        let lab = provider.crews.groupIDs[0], room = provider.crews.groupIDs[1]
+        XCTAssertNil(social.snapshot, "nothing has loaded")
+        XCTAssertEqual(social.crewChoices.map(\.groupID), [lab, room], "the caption and the Crews are there to choose")
+
+        // Picked: only the one that isn't even on screen.
+        let result = await social.publishPhoto(record, caption: "Front row", to: [room])
+        XCTAssertNil(result.failure)
+        XCTAssertEqual(result.posted, [room])
+        XCTAssertEqual(provider.crewsAwaitingPhoto(takenAt: record.takenAt), [room], "kept on the phone until its server has it")
+        let store = CircleStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        XCTAssertEqual(store.pending(groupID: room, memberID: "me").entries.count, 1)
+        XCTAssertTrue(store.pending(groupID: lab, memberID: "me").isEmpty, "never to one I didn't pick")
+
+        // Posting again from Me: that Crew counts as having it, also after a restart.
+        let now = try XCTUnwrap(social.myPhotos.record(id: record.id))
+        XCTAssertEqual(PostLater.crewsHaving(now, legacyGroupID: nil, me: "me", posts: [:]), [room])
+        let restarted = SyncProvider(isFirebaseConfigured: true, store: store, currentUID: { "me" })
+        XCTAssertEqual(restarted.crewsAwaitingPhoto(takenAt: record.takenAt), [room])
+    }
+
+    func testAPhotoThatCantBePostedYetSaysSoAndStaysMine() async throws {
+        let (social, provider, record) = try await loading(signsIn: false)
+        let ids = provider.crews.groupIDs
+        let result = await social.publishPhoto(record, to: ids)
+        XCTAssertEqual(result.posted, [])
+        let said = try XCTUnwrap(result.failure)
+        XCTAssertTrue(said.hasPrefix("Not posted to lab, room"), said)
+        XCTAssertFalse(said.contains("Join"), "I'm in a Crew: \(said)")
+        XCTAssertEqual(provider.crewsAwaitingPhoto(takenAt: record.takenAt), [], "nothing goes out later by surprise")
+        let still = try XCTUnwrap(social.myPhotos.record(id: record.id))
+        XCTAssertEqual(PostLater.crewsHaving(still, legacyGroupID: nil, me: "me", posts: [:]), [], "so Me offers it again")
+    }
+
+    func testWithoutACrewThereIsNothingToPostTo() async throws {
+        let (_, _, record) = try await loading(signsIn: true)
+        let nobody = SocialModel(provider: SyncProvider(isFirebaseConfigured: true, store: CircleStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite + "-none")))))
+        let result = await nobody.publishPhoto(record, to: [])
+        XCTAssertEqual(result.failure, SocialErrorText.notInCircle)
+    }
 }
