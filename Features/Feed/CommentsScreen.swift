@@ -192,10 +192,8 @@ struct CommentsScreen: View {
                                 .foregroundStyle(on ? Theme.ink : Theme.inkMute)
                                 .padding(.horizontal, 10)
                                 .frame(minWidth: 44, minHeight: 44)
-                                .overlay(alignment: .bottom) {
-                                    if on { Capsule().fill(Theme.ink).frame(width: 20, height: 3).padding(.bottom, 4) }
-                                }
                                 .contentShape(Rectangle())
+                                .pickSpot(crew.groupID)
                         }
                         .buttonStyle(.pressable)
                         .accessibilityLabel("Comments in \(crew.groupName)")
@@ -203,6 +201,7 @@ struct CommentsScreen: View {
                         .accessibilityIdentifier("comments.crew.\(crew.groupName)")
                     }
                 }
+                .pickedLine(Picked(id: crewID), color: Theme.ink, bottom: 4)
             }
             .padding(.horizontal, -10)
             .padding(.top, -6)

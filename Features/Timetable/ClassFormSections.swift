@@ -178,8 +178,8 @@ struct HowOftenPicker: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { pills }
-            VStack(spacing: 8) { pills }
+            HStack(spacing: 8) { pills }.pickedCapsule(picked, color: Theme.accent)
+            VStack(spacing: 8) { pills }.pickedCapsule(picked, color: Theme.accent)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("How often")
@@ -192,8 +192,11 @@ struct HowOftenPicker: View {
     }
 
     private func pill(_ title: String, _ value: ClassDraft.HowOften) -> some View {
-        ChoicePill(title: title, selected: selection == value) { selection = value }
+        ChoicePill(title: title, selected: selection == value, fillsItself: false) { selection = value }
+            .pickSpot(value.rawValue)
     }
+
+    private var picked: Picked { Picked(id: selection?.rawValue) }
 }
 
 /// One of a few choices: filled apricot when picked, else an outline.
@@ -203,6 +206,8 @@ struct ChoicePill: View {
     /// Long texts, on a row of their own: they take more lines when they don't fit, instead of making the
     /// screen wider.
     var wraps = false
+    /// False: the row draws the filling, which glides from one to the other.
+    var fillsItself = true
     var action: () -> Void
 
     var body: some View {
@@ -215,8 +220,8 @@ struct ChoicePill: View {
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .foregroundStyle(selected ? Theme.onAccent : Theme.inkSoft)
-                .background(selected ? Theme.accent : Color.clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? Theme.accent : Theme.line, lineWidth: 2))
+                .background(selected && fillsItself ? Theme.accent : Color.clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(!selected ? Theme.line : fillsItself ? Theme.accent : Color.clear, lineWidth: 2))
                 .contentShape(Capsule())
         }
         .buttonStyle(.pressable)

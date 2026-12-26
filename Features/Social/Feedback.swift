@@ -60,8 +60,10 @@ final class Feedback {
 
 extension View {
     /// On the outermost view of the app's tabs, and of each full screen or sheet that says something while it's open.
-    /// `place`: clear of the buttons that stay put there.
-    func showsFeedback(_ place: FeedbackPlace = .below(0)) -> some View { modifier(FeedbackHost(place: place)) }
+    /// `place`: clear of the buttons that stay put there. `isOn`: false while it's only on its way in.
+    func showsFeedback(_ place: FeedbackPlace = .below(0), isOn: Bool = true) -> some View {
+        modifier(FeedbackHost(place: place, isOn: isOn))
+    }
 }
 
 /// Where the message goes, in points from the edge of the screen (not of the safe area).
@@ -82,6 +84,7 @@ enum FeedbackPlace: Equatable {
 
 private struct FeedbackHost: ViewModifier {
     var place: FeedbackPlace
+    var isOn: Bool
 
     @State private var id = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -111,7 +114,10 @@ private struct FeedbackHost: ViewModifier {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)   // it was read out
             }
-            .onAppear { Feedback.shared.cameUp(id) }
+            .onAppear { if isOn { Feedback.shared.cameUp(id) } }
+            .onChange(of: isOn) { _, isOn in
+                if isOn { Feedback.shared.cameUp(id) } else { Feedback.shared.went(id) }
+            }
             .onDisappear { Feedback.shared.went(id) }
     }
 }

@@ -10,7 +10,13 @@ struct FriendPageView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var social: SocialModel { SocialModel.shared }
-    private static let earned = Memo<[SessionSummary], [BadgeKind]>()
+    private static let earned = Memo<EarnedKey, [BadgeTally]>()
+
+    /// What a friend's badges are worked out from.
+    private struct EarnedKey: Equatable {
+        var sessions: [SessionSummary]
+        var joined: [String: Date]
+    }
 
     var body: some View {
         let now = Date()
@@ -131,14 +137,19 @@ struct FriendPageView: View {
     @ViewBuilder
     private func badges(_ member: Member, crew: CrewLook, now: Date) -> some View {
         let isWhole = crew.snapshot?.loaded.contains(.bet) == true
-        let earned = isWhole ? Self.earned.value("\(crew.id)|\(member.id)", key: crew.sessions, now: now, until: {
+        let joined = Badges.joined(crew.snapshot?.members ?? [])
+        let key = EarnedKey(sessions: crew.sessions, joined: joined)
+        let earned = isWhole ? Self.earned.value("\(crew.id)|\(member.id)", key: key, now: now, until: {
             Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
         }) {
-            Badges.earned(by: member.id, sessions: crew.sessions, terms: [], calendar: social.calendar, at: now,
-                          crew: crew.memberIDs).reversed().map(\.kind)
+            Badges.tallies(Badges.earned(by: member.id, sessions: crew.sessions, terms: [], calendar: social.calendar, at: now,
+                                         crew: crew.memberIDs, joined: joined))
         } : []
-        let kinds = Array((member.wornBadges + earned).uniqued().prefix(4))
-        if !kinds.isEmpty { BadgeRow(kinds: kinds) }
+        // The ones they wear first. A count that isn't known (0: another Crew's, or this one isn't all here) isn't shown.
+        let shown = (member.wornBadges + earned.map(\.kind)).uniqued().prefix(4).map { kind in
+            earned.first { $0.kind == kind } ?? BadgeTally(kind: kind, times: 0)
+        }
+        if !shown.isEmpty { BadgeRow(badges: shown) }
     }
 }
 
