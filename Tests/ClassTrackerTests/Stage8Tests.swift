@@ -490,6 +490,10 @@ final class Stage8FakeDataTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        // GitHub keeps this folder (`rendered-screens`), as for ScreenRenderTests.
+        if let folder = ProcessInfo.processInfo.environment["SHOTS_FOLDER"] {
+            try image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("\(name).jpg"))
+        }
         return image
     }
 
