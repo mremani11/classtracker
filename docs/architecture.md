@@ -13,6 +13,12 @@ The thick line is how a class you photographed reaches your friends' boards.
 5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
 6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.
 
+## When a class changes its time
+
+Classes that have been keep the time they had. A change ends the class's meetings and starts new ones under the same class id (`TimetableConversion.applyEdit`), so its streak and room go on, and "Not on" marks move along. When an import says the new times start later, the old meetings go on until the day before: the timetable then holds both (`TimetableConversion.periods`) and shows what's on now, with a line for what is coming. The room it has until then is kept beside the new one (`ClassRoomStore`, on this phone). The two meet at noon, not midnight, so the change is on one day in every time zone. Nothing about it is saved or sent in a new way.
+
+Importing such a class again follows one rule, for each weekday apart (`TimetableMerge`): what was seen is on; after the last day the calendar says something about, the class goes on like that until the saved timetable changes that weekday.
+
 ## When saved data can't be read
 
 Unreadable is never the same as empty: nothing may be saved over it.
@@ -20,6 +26,7 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - **Timetable:** no container (`TimetableStore`), so no screen can change it. `TimetableGate` says so and tries again.
 - **App started before the first unlock after a restart:** saved settings read as if they were never saved. `TrackingEngine.isSavedDataUnread` holds back location, reminders and results until they can be read.
 - **Days with another time than the rest of their class** (`timetable.dayTimes.v1` in the App Group, `TimetableDayTimesStore`): the timetable isn't shown or changed, and the tracker keeps the times it has. If they stay unreadable, the user can have them restored from the tracker's schedule; a copy is kept.
+- **A class's earlier meetings** (`retiredMeetingsData`), which can also be those until a change: the tracker's copy is used, and what couldn't be read is kept before anything new is saved.
 - **Photo list and saved JSON that make no sense:** a copy is kept before anything new is saved (`PhotoStore.recoverIndex`, `SavedJSON`).
 
 ## Not in the picture

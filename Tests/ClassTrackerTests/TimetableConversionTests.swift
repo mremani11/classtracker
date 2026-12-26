@@ -252,6 +252,110 @@ final class TimetableConversionTests: XCTestCase {
         XCTAssertEqual(TimetableConversion.currentMeetings(twice, calendar: calendar).map(\.placeID), ["lib", "lib"])
     }
 
+    // MARK: A change that is still to come
+
+    /// Tue + Thu 10:00 until 23 February, 11:00 from the 24th (a Tuesday). Changed on Tuesday the 10th at 8:00.
+    private func changingLater() -> TimetableEntry {
+        TimetableConversion.applyEdit(old: bio(), edited: movedToEleven(), now: date(2026, 2, 10, 8), calendar: calendar, startingOn: date(2026, 2, 24))
+    }
+
+    private func starts(_ entry: TimetableEntry, _ days: [Int]) -> [Date] {
+        let schedule = TimetableConversion.schedule(entries: [entry], places: [science, library], preserving: Schedule(), calendar: calendar)
+        return days.flatMap { schedule.occurrences(on: date(2026, 2, $0), calendar: calendar).map(\.start) }
+    }
+
+    func testAChangeThatStartsLaterKeepsTheOldTimesUntilThen() {
+        let entry = changingLater()
+        XCTAssertEqual(entry.effectiveFrom, date(2026, 2, 24, 12))
+        XCTAssertEqual(starts(entry, [3, 10, 19, 24, 26]), [date(2026, 2, 3, 10), date(2026, 2, 10, 10), date(2026, 2, 19, 10), date(2026, 2, 24, 11), date(2026, 2, 26, 11)])
+        let periods = TimetableConversion.periods(entry, now: date(2026, 2, 10, 8), calendar: calendar)
+        XCTAssertEqual(periods.map(\.id), ["bio#r0", "bio"])
+        XCTAssertEqual(periods.map(\.startMinute), [600, 660])
+        XCTAssertEqual(periods.map(\.termEnd), [date(2026, 2, 23), entry.termEnd])
+        XCTAssertEqual(TimetableConversion.periods(bio(), now: date(2026, 2, 10, 8), calendar: calendar), [bio()])
+    }
+
+    func testTheChangeIsOnOneDayInEveryTimeZone() {
+        let entry = changingLater()   // made in New York
+        for zone in ["America/New_York", "Europe/Berlin", "Asia/Tokyo", "Pacific/Auckland", "America/Los_Angeles", "Pacific/Honolulu"] {
+            var there = calendar
+            there.timeZone = TimeZone(identifier: zone)!
+            // As the tracker had it, and sent to it again over there.
+            for builtIn in [calendar, there] {
+                let schedule = TimetableConversion.schedule(entries: [entry], places: [science], preserving: Schedule(), calendar: builtIn)
+                for (day, start) in [(17, 600), (19, 600), (24, nil), (26, 660)] as [(Int, Int?)] {
+                    let classes = schedule.occurrences(on: there.date(from: DateComponents(year: 2026, month: 2, day: day))!, calendar: there)
+                    XCTAssertEqual(classes.count, 1, "\(zone), 2026-02-\(day)")
+                    if let start { XCTAssertEqual(classes.first?.meeting.startMinute, start, "\(zone), 2026-02-\(day)") }
+                }
+            }
+        }
+    }
+
+    func testEarlierMeetingsComeBackFromTheTracker() {
+        let entry = changingLater()
+        let schedule = TimetableConversion.schedule(entries: [entry, chem()], places: [science], preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual(TimetableConversion.retired(of: "bio", revision: entry.revision, in: schedule), entry.retired)
+        XCTAssertEqual(TimetableConversion.retired(of: "chem", revision: 0, in: schedule), [])
+    }
+
+    func testOnlyWhatIsStillOnIsShown() {
+        let entry = changingLater()   // Tue and Thu, from Tuesday the 24th on at 11:00
+        func shown(_ e: TimetableEntry, _ now: Date) -> [Int] { TimetableConversion.shownPeriods(e, now: now, calendar: calendar).map(\.startMinute) }
+        XCTAssertEqual(shown(entry, date(2026, 2, 10, 8)), [600, 660])
+        XCTAssertEqual(shown(entry, date(2026, 2, 19, 10, 30)), [600, 660], "the last one at the old time is on")
+        XCTAssertEqual(shown(entry, date(2026, 2, 19, 11)), [660])
+        XCTAssertEqual(shown(entry, date(2026, 2, 24, 8)), [660])
+        XCTAssertEqual(shown(bio(), date(2026, 2, 10, 8)), [600])
+        // It stops before the change.
+        var short = entry
+        short.termEnd = date(2026, 2, 20)
+        XCTAssertEqual(shown(short, date(2026, 2, 10, 8)), [600])
+        // An ordinary edit after today's class: the next one is at the new time.
+        let edited = TimetableConversion.applyEdit(old: bio(), edited: movedToEleven(), now: date(2026, 2, 10, 14), calendar: calendar)
+        XCTAssertEqual(shown(edited, date(2026, 2, 10, 14)), [660])
+    }
+
+    func testMarksStayThroughAChangeThatStartsLater() throws {
+        let now = date(2026, 2, 10, 8)
+        var before = TimetableConversion.schedule(entries: [bio()], places: [science], preserving: Schedule(), calendar: calendar, now: now)
+        for day in [12, 26] { try before.markNotOn(try XCTUnwrap(before.occurrences(on: date(2026, 2, day), calendar: calendar).first), at: now) }
+        let after = TimetableConversion.schedule(entries: [changingLater()], places: [science], preserving: before, calendar: calendar, now: now)
+        XCTAssertEqual(after.notOn?.entries.map(\.scheduledStart), [date(2026, 2, 12, 10), date(2026, 2, 26, 11)], "before and after it")
+        XCTAssertEqual(after.notOn?.entries.map(\.meetingID), ["bio#r0#d5", "bio#r1#d5"])
+    }
+
+    func testEditsWhileAChangeIsStillToCome() {
+        let old = changingLater(), now = date(2026, 2, 12, 8)
+        func edit(_ change: (inout TimetableEntry) -> Void) -> TimetableEntry {
+            var edited = old
+            change(&edited)
+            return TimetableConversion.applyEdit(old: old, edited: edited, now: now, calendar: calendar)
+        }
+        XCTAssertEqual(edit { _ in }, old, "saving without a change changes nothing")
+        // Its times: those from the 24th, the ones in the form.
+        XCTAssertEqual(starts(edit { ($0.startMinute, $0.endMinute) = (720, 770) }, [10, 19, 24]), [date(2026, 2, 10, 10), date(2026, 2, 19, 10), date(2026, 2, 24, 12)])
+        // Its last day, before the change.
+        XCTAssertEqual(starts(edit { $0.termEnd = date(2026, 2, 17) }, [10, 17, 19, 24]), [date(2026, 2, 10, 10), date(2026, 2, 17, 10)])
+        XCTAssertEqual(starts(edit { $0.termEnd = date(2026, 2, 5) }, [5, 10, 17, 24]), [date(2026, 2, 5, 10), date(2026, 2, 10, 10)], "what has been stays")
+        // Its name and place: at once, and never for what has been.
+        let named = edit { $0.name = "Biology" }
+        XCTAssertEqual(Set(TimetableConversion.allMeetings(named, calendar: calendar).map(\.className)), ["Biology"])
+        let moved = edit { $0.placeID = "lib" }
+        let schedule = TimetableConversion.schedule(entries: [moved], places: [science, library], preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual([10, 12, 19, 24].flatMap { schedule.occurrences(on: date(2026, 2, $0), calendar: calendar).map(\.meeting.placeID) }, ["sci", "lib", "lib", "lib"])
+        XCTAssertEqual(starts(moved, [10, 12, 19, 24]), [date(2026, 2, 10, 10), date(2026, 2, 12, 10), date(2026, 2, 19, 10), date(2026, 2, 24, 11)])
+        XCTAssertEqual(Set(schedule.meetings.map(\.id)).count, schedule.meetings.count)
+    }
+
+    func testDeletingAClassThatWouldChangeLater() throws {
+        let entry = changingLater()
+        for (now, left) in [(date(2026, 2, 12, 8), [date(2026, 2, 10, 10)]), (date(2026, 2, 12, 12), [date(2026, 2, 10, 10), date(2026, 2, 12, 10)])] {
+            let gone = try XCTUnwrap(TimetableConversion.archive(entry, today: now, calendar: calendar))
+            XCTAssertEqual(starts(gone, [10, 12, 17, 24]), left, "nothing goes on until the change")
+        }
+    }
+
     func testDeleteKeepsHistoryOnly() {
         let today = date(2026, 3, 2)
         let archived = TimetableConversion.archive(bio(), today: today, calendar: calendar)

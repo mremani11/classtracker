@@ -306,6 +306,25 @@ enum ClassText {
         }
     }
 
+    /// Said before "Change mine" ends a class: what the calendar has nothing for goes, also after those days.
+    static func endsSooner(_ last: CalendarDay, _ nothing: ClosedRange<CalendarDay>?, calendar: Calendar = .current) -> String {
+        func text(_ day: CalendarDay) -> String { day.date(in: calendar).map { date($0) } ?? "" }
+        guard let nothing else { return "In your calendar it stops on \(text(last)). Your classes after that go." }
+        let days = nothing.lowerBound == nothing.upperBound ? "on \(text(nothing.lowerBound))" : "from \(text(nothing.lowerBound)) to \(text(nothing.upperBound))"
+        return "Nothing in your calendar \(days). Your classes after that go too."
+    }
+
+    /// A class with several times, a line for each: "Mon, 9:00 to 9:50", "From Jan 18: Mon, 10:00 to 10:50, until
+    /// Apr 9". The last day of the class is always there, and so is a time without class in between.
+    static func timeline(_ lines: [ImportReview.Line], now: Date = .now, calendar: Calendar = .current) -> String {
+        lines.enumerated().map { n, line in
+            let next = n + 1 < lines.count ? lines[n + 1].from : nil
+            let goesOn = next.map { calendar.isDate($0, inSameDayAs: calendar.date(byAdding: .day, value: 1, to: line.to) ?? line.to) } ?? false
+            return (line.from > now ? "From \(date(line.from)): " : "") + summary(line.draft, showsEnd: true, calendar: calendar)
+                + (goesOn ? "" : ", until \(date(line.to))")
+        }.joined(separator: "\n")
+    }
+
     /// "SCI 101", or "SCI 101 · Fri in LAB 2" when a day has a room of its own.
     static func rooms(_ shared: String?, _ dayTimes: [Int: DayTime]) -> String {
         let own = ordered(dayTimes.keys).compactMap { day in dayTimes[day]?.room.map { "\(shortWeekday(day)) in \($0)" } }
@@ -328,6 +347,56 @@ enum ClassText {
     static func isLab(_ name: String) -> Bool {
         name.range(of: #"\b(lab|labs|laboratory|practical)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
+}
+
+/// A class as the timetable shows it: what's on now, and a line for each change that is still to come.
+struct ClassNowText {
+    var now: TimetableEntry
+    /// Where it is now.
+    var place: String
+    /// "From Jan 18: Mon at 10:00", with the new room if that changes too.
+    var coming: [String] = []
+    /// From when the times are those in the form. Nil: they are now.
+    var changesOn: Date?
+
+    /// - Parameter building: the name of a watched place, for a class without a room.
+    init(_ entry: TimetableEntry, at date: Date = .now, calendar: Calendar = .current, defaults: UserDefaults = AppGroup.defaults,
+         building: (String) -> String?) {
+        func place(_ p: TimetableEntry) -> String {
+            let rooms = ClassRoomStore.rooms(of: p, defaults: defaults)
+            let shared = !rooms.shared.isEmpty ? rooms.shared : p.hasPlace ? building(p.placeID) ?? "Unknown place" : nil
+            return ClassText.rooms(shared, rooms.days)
+        }
+        let all = TimetableConversion.shownPeriods(entry, now: date, calendar: calendar)
+        now = all.first ?? entry
+        self.place = place(now)
+        var before = (times: ClassText.summary(ClassDraft(entry: now), showsEnd: true, calendar: calendar), place: self.place)
+        for p in all.dropFirst() {
+            let draft = ClassDraft(entry: p)
+            let next = (times: ClassText.summary(draft, showsEnd: true, calendar: calendar), place: place(p))
+            // The same again: only its building or its last day changed.
+            guard next != before else { continue }
+            let from = TimetableConversion.firstDay(p)
+            coming.append("From \(ClassText.date(from)): \(ClassText.summary(draft, calendar: calendar))" + (next.place == before.place ? "" : " · \(next.place)"))
+            before = next
+        }
+        // From here on it has the times in the form, also when nothing else is new about them.
+        if all.count > 1 { changesOn = all.last.map(TimetableConversion.firstDay) }
+    }
+}
+
+/// What the class's own screen says about a change that is still to come. The form has the times after it, so
+/// nobody may think that they change this week there.
+enum LaterChangeText {
+    static func aboveForm(_ day: Date) -> String {
+        "The days, times and room you can change below are the ones from \(ClassText.date(day)). Your classes before that day don’t change."
+    }
+
+    static func belowForm(_ day: Date) -> String {
+        "New days, times or a new room start on \(ClassText.date(day)). A new name, building or last day starts with the next class that hasn’t begun. Past classes stay as they were."
+    }
+
+    static func saved(_ name: String, _ day: Date) -> String { "\(name) saved. New times start \(ClassText.date(day))" }
 }
 
 /// The colour stripe of a class in the lists (from `docs/design/source/PickTime.html`), only to tell
@@ -363,6 +432,61 @@ enum ClassRoomStore {
         guard (map[classID] ?? "") != trimmed else { return }
         map[classID] = trimmed.isEmpty ? nil : trimmed
         defaults.set(map, forKey: key)
+    }
+
+    // MARK: While a change is still to come
+
+    /// The rooms of one period of a class (`TimetableConversion.periods`). Until a change starts, what goes on has
+    /// the room it had: kept under the period's id, those of single days under their meeting's.
+    static func rooms(of period: TimetableEntry, defaults: UserDefaults = AppGroup.defaults) -> (shared: String, days: [Int: DayTime]) {
+        let map = all(defaults), classID = TimetableConversion.classID(fromMeetingID: period.id)
+        guard period.id != classID, let shared = map[period.id] else { return (map[classID] ?? "", period.dayTimes) }
+        var days: [Int: DayTime] = [:]
+        for weekday in period.weekdays {
+            if let room = map["\(period.id)#d\(weekday)"] { days[weekday] = DayTime(room: room) }
+        }
+        return (shared, days)
+    }
+
+    /// `after` starts later: until then the class keeps the rooms it has in `before`. Call it before the new
+    /// room is saved.
+    static func keep(_ before: TimetableEntry, until after: TimetableEntry, now: Date = .now, calendar: Calendar = .current,
+                     defaults: UserDefaults = AppGroup.defaults) {
+        let ids = TimetableConversion.periods(after, now: now, calendar: calendar).map(\.id)
+        let id = "\(before.id)#r\(before.revision)"
+        var map = all(defaults)
+        if ids.contains(id) {
+            map[id] = map[before.id] ?? ""
+            for (weekday, day) in before.dayTimes { map["\(id)#d\(weekday)"] = day.room }
+        }
+        save(map, of: before.id, periods: ids, defaults)
+    }
+
+    /// After an edit, which can give what goes on until a change another id.
+    static func follow(_ before: TimetableEntry, to after: TimetableEntry, now: Date = .now, calendar: Calendar = .current,
+                       defaults: UserDefaults = AppGroup.defaults) {
+        let old = TimetableConversion.periods(before, now: now, calendar: calendar).map(\.id)
+        let new = TimetableConversion.periods(after, now: now, calendar: calendar).map(\.id)
+        var map = all(defaults)
+        for (from, to) in zip(old.dropLast().reversed(), new.dropLast().reversed()) where from != to {
+            for (key, room) in map where key == from || key.hasPrefix(from + "#d") { map[to + key.dropFirst(from.count)] = room }
+        }
+        save(map, of: before.id, periods: new, defaults)
+    }
+
+    /// The class is gone.
+    static func forget(_ classID: String, defaults: UserDefaults = AppGroup.defaults) {
+        var map = all(defaults)
+        map[classID] = nil
+        save(map, of: classID, periods: [], defaults)
+    }
+
+    /// Without the rooms of periods that are over.
+    private static func save(_ map: [String: String], of classID: String, periods: [String], _ defaults: UserDefaults) {
+        let kept = map.filter { key, _ in
+            !key.hasPrefix(classID + "#") || periods.contains { key == $0 || key.hasPrefix($0 + "#d") }
+        }
+        if kept != all(defaults) { defaults.set(kept, forKey: key) }
     }
 
     private static func all(_ defaults: UserDefaults) -> [String: String] {

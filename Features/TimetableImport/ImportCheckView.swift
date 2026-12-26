@@ -80,8 +80,8 @@ struct ImportCheckView: View {
 
     private func content(_ review: ImportReview) -> some View {
         // Classes with a question get a card of their own under the list, as drawn.
-        let rows = review.items.enumerated().filter { !$0.element.asksHowOften }
-        let questions = review.items.enumerated().filter { $0.element.asksHowOften }
+        let rows = review.items.enumerated().filter { !review.asksHowOften($0.element) }
+        let questions = review.items.enumerated().filter { review.asksHowOften($0.element) }
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(title(review.items.count))
@@ -167,12 +167,12 @@ struct ImportCheckView: View {
         if !item.nameChoices.isEmpty {
             NameCard(choices: item.nameChoices) { self.review?.chooseName(item.id, $0) } onAll: { self.review?.chooseAllNames(item.id) }
         }
-        if item.asksLastDay && !item.isSkipped && item.draft.howOften != .exactDays {
+        if review.asksLastDay(item) {
             QuestionCard("When is the last \(item.draft.name.isEmpty ? "one" : item.draft.name)?", "Your calendar doesn’t say.") {
                 DayQuestion(title: "Last day", date: nil, earliest: item.draft.termStart) { self.review?.setLastDay(item.id, $0) }
             }
         }
-        if let old = review.existingClass(for: item) { difference(item, old, review) }
+        if let old = review.savedPeriod(for: item) { difference(item, old, review) }
         if !item.isSkipped, let other = review.clashingClass(for: item) {
             QuestionCard("You already have \(other.name) then", "Yours: \(ClassText.summary(ClassDraft(entry: other), showsEnd: true))") {
                 ChoicePill(title: "It’s the same class", selected: false, wraps: true) { change(item) { $0.sameAs = other.id } }
@@ -200,18 +200,28 @@ struct ImportCheckView: View {
 
     private func change(_ item: ImportReview.Item, _ body: (inout ImportReview.Item) -> Void) { review?.change(item.id, body) }
 
+    /// The class with all its times, as it is and as the calendar has it, and what goes.
+    private static func timelines(_ item: ImportReview.Item, _ review: ImportReview) -> String? {
+        guard let lines = review.timelines(item) else { return nil }
+        var parts = ["Yours:\n" + ClassText.timeline(lines.yours), "With your calendar:\n" + (lines.after.isEmpty ? "No classes" : ClassText.timeline(lines.after))]
+        if let end = review.endsSooner(item) { parts.append(ClassText.endsSooner(end.last, end.nothing)) }
+        return parts.joined(separator: "\n\n")
+    }
+
     /// "You already have BIO 201", at another time or until another day.
     @ViewBuilder
     private func difference(_ item: ImportReview.Item, _ old: TimetableEntry, _ review: ImportReview) -> some View {
         switch item.match {
         case .differs:
-            QuestionCard("You already have \(old.name)", """
+            QuestionCard("You already have \(old.name)", Self.timelines(item, review) ?? """
                 Yours: \(ClassText.summary(ClassDraft(entry: old), showsEnd: true))
-                Found: \(ClassText.summary(item.draft, showsEnd: true))
+                Found\(review.startsLater(item).map { " from \(ClassText.date($0))" } ?? ""): \(ClassText.summary(item.draft, showsEnd: true))
                 """) {
-                ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
+                if review.canChange(item) {
+                    ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
+                }
                 // The same class with the same days: a second one would only be there twice.
-                if !review.isSavedAsOne(item) {
+                if review.canKeepBoth(item) {
                     ChoicePill(title: "Keep both", selected: item.decision == .keepBoth, wraps: true) { change(item) { $0.decision = .keepBoth } }
                 }
                 ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
@@ -425,7 +435,7 @@ private struct ImportRow: View {
                     .foregroundStyle(Theme.inkMute)
                 OwnDates(item: item, lastDay: lastDay)
                 if item.isSkipped {
-                    note("checkmark.circle", item.decision == .skip ? "We’ll leave yours as it is" : "Already in your timetable")
+                    note("checkmark.circle", item.decision == .skip ? "We’ll leave yours as it is" : item.partOf != nil ? "Part of the change to this class" : "Already in your timetable")
                 } else {
                     ImportNotes(item: item, problem: problem)
                 }
@@ -521,7 +531,7 @@ private struct HowOftenCard: View {
                     Text(when).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                     OwnDates(item: item, lastDay: lastDay)
                     if item.isSkipped {
-                        Label(item.decision == .skip ? "We’ll leave yours as it is" : "Already in your timetable", systemImage: "checkmark.circle")
+                        Label(item.decision == .skip ? "We’ll leave yours as it is" : item.partOf != nil ? "Part of the change to this class" : "Already in your timetable", systemImage: "checkmark.circle")
                             .font(.figtree(.subheadline, .semibold))
                             .foregroundStyle(Theme.inkSoft)
                     }
@@ -533,6 +543,14 @@ private struct HowOftenCard: View {
                 EditButton(name: draft.name, action: onEdit)
                     .padding(.trailing, -10)
                     .padding(.top, -8)
+            }
+            if item.isLone, let day = item.source.seenDays.first {
+                Text("We only saw it on \(ClassText.dates([day])).").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute).padding(.top, 10)
+                ChoicePill(title: "Only that day", selected: draft.howOften == .exactDays && draft.dates == [day], wraps: true) {
+                    draft.howOften = .exactDays
+                    draft.dates = [day]
+                }
+                .padding(.top, 8)
             }
             HowOftenPicker(selection: $draft.howOften)
                 .padding(.top, 14)

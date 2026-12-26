@@ -48,14 +48,35 @@ final class TimetableClass {
         TimetableEntry(id: classID, name: name, placeID: placeID, weekdays: weekdays,
                        startMinute: startMinute, endMinute: endMinute, termStart: termStart, termEnd: termEnd,
                        revision: revision, effectiveFrom: effectiveFrom,
-                       retired: (try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)) ?? [],
+                       retired: savedRetired ?? retiredInTracker,
                        archivedAt: archivedAt,
                        recurrence: TimetableRecurrenceStore.recurrence(for: classID),
                        dayTimes: TimetableDayTimesStore.days(for: classID, row: .init(revision: revision, weekdays: weekdays,
                                                                                       startMinute: startMinute, endMinute: endMinute)))
     }
 
+    /// Nil = they're there but can't be read.
+    private var savedRetired: [ClassMeeting]? {
+        if retiredMeetingsData.isEmpty { return [] }
+        return try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)
+    }
+
+    /// Neither ours nor the tracker's copy can be read. Then the class can't be changed: its past would be gone.
+    var hasUnreadablePast: Bool {
+        savedRetired == nil && SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) == nil
+    }
+
+    /// The same meetings as the tracker has them, for when ours can't be read: past classes, and those that go on
+    /// until a change.
+    private var retiredInTracker: [ClassMeeting] {
+        let schedule = SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) ?? Schedule()
+        return TimetableConversion.retired(of: classID, revision: archivedAt == nil ? revision : nil, in: schedule)
+    }
+
+    static let retiredCopiesKey = "timetable.retired"
+
     func update(from e: TimetableEntry) {
+        if savedRetired == nil { SavedJSON.setAside(retiredMeetingsData, key: Self.retiredCopiesKey, in: AppGroup.defaults) }
         name = e.name
         placeID = e.placeID
         weekdays = e.weekdays
@@ -226,6 +247,10 @@ enum TimetableSync {
         } catch {
             // Not the same as an empty timetable: writing that would wipe the tracker's schedule.
             TrackingLog.write("timetable.fetch_failed", ["err": "\(error)"])
+            return false
+        }
+        guard !classes.contains(where: \.hasUnreadablePast) else {
+            TrackingLog.write("timetable.past_unreadable")
             return false
         }
         guard !TimetableDayTimesStore.isUnreadable() else {

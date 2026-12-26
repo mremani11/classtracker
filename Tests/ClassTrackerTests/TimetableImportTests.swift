@@ -132,6 +132,14 @@ final class TimetableImportTests: XCTestCase {
 
     // MARK: Rooms and calendars
 
+    func testNobodyThinksTheyChangeThisWeek() throws {
+        let day = Calendar.current.date(byAdding: .day, value: 10, to: .now)!, from = ClassText.date(day)
+        for text in [LaterChangeText.aboveForm(day), LaterChangeText.belowForm(day), LaterChangeText.saved("BIO 201", day)] {
+            XCTAssertTrue(text.contains(from), text)
+        }
+        XCTAssertTrue(LaterChangeText.aboveForm(day).contains("Your classes before that day don’t change."))
+    }
+
     func testRoomsAreKeptBesideTheTimetable() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "TimetableImportTests"))
         defaults.removePersistentDomain(forName: "TimetableImportTests")

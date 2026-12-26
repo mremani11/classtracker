@@ -36,6 +36,10 @@ public struct ImportedClass: Sendable, Hashable, Identifiable {
     public var asksLastDay = false
     /// The days it was seen on, cancelled ones left out.
     public var seenDays: [CalendarDay] = []
+    /// Weekdays on which the calendar lists each class by itself, without a rule: it doesn't say if there are more.
+    public var listedDays: Set<Int> = []
+    /// Days off that are certain: one repeating event had ended and the next one hadn't begun.
+    public var pausedDays: [CalendarDay] = []
     /// A class seen only on the day it was moved to: the day it was moved from.
     public var replaces: CalendarDay?
     /// Two course codes that could both be the class, the other one its room: the user picks (`name` is
@@ -284,12 +288,7 @@ public enum TimetableImport {
         guard !key.isEmpty else { return .new }
         let sameName = existing.filter { nameKey($0.name) == key && shareTime($0, imported) }
         let days = imported.recurrence?.dateWeekdays(calendar: calendar) ?? imported.weekdays
-        let sameSlot = sameName.filter { e in
-            let existingDays = e.recurrence.dateWeekdays(calendar: calendar) ?? e.weekdays
-            return !days.isEmpty && days == existingDays
-                && days.allSatisfy { sameTime(imported.times, e.times, on: $0) }
-                && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
-        }
+        let sameSlot = sameName.filter { sameTimes(imported, $0, calendar: calendar) }
         if let same = sameSlot.first(where: { sameDates(imported, $0, knowsFirstDay: knowsFirstDay, knowsLastDay: knowsLastDay, calendar: calendar) }) {
             return .duplicate(existingID: same.id)
         }
@@ -297,6 +296,14 @@ public enum TimetableImport {
         // Prefer the one it overlaps with: that is the class whose time was changed.
         let closest = sameName.max { overlap($0, days, imported) < overlap($1, days, imported) }
         return closest.map { .differs(existingID: $0.id) } ?? .new
+    }
+
+    /// The same days, times and rhythm, whatever their names and dates are.
+    public static func sameTimes(_ imported: ImportedClass, _ e: ExistingClass, calendar: Calendar) -> Bool {
+        let days = imported.recurrence?.dateWeekdays(calendar: calendar) ?? imported.weekdays
+        return !days.isEmpty && days == (e.recurrence.dateWeekdays(calendar: calendar) ?? e.weekdays)
+            && days.allSatisfy { sameTime(imported.times, e.times, on: $0) }
+            && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
     }
 
     /// An end that couldn't be read is the one we have.
@@ -352,6 +359,8 @@ public enum TimetableImport {
         func found(_ from: CalendarDay, _ to: CalendarDay) -> [CalendarDay] {
             ClassDays.all(weekdays: i.weekdays, recurrence: i.recurrence ?? .weekly, from: from, to: to, calendar: calendar)
         }
+        // Saved for single days, and seen on some of those: it's that one, however often it is.
+        if i.recurrence == nil, !i.seenDays.isEmpty, case .dates(let days) = e.recurrence { return Set(i.seenDays).isSubset(of: days) }
         if knowsFirstDay, let first = i.firstDay, first < e.firstDay, found(first, e.firstDay).contains(where: { $0 < e.firstDay }) { return false }
         guard let last = i.lastDay, i.recurrence?.isExactDates != true else { return true }
         if last > e.lastDay, found(e.lastDay, last).contains(where: { $0 > e.lastDay }) { return false }
