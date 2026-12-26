@@ -136,8 +136,11 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertEqual(BadgeShelf.newOnes(history, seen: [], last: last, at: now), .init())
         XCTAssertEqual(BadgeShelf.newOnes(houses(1), seen: [], last: last, at: now), .init(), "nor the big moment for just one")
         XCTAssertEqual(BadgeShelf.newOnes([weekly(.gettingBetter, weeksAgo: 1)], seen: [], last: last, at: now), .init())
-        // Even when nobody knows when they joined: I never had one.
-        XCTAssertEqual(BadgeShelf.newOnes(history, seen: [], last: yesterday, at: now), .init())
+        // Never "again" to someone who never had one, even when nobody knows when they joined.
+        XCTAssertEqual(again(history, seen: []), [])
+        // Our first real one, seen together with that history (some of it older than two weeks): the big moment.
+        let ours = badge(.fullHouse, at(2026, 12, 17), at(2026, 12, 18))
+        XCTAssertEqual(BadgeShelf.newOnes([ours] + houses(15), seen: [], last: last, at: at(2026, 12, 18, 9)), .init(first: [ours]))
         // The next real one is news.
         let real = badge(.fullHouse, at(2026, 12, 17), at(2026, 12, 18))
         last.inThisCrew = now

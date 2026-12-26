@@ -204,9 +204,10 @@ public struct BadgeShelf: Sendable, Hashable {
             let known = all.filter { isSeen($0, in: seen ?? []) }
             let new = all.filter { now.timeIntervalSince($0.earnedAt) <= freshFor && !known.contains($0) }
             guard let newest = new.filter(isNews).max(by: { ($0.earnedAt, $0.id) < ($1.earnedAt, $1.id) }) else { continue }
-            if new.count == all.count {
-                // One that came together with older ones is part of a history.
-                if new.allSatisfy(isNews) { first.append(newest) }
+            // A Crew's badge that is news is my first real one, also when a new member's history came with it.
+            let isFirst = crewKinds.contains(kind) ? known.isEmpty : new.count == all.count
+            if isFirst {
+                first.append(newest)
             } else if !known.isEmpty, crewKinds.contains(kind) || isSince(last.anywhere, newest) {
                 again.append(Again(badge: newest, times: all.count))
             }
