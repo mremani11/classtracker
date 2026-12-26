@@ -5,7 +5,8 @@ import ClassDomain
 /// A round profile picture wearing up to 3 badges (`docs/design/source/PickShelf.html`). The badges
 /// stick out a little over the edge and scale with the picture; the frame is the picture's, so leave
 /// about an eighth of `size` free around it. Meant for big pictures, 64 pt and up: below that the
-/// badges are too small to read, use a plain `MemberAvatar`.
+/// badges are too small to read, use a plain `MemberAvatar`. How often one was earned isn't on it: at 64 pt
+/// a badge is 23 pt and a number on it couldn't be read. The shelf and the badge rows say it.
 ///
 ///     WornBadgesAvatar(memberID: id, name: name, size: 96)
 struct WornBadgesAvatar: View {
@@ -14,6 +15,8 @@ struct WornBadgesAvatar: View {
     var size: CGFloat
     /// The thin edge around each badge: the colour behind the picture.
     var edge: Color = Theme.background
+    /// Nil: the ones they wear now.
+    var badges: [BadgeKind]? = nil
 
     private struct Spot {
         var x: CGFloat
@@ -25,7 +28,7 @@ struct WornBadgesAvatar: View {
     private static let spots = [Spot(x: 139, y: 119, tilt: 9), Spot(x: 9, y: 115, tilt: -10), Spot(x: 135, y: 19, tilt: 12)]
 
     var body: some View {
-        let badges = SocialModel.shared.wornBadges(memberID)
+        let badges = self.badges ?? SocialModel.shared.wornBadges(memberID)
         let scale = size / 150
         picture
             .overlay {

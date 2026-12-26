@@ -2,6 +2,12 @@ import XCTest
 import UIKit
 @testable import ClassTracker
 
+extension Swiping {
+    /// Sideways only.
+    func move(_ x: CGFloat) { move(CGPoint(x: x, y: 0)) }
+    func end(_ x: CGFloat, speed: CGFloat?) { end(CGPoint(x: x, y: 0), speed: speed.map { CGPoint(x: $0, y: 0) }) }
+}
+
 /// The finger between pages: what starts, what is left when it ends in an odd way, and which Crew gets loaded.
 @MainActor
 final class SwipingTests: XCTestCase {
@@ -18,6 +24,7 @@ final class SwipingTests: XCTestCase {
         swiping = Swiping(router: router, crewIDs: { ["a", "b", "c"] }, selectedCrewID: { self.selected },
                           selectCrew: { self.selected = $0; self.loaded.append($0) }, pause: .milliseconds(150))
         swiping.width = 400
+        swiping.height = 800
     }
 
     private func start(_ x: CGFloat, on view: UIView? = nil) -> PanStart {
@@ -28,20 +35,31 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(swiping.begin(start(x)))
         swiping.move(0)
         swiping.move(x)
-        swiping.end(x, speed: 0, reduceMotion: false)
+        swiping.end(x, speed: 0)
     }
+
+    /// The pages glide to their place; without a screen that can be at once.
+    private func until(_ what: String, line: UInt = #line, _ condition: () -> Bool) async throws {
+        for _ in 0..<250 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), what, line: line)
+    }
+
+    private func inWindow() -> [TabRouter.Tab] { TabRouter.Tab.allCases.filter(swiping.isInWindow) }
 
     private func expectAtRest(file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(swiping.tabShift, 0, file: file, line: line)
-        XCTAssertEqual(swiping.crewShift, 0, file: file, line: line)
+        XCTAssertEqual(swiping.crewPart, 0, file: file, line: line)
     }
 
     func testCancelledGoesBack() {
         XCTAssertTrue(swiping.begin(start(-10)))
         swiping.move(0)
         swiping.move(-300)
-        XCTAssertEqual(swiping.crewShift, -0.75, accuracy: 0.001)
-        swiping.end(-300, speed: nil, reduceMotion: false)
+        XCTAssertEqual(swiping.crewPart, 0.75, accuracy: 0.001)
+        XCTAssertEqual(swiping.crewMove, Swiping.CrewMove(from: "a", to: "b"))
+        XCTAssertEqual(swiping.tabShift, 0, "the page itself stays")
+        XCTAssertEqual(swiping.barPosition, 2, "and so does the bar")
+        swiping.end(-300, speed: nil)
         expectAtRest()
         XCTAssertEqual(swiping.boardCrewID, "a")
         XCTAssertEqual(router.tab, .board)
@@ -61,9 +79,9 @@ final class SwipingTests: XCTestCase {
         swiping.move(0)
         swiping.move(-100)
         XCTAssertTrue(swiping.isMovingCrews, "the first one's end doesn't stop this one")
-        XCTAssertEqual(swiping.crewShift, -0.25, accuracy: 0.001)
-        swiping.end(-300, speed: 0, reduceMotion: false)
-        expectAtRest()
+        XCTAssertEqual(swiping.crewPart, 0.25, accuracy: 0.001)
+        XCTAssertEqual(swiping.crewMove, Swiping.CrewMove(from: "b", to: "c"))
+        swiping.end(-300, speed: 0)
         XCTAssertEqual(swiping.boardCrewID, "c")
     }
 
@@ -75,7 +93,7 @@ final class SwipingTests: XCTestCase {
         expectAtRest()
         XCTAssertFalse(swiping.isMovingCrews)
         swiping.move(-300)   // the finger is still down
-        swiping.end(-300, speed: 0, reduceMotion: false)
+        swiping.end(-300, speed: 0)
         expectAtRest()
         XCTAssertEqual(swiping.boardCrewID, "a")
         XCTAssertEqual(router.tab, .me)
@@ -86,9 +104,12 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(swiping.begin(start(-10)))
         swiping.move(-200)
         XCTAssertTrue(swiping.isMovingTabs)
+        XCTAssertNotNil(swiping.storiesDrawn)
         swiping.reset()
         expectAtRest()
         XCTAssertFalse(swiping.isMovingTabs)
+        XCTAssertNil(swiping.storiesDrawn)
+        XCTAssertEqual(router.shown, .home)
     }
 
     /// The bar isn't inside the opened screen, so looking under the finger isn't enough.
@@ -102,53 +123,168 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(swiping.begin(start(10)), "it's open on another tab")
     }
 
-    func testWhichTabsAreInTheWindow() {
-        func inWindow() -> [TabRouter.Tab] { TabRouter.Tab.pages.filter(swiping.isInWindow) }
+    func testWhichPagesAreInTheWindow() async throws {
         router.select(.home)
         XCTAssertEqual(inWindow(), [.home])
         XCTAssertTrue(swiping.begin(start(-10)))
         XCTAssertEqual(inWindow(), [.home], "nothing moves yet")
         swiping.move(0)
-        XCTAssertEqual(inWindow(), [.home, .board])
-        // It lands. (The pages settle a moment later; without a screen that can be at once.)
-        router.select(.board)
-        XCTAssertTrue(swiping.isMovingTabs)
-        XCTAssertEqual(inWindow(), [.home, .board], "not Me, on the other side of the Board")
+        XCTAssertEqual(inWindow(), [.home, .stories])
         swiping.reset()
-        XCTAssertEqual(inWindow(), [.board])
-
-        // From the Board, only the tab that comes in.
-        swiping.pickCrew("a")
-        XCTAssertTrue(swiping.begin(start(10)))
-        swiping.move(0)
-        XCTAssertEqual(inWindow(), [.home, .board])
-        swiping.reset()
-        router.select(.home)
+        XCTAssertEqual(inWindow(), [.home])
         XCTAssertTrue(swiping.begin(start(10)))
         swiping.move(0)
         XCTAssertEqual(inWindow(), [.home], "nothing before the first one")
         swiping.reset()
+
+        router.select(.me)
+        XCTAssertTrue(swiping.begin(start(10)))
+        swiping.move(0)
+        XCTAssertEqual(inWindow(), [.board, .me], "only the one that comes in")
+        swiping.end(300, speed: 0)
+        XCTAssertEqual(router.shown, .board)
+        try await until("they settle") { !swiping.isMovingTabs }
+        XCTAssertEqual(inWindow(), [.board])
     }
 
-    func testTheTabBehindStories() throws {
-        func inWindow() -> [TabRouter.Tab] { TabRouter.Tab.pages.filter(swiping.isInWindow) }
+    // MARK: Stories
+
+    /// Home → Stories → Board and back, with a finger. Stories count as watched only once they're at rest.
+    func testThroughStoriesAndBack() async throws {
+        router.select(.home)
+        swipe(-300)
+        XCTAssertEqual(router.shown, .stories)
+        XCTAssertEqual(swiping.barPosition, 1)
+        let first = try XCTUnwrap(router.stories?.id)
+        XCTAssertEqual(swiping.storiesDrawn?.id, first)
+        XCTAssertNil(swiping.storiesDrop, "from the side, not from below")
+        try await until("they land") { swiping.landed == first }
+        XCTAssertTrue(swiping.isBarAway)
+        XCTAssertEqual(inWindow(), [.stories], "nothing behind them")
+
+        XCTAssertTrue(swiping.begin(start(-10)))
+        XCTAssertTrue(swiping.isBarAway, "nothing moves yet")
+        swiping.move(-100)
+        XCTAssertFalse(swiping.isBarAway, "the bar is back, to see where it goes")
+        XCTAssertEqual(inWindow(), [.stories, .board])
+        XCTAssertEqual(swiping.barPosition, 1.25, accuracy: 0.001)
+        swiping.end(-300, speed: 0)
+        XCTAssertEqual(router.shown, .board)
+        try await until("they're gone") { swiping.storiesDrawn == nil }
+        XCTAssertNil(swiping.landed)
+        XCTAssertFalse(swiping.isBarAway)
+
+        swipe(300)
+        XCTAssertEqual(router.shown, .stories)
+        XCTAssertNotEqual(router.stories?.id, first, "afresh")
+        try await until("they land again") { swiping.landed != nil }
+        swipe(300)
+        XCTAssertEqual(router.shown, .home)
+        XCTAssertNil(router.stories)
+    }
+
+    /// Half dragged in and let go: nobody has watched anything.
+    func testStoriesThatDontMakeIt() async throws {
+        router.select(.home)
+        XCTAssertTrue(swiping.begin(start(-10)))
+        swiping.move(-190)
+        XCTAssertNotNil(swiping.storiesDrawn)
+        XCTAssertNil(swiping.landed)
+        XCTAssertNil(router.stories, "not open")
+        XCTAssertEqual(swiping.barPosition, 0.475, accuracy: 0.001)
+        swiping.end(-190, speed: 0)
+        XCTAssertEqual(router.shown, .home)
+        try await until("they're gone") { swiping.storiesDrawn == nil }
+        XCTAssertNil(swiping.landed)
+    }
+
+    /// Opened by a tap they come up over their tab, and dragged down they go back to it.
+    func testStoriesUpAndDownOverTheirTab() async throws {
+        router.select(.me)
+        router.openStories()
+        XCTAssertEqual(swiping.storiesDrop, 1, "below the screen before anything moves: no flash")
+        XCTAssertEqual(swiping.barPosition, 3, "still on Me")
+        XCTAssertEqual(inWindow(), [.stories, .me])
+        XCTAssertEqual(swiping.place(of: .me), 0, "right behind them")
+        swiping.screenChanged()
+        try await until("they land") { swiping.landed == router.stories?.id }
+        XCTAssertEqual(swiping.barPosition, 1)
+        XCTAssertEqual(inWindow(), [.stories])
+
+        let down = PanStart(way: CGPoint(x: 0, y: 10), touched: nil, point: .zero, window: nil)
+        XCTAssertTrue(swiping.begin(down))
+        swiping.move(CGPoint(x: 0, y: 100))
+        XCTAssertEqual(try XCTUnwrap(swiping.storiesDrop), 0.125, accuracy: 0.001)
+        swiping.end(CGPoint(x: 0, y: 100), speed: .zero)
+        XCTAssertEqual(router.shown, .stories, "let go early")
+        try await until("back in place") { swiping.storiesDrop == nil }
+
+        XCTAssertTrue(swiping.begin(down))
+        swiping.move(CGPoint(x: 0, y: 400))
+        XCTAssertEqual(inWindow(), [.stories, .me])
+        XCTAssertEqual(swiping.barPosition, 2, accuracy: 0.001, "half way back to Me")
+        swiping.end(CGPoint(x: 0, y: 400), speed: .zero)
+        try await until("closed") { router.stories == nil }
+        XCTAssertEqual(router.shown, .me)
+        XCTAssertEqual(swiping.barPosition, 3)
+        XCTAssertFalse(swiping.begin(down), "only Stories go down")
+    }
+
+    /// Up or slanting: taken, so the photo doesn't get it for a tap, and nothing moves.
+    func testADragInStoriesIsNeverATap() async throws {
+        let up = PanStart(way: CGPoint(x: 0, y: -10), touched: nil, point: .zero, window: nil)
+        XCTAssertFalse(swiping.begin(up), "on the Board the list scrolls")
+        router.openStories()
+        swiping.screenChanged()
+        try await until("they land") { swiping.landed != nil }
+        for way in [CGPoint(x: 0, y: -10), CGPoint(x: 10, y: 10), CGPoint(x: -10, y: -10)] {
+            let before = Date.now
+            XCTAssertTrue(swiping.begin(PanStart(way: way, touched: nil, point: .zero, window: nil)))
+            swiping.move(CGPoint(x: way.x * 30, y: way.y * 30))
+            XCTAssertEqual(inWindow(), [.stories])
+            XCTAssertTrue(swiping.isBarAway)
+            swiping.end(CGPoint(x: way.x * 30, y: way.y * 30), speed: CGPoint(x: way.x * 100, y: way.y * 100))
+            XCTAssertEqual(router.shown, .stories)
+            XCTAssertGreaterThanOrEqual(swiping.dragEndedAt, before, "a tap at this moment doesn't count")
+        }
+        // At the end of Stories there's a list: it scrolls.
+        let list = UIScrollView()
+        XCTAssertFalse(swiping.begin(PanStart(way: CGPoint(x: 0, y: -10), touched: list, point: .zero, window: nil)))
+    }
+
+    func testClosedFromOutside() async throws {
         router.select(.home)
         router.openStories()
-        let first = try XCTUnwrap(router.stories?.id)
-        XCTAssertEqual(inWindow(), [.home], "while they slide in")
-        swiping.storiesFill(first)
-        XCTAssertEqual(inWindow(), [])
-        XCTAssertTrue(swiping.isCovered)
-        swiping.storiesMove()
-        XCTAssertEqual(inWindow(), [.home], "dragged down")
-        swiping.storiesFill(first)
-        router.stories = nil
-        XCTAssertEqual(inWindow(), [.home])
-        // Closed at once: they say so after they're gone.
-        swiping.storiesFill(first)
-        XCTAssertEqual(inWindow(), [.home])
+        swiping.screenChanged()
+        try await until("they land") { swiping.landed != nil }
+        router.openBoard()   // the camera, or "See the board"
+        swiping.screenChanged()
+        XCTAssertEqual(inWindow(), [.board])
+        XCTAssertNil(swiping.landed)
+        XCTAssertFalse(swiping.isBarAway)
+        XCTAssertNil(swiping.storiesDrawn)
+    }
+
+    /// Home stays in the window for a moment, right under Stories.
+    func testHomesPhotosDontTakeAStoriesSwipe() {
+        router.select(.home)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let photo = SwipeZone.Marker(in: swiping)
+        photo.frame = window.bounds
+        photo.tab = .home
+        photo.goes = { _ in }
+        window.addSubview(photo)
+        let left = PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: CGPoint(x: 200, y: 200), window: window)
+        XCTAssertTrue(swiping.begin(left))
+        swiping.move(-200)
+        XCTAssertNil(swiping.storiesDrawn, "on Home, one more photo")
+        swiping.end(0, speed: 0)
         router.openStories()
-        XCTAssertEqual(inWindow(), [.home], "the next ones slide in over Home, not over nothing")
+        swiping.reset()
+        XCTAssertTrue(swiping.begin(left))
+        swiping.move(-200)
+        XCTAssertEqual(inWindow(), [.stories, .board])
+        swiping.reset()
     }
 
     func testNoSwipeStartsOnTheBar() {
@@ -166,7 +302,7 @@ final class SwipingTests: XCTestCase {
         swiping.move(0)
         swiping.move(-100)
         expectAtRest()
-        swiping.end(-100, speed: 0, reduceMotion: false)
+        swiping.end(-100, speed: 0)
         XCTAssertEqual(went, [.next])
         XCTAssertEqual(swiping.boardCrewID, "a")
     }
@@ -202,6 +338,27 @@ final class SwipingTests: XCTestCase {
         XCTAssertEqual(loaded, [])
         swiping.pickCrew("a")
         XCTAssertEqual(swiping.boardCrewID, "a")
+    }
+
+    /// By its name, over several: straight from one to the other, once both are drawn.
+    func testACrewPickedByItsNameGoesOverInPlace() async throws {
+        swiping.pickCrew("c")
+        XCTAssertEqual(swiping.boardCrewID, "c")
+        XCTAssertEqual(loaded, [], "not while it glides")
+        XCTAssertEqual(swiping.crewMove, Swiping.CrewMove(from: "a", to: "c", isPicked: true))
+        XCTAssertEqual(swiping.crewPart, 0, "still as the old one looks")
+        swiping.glideCrew()
+        try await until("it settles") { swiping.crewMove == nil }
+        expectAtRest()
+        try await until("loaded in full") { loaded == ["c"] }
+        XCTAssertEqual(swiping.boardCrewID, "c")
+        swiping.pickCrew("c")
+        XCTAssertNil(swiping.crewMove, "it's there already")
+        // Its bet, right after the tap: never the other Crew's.
+        swiping.pickCrew("a")
+        var whenOpened: String?
+        swiping.openFromBoard { whenOpened = selected }
+        XCTAssertEqual(whenOpened, "a")
     }
 
     // MARK: The finger itself
@@ -256,8 +413,8 @@ final class SwipingTests: XCTestCase {
         router.select(.home)
         XCTAssertTrue(swiping.begin(start(-320)))
         swiping.move(heard.moves[0].x)
-        swiping.end(end.moved.x, speed: end.speed?.x, reduceMotion: false)
-        XCTAssertEqual(router.tab, .board)
+        swiping.end(end.moved, speed: end.speed)
+        XCTAssertEqual(router.shown, .stories)
     }
 
     /// So late that it was over before anything was heard of it.

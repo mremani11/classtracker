@@ -124,7 +124,7 @@ struct HomeStats {
             classStreaks: streaks,
             dayStreak: Streaks.dayStreak(for: me.id, sessions: summaries, calendar: calendar, at: now),
             badges: Array(Badges.earned(by: me.id, sessions: summaries, terms: terms, calendar: calendar, at: now,
-                                        crew: ids).reversed()),
+                                        crew: ids, joined: Badges.joined(members)).reversed()),
             weekly: rows(weekly), myWeeklyRank: myWeekly?.rank,
             aboveName: aboveName, gapToAbove: myWeekly?.gapToAbove,
             classesBehind: Motivation.classesBehindAbove(me.id, in: weekly), classesLeft: classesLeft,

@@ -105,12 +105,19 @@ final class BadgeTests: XCTestCase {
         XCTAssertTrue(badges(Array(ten.prefix(9))).filter { $0.kind == .tenStreak }.isEmpty)
     }
 
-    func testTenStreakSurvivesCancellationsAndOneBadgePerRun() {
+    func testTenStreakSurvivesCancellationsAndComesAgainEveryTen() {
         let withCancel = daily(Array(repeating: .attended, count: 5) + [.cancelled] + Array(repeating: .attended, count: 5))
         XCTAssertEqual(badges(withCancel).filter { $0.kind == .tenStreak }.count, 1)
 
         let long = daily(Array(repeating: .attended, count: 25))
-        XCTAssertEqual(badges(long).filter { $0.kind == .tenStreak }.count, 1)
+        let tens = badges(long).filter { $0.kind == .tenStreak }
+        XCTAssertEqual(tens.map(\.earnedAt), [long[9].scheduledEnd, long[19].scheduledEnd], "25 in a row are two full tens")
+        XCTAssertEqual(tens.map(\.periodStart), [long[0].scheduledStart, long[0].scheduledStart], "the same run")
+        XCTAssertEqual(tens.map(\.round), [nil, 2])
+        // The first ten keeps the id it had before there was a second: it was seen.
+        XCTAssertEqual(tens[0].id, "tenStreak|bio||\(Int(long[0].scheduledStart.timeIntervalSince1970))")
+        XCTAssertEqual(tens[1].id, tens[0].id + "|2")
+        XCTAssertEqual(badges(daily(Array(repeating: .attended, count: 19))).filter { $0.kind == .tenStreak }.count, 1)
 
         let twoRuns = daily(Array(repeating: .attended, count: 10) + [.missed] + Array(repeating: .attended, count: 10))
         XCTAssertEqual(badges(twoRuns).filter { $0.kind == .tenStreak }.count, 2)

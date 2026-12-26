@@ -37,6 +37,11 @@ final class SocialModel {
     /// (`SnapshotHub`). Replaceable for tests.
     static var liveSync: @MainActor () -> (any SyncService)? = { SyncProvider.shared.firebaseSync }
 
+    /// Where my real Crews and the ones not on screen come from. Another one only in tests.
+    @ObservationIgnored private let provider: SyncProvider
+
+    init(provider: SyncProvider? = nil) { self.provider = provider ?? .shared }
+
     private(set) var snapshot: GroupSnapshot?
     /// Me, as the circle sees me (opt-out flag and pins included).
     private(set) var me: Member?
@@ -55,6 +60,11 @@ final class SocialModel {
     /// can't be reached.
     @ObservationIgnored var unreachableFakeCrews: [String: Double] = [:]
     @ObservationIgnored private var observeTask: Task<Void, Never>?
+    /// The Crew on screen still hasn't answered after a few seconds: what's shown of it is an older copy.
+    private(set) var isLate = false
+    @ObservationIgnored private var lateTask: Task<Void, Never>?
+    /// How long an answer may take before the Board says so. A normal change of Crew is much quicker.
+    @ObservationIgnored var patience: Duration = .seconds(4)
     @ObservationIgnored private var homeKey: HomeSocialOverlay.Key?
     @ObservationIgnored private var pushedPins = false
     /// Shared photos and selfies, the most recent ones: decoded, a photo is about 3.5 MB.
@@ -90,6 +100,9 @@ final class SocialModel {
         guard let snapshot, let me else { return false }
         return snapshot.group.memberIDs.contains(me.id)
     }
+
+    /// I'm in no Crew, or no longer in this one. A Crew that hasn't answered yet is not "no Crew".
+    var hasNoCrew: Bool { selectedCrewID == nil || (snapshot != nil && !inGroup) }
 
     var circleName: String? { snapshot?.group.name }
 
@@ -168,7 +181,12 @@ final class SocialModel {
     private func attach(_ service: (any SyncService)?) {
         observeTask?.cancel()
         observeTask = nil
+        lateTask?.cancel()
+        lateTask = nil
+        if isLate { isLate = false }
         sync = service
+        // The Crew that leaves the screen stays readable (`crewSnapshots`) until its light set answers.
+        if let snapshot, !isFake { provider.keep(snapshot) }
         snapshot = nil
         me = nil
         pushedPins = false
@@ -178,11 +196,18 @@ final class SocialModel {
             didChange()
             return
         }
+        let patience = self.patience
+        lateTask = Task { [weak self] in
+            try? await Task.sleep(for: patience)
+            guard let self, !Task.isCancelled, self.snapshot == nil else { return }
+            self.isLate = true
+        }
         observeTask = Task { [weak self] in
             let member = try? await service.currentMember()
             for await snap in await service.observeGroup() {
                 guard let self, !Task.isCancelled else { return }
                 self.snapshot = snap
+                if self.isLate { self.isLate = false }
                 self.me = member.flatMap { snap.member($0.id) } ?? member
                 self.revision += 1
                 self.didChange()
@@ -220,12 +245,12 @@ final class SocialModel {
 
     /// The Crews I can switch between (fake ones in fake data mode), in joining order.
     var crewChoices: [CrewMembership] {
-        isFake ? (fake?.crews ?? []) : SyncProvider.shared.crews.crews
+        isFake ? (fake?.crews ?? []) : provider.crews.crews
     }
 
     /// The Crew on screen.
     var selectedCrewID: String? {
-        isFake ? shownFakeCrewID : SyncProvider.shared.crews.selectedID
+        isFake ? shownFakeCrewID : provider.crews.selectedID
     }
 
     /// Shows another of my Crews on Home, the feed and the bet.
@@ -237,16 +262,16 @@ final class SocialModel {
     private func service(for groupID: String?) -> (any SyncService)? {
         guard let groupID else { return sync }
         if isFake { return fake?.syncs[groupID] }
-        return SyncProvider.shared.sync(for: groupID)
+        return provider.sync(for: groupID)
     }
 
     /// The latest state of every Crew I'm in, by Crew id, the one on screen included, with real and with
     /// fake data. A real Crew is missing until it has loaded, and the ones not on screen carry this
-    /// week only: rank them with `Scoring.weeklyLeaderboard`, list with `feed(at:calendar:)`, and look
+    /// week only (the one that has just come on screen too, until all of it is here): rank them with `Scoring.weeklyLeaderboard`, list with `feed(at:calendar:)`, and look
     /// at `GroupSnapshot.loaded` for the rest.
     var crewSnapshots: [String: GroupSnapshot] {
         if isFake { return fakeSnapshots }
-        var all = SyncProvider.shared.otherCrewSnapshots
+        var all = provider.otherCrewSnapshots
         if let snapshot { all[snapshot.group.id] = snapshot }
         return all
     }
@@ -506,12 +531,15 @@ final class SocialModel {
     /// Posts a photo's share variant (up to 110 KB), with an optional one-line caption, to the feed of each
     /// Crew in `groupIDs` (and only those: the others learn only that I took one, `CrewFanout`). The
     /// photo's selfie, if it has one (`PhotoStore.add(_:occurrence:takenAt:selfie:)`), goes with it.
+    ///
+    /// Also right after the app opened from a reminder, or after changing Crew: a Crew that hasn't loaded gets it
+    /// all the same. Its sync remembers the post on this phone until the server has it (`FirebaseSync.publishPhoto`).
     func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
-        guard sync != nil, inGroup else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
-        guard let data = PhotoStore.shared.data(for: record, variant: .share) else {
+        guard !crewChoices.isEmpty else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
+        guard let data = myPhotos.data(for: record, variant: .share) else {
             return PhotoPostResult(failure: "The photo file is missing.")
         }
-        let selfie = PhotoStore.shared.selfieData(for: record)
+        let selfie = myPhotos.selfieData(for: record)
         var metadata = record.syncMetadata
         metadata.caption = caption
         var result = PhotoPostResult()
@@ -519,7 +547,7 @@ final class SocialModel {
         var copies: [String: String] = [:]
         for groupID in groupIDs {
             guard let service = service(for: groupID) else {
-                failed.append((groupID: groupID, reason: SocialErrorText.notInCircle))
+                failed.append((groupID: groupID, reason: "you’re not in that Crew any more."))
                 continue
             }
             do {
@@ -527,7 +555,7 @@ final class SocialModel {
                 result.posted.append(groupID)
                 copies[groupID] = id
                 // Fake ids are in-memory only; remember real ones (for summaries and profile pins).
-                if !isFake { PhotoStore.shared.markShared(record.id, photoID: id, groupID: groupID) }
+                if !isFake { myPhotos.markShared(record.id, photoID: id, groupID: groupID) }
                 if let image = UIImage(data: data) { images.setObject(image, forKey: id as NSString) }
                 TrackingLog.write("social.photo_posted", ["photo": id, "group": groupID, "bytes": data.count])
             } catch {

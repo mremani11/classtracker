@@ -33,7 +33,7 @@ look_for_the_photo() {
   local before after
   before=$(captions)
   boot "$SIM_A"
-  xcrun simctl launch "$SIM_A" "$APP_ID" -uitest
+  SIMCTL_CHILD_TZ=$APP_TIME_ZONE xcrun simctl launch "$SIM_A" "$APP_ID" -uitest
   sleep 45
   after=$(captions)
   if grep -qF "$CAPTION" <<<"$after"; then
@@ -43,6 +43,20 @@ look_for_the_photo() {
     echo "::error::Ana's photo didn't reach Firestore, not even 45 s after opening the app again."
   fi
   turn_off 3-A-opened-again "$SIM_A"
+}
+
+# The class the app added (UITestHooks.addClassInProgress) starts 5 minutes before the app's own time: that shows
+# whether it really runs in the time zone it was given.
+check_time_zone() {
+  local right
+  right=$(grep '"uitest.class_added"' "$OUT/logs/3-A-tracking-log.jsonl" | tail -1 \
+    | jq --argjson hours "$HOURS_FROM_UTC" \
+      '((((.t | fromdateiso8601) / 60 | floor) + $hours * 60 - 5 - .start) % 1440 + 1440) % 1440 <= 2')
+  if [ "$right" = true ]; then
+    echo "The app runs in $APP_TIME_ZONE"
+  else
+    echo "::warning::The app didn't run in $APP_TIME_ZONE: a run over the end of the week can fail"
+  fi
 }
 
 captions() { fs_get "groups/$LAB/feed?pageSize=100" | jq -r '.documents[]?.fields.caption.stringValue // empty'; }
@@ -106,6 +120,7 @@ xcrun simctl shutdown "$SIM_A"
 SIM_B=$(xcrun simctl clone "$SIM_A" "E2E Phone B") || { echo "::error::Couldn't copy the simulator"; exit 1; }
 echo "Two phones ready at $((SECONDS / 60)) min"
 
+use_afternoon
 phase 1-A "$SIM_A" test1_A_setupAndCreateCrews
 
 CODE=""
@@ -133,6 +148,7 @@ phase 2-B "$SIM_B" test2_B_joinLabRats TEST_RUNNER_E2E_INVITE_CODE="$CODE"
 LAB=$(group_id "$CREW_A")
 ROOM=$(group_id "$CREW_B")
 phase 3-A "$SIM_A" test3_A_postPhotoToLabRatsOnly
+check_time_zone
 expect_doc "groups/$LAB/feed" "$CAPTION" "Ana's photo post in Lab Rats"
 expect_signature 1
 phase 4-B "$SIM_B" test4_B_reactCommentAndSign

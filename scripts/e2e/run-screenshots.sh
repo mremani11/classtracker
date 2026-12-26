@@ -7,6 +7,7 @@ set -uo pipefail
 : "${SIM:?}"
 source "$(dirname "$0")/lib.sh"
 
+use_afternoon
 boot "$SIM"
 xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 # A made-up timetable among the phone's photos, for "Use a screenshot".

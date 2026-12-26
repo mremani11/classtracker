@@ -24,6 +24,8 @@ enum E2E {
     /// Where PNG copies of the screenshots go (TEST_RUNNER_E2E_SCREENSHOT_DIR); they are also
     /// attached to the result bundle.
     static var screenshotDir: String? { env["E2E_SCREENSHOT_DIR"].flatMap { $0.isEmpty ? nil : $0 } }
+    /// The time zone the app runs in, where it's afternoon now (TEST_RUNNER_E2E_TIME_ZONE; scripts/e2e/lib.sh).
+    static var timeZone: String? { env["E2E_TIME_ZONE"].flatMap { $0.isEmpty ? nil : $0 } }
 }
 
 /// The colours of the simulated camera's pictures (`UITestCamera`), to find them on a screenshot.
@@ -78,6 +80,7 @@ final class TendanceApp {
         app.launchArguments = (testMode ? ["-uitest"] : []) + (classInProgress ? ["-uitest-class-in-progress"] : [])
             + (madeUpCrews ? ["-uitest-crews"] : [])
             + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
+        if let zone = E2E.timeZone { app.launchEnvironment["TZ"] = zone }
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not start")
     }
@@ -187,6 +190,19 @@ final class TendanceApp {
         (timeout == 0 ? element.exists : element.waitForExistence(timeout: timeout)) && isInView(element, coveredFrom: coveredFrom)
     }
 
+    /// Waits until it's the picked one. `tap()` can return before the app has heard the finger go up, so its state
+    /// right after a tap can still be the old one. Never taps again: a tap that does nothing has to fail.
+    func seePicked(_ element: XCUIElement, timeout: TimeInterval = 10, _ message: String,
+                   file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.exists, element.isSelected { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < deadline
+        screenshot("FAILED-\(message)")
+        XCTFail("\(message) (after \(Int(timeout)) s)", file: file, line: line)
+    }
+
     func seeGone(_ element: XCUIElement, timeout: TimeInterval = 30, _ what: String,
                  file: StaticString = #filePath, line: UInt = #line) {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
@@ -291,6 +307,8 @@ final class TendanceApp {
 
     func openTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         tap(element("tab.\(label.lowercased())"), above: false, "the \(label) tab", file: file, line: line)
+        // The bar shows it has arrived, and only then makes room.
+        if label == "Stories" { seeGone(element("tab.home"), "the tab bar, over Stories", file: file, line: line) }
     }
 
     /// One finger over the screen, between two points of it (0…1).
@@ -300,15 +318,26 @@ final class TendanceApp {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    /// Swipes to the page to the right (or to the left), and looks at the tab bar. False, and one failure, when
+    /// Swipes to the page to the right (or to the left), and waits until it's there. False, and one failure, when
     /// it ended somewhere else: the swipes after it start from there, so they'd say nothing.
     @discardableResult
     func swipe(next: Bool, at y: CGFloat = 0.66, to tab: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
         drag(from: CGVector(dx: next ? 0.9 : 0.1, dy: y), to: CGVector(dx: next ? 0.1 : 0.9, dy: y))
-        guard !element("tab.\(tab)").isSelected else { return true }
-        screenshot("FAILED-swipe-to-\(tab)")
-        XCTFail("The swipe should end on \(tab)", file: file, line: line)
-        return false
+        guard tab == "stories" else {
+            seePicked(element("tab.\(tab)"), "The swipe should end on \(tab)", file: file, line: line)
+            return element("tab.\(tab)").isSelected
+        }
+        // They fill the screen: no bar to look at.
+        seeGone(element("tab.home"), timeout: 10, "the tab bar, after a swipe to Stories", file: file, line: line)
+        let isThere = !element("tab.home").exists && element("stories.close").waitForExistence(timeout: 5)
+        if !isThere { XCTFail("The swipe should end on Stories", file: file, line: line) }
+        return isThere
+    }
+
+    /// Which photo is on in Stories: "Friend 2 of 5, photo 1 of 3".
+    var storyPlace: String {
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Friend ' AND label CONTAINS ', photo '")).firstMatch
+        return line.waitForExistence(timeout: 10) ? line.label : ""
     }
 
     /// Picks a Crew by its name on the photo (Home and the Board).
@@ -319,7 +348,7 @@ final class TendanceApp {
         let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
         if !shown.isHittable { scrollToTop() }
         tap(shown, "\(name) at the top", file: file, line: line)
-        XCTAssertTrue(shown.isSelected, "\(name) should now be the Crew shown", file: file, line: line)
+        seePicked(shown, "\(name) should now be the Crew shown", file: file, line: line)
     }
 
     /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo".

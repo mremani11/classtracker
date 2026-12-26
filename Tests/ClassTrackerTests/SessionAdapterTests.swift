@@ -69,6 +69,7 @@ final class SessionAdapterTests: XCTestCase {
         let s = adapt([record(.verified, meeting: "gone#r2#d4")])[0]
         XCTAssertEqual(s.classLabel, "Class")
         XCTAssertEqual(s.classID, "gone")
+        XCTAssertFalse(s.isTest, "a class of the timetable, by its id")
     }
 
     func testTestClassFlagFollowsToggle() {
@@ -76,6 +77,29 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(adapt([record(.verified, meeting: "T-1")], countTests: true)[0].isTest, false,
                        "count test classes on: the test class scores like a real one")
         XCTAssertEqual(adapt([record(.verified)], countTests: true)[0].isTest, false)
+    }
+
+    func testADeletedTestClassStillDoesNotCount() throws {
+        // As `TestClassView` makes and deletes it: the meeting goes, the result stays.
+        let id = UUID().uuidString
+        let deleted = adapt([record(.verified, meeting: id), record(.missed)])
+        XCTAssertEqual(deleted.count, 2, "nothing saved is lost")
+        let test = try XCTUnwrap(deleted.first { $0.classID == id })
+        XCTAssertTrue(test.isTest)
+        let line = Scoring.score(for: "me", sessions: deleted, in: DateInterval(start: t(-60), end: t(600)), at: t(600))
+        XCTAssertEqual([line.countedCount, line.attendedCount], [1, 0], "only the real class")
+        // The same as before it was deleted, so a Crew that had it as a real one gets it right.
+        var sent = test
+        sent.isTest = false
+        var ledger = PublishLedger()
+        ledger.record([sent])
+        XCTAssertEqual(ledger.changed([test], weekStart: t(10_000)), [test])
+
+        // One that was marked "Not on", without a result.
+        var marked = schedule
+        marked.notOn = NotOnThisWeek(entries: [.init(id: "\(id):20260113", meetingID: id, scheduledStart: t(0), scheduledEnd: t(50), markedAt: t(-60))])
+        let off = SessionAdapter.summaries(records: [], schedule: marked, memberID: "me", resolutions: [:], countTestClasses: false)
+        XCTAssertEqual(off.map(\.isTest), [true])
     }
 
     func testCountedTestClassShowsInWeeklyScore() {

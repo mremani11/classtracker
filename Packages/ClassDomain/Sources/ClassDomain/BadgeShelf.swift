@@ -40,8 +40,29 @@ public struct BadgeShelf: Sendable, Hashable {
         public var id: BadgeKind { kind }
     }
 
+    /// A badge's place in the collection.
+    public enum Place: Sendable, Hashable, Identifiable {
+        case earned(Earned)
+        case toGet(Goal)
+
+        public var id: BadgeKind {
+            switch self {
+            case .earned(let row): return row.kind
+            case .toGet(let goal): return goal.kind
+            }
+        }
+    }
+
     public var earned: [Earned]
     public var stillToGet: [Goal]
+
+    /// The whole set in its fixed order: earning one fills its place and moves nothing. The teasing one is
+    /// last, and only there once earned.
+    public var collection: [Place] {
+        Self.order.compactMap { kind in
+            earned.first { $0.kind == kind }.map(Place.earned) ?? stillToGet.first { $0.kind == kind }.map(Place.toGet)
+        }
+    }
 
     /// The order on the shelf, as drawn; kinds that aren't drawn come after the drawn ones.
     public static let order: [BadgeKind] = [.perfectWeek, .earlyBird, .comeback, .gettingBetter, .fullMonth, .photoStreak,
@@ -106,34 +127,114 @@ public struct BadgeShelf: Sendable, Hashable {
 
     // MARK: - The new-badge moment
 
-    /// Kinds that can come every week: only the first one gets a moment.
-    static let routine: Set<BadgeKind> = [.perfectWeek, .earlyBird, .fullHouse]
     /// Older badges never get a moment (a new phone, or a Crew I just switched to).
     static let freshFor: TimeInterval = 14 * 86_400
     static let mostAtOnce = 3
 
-    /// The badges to celebrate now, newest first, one per kind. Never a teasing one: nothing celebrates
-    /// a miss. `seen`: the ids of all badges this was asked with before; nil the first time ever, when
-    /// only the newest is celebrated.
-    public static func toCelebrate(_ earned: [Badge], seen: Set<String>?, at now: Date) -> [Badge] {
-        var kinds = Set<BadgeKind>()
-        let fresh = earned
-            .sorted { ($0.earnedAt, $0.id) > ($1.earnedAt, $1.id) }
-            .filter { badge in
-                guard !badge.kind.isTeasing, badge.earnedAt <= now, now.timeIntervalSince(badge.earnedAt) <= freshFor,
-                      seen?.contains(badge.id) != true else { return false }
-                if routine.contains(badge.kind),
-                   earned.contains(where: { $0.kind == badge.kind && $0.periodStart < badge.periodStart }) { return false }
-                return kinds.insert(badge.kind).inserted
+    /// One I had already, earned again.
+    public struct Again: Sendable, Hashable, Identifiable {
+        /// The new one.
+        public var badge: Badge
+        /// How often I have it now, as on the shelf.
+        public var times: Int
+
+        public init(badge: Badge, times: Int) {
+            self.badge = badge
+            self.times = times
+        }
+
+        public var id: String { badge.id }
+    }
+
+    public struct NewOnes: Sendable, Hashable {
+        /// The first of their kind, newest first: a full screen each, at most `mostAtOnce`.
+        public var first: [Badge]
+        /// Kinds I had already, newest first, each kind once: one small moment for all of them together.
+        public var again: [Again]
+
+        public init(first: [Badge] = [], again: [Again] = []) {
+            self.first = first
+            self.again = again
+        }
+    }
+
+    /// What this phone knows about the last time it looked for new badges.
+    public struct LastLook: Sendable, Hashable {
+        /// With the Crew on screen now. Nil: never, so what the Crew's history gives is old news.
+        public var inThisCrew: Date?
+        /// With any Crew, or none. Nil: never (also just after the update that brought repeats).
+        public var anywhere: Date?
+        /// When the newest member of this Crew joined; they brought their history. Nil: not known.
+        public var newestJoin: Date?
+        /// The phone has moved to another time zone since: other classes are "early", and days split elsewhere.
+        public var inAnotherZone: Bool
+
+        public init(inThisCrew: Date? = nil, anywhere: Date? = nil, newestJoin: Date? = nil, inAnotherZone: Bool = false) {
+            self.inThisCrew = inThisCrew
+            self.anywhere = anywhere
+            self.newestJoin = newestJoin
+            self.inAnotherZone = inAnotherZone
+        }
+    }
+
+    /// Depend on the others in the Crew.
+    static let crewKinds: Set<BadgeKind> = [.fullHouse, .gettingBetter]
+    /// Depend on the local time of a class, so a flight makes old ones up.
+    static let clockKinds: Set<BadgeKind> = [.earlyBird, .eightAMWarrior, .fullHouse]
+    /// How long after `earnedAt` a badge can still turn up: "Were you there?" and calling a class cancelled
+    /// are open for 24 hours after it, and a friend's phone may send its answer a day later.
+    static let settlesWithin: TimeInterval = 2 * 86_400
+
+    /// The badges to celebrate now. Never a teasing one: nothing celebrates a miss. Nor one that only
+    /// turned up because history arrived: a Crew I switched to, a new member's classes, another time zone.
+    ///
+    /// - Parameter seen: the ids of all badges this was asked with before; nil the first time ever, when only
+    ///   the newest first-time badge is celebrated.
+    public static func newOnes(_ earned: [Badge], seen: Set<String>?, last: LastLook = .init(), at now: Date) -> NewOnes {
+        func isSince(_ look: Date?, _ badge: Badge) -> Bool {
+            look.map { badge.earnedAt > $0.addingTimeInterval(-settlesWithin) } ?? false
+        }
+        func isNews(_ badge: Badge) -> Bool {
+            if last.inAnotherZone, clockKinds.contains(badge.kind) { return false }
+            guard crewKinds.contains(badge.kind) else { return true }
+            return isSince(last.inThisCrew, badge) && (last.newestJoin ?? .distantPast) <= badge.periodStart
+        }
+        var first: [Badge] = [], again: [Again] = []
+        for (kind, all) in Dictionary(grouping: earned.filter { $0.earnedAt <= now }, by: \.kind) where !kind.isTeasing {
+            let known = all.filter { isSeen($0, in: seen ?? []) }
+            let new = all.filter { now.timeIntervalSince($0.earnedAt) <= freshFor && !known.contains($0) }
+            guard let newest = new.filter(isNews).max(by: { ($0.earnedAt, $0.id) < ($1.earnedAt, $1.id) }) else { continue }
+            // A Crew's badge that is news is my first real one, also when a new member's history came with it.
+            let isFirst = crewKinds.contains(kind) ? known.isEmpty : new.count == all.count
+            if isFirst {
+                first.append(newest)
+            } else if !known.isEmpty, crewKinds.contains(kind) || isSince(last.anywhere, newest) {
+                again.append(Again(badge: newest, times: all.count))
             }
-        return Array(fresh.prefix(seen == nil ? 1 : mostAtOnce))
+        }
+        first.sort { ($0.earnedAt, $0.id) > ($1.earnedAt, $1.id) }
+        again.sort { ($0.badge.earnedAt, $0.id) > ($1.badge.earnedAt, $1.id) }
+        return NewOnes(first: Array(first.prefix(seen == nil ? 1 : mostAtOnce)), again: again)
+    }
+
+    /// Weeks, months, terms and days start at another moment in another time zone: the same week seen at
+    /// home is still seen after a flight. Days are a day apart, so they get less room.
+    static func isSeen(_ badge: Badge, in seen: Set<String>) -> Bool {
+        if seen.contains(badge.id) { return true }
+        guard badge.kind != .tenStreak, badge.kind != .photoStreak else { return false }
+        let stem = badge.idStem, room: TimeInterval = (badge.kind == .fullHouse ? 12 : 36) * 3600
+        return seen.contains { id in
+            guard id.hasPrefix(stem), let start = TimeInterval(id.dropFirst(stem.count)) else { return false }
+            return abs(start - badge.periodStart.timeIntervalSince1970) < room
+        }
     }
 
     /// Who in the Crew has this kind, in `memberIDs` order.
     public static func holders(of kind: BadgeKind, memberIDs: [String], sessions: [SessionSummary], terms: [TermRange] = [],
-                               calendar: Calendar, at now: Date) -> [String] {
+                               joined: [String: Date] = [:], calendar: Calendar, at now: Date) -> [String] {
         memberIDs.filter { id in
-            Badges.earned(by: id, sessions: sessions, terms: terms, calendar: calendar, at: now, crew: memberIDs)
+            Badges.earned(by: id, sessions: sessions, terms: terms, calendar: calendar, at: now, crew: memberIDs,
+                          joined: joined)
                 .contains { $0.kind == kind }
         }
     }

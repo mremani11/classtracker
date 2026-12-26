@@ -1,7 +1,7 @@
 import Foundation
 
 public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
-    /// 10 consecutive attended sessions of one class.
+    /// 10 consecutive attended sessions of one class, and again for each further full 10.
     case tenStreak
     /// A finished Mon–Sun week with every counted class attended, all courses together (≥ 1 class).
     case perfectWeek
@@ -24,7 +24,8 @@ public enum BadgeKind: String, Codable, Sendable, Hashable, CaseIterable {
     /// A finished calendar month with every counted class attended, at least
     /// `fullMonthMinimumSessions` of them (all courses together).
     case fullMonth
-    /// `photoStreakLength` counted classes in a row, each attended with an in-class photo.
+    /// `photoStreakLength` counted classes in a row, each attended with an in-class photo, and again
+    /// for each further full `photoStreakLength`.
     case photoStreak
     /// Crew-scoped: a finished day on which at least `fullHouseMinimumMembers` Crew members had a
     /// class and every one of them attended all of theirs. Each of them earns it for that day.
@@ -51,26 +52,48 @@ public struct Badge: Codable, Sendable, Hashable, Identifiable {
     public var kind: BadgeKind
     public var classID: String
     public var classLabel: String
-    /// When it was earned: end of the 10th session, end of the week, day, month or term.
+    /// When it was earned: end of the 10th (20th, 30th …) session, end of the week, day, month or term.
     public var earnedAt: Date
     /// Start of what earned it: first session of the run, the week, day, month or term start.
     public var periodStart: Date
     /// The term, for `fullTerm`.
     public var termID: String?
+    /// Which full ten of the same run: 2 for the 20th class in a row, 3 for the 30th. Nil for the first
+    /// ten and for every other badge.
+    public var round: Int?
 
     public init(kind: BadgeKind, classID: String, classLabel: String, earnedAt: Date,
-                periodStart: Date, termID: String? = nil) {
+                periodStart: Date, termID: String? = nil, round: Int? = nil) {
         self.kind = kind
         self.classID = classID
         self.classLabel = classLabel
         self.earnedAt = earnedAt
         self.periodStart = periodStart
         self.termID = termID
+        self.round = round
     }
 
+    /// Kept on the phone to know which badges were seen (`BadgeShelf.newOnes`): never change it.
     public var id: String {
-        "\(kind.rawValue)|\(classID)|\(termID ?? "")|\(Int(periodStart.timeIntervalSince1970))"
+        idStem + "\(Int(periodStart.timeIntervalSince1970))" + (round.map { "|\($0)" } ?? "")
     }
+
+    /// The id without when.
+    var idStem: String { "\(kind.rawValue)|\(classID)|\(termID ?? "")|" }
+}
+
+/// A kind and how often someone has it.
+public struct BadgeTally: Sendable, Hashable, Identifiable {
+    public var kind: BadgeKind
+    /// 0: not known, or not earned here (`BadgeShelf.Earned.times`).
+    public var times: Int
+
+    public init(kind: BadgeKind, times: Int) {
+        self.kind = kind
+        self.times = times
+    }
+
+    public var id: BadgeKind { kind }
 }
 
 /// Pure badge rules. Badges are recomputed from summaries every time, so they can change if a
@@ -103,15 +126,19 @@ public enum Badges {
 
     /// Every badge `memberID` has earned by `now`, oldest first.
     ///
-    /// - Parameter crew: every member's id, for Getting Better (the biggest improver in the Crew)
-    ///   and Full house. Pass `sessions` for the whole Crew then. Empty: neither is computed.
+    /// - Parameters:
+    ///   - crew: every member's id, for Getting Better (the biggest improver in the Crew) and Full
+    ///     house. Pass `sessions` for the whole Crew then. Empty: neither is computed.
+    ///   - joined: when members joined the Crew, as far as known. A phone sends its whole history when
+    ///     it joins; what happened before that never takes a Getting Better or Full house from the others.
     public static func earned(
         by memberID: String,
         sessions: [SessionSummary],
         terms: [TermRange],
         calendar: Calendar,
         at now: Date,
-        crew: [String] = []
+        crew: [String] = [],
+        joined: [String: Date] = [:]
     ) -> [Badge] {
         let mine = sessions
             .filter { $0.memberID == memberID }
@@ -129,13 +156,38 @@ public enum Badges {
         badges += fullMonths(mine, calendar: calendar, at: now)
         badges += photoStreaks(mine, at: now)
         if crew.contains(memberID) {
-            badges += gettingBetter(memberID, crew: crew, sessions: sessions, calendar: calendar, at: now)
-            badges += fullHouses(memberID, crew: crew, sessions: sessions, calendar: calendar, at: now)
+            badges += gettingBetter(memberID, crew: crew, joined: joined, sessions: sessions, calendar: calendar, at: now)
+            badges += fullHouses(memberID, crew: crew, joined: joined, sessions: sessions, calendar: calendar, at: now)
         }
         return badges.sorted { ($0.earnedAt, $0.kind.rawValue, $0.classID) < ($1.earnedAt, $1.kind.rawValue, $1.classID) }
     }
 
-    /// One badge per run that reaches 10 attended sessions (a run of 25 earns one, not two).
+    /// Each kind in `badges` with how often it's there, the latest earned first.
+    public static func tallies(_ badges: [Badge]) -> [BadgeTally] {
+        Dictionary(grouping: badges, by: \.kind)
+            .map { kind, all in (tally: BadgeTally(kind: kind, times: all.count), latest: all.map(\.earnedAt).max() ?? .distantPast) }
+            .sorted { ($0.latest, $0.tally.kind.rawValue) > ($1.latest, $1.tally.kind.rawValue) }
+            .map { $0.tally }
+    }
+
+    /// When each of them joined the Crew, as far as known (`earned(by:…joined:)`).
+    public static func joined(_ members: [Member]) -> [String: Date] {
+        Dictionary(members.compactMap { m in m.joinedAt.map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Who was in the Crew by `start` (not known when: always).
+    static func crew(_ crew: [String], by start: Date, joined: [String: Date]) -> [String] {
+        crew.filter { (joined[$0] ?? .distantPast) <= start }
+    }
+
+    /// Whoever was in the Crew for the whole period from `start`, when that isn't everybody and `memberID`
+    /// was; else nil.
+    private static func crewSince(_ start: Date, _ memberID: String, crew: [String], joined: [String: Date]) -> [String]? {
+        let then = Self.crew(crew, by: start, joined: joined)
+        return then.count < crew.count && then.contains(memberID) ? then : nil
+    }
+
+    /// One badge for each full 10 attended sessions of a run (a run of 25 earns two).
     static func tenStreaks(classID: String, sessions: [SessionSummary], at now: Date) -> [Badge] {
         var badges: [Badge] = []
         var runStart: SessionSummary?
@@ -146,9 +198,10 @@ public enum Badges {
             if state.isAttended {
                 if length == 0 { runStart = s }
                 length += 1
-                if length == streakLength, let first = runStart {
+                if length.isMultiple(of: streakLength), let first = runStart {
                     badges.append(Badge(kind: .tenStreak, classID: classID, classLabel: s.classLabel,
-                                        earnedAt: s.scheduledEnd, periodStart: first.scheduledStart))
+                                        earnedAt: s.scheduledEnd, periodStart: first.scheduledStart,
+                                        round: length == streakLength ? nil : length / streakLength))
                 }
             } else {
                 length = 0
@@ -280,7 +333,7 @@ public enum Badges {
         }
     }
 
-    /// Photo streak: one badge per run of `photoStreakLength` counted classes (all courses, in
+    /// Photo streak: one badge for each full `photoStreakLength` counted classes in a run (all courses, in
     /// order), each attended with an in-class photo (`hasClassPhoto`, so a "went" fact from a Crew
     /// that didn't get the photo counts too). A counted class without one ends the run; cancelled,
     /// test and pending classes are skipped.
@@ -293,9 +346,10 @@ public enum Badges {
             if attended && s.hasClassPhoto {
                 if length == 0 { runStart = s }
                 length += 1
-                if length == photoStreakLength, let first = runStart {
+                if length.isMultiple(of: photoStreakLength), let first = runStart {
                     badges.append(Badge(kind: .photoStreak, classID: "", classLabel: "",
-                                        earnedAt: s.scheduledEnd, periodStart: first.scheduledStart))
+                                        earnedAt: s.scheduledEnd, periodStart: first.scheduledStart,
+                                        round: length == photoStreakLength ? nil : length / photoStreakLength))
                 }
             } else {
                 length = 0
@@ -308,9 +362,9 @@ public enum Badges {
     /// Full house: each finished day (local calendar day of the class start) on which `memberID`
     /// and at least `fullHouseMinimumMembers` members of `crew` in all had a counted class, and
     /// nobody in `crew` missed one or has one pending. Members with no counted class that day (day
-    /// off, cancelled, "Not on this week", or not in the Crew yet) neither earn it nor block it, so
-    /// someone joining later never takes away a badge.
-    static func fullHouses(_ memberID: String, crew: [String], sessions: [SessionSummary],
+    /// off, cancelled, "Not on this week") neither earn it nor block it, and neither does someone
+    /// who joined during that day or later, so someone joining later never takes away a badge.
+    static func fullHouses(_ memberID: String, crew: [String], joined: [String: Date] = [:], sessions: [SessionSummary],
                            calendar: Calendar, at now: Date) -> [Badge] {
         let members = Set(crew)
         let byDay = Dictionary(grouping: sessions.filter { members.contains($0.memberID) }) {
@@ -321,9 +375,12 @@ public enum Badges {
             guard let end = calendar.date(byAdding: .day, value: 1, to: day), end <= now,
                   daySessions.contains(where: { $0.memberID == memberID }) else { continue }
             let tallies = Dictionary(grouping: daySessions, by: \.memberID).mapValues { tally($0, at: now) }
-            let present = tallies.values.filter { $0.counted > 0 }.count
-            if tallies.values.allSatisfy(\.allAttended), present >= fullHouseMinimumMembers,
-               (tallies[memberID]?.counted ?? 0) > 0 {
+            func isFull(_ ids: [String]) -> Bool {
+                let present = ids.compactMap { tallies[$0] }
+                return present.allSatisfy(\.allAttended) && present.filter { $0.counted > 0 }.count >= fullHouseMinimumMembers
+            }
+            if (tallies[memberID]?.counted ?? 0) > 0,
+               isFull(crew) || crewSince(day, memberID, crew: crew, joined: joined).map(isFull) == true {
                 badges.append(Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: end, periodStart: day))
             }
         }
@@ -331,8 +388,9 @@ public enum Badges {
     }
 
     /// Getting Better: per finished week, the Crew's biggest gain on the week before (both weeks
-    /// counted and settled), if at least `gettingBetterMinimumPoints`.
-    static func gettingBetter(_ memberID: String, crew: [String], sessions: [SessionSummary],
+    /// counted and settled), if at least `gettingBetterMinimumPoints`. Someone who joined during that week or
+    /// later can have it too, but doesn't take it from whoever had it.
+    static func gettingBetter(_ memberID: String, crew: [String], joined: [String: Date] = [:], sessions: [SessionSummary],
                               calendar: Calendar, at now: Date) -> [Badge] {
         let mine = sessions.filter { $0.memberID == memberID }
         let weeks = Set(mine.map { Scoring.weekInterval(containing: $0.scheduledStart, calendar: calendar) })
@@ -341,8 +399,12 @@ public enum Badges {
         for week in weeks {
             let gains = improvements(crew: crew, sessions: sessions, period: week,
                                      previous: previousWeek(week, calendar: calendar), at: now)
-            guard let best = gains.first, best.points >= gettingBetterMinimumPoints,
-                  gains.contains(where: { $0.memberID == memberID && $0.points == best.points }) else { continue }
+            func isBest(_ ids: [String]) -> Bool {
+                let theirs = gains.filter { ids.contains($0.memberID) }
+                guard let best = theirs.first, best.points >= gettingBetterMinimumPoints else { return false }
+                return theirs.contains { $0.memberID == memberID && $0.points == best.points }
+            }
+            guard isBest(crew) || crewSince(week.start, memberID, crew: crew, joined: joined).map(isBest) == true else { continue }
             badges.append(Badge(kind: .gettingBetter, classID: "", classLabel: "", earnedAt: week.end,
                                 periodStart: week.start))
         }
