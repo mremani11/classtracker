@@ -257,6 +257,10 @@ private struct TimetableList: View {
     }
 
     private func deleteClass(_ c: TimetableClass) {
+        guard !c.hasUnreadablePast else {
+            errorText = "Its past classes can’t be read right now, so nothing was changed. Try again in a moment."
+            return
+        }
         let name = c.name   // it may be gone after this
         if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: .current) {
             c.update(from: archived)

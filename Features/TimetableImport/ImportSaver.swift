@@ -18,6 +18,7 @@ enum ImportSaver {
         if context.hasChanges { try commit(context) }
         guard !TimetableDayTimesStore.isUnreadable() else { throw Problem.dayTimesUnreadable }
         let classes = try context.fetch(FetchDescriptor<TimetableClass>())
+        guard !classes.contains(where: \.hasUnreadablePast) else { throw Problem.pastUnreadable }
 
         // Writing a class also writes its rhythm and the days that differ, which aren't in SwiftData
         // (`TimetableRecurrenceStore`, `TimetableDayTimesStore`).
@@ -83,6 +84,7 @@ enum ImportSaver {
         /// Deleted while the check screen was open.
         case classIsGone
         case dayTimesUnreadable
+        case pastUnreadable
     }
 
     /// False when that class isn't there or is over.

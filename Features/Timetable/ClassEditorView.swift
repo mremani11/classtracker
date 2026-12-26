@@ -173,6 +173,7 @@ struct ClassEditorView: View {
 
     private func save() {
         let calendar = Calendar.current
+        guard existing?.hasUnreadablePast != true else { return Feedback.shared.result(of: TimetableSync.problem, done: "") }
         guard let edited = draft.entry(id: existing?.classID ?? UUID().uuidString, calendar: calendar) else { return }
         let changesOn = change?.changesOn
         if let newPlace, newPlace.id == edited.placeID {

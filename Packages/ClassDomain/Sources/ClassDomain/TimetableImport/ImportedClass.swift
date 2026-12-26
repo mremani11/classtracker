@@ -284,12 +284,7 @@ public enum TimetableImport {
         guard !key.isEmpty else { return .new }
         let sameName = existing.filter { nameKey($0.name) == key && shareTime($0, imported) }
         let days = imported.recurrence?.dateWeekdays(calendar: calendar) ?? imported.weekdays
-        let sameSlot = sameName.filter { e in
-            let existingDays = e.recurrence.dateWeekdays(calendar: calendar) ?? e.weekdays
-            return !days.isEmpty && days == existingDays
-                && days.allSatisfy { sameTime(imported.times, e.times, on: $0) }
-                && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
-        }
+        let sameSlot = sameName.filter { sameTimes(imported, $0, calendar: calendar) }
         if let same = sameSlot.first(where: { sameDates(imported, $0, knowsFirstDay: knowsFirstDay, knowsLastDay: knowsLastDay, calendar: calendar) }) {
             return .duplicate(existingID: same.id)
         }
@@ -297,6 +292,14 @@ public enum TimetableImport {
         // Prefer the one it overlaps with: that is the class whose time was changed.
         let closest = sameName.max { overlap($0, days, imported) < overlap($1, days, imported) }
         return closest.map { .differs(existingID: $0.id) } ?? .new
+    }
+
+    /// The same days, times and rhythm, whatever their names and dates are.
+    public static func sameTimes(_ imported: ImportedClass, _ e: ExistingClass, calendar: Calendar) -> Bool {
+        let days = imported.recurrence?.dateWeekdays(calendar: calendar) ?? imported.weekdays
+        return !days.isEmpty && days == (e.recurrence.dateWeekdays(calendar: calendar) ?? e.weekdays)
+            && days.allSatisfy { sameTime(imported.times, e.times, on: $0) }
+            && sameRhythm(imported.recurrence, e.recurrence, calendar: calendar)
     }
 
     /// An end that couldn't be read is the one we have.

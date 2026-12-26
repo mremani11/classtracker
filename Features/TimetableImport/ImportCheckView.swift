@@ -205,13 +205,15 @@ struct ImportCheckView: View {
     private func difference(_ item: ImportReview.Item, _ old: TimetableEntry, _ review: ImportReview) -> some View {
         switch item.match {
         case .differs:
-            QuestionCard("You already have \(old.name)", """
+            QuestionCard("You already have \(old.name)", review.timelines(item).map {
+                "Yours:\n\(ClassText.timeline($0.yours))\n\nWith your calendar:\n\(ClassText.timeline($0.after))"
+            } ?? """
                 Yours: \(ClassText.summary(ClassDraft(entry: old), showsEnd: true))
                 Found\(review.startsLater(item).map { " from \(ClassText.date($0))" } ?? ""): \(ClassText.summary(item.draft, showsEnd: true))
                 """) {
                 ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
                 // The same class with the same days: a second one would only be there twice.
-                if !review.isSavedAsOne(item) {
+                if review.canKeepBoth(item) {
                     ChoicePill(title: "Keep both", selected: item.decision == .keepBoth, wraps: true) { change(item) { $0.decision = .keepBoth } }
                 }
                 ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
@@ -425,7 +427,7 @@ private struct ImportRow: View {
                     .foregroundStyle(Theme.inkMute)
                 OwnDates(item: item, lastDay: lastDay)
                 if item.isSkipped {
-                    note("checkmark.circle", item.decision == .skip ? "We’ll leave yours as it is" : "Already in your timetable")
+                    note("checkmark.circle", item.decision == .skip ? "We’ll leave yours as it is" : item.partOf != nil ? "Part of the change to this class" : "Already in your timetable")
                 } else {
                     ImportNotes(item: item, problem: problem)
                 }
@@ -521,7 +523,7 @@ private struct HowOftenCard: View {
                     Text(when).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
                     OwnDates(item: item, lastDay: lastDay)
                     if item.isSkipped {
-                        Label(item.decision == .skip ? "We’ll leave yours as it is" : "Already in your timetable", systemImage: "checkmark.circle")
+                        Label(item.decision == .skip ? "We’ll leave yours as it is" : item.partOf != nil ? "Part of the change to this class" : "Already in your timetable", systemImage: "checkmark.circle")
                             .font(.figtree(.subheadline, .semibold))
                             .foregroundStyle(Theme.inkSoft)
                     }

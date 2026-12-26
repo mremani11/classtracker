@@ -61,6 +61,11 @@ final class TimetableClass {
         return try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)
     }
 
+    /// Neither ours nor the tracker's copy can be read. Then the class can't be changed: its past would be gone.
+    var hasUnreadablePast: Bool {
+        savedRetired == nil && SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) == nil
+    }
+
     /// The same meetings as the tracker has them, for when ours can't be read: past classes, and those that go on
     /// until a change.
     private var retiredInTracker: [ClassMeeting] {
@@ -242,6 +247,10 @@ enum TimetableSync {
         } catch {
             // Not the same as an empty timetable: writing that would wipe the tracker's schedule.
             TrackingLog.write("timetable.fetch_failed", ["err": "\(error)"])
+            return false
+        }
+        guard !classes.contains(where: \.hasUnreadablePast) else {
+            TrackingLog.write("timetable.past_unreadable")
             return false
         }
         guard !TimetableDayTimesStore.isUnreadable() else {

@@ -378,6 +378,22 @@ final class DayTimesTests: XCTestCase {
         model.update(from: TimetableConversion.applyEdit(old: model.entry, edited: renamed, now: date(1, 12, 7), calendar: calendar))
         XCTAssertEqual(model.entry.retired.map(\.id), entry.retired.map(\.id))
         XCTAssertEqual(AppGroup.defaults.array(forKey: copies) as? [Data], [Data("not json".utf8)])
+
+        // The tracker's copy can't be read either: nothing is saved at all.
+        let tracked = AppGroup.defaults.data(forKey: "schedule.v1"), trackerCopies = AppGroup.defaults.object(forKey: "schedule.v1.unreadable")
+        defer {
+            AppGroup.defaults.set(tracked, forKey: "schedule.v1")
+            AppGroup.defaults.set(trackerCopies, forKey: "schedule.v1.unreadable")
+        }
+        model.retiredMeetingsData = Data("not json".utf8)
+        XCTAssertFalse(model.hasUnreadablePast)
+        AppGroup.defaults.set(Data("?".utf8), forKey: "schedule.v1")
+        XCTAssertTrue(model.hasUnreadablePast)
+        try context.save()
+        XCTAssertThrowsError(try ImportSaver.save(ImportReview.Plan(updates: [.init(entry: later, room: "")]), in: context, push: { _ in }))
+        XCTAssertFalse(TimetableSync.push(context))
+        XCTAssertEqual(model.retiredMeetingsData, Data("not json".utf8))
+        XCTAssertEqual(AppGroup.defaults.data(forKey: "schedule.v1"), Data("?".utf8))
     }
 
     func testTimesThatCannotBeReadAreNotTakenForNone() throws {

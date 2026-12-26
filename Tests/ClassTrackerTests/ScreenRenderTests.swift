@@ -147,6 +147,15 @@ final class ScreenRenderTests: XCTestCase {
         XCTAssertNotNil(review.startsLater(review.items[0]))
         review.change("1") { $0.decision = .replace }
         _ = try ImportSaver.save(try XCTUnwrap(review.plan()), in: container.mainContext, push: { _ in })
+        // Imported once more: the class stops before its new times start.
+        var stops = ImportedClass(name: "BIO 201", weekdays: [2, 4], startMinute: 540, endMinute: 590, recurrence: .weekly)
+        stops.id = "2"
+        (stops.firstDay, stops.lastDay) = (CalendarDay(today, calendar: calendar), CalendarDay(day(8), calendar: calendar))
+        let shorter = TimetableImportResult(classes: [stops], lookedAt: CalendarDay(today, calendar: calendar)...CalendarDay(day(60), calendar: calendar))
+        let second = NavigationStack { ImportCheckView(result: shorter, onDone: {}) }.modelContainer(container)
+        try shoot("import-stops-before-change") { second }
+        try shoot("import-stops-before-change-large", dark: false) { second.environment(\.dynamicTypeSize, .accessibility3) }
+
         let text = ClassNowText(model.entry) { _ in nil }
         XCTAssertEqual(text.place, "SCI 101")
         XCTAssertEqual(text.coming.count, 1)

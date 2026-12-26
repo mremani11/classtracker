@@ -673,13 +673,72 @@ final class ImportReviewTests: XCTestCase {
         var found = split()
         (found[0].startMinute, found[0].endMinute) = (570, 620)
         var review = review(found, [existing([2])], looked: jan(4)...jan(31))
-        XCTAssertEqual(review.items.map(\.match), [.differs(existingID: "bio"), .differs(existingID: "bio")])
+        XCTAssertEqual(review.items.map(\.isSkipped), [true, false], "one question for both")
+        XCTAssertEqual(review.items[0].partOf, review.items[1].id)
         let half = date(2027, 1, 4, 9, 30), next = date(2027, 1, 11, 9, 30)
         XCTAssertEqual(starts(saved(try changingMine(review), existing([2])), days: 28), [half, next] + changedStarts[2...])
-        // Only the first: mine goes on after it.
-        review.change(review.items[0].id) { $0.decision = .replace }
         review.change(review.items[1].id) { $0.decision = .skip }
-        XCTAssertEqual(starts(saved(try XCTUnwrap(review.plan()), existing([2])), days: 28), [half, next, date(2027, 1, 18, 9), date(2027, 1, 25, 9)])
+        XCTAssertEqual(try XCTUnwrap(review.plan()), ImportReview.Plan())
+        // What can't be saved yet is said, also of the first one.
+        found[0].endMinute = nil
+        let open = self.review(found, [existing([2])], looked: jan(4)...jan(31))
+        XCTAssertEqual(open.withoutEnd.count, 1)
+        XCTAssertNotNil(open.problem(open.items[0]))
+    }
+
+    /// Imported on 4 January with the usual two weeks.
+    private func again(_ found: [ImportedClass], _ entry: TimetableEntry, until: CalendarDay? = nil) -> ImportReview {
+        review(found, [entry], looked: jan(4)...(until ?? jan(17)))
+    }
+
+    private func series(_ start: Int, from: Int, until: Int?) -> ImportedClass {
+        var c = bio([2], start, end: start + 50)
+        c.firstDay = jan(from)
+        c.lastDay = until.map(jan)
+        c.seenDays = [4, 11].filter { $0 >= from && $0 <= until ?? 17 }.map(jan)
+        return c
+    }
+
+    func testAChangeThatIsPutOffBeyondTheDaysLookedAt() throws {
+        let entry = saved(try changingMine(review(split(), [existing([2])], looked: jan(4)...jan(31))), existing([2]))
+        let putOff = again([series(540, from: 4, until: 24)], entry)
+        let lines = try XCTUnwrap(putOff.timelines(putOff.items[0]))
+        XCTAssertEqual(lines.yours.map(\.to), [date(2027, 1, 17), date(2027, 4, 9)])
+        XCTAssertEqual(lines.after.map(\.to), [date(2027, 1, 24), date(2027, 4, 9)])
+        XCTAssertFalse(putOff.canKeepBoth(putOff.items[0]))
+        let after = saved(try changingMine(putOff), entry)
+        XCTAssertEqual(starts(after, days: 28), [4, 11, 18].map { date(2027, 1, $0, 9) } + [date(2027, 1, 25, 10)])
+        XCTAssertEqual(after.termEnd, date(2027, 4, 9))
+    }
+
+    func testAChangeThatComesSoonerIsSavedOnce() throws {
+        let entry = changingInFebruary()
+        let plan = try changingMine(again([series(540, from: 4, until: 10), series(600, from: 11, until: nil)], entry))
+        XCTAssertEqual(plan.updates.map(\.startsOn), [jan(11)], "one change, not one for January and one for February")
+        let after = saved(plan, entry)
+        XCTAssertEqual(starts(after, days: 36), [date(2027, 1, 4, 9)] + [11, 18, 25].map { date(2027, 1, $0, 10) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
+        XCTAssertEqual(ClassNowText(after, at: now, calendar: calendar) { _ in nil }.changesOn.map { CalendarDay($0, calendar: calendar) }, jan(11))
+        // 11:00 instead of 10:00, in its own form: all of them.
+        var edited = after
+        (edited.startMinute, edited.endMinute) = (660, 710)
+        let late = TimetableConversion.applyEdit(old: after, edited: edited, now: now, calendar: calendar)
+        XCTAssertEqual(starts(late, days: 36), [date(2027, 1, 4, 9)] + [11, 18, 25].map { date(2027, 1, $0, 11) } + [date(2027, 2, 1, 11), date(2027, 2, 8, 11)])
+        // And nothing to ask the next time.
+        XCTAssertEqual(try XCTUnwrap(again([series(540, from: 4, until: 10), series(600, from: 11, until: nil)], after).plan()), ImportReview.Plan())
+    }
+
+    func testAClassThatStopsBeforeItsChange() throws {
+        let entry = changingInFebruary(), stops = series(540, from: 4, until: 20)
+        let all = again([stops], entry, until: day(4, 30))
+        let lines = try XCTUnwrap(all.timelines(all.items[0]))
+        XCTAssertEqual(lines.after.map(\.to), [date(2027, 1, 20)])
+        let text = ClassText.timeline(lines.after, now: now, calendar: calendar)
+        XCTAssertTrue(text.hasSuffix("until \(ClassText.date(date(2027, 1, 20)))"), "said before they tap: \(text)")
+        let after = saved(try changingMine(all), entry)
+        XCTAssertEqual(starts(after, days: 120), [4, 11, 18].map { date(2027, 1, $0, 9) })
+        // Two weeks don't say anything about February.
+        XCTAssertEqual(starts(saved(try changingMine(again([stops], entry)), entry), days: 36),
+                       [4, 11, 18].map { date(2027, 1, $0, 9) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
     }
 
     func testACalendarThatListsEachClassSaysItToo() throws {
@@ -703,11 +762,12 @@ final class ImportReviewTests: XCTestCase {
         let plan = try changingMine(review(found, [existing([2])], looked: jan(4)...jan(31)))
         XCTAssertEqual(plan.inserts, [])
         XCTAssertEqual(classDays(saved(plan, existing([2])), days: 28), [jan(4), jan(11), jan(19), jan(26)], "Mondays stop on the 17th")
-        // After a week without: that Monday isn't in the calendar, which is asked about like any other day.
+        // After a week without: Mondays stopped, so there is nothing to ask about them.
         (found[1].firstDay, found[1].seenDays) = (jan(26), [jan(26)])
         var pause = review(found, [existing([2])], looked: jan(4)...jan(31))
         pause.change(pause.items[1].id) { $0.decision = .replace }
-        XCTAssertEqual(pause.offDays(pause.items[1]).missing, [jan(18), jan(25)])
+        XCTAssertEqual(pause.items.flatMap { pause.offDays($0).missing }, [])
+        XCTAssertEqual(classDays(saved(try XCTUnwrap(pause.plan()), existing([2])), days: 28), [jan(4), jan(11), jan(26)])
     }
 
     func testASecondClassWithItsOwnNameIsNew() {

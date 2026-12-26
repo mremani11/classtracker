@@ -306,6 +306,17 @@ enum ClassText {
         }
     }
 
+    /// A class with several times, a line for each: "Mon, 9:00 to 9:50", "From Jan 18: Mon, 10:00 to 10:50, until
+    /// Apr 9". The last day of the class is always there, and so is a time without class in between.
+    static func timeline(_ lines: [ImportReview.Line], now: Date = .now, calendar: Calendar = .current) -> String {
+        lines.enumerated().map { n, line in
+            let next = n + 1 < lines.count ? lines[n + 1].from : nil
+            let goesOn = next.map { calendar.isDate($0, inSameDayAs: calendar.date(byAdding: .day, value: 1, to: line.to) ?? line.to) } ?? false
+            return (line.from > now ? "From \(date(line.from)): " : "") + summary(line.draft, showsEnd: true, calendar: calendar)
+                + (goesOn ? "" : ", until \(date(line.to))")
+        }.joined(separator: "\n")
+    }
+
     /// "SCI 101", or "SCI 101 · Fri in LAB 2" when a day has a room of its own.
     static func rooms(_ shared: String?, _ dayTimes: [Int: DayTime]) -> String {
         let own = ordered(dayTimes.keys).compactMap { day in dayTimes[day]?.room.map { "\(shortWeekday(day)) in \($0)" } }
@@ -359,9 +370,10 @@ struct ClassNowText {
             guard next != before else { continue }
             let from = TimetableConversion.firstDay(p)
             coming.append("From \(ClassText.date(from)): \(ClassText.summary(draft, calendar: calendar))" + (next.place == before.place ? "" : " · \(next.place)"))
-            changesOn = from
             before = next
         }
+        // From here on it has the times in the form, also when nothing else is new about them.
+        if all.count > 1 { changesOn = all.last.map(TimetableConversion.firstDay) }
     }
 }
 
