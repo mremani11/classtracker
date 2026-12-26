@@ -191,6 +191,8 @@ final class Stage8BadgeTests: XCTestCase {
         XCTAssertEqual(badges("me", .fullHouse, sessions, joined: ["dev": at(2026, 11, 10)]), 1)
         XCTAssertEqual(badges("dev", .fullHouse, sessions, joined: ["dev": at(2026, 11, 10)]), 0)
         XCTAssertEqual(badges("me", .fullHouse, sessions, joined: ["dev": at(2026, 11, 2)]), 0, "in the Crew by then")
+        XCTAssertEqual(badges("me", .fullHouse, sessions, joined: ["dev": at(2026, 11, 3, 10)]), 1, "joined during that day")
+        XCTAssertEqual(badges("me", .fullHouse, sessions, joined: ["dev": at(2026, 11, 3)]), 0, "there from its start")
         XCTAssertEqual(badges("me", .fullHouse, sessions, joined: [:]), 0, "not known: as if always there")
 
         // Getting better: my jump was the biggest until Dev's older, bigger one arrived.
@@ -200,6 +202,20 @@ final class Stage8BadgeTests: XCTestCase {
         XCTAssertEqual(badges("me", .gettingBetter, up, joined: [:]), 1)
         XCTAssertEqual(badges("me", .gettingBetter, up + dev, joined: [:]), 0)
         XCTAssertEqual(badges("me", .gettingBetter, up + dev, joined: ["dev": at(2026, 11, 20)]), 1)
+        XCTAssertEqual(badges("me", .gettingBetter, up + dev, joined: ["dev": at(2026, 11, 11)]), 1, "joined during that week")
+        XCTAssertEqual(badges("me", .gettingBetter, up + dev, joined: ["dev": at(2026, 11, 9)]), 0)
+
+        // The recap names the same one.
+        let week = DateInterval(start: w2, end: at(2026, 11, 16))
+        func recap(_ joined: [String: Date]) -> Recap {
+            Recaps.build(period: .week, interval: week, memberIDs: bigger, sessions: up + dev,
+                         improvement: (Badges.previousWeek(week, calendar: newYork), week), joined: joined, calendar: newYork, at: later)
+        }
+        XCTAssertEqual(recap(["dev": at(2026, 11, 11)]).mostImproved?.memberID, "me")
+        XCTAssertTrue(recap(["dev": at(2026, 11, 11)]).newBadges.contains { $0.memberID == "me" && $0.badge.kind == .gettingBetter })
+        XCTAssertEqual(recap([:]).mostImproved?.memberID, "dev")
+        let justBegun = Dictionary(uniqueKeysWithValues: bigger.map { ($0, at(2026, 11, 11)) })
+        XCTAssertEqual(recap(justBegun).mostImproved?.memberID, "dev", "a Crew that began that week: everyone")
     }
 
     /// A whole school year adds up: 30 perfect weeks are 30.

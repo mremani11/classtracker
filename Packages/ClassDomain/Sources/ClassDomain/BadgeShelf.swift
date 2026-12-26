@@ -158,21 +158,56 @@ public struct BadgeShelf: Sendable, Hashable {
         }
     }
 
-    /// The badges to celebrate now. Never a teasing one: nothing celebrates a miss.
+    /// What this phone knows about the last time it looked for new badges.
+    public struct LastLook: Sendable, Hashable {
+        /// With the Crew on screen now. Nil: never, so what the Crew's history gives is old news.
+        public var inThisCrew: Date?
+        /// With any Crew, or none. Nil: never (also just after the update that brought repeats).
+        public var anywhere: Date?
+        /// When the newest member of this Crew joined; they brought their history. Nil: not known.
+        public var newestJoin: Date?
+        /// The phone has moved to another time zone since: other classes are "early", and days split elsewhere.
+        public var inAnotherZone: Bool
+
+        public init(inThisCrew: Date? = nil, anywhere: Date? = nil, newestJoin: Date? = nil, inAnotherZone: Bool = false) {
+            self.inThisCrew = inThisCrew
+            self.anywhere = anywhere
+            self.newestJoin = newestJoin
+            self.inAnotherZone = inAnotherZone
+        }
+    }
+
+    /// Depend on the others in the Crew.
+    static let crewKinds: Set<BadgeKind> = [.fullHouse, .gettingBetter]
+    /// Depend on the local time of a class, so a flight makes old ones up.
+    static let clockKinds: Set<BadgeKind> = [.earlyBird, .eightAMWarrior, .fullHouse]
+    /// How long after `earnedAt` a badge can still turn up: "Were you there?" and calling a class cancelled
+    /// are open for 24 hours after it, and a friend's phone may send its answer a day later.
+    static let settlesWithin: TimeInterval = 2 * 86_400
+
+    /// The badges to celebrate now. Never a teasing one: nothing celebrates a miss. Nor one that only
+    /// turned up because history arrived: a Crew I switched to, a new member's classes, another time zone.
     ///
-    /// - Parameters:
-    ///   - seen: the ids of all badges this was asked with before; nil the first time ever, when only the
-    ///     newest first-time badge is celebrated.
-    ///   - noticesAgain: false the first time this phone's app knows repeats: the ones on the shelf by then
-    ///     are old news, also those a rule change has just added.
-    public static func newOnes(_ earned: [Badge], seen: Set<String>?, noticesAgain: Bool = true, at now: Date) -> NewOnes {
+    /// - Parameter seen: the ids of all badges this was asked with before; nil the first time ever, when only
+    ///   the newest first-time badge is celebrated.
+    public static func newOnes(_ earned: [Badge], seen: Set<String>?, last: LastLook = .init(), at now: Date) -> NewOnes {
+        func isSince(_ look: Date?, _ badge: Badge) -> Bool {
+            look.map { badge.earnedAt > $0.addingTimeInterval(-settlesWithin) } ?? false
+        }
+        func isNews(_ badge: Badge) -> Bool {
+            if last.inAnotherZone, clockKinds.contains(badge.kind) { return false }
+            guard crewKinds.contains(badge.kind) else { return true }
+            return isSince(last.inThisCrew, badge) && (last.newestJoin ?? .distantPast) <= badge.periodStart
+        }
         var first: [Badge] = [], again: [Again] = []
         for (kind, all) in Dictionary(grouping: earned.filter { $0.earnedAt <= now }, by: \.kind) where !kind.isTeasing {
-            let new = all.filter { now.timeIntervalSince($0.earnedAt) <= freshFor && !isSeen($0, in: seen ?? []) }
-            guard let newest = new.max(by: { ($0.earnedAt, $0.id) < ($1.earnedAt, $1.id) }) else { continue }
+            let known = all.filter { isSeen($0, in: seen ?? []) }
+            let new = all.filter { now.timeIntervalSince($0.earnedAt) <= freshFor && !known.contains($0) }
+            guard let newest = new.filter(isNews).max(by: { ($0.earnedAt, $0.id) < ($1.earnedAt, $1.id) }) else { continue }
             if new.count == all.count {
-                first.append(newest)
-            } else if seen != nil, noticesAgain {
+                // One that came together with older ones is part of a history.
+                if new.allSatisfy(isNews) { first.append(newest) }
+            } else if !known.isEmpty, crewKinds.contains(kind) || isSince(last.anywhere, newest) {
                 again.append(Again(badge: newest, times: all.count))
             }
         }
@@ -181,15 +216,15 @@ public struct BadgeShelf: Sendable, Hashable {
         return NewOnes(first: Array(first.prefix(seen == nil ? 1 : mostAtOnce)), again: again)
     }
 
-    /// Weeks, months and days start at another moment in another time zone: the same week seen at home is
-    /// still seen after a flight.
+    /// Weeks, months, terms and days start at another moment in another time zone: the same week seen at
+    /// home is still seen after a flight. Days are a day apart, so they get less room.
     static func isSeen(_ badge: Badge, in seen: Set<String>) -> Bool {
         if seen.contains(badge.id) { return true }
         guard badge.kind != .tenStreak, badge.kind != .photoStreak else { return false }
-        let stem = badge.idStem
+        let stem = badge.idStem, room: TimeInterval = (badge.kind == .fullHouse ? 12 : 36) * 3600
         return seen.contains { id in
             guard id.hasPrefix(stem), let start = TimeInterval(id.dropFirst(stem.count)) else { return false }
-            return abs(start - badge.periodStart.timeIntervalSince1970) < 12 * 3600
+            return abs(start - badge.periodStart.timeIntervalSince1970) < room
         }
     }
 

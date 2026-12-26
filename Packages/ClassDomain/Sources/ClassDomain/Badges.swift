@@ -175,9 +175,15 @@ public enum Badges {
         Dictionary(members.compactMap { m in m.joinedAt.map { (m.id, $0) } }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// Whoever was in the Crew before `end`, when that isn't everybody and `memberID` was; else nil.
-    private static func crewBefore(_ end: Date, _ memberID: String, crew: [String], joined: [String: Date]) -> [String]? {
-        let then = crew.filter { (joined[$0] ?? .distantPast) < end }
+    /// Who was in the Crew by `start` (not known when: always).
+    static func crew(_ crew: [String], by start: Date, joined: [String: Date]) -> [String] {
+        crew.filter { (joined[$0] ?? .distantPast) <= start }
+    }
+
+    /// Whoever was in the Crew for the whole period from `start`, when that isn't everybody and `memberID`
+    /// was; else nil.
+    private static func crewSince(_ start: Date, _ memberID: String, crew: [String], joined: [String: Date]) -> [String]? {
+        let then = Self.crew(crew, by: start, joined: joined)
         return then.count < crew.count && then.contains(memberID) ? then : nil
     }
 
@@ -356,8 +362,8 @@ public enum Badges {
     /// Full house: each finished day (local calendar day of the class start) on which `memberID`
     /// and at least `fullHouseMinimumMembers` members of `crew` in all had a counted class, and
     /// nobody in `crew` missed one or has one pending. Members with no counted class that day (day
-    /// off, cancelled, "Not on this week") neither earn it nor block it, and neither does a miss from
-    /// before someone joined, so someone joining later never takes away a badge.
+    /// off, cancelled, "Not on this week") neither earn it nor block it, and neither does someone
+    /// who joined during that day or later, so someone joining later never takes away a badge.
     static func fullHouses(_ memberID: String, crew: [String], joined: [String: Date] = [:], sessions: [SessionSummary],
                            calendar: Calendar, at now: Date) -> [Badge] {
         let members = Set(crew)
@@ -374,7 +380,7 @@ public enum Badges {
                 return present.allSatisfy(\.allAttended) && present.filter { $0.counted > 0 }.count >= fullHouseMinimumMembers
             }
             if (tallies[memberID]?.counted ?? 0) > 0,
-               isFull(crew) || crewBefore(end, memberID, crew: crew, joined: joined).map(isFull) == true {
+               isFull(crew) || crewSince(day, memberID, crew: crew, joined: joined).map(isFull) == true {
                 badges.append(Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: end, periodStart: day))
             }
         }
@@ -382,8 +388,8 @@ public enum Badges {
     }
 
     /// Getting Better: per finished week, the Crew's biggest gain on the week before (both weeks
-    /// counted and settled), if at least `gettingBetterMinimumPoints`. Someone who joined after that week
-    /// can have it too, but doesn't take it from whoever had it.
+    /// counted and settled), if at least `gettingBetterMinimumPoints`. Someone who joined during that week or
+    /// later can have it too, but doesn't take it from whoever had it.
     static func gettingBetter(_ memberID: String, crew: [String], joined: [String: Date] = [:], sessions: [SessionSummary],
                               calendar: Calendar, at now: Date) -> [Badge] {
         let mine = sessions.filter { $0.memberID == memberID }
@@ -398,7 +404,7 @@ public enum Badges {
                 guard let best = theirs.first, best.points >= gettingBetterMinimumPoints else { return false }
                 return theirs.contains { $0.memberID == memberID && $0.points == best.points }
             }
-            guard isBest(crew) || crewBefore(week.end, memberID, crew: crew, joined: joined).map(isBest) == true else { continue }
+            guard isBest(crew) || crewSince(week.start, memberID, crew: crew, joined: joined).map(isBest) == true else { continue }
             badges.append(Badge(kind: .gettingBetter, classID: "", classLabel: "", earnedAt: week.end,
                                 periodStart: week.start))
         }

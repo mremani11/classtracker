@@ -72,8 +72,15 @@ private struct BadgeAgainHost: View {
                 .task(id: badges.map(\.id)) {
                     center.againCameUp()
                     Haptics.tap()
-                    AccessibilityNotification.Announcement(BadgeWords.again(badges).spoken).post()
-                    try? await Task.sleep(for: .seconds(4.5))
+                    if UIAccessibility.isVoiceOverRunning {
+                        // After a full screen closes, VoiceOver first reads what's behind it.
+                        try? await Task.sleep(for: .seconds(1.2))
+                        guard !Task.isCancelled else { return }
+                        var spoken = AttributedString(BadgeWords.again(badges).spoken)
+                        spoken.accessibilitySpeechAnnouncementPriority = .high
+                        AccessibilityNotification.Announcement(spoken).post()
+                    }
+                    try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 15 : 4.5))
                     if !Task.isCancelled { center.putAgainAway() }
                 }
             }

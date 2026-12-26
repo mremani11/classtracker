@@ -380,6 +380,32 @@ final class Stage8StoreTests: XCTestCase {
         center.check(new, fake: false, now: now)
         XCTAssertTrue(center.showing.isEmpty && center.againCard.isEmpty, "seen once is seen")
     }
+
+    /// The last look is kept for each Crew, and only once everything it found has been seen.
+    func testEachCrewHasItsOwnLastLook() {
+        let defaults = UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!
+        let day = 86_400.0, start = Date(timeIntervalSince1970: 1_797_000_000)
+        func house(_ n: Double) -> ClassDomain.Badge {
+            ClassDomain.Badge(kind: .fullHouse, classID: "", classLabel: "", earnedAt: start.addingTimeInterval(n * day),
+                              periodStart: start.addingTimeInterval((n - 1) * day))
+        }
+        let center = BadgeCenter(defaults: defaults)
+        func look(_ badges: [ClassDomain.Badge], _ crewID: String, _ at: Double, zone: String = "America/Toronto") -> [Int] {
+            center.check(badges, fake: false, crewID: crewID, zone: TimeZone(identifier: zone)!, now: start.addingTimeInterval(at * day))
+            XCTAssertTrue(center.showing.isEmpty)
+            return center.againCard.map(\.times)
+        }
+        XCTAssertEqual(look([house(-3)], "a", 0.1), [], "this Crew's first look")
+        XCTAssertEqual(look([house(-3), house(-1), house(0)], "b", 0.2), [], "another Crew's history")
+        XCTAssertEqual(look([house(-3), house(1)], "a", 1.1), [2])
+        // The camera came first, and I'm back four days later: still not seen, so it still comes.
+        center.standAside()
+        XCTAssertEqual(look([house(-3), house(1)], "a", 5), [2])
+        center.againCameUp()
+        XCTAssertEqual(look([house(-3), house(1)], "a", 5.1), [])
+        XCTAssertEqual(look([house(-3), house(1), house(5)], "a", 5.2, zone: "America/Vancouver"), [], "after a flight")
+        XCTAssertEqual(look([house(-3), house(1), house(5), house(6)], "a", 6.1, zone: "America/Vancouver"), [4])
+    }
 }
 
 /// The whole stage with fake data, as on the phone, and every screen drawn once.

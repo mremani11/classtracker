@@ -26,15 +26,21 @@ final class BadgeCenter {
 
     /// The badges on my shelf; nil while they aren't known: before the Crew on screen is all here a cancelled
     /// class still looks missed, and the count would be too low. Replaceable for tests.
-    @ObservationIgnored var shelf: @MainActor () -> [ClassDomain.Badge]? = {
-        let social = SocialModel.shared
-        if !social.isFake, social.selectedCrewID != nil, social.snapshot?.loaded != .all { return nil }
-        return AppDataModel.shared.stats?.badges
+    @ObservationIgnored var shelf: @MainActor () -> [ClassDomain.Badge]? = BadgeCenter.liveShelf
+
+    static func liveShelf() -> [ClassDomain.Badge]? {
+        let social = SocialModel.shared, home = AppDataModel.shared
+        if !social.isFake, let crewID = social.selectedCrewID {
+            guard social.snapshot?.loaded == .all, social.snapshot?.group.id == crewID, home.group?.id == crewID else { return nil }
+        }
+        return home.stats?.badges
     }
 
     private let defaults: UserDefaults
     @ObservationIgnored private var shownKey = ""
     @ObservationIgnored private var againWasSeen = false
+    /// The look whose badges are on screen or waiting: it counts as done once they've all been seen.
+    @ObservationIgnored private var openLook: (fake: Bool, crewID: String, at: Date, zone: String)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -43,8 +49,9 @@ final class BadgeCenter {
     /// Real and fake badges are remembered apart.
     static func key(fake: Bool) -> String { fake ? "badges.seen.v1.fake" : "badges.seen.v1" }
 
-    /// This app has looked for repeats before. Without it the ones on the shelf are old news (an update).
-    static func againKey(fake: Bool) -> String { key(fake: fake) + ".again" }
+    /// When it last looked, by Crew ("": without one), and in which time zone.
+    static func lookedKey(fake: Bool) -> String { key(fake: fake) + ".looked" }
+    static func zoneKey(fake: Bool) -> String { key(fake: fake) + ".zone" }
 
     func lookAgain() { if !isDue { isDue = true } }
 
@@ -59,7 +66,9 @@ final class BadgeCenter {
         }
         RecapCenter.shared.giveUp()
         isDue = false
-        check(badges, fake: AppDataModel.shared.isFake, now: now)
+        let social = SocialModel.shared
+        check(badges, fake: AppDataModel.shared.isFake, crewID: social.selectedCrewID ?? "",
+              newestJoin: social.snapshot?.members.compactMap(\.joinedAt).max(), now: now)
     }
 
     /// The camera opens, or something I tapped: what's showing hasn't been seen and comes again after.
@@ -68,21 +77,42 @@ final class BadgeCenter {
         let wasSeen = showing.isEmpty && againWasSeen
         showing = []
         again = []
+        openLook = nil
         if !wasSeen { isDue = true }
     }
 
-    func check(_ badges: [ClassDomain.Badge], fake: Bool, now: Date) {
+    func check(_ badges: [ClassDomain.Badge], fake: Bool, crewID: String = "", newestJoin: Date? = nil,
+               zone: TimeZone = .current, now: Date) {
         let key = Self.key(fake: fake)
         let seen = defaults.stringArray(forKey: key).map(Set.init)
         shownKey = key
-        let new = BadgeShelf.newOnes(badges, seen: seen, noticesAgain: defaults.bool(forKey: Self.againKey(fake: fake)), at: now)
+        let looked = looks(fake: fake)
+        let lastZone = defaults.string(forKey: Self.zoneKey(fake: fake))
+        let last = BadgeShelf.LastLook(inThisCrew: looked[crewID].map(Date.init(timeIntervalSince1970:)),
+                                       anywhere: looked.values.max().map(Date.init(timeIntervalSince1970:)), newestJoin: newestJoin,
+                                       inAnotherZone: lastZone.map { $0 != zone.identifier } ?? false)
+        let new = BadgeShelf.newOnes(badges, seen: seen, last: last, at: now)
         showing = new.first
         again = new.again
         againWasSeen = false
-        defaults.set(true, forKey: Self.againKey(fake: fake))
+        openLook = (fake, crewID, now, zone.identifier)
         // What gets a moment is remembered only once it has been seen (`finish`, `againCameUp`).
         let coming = Set(new.first.map(\.id) + new.again.map(\.id))
         remember(badges.filter { !coming.contains($0.id) })
+        closeLook()
+    }
+
+    private func looks(fake: Bool) -> [String: Double] {
+        defaults.dictionary(forKey: Self.lookedKey(fake: fake)) as? [String: Double] ?? [:]
+    }
+
+    private func closeLook() {
+        guard let look = openLook, showing.isEmpty, again.isEmpty || againWasSeen else { return }
+        openLook = nil
+        var looked = looks(fake: look.fake)
+        looked[look.crewID] = look.at.timeIntervalSince1970
+        defaults.set(looked, forKey: Self.lookedKey(fake: look.fake))
+        defaults.set(look.zone, forKey: Self.zoneKey(fake: look.fake))
     }
 
     /// The small card is on screen: seen.
@@ -90,6 +120,7 @@ final class BadgeCenter {
         guard !againCard.isEmpty, !againWasSeen else { return }
         againWasSeen = true
         remember(again.map(\.badge))
+        closeLook()
     }
 
     func putAgainAway() { if !again.isEmpty { again = [] } }
@@ -113,6 +144,7 @@ final class BadgeCenter {
         guard !showing.isEmpty else { return }
         remember(showing)
         showing = []
+        closeLook()
     }
 
     private func remember(_ badges: [ClassDomain.Badge]) {

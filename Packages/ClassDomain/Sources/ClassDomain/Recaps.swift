@@ -187,12 +187,13 @@ public enum Recaps {
     ///   - inTheBet: who was in the bet at the end of the period (`Bet.inTheBet`).
     ///   - improvement: the two periods "most improved" compares (nil: none). A week or month
     ///     compares itself with the one before; a season its second half with its first.
+    ///   - joined: when members joined (`Badges.joined`), so that the recap names whoever has the badge.
     public static func build(period: RecapPeriod, interval: DateInterval, seasonName: String? = nil,
                              memberIDs: [String], sessions: [SessionSummary],
                              posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                              agreementText: String = "", inTheBet: [String] = [],
                              improvement: (from: DateInterval, to: DateInterval)? = nil, terms: [TermRange] = [],
-                             calendar: Calendar, at now: Date) -> Recap {
+                             joined: [String: Date] = [:], calendar: Calendar, at now: Date) -> Recap {
         let board = Scoring.leaderboard(memberIDs: memberIDs, sessions: sessions, in: interval, at: now)
         let ranks = Dictionary(board.map { ($0.memberID, $0.rank) }, uniquingKeysWith: { a, _ in a })
 
@@ -211,7 +212,7 @@ public enum Recaps {
         }
 
         let badges = memberIDs.flatMap { id in
-            Badges.earned(by: id, sessions: sessions, terms: terms, calendar: calendar, at: now, crew: memberIDs)
+            Badges.earned(by: id, sessions: sessions, terms: terms, calendar: calendar, at: now, crew: memberIDs, joined: joined)
                 .filter { interval.start < $0.earnedAt && $0.earnedAt <= interval.end }
                 .map { Recap.MemberBadge(memberID: id, badge: $0) }
         }
@@ -225,7 +226,9 @@ public enum Recaps {
             longestStreak: longestStreak(memberIDs: memberIDs, sessions: sessions, before: interval.end, at: now),
             newBadges: badges,
             mostImproved: improvement.flatMap {
-                Badges.improvements(crew: memberIDs, sessions: sessions, period: $0.to, previous: $0.from, at: now).first
+                // Someone who joined later doesn't take it from whoever had it. A Crew that only just began: everyone.
+                let then = Badges.crew(memberIDs, by: $0.to.start, joined: joined)
+                return Badges.improvements(crew: then.isEmpty ? memberIDs : then, sessions: sessions, period: $0.to, previous: $0.from, at: now).first
             },
             weeksWon: period == .week ? [] : weeksWon(memberIDs: memberIDs, sessions: sessions, in: interval,
                                                        calendar: calendar, at: now),

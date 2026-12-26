@@ -18,7 +18,7 @@ final class JoinTests: XCTestCase {
     override func setUp() async throws {
         DataFlags.useFakeData = true
         DataFlags.fakeCrewCount = 2
-        for key in [recapKey, badgeKey] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in [recapKey, badgeKey, BadgeCenter.lookedKey(fake: true), BadgeCenter.zoneKey(fake: true)] { UserDefaults.standard.removeObject(forKey: key) }
         social.restartFakeCrews()
         TabRouter.shared.select(.home)
         try await until { self.social.me != nil && self.social.crewSnapshots.count == 2 && AppDataModel.shared.stats != nil }
@@ -32,10 +32,10 @@ final class JoinTests: XCTestCase {
         PhotoRouter.shared.cameraRequest = nil
         recaps.interrupted()
         badges.finish()
-        badges.shelf = { AppDataModel.shared.stats?.badges }
+        badges.shelf = BadgeCenter.liveShelf
         TabRouter.shared.stories = nil
         TabRouter.shared.select(.home)
-        for key in [recapKey, badgeKey, DataFlags.useFakeDataKey, DataFlags.fakeCrewCountKey] { UserDefaults.standard.removeObject(forKey: key) }
+        for key in [recapKey, badgeKey, BadgeCenter.lookedKey(fake: true), BadgeCenter.zoneKey(fake: true), DataFlags.useFakeDataKey, DataFlags.fakeCrewCountKey] { UserDefaults.standard.removeObject(forKey: key) }
         social.restartFakeCrews()
     }
 
