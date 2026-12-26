@@ -100,6 +100,7 @@ struct StoriesView: View {
         }
         .fullScreenCover(item: $commenting) { photo in
             CommentsScreen(photo: run.photo(photo.id) ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
+                .preferredColorScheme(.dark)   // as dark as Stories, on a light phone too
         }
     }
 
