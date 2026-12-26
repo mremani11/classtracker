@@ -355,6 +355,31 @@ final class DayTimesTests: XCTestCase {
         }
     }
 
+    /// A class's earlier meetings can't be read: they're those the tracker has, and nothing is saved over them.
+    func testEarlierMeetingsThatCannotBeReadAreNotTakenForNone() throws {
+        let before = TrackingEngine.shared.schedule, copies = TimetableClass.retiredCopiesKey + ".unreadable"
+        defer {
+            TrackingEngine.shared.schedule = before
+            AppGroup.defaults.removeObject(forKey: copies)
+        }
+        var later = bio()
+        later.startMinute = 600
+        later.endMinute = 650
+        let entry = TimetableConversion.applyEdit(old: bio(), edited: later, now: date(1, 12, 7), calendar: calendar, startingOn: date(2, 1))
+        TrackingEngine.shared.schedule = schedule(entry, now: date(1, 12, 7))
+        let context = try context(), model = TimetableClass(entry: entry)
+        context.insert(model)
+        model.retiredMeetingsData = Data("not json".utf8)
+        XCTAssertEqual(model.entry, entry)
+        XCTAssertNil(AppGroup.defaults.array(forKey: copies), "reading changes nothing")
+
+        var renamed = model.entry
+        renamed.name = "Biology"
+        model.update(from: TimetableConversion.applyEdit(old: model.entry, edited: renamed, now: date(1, 12, 7), calendar: calendar))
+        XCTAssertEqual(model.entry.retired.map(\.id), entry.retired.map(\.id))
+        XCTAssertEqual(AppGroup.defaults.array(forKey: copies) as? [Data], [Data("not json".utf8)])
+    }
+
     func testTimesThatCannotBeReadAreNotTakenForNone() throws {
         let before = TrackingEngine.shared.schedule
         defer { TrackingEngine.shared.schedule = before }

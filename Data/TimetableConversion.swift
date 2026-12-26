@@ -75,7 +75,9 @@ enum TimetableConversion {
     /// one meeting per weekday the dates fall on; the term still bounds them.
     static func currentMeetings(_ entry: TimetableEntry, calendar: Calendar) -> [ClassMeeting] {
         guard !entry.isArchived else { return [] }
-        let start = calendar.startOfDay(for: max(entry.termStart, entry.effectiveFrom ?? entry.termStart))
+        var start = calendar.startOfDay(for: entry.termStart)
+        // As it was saved: the middle of the day for a change that starts later (`noon`).
+        if let from = entry.effectiveFrom, from > start { start = from }
         let end = calendar.startOfDay(for: entry.termEnd)
         let weekdays = entry.recurrence.dateWeekdays(calendar: calendar) ?? Set(entry.weekdays)
         let recurrence: MeetingRecurrence? = entry.recurrence == .weekly ? nil : entry.recurrence
@@ -105,6 +107,14 @@ enum TimetableConversion {
     static func unknownTimes(_ entries: [TimetableEntry], in schedule: Schedule, calendar: Calendar) -> [TimetableEntry] {
         let known = Set(schedule.meetings.map(\.id))
         return entries.filter { currentMeetings($0, calendar: calendar).contains { !known.contains($0.id) } }
+    }
+
+    /// A class's meetings of other revisions than the current one, from those the tracker has. `revision` nil: the
+    /// class was deleted, so all of them.
+    static func retired(of id: String, revision: Int?, in schedule: Schedule) -> [ClassMeeting] {
+        schedule.meetings.filter { m in
+            !m.isTest && classID(fromMeetingID: m.id) == id && m.id != revision.map { meetingID(classID: id, revision: $0, weekday: m.weekday) }
+        }
     }
 
     /// Retired plus current meetings.
@@ -153,9 +163,21 @@ enum TimetableConversion {
         }
     }
 
+    /// The middle of a day. A change that starts later is noon to noon: the old times stop at noon of their last
+    /// day and the new ones start at noon of their first. In any other time zone those are still two days in a
+    /// row, so a class is never on twice, or not at all, on the day it changes.
+    private static func noon(_ day: Date, calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? calendar.startOfDay(for: day).addingTimeInterval(43_200)
+    }
+
+    private static func noonBefore(_ day: Date, calendar: Calendar) -> Date {
+        let midnight = calendar.startOfDay(for: day)
+        return noon(calendar.date(byAdding: .day, value: -1, to: midnight) ?? midnight.addingTimeInterval(-1), calendar: calendar)
+    }
+
     /// These meetings, none of them on `day` or later. One that would have started later goes.
     private static func cut(_ meetings: [ClassMeeting], before day: Date, calendar: Calendar) -> [ClassMeeting] {
-        let last = calendar.startOfDay(for: day).addingTimeInterval(-1)
+        let last = noonBefore(day, calendar: calendar)
         return meetings.compactMap { m -> ClassMeeting? in
             guard m.termEnd > last else { return m }
             var r = m
@@ -197,7 +219,7 @@ enum TimetableConversion {
         }
         var current = entry
         // From tomorrow: an ordinary edit after today's class, which is no reason to call it another period.
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today), from > tomorrow { current.termStart = max(entry.termStart, from) }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today), calendar.startOfDay(for: from) > tomorrow { current.termStart = max(entry.termStart, from) }
         return before + [current]
     }
 
@@ -236,7 +258,7 @@ enum TimetableConversion {
         let startsLater = first > cutover && !calendar.isDate(old.termStart, inSameDayAs: edited.termStart)
         guard edited.placeID != old.placeID || startsLater else {
             // Never cut into what has been.
-            let end = max(last, cutover.addingTimeInterval(-1))
+            let end = max(last, noonBefore(cutover, calendar: calendar))
             result.retired = old.retired.compactMap { m -> ClassMeeting? in
                 guard m.termEnd >= cutover else { return m }
                 var m = m
@@ -259,7 +281,7 @@ enum TimetableConversion {
                 m.placeID = edited.placeID
                 m.termStart = max(m.termStart, first)
                 m.termEnd = min(m.termEnd, last)
-                return m.termStart <= m.termEnd ? m : nil
+                return calendar.startOfDay(for: m.termStart) <= m.termEnd ? m : nil
             }
         }
         result.retired = retired
@@ -303,7 +325,7 @@ enum TimetableConversion {
             let first = max(calendar.startOfDay(for: start), cutover)
             result.retired = cut(allMeetings(old, calendar: calendar), before: first, calendar: calendar)
             result.revision = old.revision + 1
-            result.effectiveFrom = first
+            result.effectiveFrom = noon(first, calendar: calendar)
             return result
         }
         guard schedulingChanged else {

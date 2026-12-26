@@ -342,12 +342,17 @@ struct ImportReview: Equatable {
 
     private func match(_ item: Item, _ against: [ExistingClass]) -> ImportMatch {
         let match = TimetableImport.match(plain(item), against: against, knowsFirstDay: item.hasOwnStart, knowsLastDay: item.hasOwnEnd, calendar: calendar)
-        // A picture of the times that go on until a change: it doesn't say until when.
-        if case .otherDates(let id) = match, !item.hasOwnStart, !item.hasOwnEnd, id != TimetableConversion.classID(fromMeetingID: id) {
+        // The times that go on until a change, in a picture or in dates that end before it: nothing says that they
+        // stay after that. The end of the term is only what we assume.
+        if case .otherDates(let id) = match, !item.hasOwnEnd, id != TimetableConversion.classID(fromMeetingID: id), let old = period(id),
+           lastSeen(item) <= CalendarDay(old.termEnd, calendar: calendar), !item.hasOwnStart || firstDay(item) >= CalendarDay(old.termStart, calendar: calendar) {
             return .duplicate(existingID: id)
         }
         return match
     }
+
+    /// The last day it was found on. A picture only speaks for today.
+    private func lastSeen(_ item: Item) -> CalendarDay { max(item.source.seenDays.max() ?? firstDay(item), firstDay(item)) }
 
     private func plain(_ item: Item) -> ImportedClass {
         let name = item.sameAs.flatMap { id in existing.first { $0.id == id }?.name } ?? item.draft.name
@@ -880,12 +885,13 @@ struct ImportReview: Equatable {
     /// its streak, room, marks and photos stay, and past classes stay as they were (`TimetableConversion.applyEdit`).
     ///
     /// Each stretch that was found takes the place of the saved one from its first day on. A saved stretch after
-    /// it stays if the user left it, or if the calendar wasn't looked at that far ahead.
+    /// it stays if the user left it, or if what was found doesn't reach that far (`lastSeen`): a change that is
+    /// still to come is never dropped without having seen that it's off.
     private func changes(to old: TimetableEntry) -> [Plan.Change]? {
         struct Stretch {
             var from: CalendarDay
-            /// Nil: it goes on.
-            var until: CalendarDay?
+            /// As far as we know about it.
+            var until: CalendarDay
             var isFound: Bool
             var change: Plan.Change
         }
@@ -894,24 +900,26 @@ struct ImportReview: Equatable {
         func saved(_ p: TimetableEntry, from: CalendarDay) -> Stretch {
             var entry = p
             (entry.id, entry.termStart) = (old.id, old.termStart)
-            return Stretch(from: from, until: nil, isFound: false, change: Plan.Change(entry: entry, room: "", startsOn: from, period: p))
+            return Stretch(from: from, until: from, isFound: false, change: Plan.Change(entry: entry, room: "", startsOn: from, period: p))
         }
         var all: [Stretch] = [], seen: Set<String> = []
         for item in items where item.existingID == old.id {
             guard let period = savedPeriod(for: item) else { continue }
-            seen.insert(period.id)
             guard item.decision == .replace else {
+                seen.insert(period.id)
                 all.append(saved(period, from: max(start(period), firstDay(item))))
                 continue
             }
             let first = changesOn(item)
             let startsOn = isChanging || startsLater(item) != nil ? first : nil
             guard let change = changed(old, period, item, startsOn: startsOn) else { return nil }
-            all.append(Stretch(from: first, until: item.hasOwnEnd ? lastDay(item) : nil, isFound: true, change: change))
+            let until = (item.hasOwnEnd ? lastDay(item) : nil) ?? lastSeen(item)
+            if !isChanging || start(period) <= until { seen.insert(period.id) }
+            all.append(Stretch(from: first, until: until, isFound: true, change: change))
         }
         for p in own where !seen.contains(p.id) {
             let from = start(p)
-            if !all.contains(where: { $0.isFound && $0.from <= from && ($0.until ?? from) >= from }) { all.append(saved(p, from: from)) }
+            if !all.contains(where: { $0.isFound && $0.from <= from && $0.until >= from }) { all.append(saved(p, from: from)) }
         }
         all.sort { ($0.from, $0.isFound ? 1 : 0) < ($1.from, $1.isFound ? 1 : 0) }
         // What comes before the first change is there already.

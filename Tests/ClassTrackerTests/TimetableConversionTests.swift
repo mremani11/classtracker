@@ -266,13 +266,37 @@ final class TimetableConversionTests: XCTestCase {
 
     func testAChangeThatStartsLaterKeepsTheOldTimesUntilThen() {
         let entry = changingLater()
-        XCTAssertEqual(entry.effectiveFrom, date(2026, 2, 24))
+        XCTAssertEqual(entry.effectiveFrom, date(2026, 2, 24, 12))
         XCTAssertEqual(starts(entry, [3, 10, 19, 24, 26]), [date(2026, 2, 3, 10), date(2026, 2, 10, 10), date(2026, 2, 19, 10), date(2026, 2, 24, 11), date(2026, 2, 26, 11)])
         let periods = TimetableConversion.periods(entry, now: date(2026, 2, 10, 8), calendar: calendar)
         XCTAssertEqual(periods.map(\.id), ["bio#r0", "bio"])
         XCTAssertEqual(periods.map(\.startMinute), [600, 660])
         XCTAssertEqual(periods.map(\.termEnd), [date(2026, 2, 23), entry.termEnd])
         XCTAssertEqual(TimetableConversion.periods(bio(), now: date(2026, 2, 10, 8), calendar: calendar), [bio()])
+    }
+
+    func testTheChangeIsOnOneDayInEveryTimeZone() {
+        let entry = changingLater()   // made in New York
+        for zone in ["America/New_York", "Europe/Berlin", "Asia/Tokyo", "Pacific/Auckland", "America/Los_Angeles", "Pacific/Honolulu"] {
+            var there = calendar
+            there.timeZone = TimeZone(identifier: zone)!
+            // As the tracker had it, and sent to it again over there.
+            for builtIn in [calendar, there] {
+                let schedule = TimetableConversion.schedule(entries: [entry], places: [science], preserving: Schedule(), calendar: builtIn)
+                for (day, start) in [(17, 600), (19, 600), (24, nil), (26, 660)] as [(Int, Int?)] {
+                    let classes = schedule.occurrences(on: there.date(from: DateComponents(year: 2026, month: 2, day: day))!, calendar: there)
+                    XCTAssertEqual(classes.count, 1, "\(zone), 2026-02-\(day)")
+                    if let start { XCTAssertEqual(classes.first?.meeting.startMinute, start, "\(zone), 2026-02-\(day)") }
+                }
+            }
+        }
+    }
+
+    func testEarlierMeetingsComeBackFromTheTracker() {
+        let entry = changingLater()
+        let schedule = TimetableConversion.schedule(entries: [entry, chem()], places: [science], preserving: Schedule(), calendar: calendar)
+        XCTAssertEqual(TimetableConversion.retired(of: "bio", revision: entry.revision, in: schedule), entry.retired)
+        XCTAssertEqual(TimetableConversion.retired(of: "chem", revision: 0, in: schedule), [])
     }
 
     func testOnlyWhatIsStillOnIsShown() {

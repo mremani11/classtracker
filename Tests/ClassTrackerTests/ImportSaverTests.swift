@@ -286,7 +286,7 @@ final class ImportSaverTests: XCTestCase {
         XCTAssertEqual(ClassRoomStore.room(for: "saver-bio"), "LAB 2", "the form has what comes after")
         // The change is put off: each keeps its own room.
         try importing([change(540, from: 0, until: 14, room: nil), change(840, from: 15, room: nil)])
-        XCTAssertEqual(try saved(context).first?.effectiveFrom, day(15).date(in: calendar))
+        XCTAssertEqual(try saved(context).first?.effectiveFrom.map { CalendarDay($0, calendar: calendar) }, day(15))
         XCTAssertEqual(try shown().place, "SCI 1")
         XCTAssertTrue(try shown().coming[0].hasSuffix(" · LAB 2"))
 

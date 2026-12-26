@@ -365,6 +365,20 @@ struct ClassNowText {
     }
 }
 
+/// What the class's own screen says about a change that is still to come. The form has the times after it, so
+/// nobody may think that they change this week there.
+enum LaterChangeText {
+    static func aboveForm(_ day: Date) -> String {
+        "The days, times and room you can change below are the ones from \(ClassText.date(day)). Your classes before that day don’t change."
+    }
+
+    static func belowForm(_ day: Date) -> String {
+        "New days, times or a new room start on \(ClassText.date(day)). A new name, building or last day starts with the next class that hasn’t begun. Past classes stay as they were."
+    }
+
+    static func saved(_ name: String, _ day: Date) -> String { "\(name) saved. New times start \(ClassText.date(day))" }
+}
+
 /// The colour stripe of a class in the lists (from `docs/design/source/PickTime.html`), only to tell
 /// neighbours apart: the name is always next to it.
 struct ClassStripe: View {

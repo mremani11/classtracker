@@ -48,14 +48,30 @@ final class TimetableClass {
         TimetableEntry(id: classID, name: name, placeID: placeID, weekdays: weekdays,
                        startMinute: startMinute, endMinute: endMinute, termStart: termStart, termEnd: termEnd,
                        revision: revision, effectiveFrom: effectiveFrom,
-                       retired: (try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)) ?? [],
+                       retired: savedRetired ?? retiredInTracker,
                        archivedAt: archivedAt,
                        recurrence: TimetableRecurrenceStore.recurrence(for: classID),
                        dayTimes: TimetableDayTimesStore.days(for: classID, row: .init(revision: revision, weekdays: weekdays,
                                                                                       startMinute: startMinute, endMinute: endMinute)))
     }
 
+    /// Nil = they're there but can't be read.
+    private var savedRetired: [ClassMeeting]? {
+        if retiredMeetingsData.isEmpty { return [] }
+        return try? JSONDecoder().decode([ClassMeeting].self, from: retiredMeetingsData)
+    }
+
+    /// The same meetings as the tracker has them, for when ours can't be read: past classes, and those that go on
+    /// until a change.
+    private var retiredInTracker: [ClassMeeting] {
+        let schedule = SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) ?? Schedule()
+        return TimetableConversion.retired(of: classID, revision: archivedAt == nil ? revision : nil, in: schedule)
+    }
+
+    static let retiredCopiesKey = "timetable.retired"
+
     func update(from e: TimetableEntry) {
+        if savedRetired == nil { SavedJSON.setAside(retiredMeetingsData, key: Self.retiredCopiesKey, in: AppGroup.defaults) }
         name = e.name
         placeID = e.placeID
         weekdays = e.weekdays

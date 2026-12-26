@@ -62,7 +62,7 @@ struct ClassEditorView: View {
                 Section {
                     EmptyView()
                 } footer: {
-                    Text(change?.changesOn.map { "Changes to days, times and room start on \(ClassText.date($0)). Past classes stay as they were." }
+                    Text(change?.changesOn.map { LaterChangeText.belowForm($0) }
                          ?? "Changes start with the next class that hasn't begun. Past classes stay as they were.")
                 }
             }
@@ -136,7 +136,7 @@ struct ClassEditorView: View {
         } header: {
             Text("Now")
         } footer: {
-            if let day = change.changesOn { Text("The days, times and room below are the ones from \(ClassText.date(day)).") }
+            if let day = change.changesOn { Text(LaterChangeText.aboveForm(day)) }
         }
         .cardRows()
     }
@@ -174,6 +174,7 @@ struct ClassEditorView: View {
     private func save() {
         let calendar = Calendar.current
         guard let edited = draft.entry(id: existing?.classID ?? UUID().uuidString, calendar: calendar) else { return }
+        let changesOn = change?.changesOn
         if let newPlace, newPlace.id == edited.placeID {
             context.insert(TimetablePlace(place: newPlace))
         }
@@ -186,7 +187,8 @@ struct ClassEditorView: View {
             context.insert(TimetableClass(entry: edited))
         }
         ClassRoomStore.set(draft.room, for: edited.id)
-        Feedback.shared.result(of: TimetableSync.push(context) ? nil : TimetableSync.problem, done: "\(edited.name) saved")
+        Feedback.shared.result(of: TimetableSync.push(context) ? nil : TimetableSync.problem,
+                               done: changesOn.map { LaterChangeText.saved(edited.name, $0) } ?? "\(edited.name) saved")
         if let onSaved { onSaved() } else { dismiss() }
     }
 }

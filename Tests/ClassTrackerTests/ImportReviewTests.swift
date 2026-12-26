@@ -630,6 +630,44 @@ final class ImportReviewTests: XCTestCase {
         }
     }
 
+    /// 9:00 until 31 January, 10:00 from 1 February.
+    private func changingInFebruary() -> TimetableEntry {
+        var edited = existing([2])
+        (edited.startMinute, edited.endMinute) = (600, 650)
+        return TimetableConversion.applyEdit(old: existing([2]), edited: edited, now: now, calendar: calendar, startingOn: date(2027, 2, 1))
+    }
+
+    /// Each class an event of its own, looked at for the first two weeks.
+    private func twoWeeks(_ minute: Int, _ entry: TimetableEntry) -> ImportReview {
+        let events = [4, 11].map { day -> CalendarEvent in
+            let start = date(2027, 1, day, minute / 60, minute % 60)
+            return CalendarEvent(title: "BIO 201", start: start, end: start.addingTimeInterval(3000))
+        }
+        let candidates = CalendarRepetition.candidates(events, in: DateInterval(start: date(2027, 1, 4), end: date(2027, 1, 18)), calendar: calendar)
+        return review(candidates.flatMap(\.classes), [entry], looked: jan(4)...jan(17))
+    }
+
+    func testDatesThatEndBeforeTheChangeLeaveIt() throws {
+        let entry = changingInFebruary()
+        let same = twoWeeks(540, entry)
+        XCTAssertEqual(same.items.map(\.isSkipped), [true], "nothing to ask: it wasn't looked at that far")
+        XCTAssertEqual(try XCTUnwrap(same.plan()), ImportReview.Plan())
+
+        // 9:30 these weeks: that changes, and what comes in February still comes.
+        let half = saved(try changingMine(twoWeeks(570, entry)), entry)
+        XCTAssertEqual(starts(half, days: 36), [4, 11, 18, 25].map { date(2027, 1, $0, 9, 30) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
+        XCTAssertEqual(half.termEnd, date(2027, 4, 9))
+        // Already 10:00 these weeks.
+        let sooner = saved(try changingMine(twoWeeks(600, entry)), entry)
+        XCTAssertEqual(starts(sooner, days: 36), [4, 11, 18, 25].map { date(2027, 1, $0, 10) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
+    }
+
+    func testAPictureOfTheseWeeksLeavesTheChange() throws {
+        let entry = changingInFebruary()
+        let after = saved(try changingMine(review([bio([2], 570, end: 620)], [entry])), entry)
+        XCTAssertEqual(starts(after, days: 36), [4, 11, 18, 25].map { date(2027, 1, $0, 9, 30) } + [date(2027, 2, 1, 10), date(2027, 2, 8, 10)])
+    }
+
     func testBothTimesOfASplitSeriesAreNew() throws {
         // 9:30 from now on, and 10:00 from the 18th.
         var found = split()
