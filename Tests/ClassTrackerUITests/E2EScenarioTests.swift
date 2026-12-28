@@ -49,7 +49,7 @@ final class E2EScenarioTests: XCTestCase {
         a.closeNewBadgeIfShown(wait: 10)
 
         a.openYourCrews()
-        XCTAssertFalse(a.reading("No photos yet this week").exists, "Home must be gone while Me is on screen, for VoiceOver too")
+        XCTAssertFalse(a.element("home.empty").exists, "Home must be gone while Me is on screen, for VoiceOver too")
         a.seeCrewShown(E2E.crewA)
         a.screenshot("invite-code-\(E2E.crewA)")
         a.tap(a.element("crews.start"), "Start a crew, on Your Crews")
@@ -58,7 +58,9 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("created-\(E2E.crewB)")
 
         a.openTab("Home")
-        a.see(a.reading("No photos yet this week"), "Home without photos")
+        a.see(a.element("home.empty"), "Home without photos")
+        a.see(a.element("home.step"), "the button for the next step on an empty Home")
+        XCTAssertEqual(a.element("home.step").label, "Add my classes", "Both invites are sent, so what's next is the classes")
         a.screenshot("home-two-new-crews")
     }
 
@@ -129,7 +131,7 @@ final class E2EScenarioTests: XCTestCase {
         a.see(.room, atLeast: 0.15)
         a.screenshot("home-lab-rats-my-photo")
         a.pickCrew(E2E.crewB)
-        a.see(a.reading("No photos yet this week"), "Home in Roomies without the photo")
+        a.see(a.element("home.empty"), "Home in Roomies without the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("home-roomies-no-photo")
 
@@ -236,7 +238,7 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("board-roomies-went")
         a.openTab("Home")
         a.pickCrew(E2E.crewB)
-        a.see(a.reading("No photos yet this week"), "Home in Roomies without the photo")
+        a.see(a.element("home.empty"), "Home in Roomies without the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("home-roomies-no-photo")
 
@@ -290,7 +292,7 @@ final class E2EScenarioTests: XCTestCase {
         a.tap(a.button("Close"), "Stories' close button")
 
         a.pickCrew(E2E.crewA)
-        a.see(a.reading("No photos yet this week"), "Home in Lab Rats without the photo")
+        a.see(a.element("home.empty"), "Home in Lab Rats without the photo")
         a.openTab("Me")
         let square = a.see(a.reading(E2E.className, "went, with a photo"), "the class, still with my own copy")
         a.see(.room, atLeast: 0.3, in: square)

@@ -199,8 +199,21 @@ All states are in `source/PickSeat.html` and `source/PickSeatLight.html`.
 
 Light mode: [welcome](screens/20-light-welcome.jpg), [name](screens/20-light-start-name-crew.jpg), [picture](screens/20-light-your-picture.jpg), [picture taken](screens/20-light-your-picture-done.jpg), [seats](screens/20-light-save-seats.jpg), [sent](screens/20-light-save-seats-sent.jpg), [invite](screens/20-light-invite.jpg), [code](screens/20-light-code.jpg), [in](screens/20-light-you-are-in.jpg), [full](screens/20-light-crew-full.jpg).
 
+## The first day
+
+What Home and Me show while there's nothing in them yet. All states run in `source/PickFirstDay.html`.
+
+[Add your classes](screens/17-first-day-classes.jpg) → [invite](screens/17-first-day-invite.jpg) → [the next class](screens/17-first-day-next-class-alone.jpg) → [it's on](screens/17-first-day-class-is-on.jpg).
+Also: [with two Crews](screens/17-first-day-next-class.jpg), [with ten](screens/17-first-day-next-class-ten-crews.jpg), [large text](screens/17-first-day-classes-large-text.jpg), [no Crew](screens/17-first-day-no-crew.jpg), [a new term](screens/17-first-day-new-term.jpg), [nothing coming up](screens/17-first-day-nothing-coming.jpg), [Me](screens/17-first-day-me.jpg), [Me when classes start later](screens/17-first-day-me-starts-later.jpg). Light mode has the same names with `20-light-`.
+
+- **One step, one apricot button.** Nothing to do now: no button. While a class is on, the Snap button is the button.
+- The top is brick `5A1D11` in light and dark, as high as a photo (452 pt) and higher with large text. White text, button 52 pt.
+- The picture is made of shapes the app already has: the squares of Me, the seats, a frame where the photo will be. Lines apricot at 62%, dashed. Nothing in it can be tapped.
+- A Crew with only you: a `card` with your seat and free ones, no "#1" and no "–". No empty tiles with lines through them.
+- What comes in later on Me fades in. Which step comes when: `docs/PRODUCT.md`, "Home" and "Me".
+
 ## Not designed yet
 
 - The question about reminders after the first class was added: one sentence, "Turn on reminders", "Not now".
 - Monthly and season recaps, and Crew settings (members, leaving, renaming).
-- Empty and error states. Until they're drawn: one plain sentence saying what's missing and one button that fixes it, on the normal background. No illustrations.
+- Error states, and empty ones other than the first day. Until they're drawn: one plain sentence saying what's missing and one button that fixes it, on the normal background. No illustrations.

@@ -28,6 +28,11 @@ struct MeTab: View {
     @State private var viewing: PhotoViewerRequest?
     @State private var day: MonthDay?
     @State private var yearbook: YearbookCenter.Entry?
+    @State private var addingClasses = false
+    /// The Timetable screen, for a timetable that can't be opened: it says why and can mend it.
+    @State private var mendingTimetable = false
+    /// "Try again" didn't help.
+    @State private var triedAgain = false
     /// "The class is cancelled", open here and not in the class's card (`ClassCard.tellCrews`).
     @State private var cancelling: Cancelling?
 
@@ -66,6 +71,12 @@ struct MeTab: View {
             }
         }
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
+        .addsClasses(isPresented: $addingClasses)
+        .background {
+            Color.clear.sheet(isPresented: $mendingTimetable, onDismiss: { model.reload() }) {
+                TimetableTab().presentationDragIndicator(.visible)
+            }
+        }
         .background {
             Color.clear.sheet(item: $day) { DaySheet(day: $0) }
         }
@@ -82,20 +93,23 @@ struct MeTab: View {
         let classes = MeCalendar.classes(in: week, now: now)
         let shown = span == .month ? Scoring.monthInterval(containing: month, calendar: calendar) : week
         let shownClasses = span == .month ? MeCalendar.classes(in: shown, now: now) : classes
+        let badges = FirstDay.badges(now: now, calendar: calendar)
+        let showsNumbers = FirstDay.showsNumbers(crew: CrewScreens.crew(social.selectedCrewID, now: now), now: now)
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header(classes, now: now)
                 // One for both, so that the line under Week or Month glides.
                 title(titleWords(shownClasses, in: shown, now: now))
                 switch span {
-                case .week: weekView(classes, week: week, now: now)
-                case .month: monthView(shownClasses, interval: shown, now: now)
+                case .week: weekView(classes, week: week, showsNumbers: showsNumbers, badges: badges, now: now)
+                case .month: monthView(shownClasses, interval: shown, badges: badges, now: now)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
             .calmAnimation(selectedID, reduceMotion: reduceMotion)
             .calmAnimation(span == .week, reduceMotion: reduceMotion)
+            .calmAnimation([badges != nil, showsNumbers], reduceMotion: reduceMotion)
         }
         .refreshable { await PullToRefresh.run() }
     }
@@ -202,9 +216,9 @@ struct MeTab: View {
     // MARK: Week
 
     @ViewBuilder
-    private func weekView(_ classes: [CalendarClass], week: DateInterval, now: Date) -> some View {
+    private func weekView(_ classes: [CalendarClass], week: DateInterval, showsNumbers: Bool, badges: Unlocks.BadgeEntry?, now: Date) -> some View {
         let selected = classes.first { $0.id == selectedID }
-        let crew = CrewScreens.crew(social.selectedCrewID, now: now)
+        let crew = CrewScreens.crew(social.selectedCrewID, now: now).map { FakePreview.firstDay($0) }
         let days = ClassCalendar.weekDays(of: week, classes: classes, calendar: calendar)
         Text(gap(crew))
             .font(.figtree(.subheadline, .semibold))
@@ -227,7 +241,10 @@ struct MeTab: View {
         }
         .padding(.top, 16)
         if classes.isEmpty {
-            NoClasses { route = .settings }
+            let timetable = FirstDay.timetable(now: now)
+            EmptyWeek(timetable: timetable, triedAgain: triedAgain, now: now, calendar: calendar) {
+                if timetable == .unknown { readTimetableAgain() } else { addingClasses = true }
+            }
                 .padding(.top, 16)
         }
         if let selected {
@@ -238,11 +255,30 @@ struct MeTab: View {
                 .padding(.top, 14)
                 .transition(.opacity)
         } else {
-            StatsLine(stats: MeStats.make(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, crew: crew, now: now, calendar: calendar))
-                .padding(.top, 22)
-            BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
-                .padding(.top, 22)
+            if showsNumbers {
+                StatsLine(stats: MeStats.make(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, crew: crew, now: now, calendar: calendar))
+                    .padding(.top, 22)
+                    .transition(.opacity)
+            }
+            badgeEntry(badges)
             YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
+        }
+    }
+
+    private func readTimetableAgain() {
+        let fix = FirstDay.readTimetableAgain()
+        mendingTimetable = fix == .openTimetable
+        triedAgain = fix != .none
+        if fix == .none { Haptics.success() }
+    }
+
+    @ViewBuilder
+    private func badgeEntry(_ entry: Unlocks.BadgeEntry?) -> some View {
+        if let entry {
+            BadgeShelfEntry(entry: entry, badges: model.stats?.badges ?? [],
+                            worn: model.stats.map { social.wornBadges($0.me.id) } ?? []) { route = .badges }
+                .padding(.top, 22)
+                .transition(.opacity)
         }
     }
 
@@ -294,7 +330,7 @@ struct MeTab: View {
     // MARK: Month
 
     @ViewBuilder
-    private func monthView(_ classes: [CalendarClass], interval: DateInterval, now: Date) -> some View {
+    private func monthView(_ classes: [CalendarClass], interval: DateInterval, badges: Unlocks.BadgeEntry?, now: Date) -> some View {
         let isThisMonth = interval.contains(now)
         let name = interval.start.formatted(.dateTime.month(.wide))
         HStack(spacing: 0) {
@@ -318,8 +354,7 @@ struct MeTab: View {
         MonthGrid(rows: ClassCalendar.monthGrid(interval, classes: classes, calendar: calendar),
                   today: calendar.startOfDay(for: now), calendar: calendar, open: open)
             .padding(.top, 2)
-        BadgeShelfEntry(badges: model.stats?.badges ?? []) { route = .badges }
-            .padding(.top, 22)
+        badgeEntry(badges)
         YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
     }
 
@@ -389,16 +424,29 @@ struct MyAvatar: View {
     }
 }
 
-/// An empty week: what's missing and the one way to fix it.
-private struct NoClasses: View {
-    var open: () -> Void
+/// A week without a class: when the next one is, that there's no timetable yet and the way to bring one in, or that
+/// it can't be opened.
+private struct EmptyWeek: View {
+    var timetable: TimetableState
+    var triedAgain: Bool
+    var now: Date
+    var calendar: Calendar
+    /// What the button does.
+    var act: () -> Void
 
     var body: some View {
+        let words = FirstStepWords.emptyWeek(timetable, triedAgain: triedAgain, now: now, calendar: calendar)
         VStack(alignment: .leading, spacing: 14) {
-            Text("There are no classes in your timetable this week.")
+            Text(words.text)
                 .font(.figtree(.body))
                 .foregroundStyle(Theme.inkSoft)
-            Button("Add your timetable", action: open).buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("me.emptyWeek")
+            if let button = words.button {
+                Button(button, action: act)
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+                    .accessibilityIdentifier("me.addClasses")
+            }
         }
         .padding(.leading, 4)
     }

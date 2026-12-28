@@ -2,9 +2,11 @@ import SwiftUI
 import SwiftData
 import UIKit
 import UserNotifications
+import ClassDomain
 
 /// Settings (`docs/design/screens/11-settings.jpg`): a plain list. Location is one line, off by default. The
-/// test and debug screens are at the end while this is a test build.
+/// test and debug screens are out of the way: press the version at the bottom for two seconds (`TestScreens`).
+/// They are there by themselves while something in them is on.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -14,6 +16,8 @@ struct SettingsView: View {
     @State private var classCount: Int? = 0
     @State private var remindersOn: Bool?
     @State private var showTimetable = false
+    @AppStorage(TestScreens.key) private var askedForTestScreens = false
+    @State private var showsTestScreens = false
 
     private var social: SocialModel { SocialModel.shared }
 
@@ -61,20 +65,36 @@ struct SettingsView: View {
                     }
                     NavigationLink { CircleView() } label: { SettingsRow(title: CrewInvite.settingsRow) }
                         .accessibilityIdentifier("settings.crews")
-                    NavigationLink { SeasonEditorView() } label: { SettingsRow(title: "Season", value: seasonLabel) }
+                    if showsSeason {
+                        NavigationLink { SeasonEditorView() } label: { SettingsRow(title: "Season", value: seasonName ?? "Not set") }
+                    }
                 }
                 section("You") {
                     NavigationLink { NameAndPhotoView() } label: {
                         SettingsRow(title: "Name and photo", value: NameAndPhotoView.shownName)
                     }
+                    NavigationLink { BadgeShelfView() } label: { SettingsRow(title: "Badges", value: badgeCount) }
+                        .accessibilityIdentifier("settings.badges")
                 }
-                section("Test build") {
-                    NavigationLink { TestClassView() } label: { SettingsRow(title: "Test classes and today’s records") }
-                    NavigationLink { LogView() } label: { SettingsRow(title: "Tracking log") }
-                    NavigationLink { DebugView() } label: {
-                        SettingsRow(title: "Debug settings", value: DataFlags.useFakeData ? "Fake data" : "")
+                if showsTestScreens {
+                    section("Test screens") {
+                        NavigationLink { TestClassView() } label: { SettingsRow(title: "Test classes and today’s records") }
+                        NavigationLink { LogView() } label: { SettingsRow(title: "Tracking log") }
+                        NavigationLink { DebugView() } label: {
+                            SettingsRow(title: "Debug settings", value: DataFlags.useFakeData ? "Fake data" : "")
+                        }
+                        if !askedForTestScreens {
+                            Text("Here because fake data or a test class is on.")
+                                .font(.figtree(.footnote))
+                                .foregroundStyle(Theme.inkMute)
+                        }
                     }
                 }
+                VersionLine {
+                    askedForTestScreens.toggle()
+                    showsTestScreens = TestScreens.areShown()
+                }
+                    .padding(.top, 22)
             }
             .buttonStyle(.pressable)
             .padding(.horizontal, 20)
@@ -119,10 +139,20 @@ struct SettingsView: View {
     }
 
     /// The Crew's season, else the one saved on this phone.
-    private var seasonLabel: String {
+    private var seasonName: String? {
         let model = AppDataModel.shared
-        if model.seasonIsGroupSetting { return social.settings(at: .now)?.season?.name ?? "Not set" }
-        return model.savedSeason?.name ?? "Not set"
+        return model.seasonIsGroupSetting ? social.settings(at: .now)?.season?.name : model.savedSeason?.name
+    }
+
+    /// A season is a stretch of classes: nothing to set before there are any. (The bet's page has it too.)
+    private var showsSeason: Bool { 
+        Unlocks.season(classCount: classCount, hasSeason: seasonName != nil, hasResults: !AppDataModel.shared.mySessions.isEmpty)
+    }
+
+    /// How many kinds I have; nothing while that's still being worked out.
+    private var badgeCount: String {
+        guard let badges = AppDataModel.shared.stats?.badges else { return "" }
+        return badges.isEmpty ? "None yet" : "\(Badges.tallies(badges).count)"
     }
 
     private var timetableValue: String {
@@ -139,6 +169,7 @@ struct SettingsView: View {
         TrackingEngine.shared.runHealthCheck()
         problems = HealthCheck.current
         locationOn = LocationSetting.isOn
+        showsTestScreens = TestScreens.areShown()
         TimetableStore.shared.retry()
         let classes = try? TimetableStore.container?.mainContext.fetch(FetchDescriptor<TimetableClass>())
         classCount = classes?.filter { $0.archivedAt == nil }.count
@@ -146,6 +177,44 @@ struct SettingsView: View {
             let settings = await UNUserNotificationCenter.current().notificationSettings()
             remindersOn = settings.authorizationStatus == .authorized
         }
+    }
+}
+
+/// Whether Settings shows the test and debug screens.
+enum TestScreens {
+    /// Asked for by holding the version. Kept, so the owner presses once.
+    static let key = "settings.showsTestScreens"
+
+    @MainActor
+    static func areShown() -> Bool {
+        Unlocks.testScreens(isAskedFor: UserDefaults.standard.bool(forKey: key),
+                            isFakeByHand: DataFlags.useFakeData && !DataFlags.showsExamples,
+                            countsTestClasses: DataFlags.countTestClasses,
+                            hasTestClass: TrackingEngine.shared.schedule.meetings.contains(where: \.isTest))
+    }
+}
+
+/// "Tendance 0.1.0 (1)" at the end of Settings. Held for two seconds it shows the test screens, or hides them again.
+private struct VersionLine: View {
+    var onHold: () -> Void
+
+    private static let version: String = {
+        let info = Bundle.main.infoDictionary
+        let number = info?["CFBundleShortVersionString"] as? String ?? "", build = info?["CFBundleVersion"] as? String ?? ""
+        return "Tendance \(number) (\(build))"
+    }()
+
+    var body: some View {
+        Text(Self.version)
+            .font(.figtree(.footnote))
+            .foregroundStyle(Theme.inkMute)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 2) {
+                Haptics.success()
+                onHold()
+            }
+            .accessibilityIdentifier("settings.version")
     }
 }
 

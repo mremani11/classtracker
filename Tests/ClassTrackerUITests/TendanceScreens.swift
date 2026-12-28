@@ -296,6 +296,21 @@ final class TendanceApp {
         }
     }
 
+    /// The words above the field and the line under it take the tap too.
+    func seeTakesTapsAround(_ field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        for (edge, away) in [(0.0, -14.0), (1.0, 5.0)] {
+            see(field, what, file: file, line: line)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: edge)).withOffset(CGVector(dx: 0, dy: away)).tap()
+            guard hasFocus(field, within: 10) else {
+                screenshot("FAILED-focus-around")
+                XCTFail("\(what) didn't take the keyboard focus from a tap \(away < 0 ? "above" : "under") it", file: file, line: line)
+                continue
+            }
+            field.typeText("\n")   // the keyboard goes down again
+            seeGone(app.keyboards.firstMatch, "the keyboard, after Done in \(what)", file: file, line: line)
+        }
+    }
+
     /// What is typed goes to this field, or to something in it.
     private func hasFocus(_ field: XCUIElement, within timeout: TimeInterval) -> Bool {
         let focused = everything.matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch

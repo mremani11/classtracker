@@ -11,6 +11,9 @@ struct HomeHeader: View {
     var now: Date
     var openRecap: (RecapTurn.Card) -> Void
     var join: () -> Void
+    /// What an empty Home asks for (`FirstDay.step`), and doing it.
+    var step: FirstStep = .wait
+    var takeStep: (FirstStep) -> Void = { _ in }
 
     /// Which unseen photo is up (swiping goes through them).
     @State private var index = 0
@@ -79,16 +82,11 @@ struct HomeHeader: View {
         case .loading:
             HomeTopCard(kicker: "", title: "Getting your Crews…", sub: "") { plain }
         case .noCrew:
-            HomeTopCard(kicker: "", title: "You’re not in a Crew yet",
-                        sub: "Your friends’ photos and the board live there.") { plain }
-                .overlay {
-                    Button("Join or start a Crew", action: join)
-                        .buttonStyle(PrimaryButtonStyle(fullWidth: false))
-                }
+            FirstStepCard(words: .noCrew, art: .freeSeats, act: join)
         case .quiet:
-            HomeTopCard(kicker: picked?.name ?? "This week", title: "No photos yet this week",
-                        sub: "The first one from class shows up here.") { plain }
-                .accessibilityElement(children: .combine)
+            FirstStepCard(words: .make(step, crews: (picked.map { [$0] } ?? crews).map { (id: $0.id, name: $0.name) }, now: now,
+                                       calendar: .current),
+                          art: .init(step), act: { takeStep(step) })
         case .recap(let card):
             recapCard(card)
         case .passed(let overtake, let crew):

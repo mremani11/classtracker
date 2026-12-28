@@ -151,7 +151,7 @@ struct QuietButtonLabel: View {
     }
 }
 
-/// A field with big title letters and a line under it.
+/// A field with big title letters and a line under it. All of it takes the tap, not only the letters.
 struct JoinField: View {
     var label: String
     var placeholder: String
@@ -180,5 +180,7 @@ struct JoinField: View {
                 .fill(focus.wrappedValue ? SeatLook.mine : Theme.line)
                 .frame(height: 2.5)
         }
+        .contentShape(Rectangle())
+        .onTapGesture { focus.wrappedValue = true }
     }
 }

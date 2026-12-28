@@ -15,6 +15,8 @@ struct CircleView: View {
     @State private var errorText: String?
     @State private var confirmLeave = false
     @State private var joining: Joining?
+    /// The Crew I'm sending the invite of.
+    @State private var inviting: CircleMembership?
 
     private struct Joining: Identifiable {
         let id = UUID()
@@ -51,6 +53,16 @@ struct CircleView: View {
         .overlay { if busy { ProgressView() } }
         .fullScreenCover(item: $joining) { joining in
             JoinFlowView(joining.way) { self.joining = nil }
+        }
+        .background {
+            Color.clear.sheet(item: $inviting) { crew in
+                ShareSheet(text: CrewInvite.text(from: provider.displayName, crew: crew.groupName, code: crew.inviteCode)) { sent in
+                    inviting = nil
+                    if sent { InvitesSent.shared.mark(crew.groupID) }   // Home needn't ask for it
+                }
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
+            }
         }
         .task(id: provider.membership?.groupID) {
             members = []
@@ -110,7 +122,7 @@ struct CircleView: View {
                     .accessibilityIdentifier("crews.inviteCode")
             }
             .padding(.vertical, 4)
-            ShareLink(item: CrewInvite.text(from: provider.displayName, crew: m.groupName, code: m.inviteCode)) {
+            Button { inviting = m } label: {
                 Label("Share invite code", systemImage: "square.and.arrow.up")
             }
         } footer: {

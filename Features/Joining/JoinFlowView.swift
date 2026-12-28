@@ -61,8 +61,8 @@ struct JoinFlowView: View {
         case .nameCrew: NameCrewPage(model: model, close: close).transition(.opacity)
         case .code: CodePage(model: model, close: close).transition(.opacity)
         case .you: YouPage(model: model).transition(.opacity)
-        case .seats: SaveSeatsPage(model: model, goOn: goOn).transition(.opacity)
-        case .youAreIn: YouAreInPage(model: model, goOn: goOn).transition(.opacity)
+        case .seats: SaveSeatsPage(model: model, goOn: goOn, later: later).transition(.opacity)
+        case .youAreIn: YouAreInPage(model: model, goOn: goOn, later: later).transition(.opacity)
         case .reminders: RemindersPage(onDone: { model.finish() }).transition(.opacity)
         case .finished: Color.clear
         }
@@ -78,6 +78,9 @@ struct JoinFlowView: View {
             }
         }
     }
+
+    /// Straight into the app: Home asks for the classes until they're there.
+    private func later() { Task { await model.timetableClosed() } }
 
     private func goOn() {
         if !model.hasClasses {
