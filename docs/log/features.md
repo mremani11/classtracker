@@ -1,0 +1,57 @@
+# Features
+
+What's in the app. How the log is kept: [README](README.md). Behaviour in detail: [PRODUCT.md](../PRODUCT.md).
+
+## Being built now
+
+| Feature | Decision | Where |
+|---|---|---|
+| Song on a photo: search, saving, Firestore rule | D24 | #49, in checks |
+| Song on a photo: screens and playback | D23, D24, D25 | #51, in checks. Design: #48 |
+| A fair bet and an honest Board | D26 to D30 | started 2026-12-28 |
+| Alerts, breaks, honest location screen | D31 to D33 | started 2026-12-28 |
+| The first day: empty Home, hidden extras | D34 | started 2026-12-28 |
+| "Your name" field sometimes gets no keyboard in tests: is it real? | | #50 |
+
+## Built
+
+| Area | Feature | Date | PR |
+|---|---|---|---|
+| **Counting** | Results for every class, with or without location; "Were you there?" within 24 h | 2026-12-22 | #15 |
+| | Weekly, monthly and season scores, streaks, half-attended rule | 2026-12-20 | #2, #7 |
+| | "Not on this week" | 2026-12-22 | #19, #22 |
+| | Cancelled class, challenge and vote | 2026-12-21 | #10 |
+| | Optional location tracking, off by default | 2026-12-22 | #1, #15 |
+| | Test classes don't count | 2026-12-26 | #30, #44 |
+| **Camera** | In-app camera with a selfie in the corner, caption, choice of Crews | 2026-12-22 | #5, #21 |
+| | Sharper photos, tap to focus, no Snap button once there's a photo | 2026-12-24 | #36 |
+| | Post a photo later, until Sunday | 2026-12-25 | #40 |
+| | Delete a posted photo | 2026-12-24 | #32 |
+| **Crews** | Join with a code, several Crews, profile pictures | 2026-12-22 | #8, #17 |
+| | Welcome and joining screens | 2026-12-24 | #34 |
+| | Clear errors and a retry when a Crew action fails | 2026-12-24 | #37 |
+| **Social** | Stories, reactions, comments of 10 words, report a comment (the report reaches nobody yet) | 2026-12-22 | #12, #24 |
+| | Friend page | 2026-12-22 | #10, #24 |
+| **Board and bet** | Board with you against the person next to you | 2026-12-22 | #24 |
+| | The bet on paper, signed with a finger, weekly renewal | 2026-12-22 | #13, #23 |
+| **Recap** | Weekly reel, winner, weekly page | 2026-12-22 | #23 |
+| | Yearbook at the end of a semester | 2026-12-24 | #33 |
+| **Badges** | Badge shelf, wear up to 3, put one on a photo | 2026-12-22 | #23 |
+| | Earn the same badge again, with a count | 2026-12-26 | #42 |
+| **Timetable** | Import from a screenshot or calendars; every 2 weeks; exact days | 2026-12-22 | #22 |
+| | Another time on some days; clearer Google Calendar help | 2026-12-24 | #38 |
+| | Importing changed times keeps the class's history | 2026-12-26 | #43 |
+| **Reminders** | When a class starts, up to 7 days ahead | 2026-12-22 | #15 |
+| **Navigation** | Swipe through Home, Stories, Board and Me; Crews change in place | 2026-12-26 | #39, #45 |
+| **Look** | Name, icon, colours, fonts, light and dark | 2026-12-22 | #14 |
+| **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
+| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46 |
+
+## Removed or dropped
+
+| Feature | Date | Why |
+|---|---|---|
+| Gym mode | 2026-12-21 | D10 |
+| Missed classes posted by themselves | 2026-12-21 | D9 |
+| Built-in music loops | 2026-12-28 | Never built; real songs instead, D24 |
+| "I'm here" button | 2026-12-22 | The photo or a note does this |

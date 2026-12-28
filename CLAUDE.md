@@ -24,6 +24,7 @@ Freedom shrinks at each step down. Say **what** must be true at the end and leav
 - Before merging: read the diff, compare it with `docs/PRODUCT.md`, `docs/design` and `docs/BUILD-PLAN.md`, get the Quality Chair's review (another Chair reviews Quality's own work), settle conflicts, and wait for green checks. Then merge without asking.
 - Watch the pull requests yourself; Chairs don't wait for CI. When checks finish, continue the Chair who owns the work: to fix a failure, or to look at the pictures.
 - Report to the owner in plain words: what changed, what to tap, what wasn't checked, what needs them.
+- Keep the log in `docs/log` yourself: a decision goes in the day it's made, a feature when its pull request merges, everything wanted but not built in `planned.md`. Answer "what did we decide" and "what's left" from there, not from memory.
 
 **Ask the owner first** about: new Firestore rules (they paste them by hand), anything paid, scoring changes, deleting saved data, anything new leaving the phone, and changes to what the product is.
 
@@ -34,7 +35,8 @@ Freedom shrinks at each step down. Say **what** must be true at the end and leav
 - Start `worker` to change things and `checker` to look without changing, as many as the job needs. They share your checkout, so workers running at the same time must have **different files**. About 5 Mac jobs run at once on GitHub: batch your pushes.
 - A guard (`.claude/hooks/guard.py`) blocks workers from git, GitHub changes and files outside the checkout, but it doesn't know their file list. Before each commit, compare `git diff` with the files you gave out and undo anything else.
 - Need something outside your area, or a decision from the list above? Stop that part and tell the VP.
-- Hand back: what changed, how it was checked, what wasn't, open decisions, then as the last line, if you opened or changed a pull request, its full URL, head commit and check status. "Pending" is fine: the VP continues you when checks finish.
+- Read `docs/log/decisions.md` and `docs/log/planned.md` before you start. Don't edit the log: hand its lines to the VP.
+- Hand back: what changed, how it was checked, what wasn't, open decisions, lines for the log (rules in plain words, what was left out), then as the last line, if you opened or changed a pull request, its full URL, head commit and check status. "Pending" is fine: the VP continues you when checks finish.
 
 Every worker brief has these parts:
 
@@ -59,4 +61,4 @@ Every worker brief has these parts:
 - The repo is public: no keys, no personal data.
 - iOS 17. Newer APIs only behind `#available`.
 - On screen say "Crew" and "the bet". Never say "pays".
-- Sources: `docs/PRODUCT.md` (behaviour), `docs/design/README.md` (look), `docs/architecture.md` (how it works), `docs/BUILD-PLAN.md` (plan), `docs/firebase.md` (sync). `docs/HANDOFF.md` is partly out of date; its section 0 says where.
+- Sources: `docs/log` (decisions, features, planned), `docs/PRODUCT.md` (behaviour), `docs/design/README.md` (look), `docs/architecture.md` (how it works), `docs/BUILD-PLAN.md` (plan), `docs/firebase.md` (sync). `docs/HANDOFF.md` is partly out of date; its section 0 says where.
