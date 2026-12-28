@@ -73,6 +73,7 @@ One shared view, the **song row**: a 44 pt pill (cover, title over artist, "Appl
 - **Nothing may start by itself** while one of my classes is on, while my own music is playing, and with VoiceOver on (it would talk over the reading). In Stories this wins over the speaker, on or off.
 - Tapping play while my own music is on: a message pill, "Your own music is on. Pause it to hear this."
 - The clip also pauses while Comments or the delete question is open and goes on after. On Home it stops on another photo, another tab, in Stories, and when the photo is scrolled away.
+- **Back in the app:** after Control Center or a notification the clip goes on by itself. After the background (another app, a locked phone) nothing starts by itself, also not on the next photo: the button is `play.fill` until a tap, or until Stories are opened anew.
 - It fades in and out over about 0.2 seconds.
 - The silent switch can't be read by an app, so no words about it.
 - No song in Comments, the calendar, the recap or the yearbook.
