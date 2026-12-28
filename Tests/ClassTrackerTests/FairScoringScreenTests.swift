@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import ClassDomain
 @testable import ClassTracker
@@ -19,6 +20,23 @@ final class FairScoringScreenTests: XCTestCase {
         XCTAssertEqual(row(8, 9), "8 of 9")
         XCTAssertEqual(row(0, 0, streak: 12), "No classes yet")
         XCTAssertEqual(row(0, 0, off: 2), "No classes yet · 2 off")
+    }
+
+    @MainActor
+    func testARowBreaksOnlyBetweenItsParts() {
+        XCTAssertEqual(BoardWords.pieces("1 of 2 · 1 off · not in bet"), ["1 of 2 ·", "1 off ·", "not in bet"])
+        XCTAssertEqual(BoardWords.pieces("No classes yet"), ["No classes yet"])
+        func size(_ words: String, in width: CGFloat = 1000) -> CGSize {
+            UIHostingController(rootView: BoardLine(words: words).font(.system(size: 12)).fixedSize(horizontal: width == 1000, vertical: true))
+                .sizeThatFits(in: CGSize(width: width, height: 1000))
+        }
+        let whole = size("1 of 2 · 1 off · not in bet"), line = whole.height
+        XCTAssertGreaterThan(line, 0)
+        // Room for "not" but not for all of "not in bet": it goes to the next line, in one piece.
+        XCTAssertEqual(size("1 of 2 · 1 off · not in bet", in: whole.width - 10).height, 2 * line, accuracy: 1)
+        XCTAssertEqual(size("No classes yet · not in bet", in: size("No classes yet ·").width + 5).height, 2 * line, accuracy: 1)
+        // Wider than the row by itself (large text): it wraps, and nothing is cut off.
+        XCTAssertGreaterThan(size("No classes yet", in: size("No classes yet").width / 2).height, 1.5 * line)
     }
 
     func testTheRecapCelebratesAPerfectWeek() {
@@ -90,5 +108,9 @@ final class FairScoringScreenTests: XCTestCase {
         // Nobody went: on all of them, and nobody wins.
         XCTAssertEqual(words(story(["me": [false], "jo": [false], "leo": [false]], bet: all)),
                        ["Everyone tied. You’re all on the hook", "Nobody wins the week", "Everyone tied, so you’re all on the hook"])
+        let leoOutToo = story(["me": [false], "jo": [false]], bet: all)
+        XCTAssertEqual(words(leoOutToo), ["Nobody wins the week. 2 on the hook", "Nobody wins the week",
+                                          "Everyone in the bet who had classes tied, so it’s on all of them"])
+        XCTAssertEqual(CrewCopy.recapSub(leoOutToo.recap, me: "me") + ".", ReelCopy.winnerLine(leoOutToo))
     }
 }

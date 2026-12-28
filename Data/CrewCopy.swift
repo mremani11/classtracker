@@ -176,7 +176,7 @@ enum CrewCopy {
             return "Everyone tied. You’re all on the hook"
         }
         switch crowned.count {
-        case 0: return "Nobody wins the week"
+        case 0: winners = stake?.onTheHook.isEmpty == false ? "Nobody wins the week." : "Nobody wins the week"
         case 1: winners = crowned[0] == me ? "You win." : "\(name(crowned[0])) wins."
         case 2: winners = "\(name(crowned[0])) and \(name(crowned[1])) win."
         default: winners = "\(crowned.count) of you win."
@@ -188,10 +188,11 @@ enum CrewCopy {
         return hook[0] == me ? "\(winners) You’re on the hook" : "\(winners) \(name(hook[0]))’s on the hook"
     }
 
-    /// "You came 2nd · 89%"
+    /// "You came 2nd · 89%". In a week nobody went there are no places, and it says what the recap says.
     static func recapSub(_ recap: Recap, me: String?) -> String {
         guard let mine = recap.leaderboard.first(where: { $0.memberID == me }), mine.score.countedCount > 0
         else { return "Tap to watch last week" }
+        guard ReelCopy.someoneShowedUp(recap) else { return "A fresh week starts now" }
         return "You came \(ordinal(mine.rank)) · \(percent(mine.score))"
     }
 

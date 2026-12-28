@@ -305,9 +305,11 @@ struct ClearSignatureButton: View {
     }
 }
 
-/// Chips side by side, on as many rows as they need.
+/// Chips side by side, on as many rows as they need. One that is wider than a row wraps inside itself.
 struct WrappingRow: Layout {
     var spacing: CGFloat = 8
+    /// Between the rows; nil: the same.
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -328,10 +330,10 @@ struct WrappingRow: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
             var size = view.sizeThatFits(.unspecified)
-            size.width = min(size.width, width)
+            if size.width > width { size = CGSize(width: width, height: view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height) }
             if x > 0, x + size.width > width {
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + (lineSpacing ?? spacing)
                 rowHeight = 0
             }
             frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))

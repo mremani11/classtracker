@@ -268,7 +268,7 @@ private struct BoardRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(words[0]).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
                         .lineLimit(1).minimumScaleFactor(0.7)
-                    Text(words[1]).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+                    BoardLine(words: words[1]).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

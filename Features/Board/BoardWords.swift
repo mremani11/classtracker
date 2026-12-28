@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import ClassDomain
 
 /// The words on a row of the Board. Pure, so `FairScoringScreenTests` covers them.
@@ -19,5 +19,22 @@ enum BoardWords {
             }
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// The pieces that stay whole when a row needs two lines, each with the dot that follows it.
+    static func pieces(_ row: String) -> [String] {
+        let parts = row.components(separatedBy: " · ")
+        return parts.dropLast().map { "\($0) ·" } + parts.suffix(1)
+    }
+}
+
+/// The words on a row, broken only between its parts: never "not / in bet".
+struct BoardLine: View {
+    var words: String
+
+    var body: some View {
+        WrappingRow(spacing: 3, lineSpacing: 0) {   // 3: a space
+            ForEach(Array(BoardWords.pieces(words).enumerated()), id: \.offset) { Text($0.element) }
+        }
     }
 }
