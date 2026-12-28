@@ -9,7 +9,7 @@ What the app should look like, for whoever builds it. Read in this order:
 | Folder | What's in it |
 |---|---|
 | `screens/` | A picture of every screen and state, 402 × 874 pt at 2x |
-| `source/` | The HTML mockup behind each picture. **Read these for exact sizes, spacing, icon paths and copy.** Not meant to be run or shipped |
+| `source/` | The HTML mockup behind each picture. **Read these for exact sizes, spacing, icon paths and copy.** Not meant to be run or shipped (`PickSong.html` does run: open it in a browser) |
 | `brand/` | The logo mark, and app icons at 1024 px |
 
 If a picture and the text disagree, `PRODUCT.md` wins on behaviour and the picture wins on looks.
@@ -149,6 +149,9 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 
 ### Camera
 [Taking it](screens/05-camera.jpg) → [caption and Crews](screens/05-camera-post.jpg). With three or more Crews: [two buttons](screens/05-camera-post-ten-crews.jpg) and a [tick list](screens/05-camera-choose-crews.jpg). No countdown, no "late" label, no retake counter.
+
+### Songs on photos
+[Add a song](screens/16-song-post.jpg) → [search](screens/16-song-results.jpg) → [choose the part](screens/16-song-part.jpg) → [chosen](screens/16-song-post-chosen.jpg) → [in Stories](screens/16-song-stories.jpg) and [on Home](screens/16-song-home.jpg). Every state, the exact words and what each button does: **[songs.md](songs.md)**.
 
 ### Weekly recap
 [Reel](screens/06-reel.jpg) (Monday to Friday) → [winner](screens/06-reel-winner.jpg) → [weekly page](screens/06-week-page.jpg).
