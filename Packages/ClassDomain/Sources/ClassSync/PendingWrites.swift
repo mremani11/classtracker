@@ -8,6 +8,9 @@ import ClassDomain
 
 /// One write waiting for the server. It holds what to send **if the full write was refused**: the
 /// optional part (selfie, strokes) is left out, because rules from before stages 5 and 8 refuse it.
+///
+/// A photo with a song has one step more: the song goes first, being the newest thing rules can refuse, and the
+/// selfie stays for that try. Only when that is refused too, the selfie goes as well.
 public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     public enum Payload: Codable, Sendable, Hashable {
         /// A photo and, normally, its feed post. The JPEG itself stays in the phone's archive.
@@ -24,17 +27,26 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
 
     /// Unique per write. For a photo, its doc id.
     public let id: String
-    public let payload: Payload
+    public private(set) var payload: Payload
     /// How often it was sent: 1 = the full write only.
     public private(set) var tries: Int
 
-    /// The full write, then twice without its optional part (the second in case the app was closed
+    /// The full write, then twice without its optional part (one more for a song; the last in case the app was closed
     /// before the first even reached the queue).
     public static let maxTries = 3
 
     /// How often the server didn't let me look since it was last sent (I'm no longer in that Crew, say).
     /// Optional, so entries saved before it was counted still load.
     public private(set) var denials: Int?
+
+    /// The title of the song that was left out, once it was refused with it. When the server then takes the post,
+    /// that's what to tell the author. Optional, like `denials`.
+    public private(set) var songLeftOut: String?
+
+    /// This try leaves out the song only: send the selfie along.
+    public var keepsSelfie: Bool { songLeftOut != nil && tries == 2 }
+
+    private var triesAllowed: Int { Self.maxTries + (songLeftOut == nil ? 0 : 1) }
 
     /// So many refused looks, one per launch or foreground, and the write is forgotten: each costs a read.
     public static let maxDenials = 5
@@ -46,6 +58,8 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     }
 
     public init(photoID: String, metadata: PhotoMetadata, hasPost: Bool) {
+        var metadata = metadata
+        if !hasPost { metadata.song = nil }   // the song is on the post
         self.init(id: photoID, payload: .photo(metadata: metadata, hasPost: hasPost))
     }
 
@@ -83,6 +97,11 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
         var w = self
         w.tries += 1
         w.denials = nil
+        if case .photo(var metadata, let hasPost) = payload, let song = metadata.song {
+            metadata.song = nil
+            w.payload = .photo(metadata: metadata, hasPost: hasPost)
+            w.songLeftOut = song.title
+        }
         return w
     }
 
@@ -135,7 +154,7 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
                 later.denials = nil
                 return .askAgain(later)
             }
-            return tries < Self.maxTries ? .resend(retried) : .giveUp
+            return tries < triesAllowed ? .resend(retried) : .giveUp
         }
     }
 }

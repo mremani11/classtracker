@@ -78,6 +78,37 @@ final class SocialSyncLayoutTests: XCTestCase {
         XCTAssertEqual(FirestoreLayout.post(id: "uidA_p3", fields: cf), captioned)
     }
 
+    func testAPostsSongRoundTripsAndABadOneOnlyCostsTheSong() throws {
+        func song(preview: String?) throws -> PostSong {
+            try XCTUnwrap(PostSong(id: 1_440_861_221, title: "Front Row", artist: "The Early Birds", link: "https://music.apple.com/us/album/1?i=2",
+                                   preview: preview, start: 7.5, isExplicit: true))
+        }
+        var post = FeedItem(id: FeedItem.photoID("uidA_p1"), memberID: "uidA", createdAt: now,
+                            kind: .photo(photoID: "uidA_p1", sessionID: nil, caption: "hi"))
+        XCTAssertNil(FirestoreLayout.postFields(post)?["song"], "no song, no field")
+        for preview in ["https://audio-ssl.itunes.apple.com/a.m4a", nil] {
+            post.song = try song(preview: preview)
+            XCTAssertEqual(FirestoreLayout.post(id: "uidA_p1", fields: try XCTUnwrap(FirestoreLayout.postFields(post))), post)
+        }
+        post.song = try song(preview: "https://audio-ssl.itunes.apple.com/a.m4a")
+        let fields = try XCTUnwrap(FirestoreLayout.postFields(post)), good = try XCTUnwrap(fields["song"] as? [String: Any])
+        XCTAssertEqual(Set(good.keys), ["trackId", "title", "artist", "url", "previewUrl", "start", "explicit"], "what the rules allow")
+        post.song = nil
+        let changes: [(String, Any?)] = [("url", "https://evil.com/a"), ("previewUrl", "https://evil.com/a.m4a"), ("previewUrl", 5),
+                                         ("start", 99.0), ("start", "1"), ("title", nil), ("trackId", "x")]
+        var bad: [Any] = ["a song", 5, [String: Any]()]
+        for (key, value) in changes {
+            var f = good
+            f[key] = value
+            bad.append(f)
+        }
+        for value in bad {
+            var f = fields
+            f["song"] = value
+            XCTAssertEqual(FirestoreLayout.post(id: "uidA_p1", fields: f), post, "\(value)")
+        }
+    }
+
     func testOnlyPhotoPostsAreStoredAndUnknownTypesSurvive() {
         let derived = FeedItem(id: FeedItem.cancellationID("c1"), memberID: "uidA", createdAt: now,
                                kind: .cancellation(cancellationID: "c1"))

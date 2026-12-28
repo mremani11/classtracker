@@ -21,7 +21,7 @@ import ClassSync
 ///   build or this phone is in no Crew: the screens then say how to join one.
 ///
 /// Several Crews: `crewChoices` / `selectCrew` switch the Crew on screen; a photo goes to the Crews
-/// picked on the post screen (`publishPhoto(_:caption:to:)`); my profile picture goes to all.
+/// picked on the post screen (`publishPhoto(_:caption:song:to:)`); my profile picture goes to all.
 ///
 /// **A Crew that isn't on screen** (stage 4's "All"), real or fake: read `crewSnapshots`, and pass its
 /// id as `in:` to photos, selfies, reactions, comments and votes (left out: the Crew on screen). Its
@@ -534,7 +534,11 @@ final class SocialModel {
     ///
     /// Also right after the app opened from a reminder, or after changing Crew: a Crew that hasn't loaded gets it
     /// all the same. Its sync remembers the post on this phone until the server has it (`FirebaseSync.publishPhoto`).
-    func publishPhoto(_ record: PhotoRecord, caption: String? = nil, to groupIDs: [String]) async -> PhotoPostResult {
+    ///
+    /// `song` goes to every one of them. A Crew whose server refuses songs gets the photo without it, which is known
+    /// only later: `SongNotices`.
+    func publishPhoto(_ record: PhotoRecord, caption: String? = nil, song: PostSong? = nil,
+                      to groupIDs: [String]) async -> PhotoPostResult {
         guard !crewChoices.isEmpty else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
         guard let data = myPhotos.data(for: record, variant: .share) else {
             return PhotoPostResult(failure: "The photo file is missing.")
@@ -542,6 +546,7 @@ final class SocialModel {
         let selfie = myPhotos.selfieData(for: record)
         var metadata = record.syncMetadata
         metadata.caption = caption
+        metadata.song = song
         var result = PhotoPostResult()
         var failed: [(groupID: String, reason: String)] = []
         var copies: [String: String] = [:]

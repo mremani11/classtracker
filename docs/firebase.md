@@ -74,6 +74,11 @@ class isn't sent to the Crew yet (retried on each reload), worn badges are sent 
 and a badge on a photo isn't saved. Older builds keep working before and after the paste. **So paste the
 rules before anyone uses the new camera or signs the bet.**
 
+Songs on photos added `song` to feed posts, which older rules refuse. Until the new rules are pasted, a photo
+with a song is posted without it (its selfie stays), also when the app was closed before the server refused it, and
+once the server has the photo the app can say so. That song can't be added later. An older build shows such a
+post as a photo without a song, and everything else on it works; older builds keep posting before and after the paste.
+
 ### 6. Turn the plist into one line of text (PowerShell)
 
 1. Press **Start**, type `PowerShell`, open **Windows PowerShell**.
@@ -259,6 +264,10 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/SyncProvider.swift` | Which sync to use; one `FirebaseSync` per Crew; Crew state for the UI |
 | `Sync/CrewListenerPlan.swift` | Pure: full vs light listener sets and their time bounds |
 | `ClassSync/PendingWrites.swift` | Pure: writes the server hasn't answered yet, and what to do with a refused one |
+| `ClassDomain/Songs/` | Pure: the song on a post, which part plays, which links are taken, and the switch that turns clips off (`SongPlayback.isOn`) |
+| `ClassSync/Songs/` | Song search: the protocol, Apple's (limits, regions, reading answers) and a made-up one with a made-up tone |
+| `Sync/Songs/SongSearch.swift` | Which search to use, and the network session for Apple's |
+| `Data/SongNotices.swift` | Photos that reached a Crew without their song, until a screen has said it |
 | `Data/ReloadQueue.swift` | Pure: overlapping reloads publish in order, only the newest does |
 | `Sync/FirestoreLayout.swift` | Pure: collection names, doc ids, field mapping, publish ledger, `CircleStore` (Crew list) |
 | `Data/CrewPhotoSharing.swift` | Pure: which Crews got each class photo (from `PhotoStore`) |
@@ -451,7 +460,7 @@ groups/{groupId}/photos/{uid}_{uuid}
   schemaVersion: 1
 ```
 
-Only summaries and photos leave the phone. No GPS, no place names or coordinates.
+Only summaries and photos (with a caption and the song picked for it) go to Firebase. No GPS, no place names or coordinates.
 
 Social layer, all under `groups/{groupId}`. Times are the writer's clock (the reducer's `now`), not
 server timestamps, so every phone replays the same rules on the same values.
@@ -463,6 +472,16 @@ feed/{uid}_{uuid}                        photo posts only; doc id = the photo's 
   photoId: string                        = the doc id
   sessionId?: string
   caption?: string                       one line, ≤ 10 words, no links (checked in the app)
+  song?: {                               set at creation only, never changed. Never the audio
+    trackId: int                           Apple's id, to look the song up again
+    title, artist: string                  one line, app ≤ 100 characters and 400 bytes, rules ≤ 400
+    url: string                            its Apple Music page: https, music. or itunes.apple.com
+    previewUrl?: string                    its preview: https, audio….itunes.apple.com. Absent = only the label
+    start: number                          where the clip starts, 0–15 s; it plays 15 s, or to the end of a
+                                           shorter preview (`SongClip`)
+    explicit: bool
+  }
+                                         a song that breaks any of this is read as no song
   badge?: string                         a BadgeKind raw value; never at creation, set, changed or
                                          removed afterwards by the author
   badgeAt?: { x, y }                     where the badge's centre sits, 0–1 of the photo from its top left;
@@ -615,6 +634,9 @@ Enforced:
   `editedAt` only) or deletes (a tombstone, once, after which nothing changes); nobody can hard-delete.
   A report is an append: any member adds only `reports.<their uid>`, once.
 - **Photo captions:** an optional string on your own feed post, length-capped.
+- **Songs on photos:** optional, on your own feed post, at creation only. No other fields, lengths capped, the start
+  from 0 to 15, and links only to Apple's hosts over https, so a post can't make a phone contact another server.
+  Phones check the same when reading (`PostSong`, `AppleLinks`).
 - **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
   proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
   or superseded. Agreement text and season are shape-checked.
@@ -661,6 +683,7 @@ modified app could break them):
   or that it's square.
 - **Badges.** Rules can't check that you earned the badges you wear or put on a photo, only that they
   look like badge names (the app ignores names it doesn't know).
+- **Songs.** Rules can't check that the title belongs to the preview or the page, or that the song exists.
 - **"Not on this week".** Rules can't check when a class was marked or undone (the app: until it
   ends), so like the rest of a summary it is as honest as the phone. The Crew sees the flag.
 - **Selfies and strokes** are only size- and type-checked, like profile pictures.
@@ -706,9 +729,19 @@ message to show. They work the same with real and with fake data.
 | --- | --- |
 | `PhotoBudget.maxSelfieBytes`, `.targetSelfieBytes`, `.check(main:selfie:)` | Compress the selfie to about 20 KB, never over 40 000 bytes |
 | `PhotoStore.add(_:occurrence:takenAt:selfie:)` | Keeps both. A selfie over the cap is dropped, so check first |
-| `SocialModel.publishPhoto(_:caption:to:)` | Unchanged; it sends the record's selfie along |
+| `SocialModel.publishPhoto(_:caption:song:to:)` | It sends the record's selfie along |
 | `PhotoStore.selfieData(for:)`, `SocialModel.selfie(_:)` | Showing it: the archive / a shared photo. The views are `SelfieInset` and, loading by itself, `PhotoSelfie` |
 | `PhotoRouter.shared.show(occurrenceID:)` | The one way to the camera. It closes whatever is open first; a recap or new badge it closes hasn't been seen and comes back |
+
+**Songs on photos**
+
+| Call | For |
+| --- | --- |
+| `SongSearch.current` | The search to use, `search(_:)`: Apple's, or made-up songs with fake data and in UI tests. Wait 0.4 s after typing; cancel the last search; show nothing for `CancellationError` and `message` for a `SongSearchError` |
+| `PostSong(_:start:previewLength:)`, `SongClip.latestStart(previewLength:)` | The picked song and part. Pass the length the player measured |
+| `FeedItem.song`, `PostSong.clip(previewLength:)` | The label, the link (`link`) and what plays |
+| `SongSearch.current.audioURL(for:)`, `.freshAudioURL(for:)` | What the player opens for a post's song; nil = only the label. If it won't play, ask the second once |
+| `SongNotices.shared.message`, `.clear()` | "Your photo is posted, but … couldn't go with it": show it, then clear |
 
 **Stage 7 (timetable)**
 

@@ -68,12 +68,29 @@ public struct PhotoMetadata: Codable, Sendable, Hashable {
     public var takenAt: Date
     /// One-line caption for the feed post (≤ 10 words, no links; see `Captions`). Nil = none.
     public var caption: String?
+    /// The song for the feed post. Nil = none.
+    public var song: PostSong?
 
-    public init(sessionID: String? = nil, classID: String? = nil, takenAt: Date, caption: String? = nil) {
+    public init(sessionID: String? = nil, classID: String? = nil, takenAt: Date, caption: String? = nil,
+                song: PostSong? = nil) {
         self.sessionID = sessionID
         self.classID = classID
         self.takenAt = takenAt
         self.caption = caption
+        self.song = song
+    }
+
+    enum CodingKeys: String, CodingKey { case sessionID, classID, takenAt, caption, song }
+
+    /// A song that can't be read is left out: this is saved in `PendingWrites`, and a photo must not get lost
+    /// over its song.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionID = try c.decodeIfPresent(String.self, forKey: .sessionID)
+        classID = try c.decodeIfPresent(String.self, forKey: .classID)
+        takenAt = try c.decode(Date.self, forKey: .takenAt)
+        caption = try c.decodeIfPresent(String.self, forKey: .caption)
+        song = (try? c.decodeIfPresent(PostSong.self, forKey: .song)) ?? nil
     }
 }
 
@@ -130,7 +147,7 @@ public protocol SyncService: Sendable {
     func publish(_ summaries: [SessionSummary]) async throws
 
     /// Stores an in-app camera photo, shares it to the circle feed (a `photo` post dated
-    /// `metadata.takenAt`, with `metadata.caption`) and returns its photo id. An invalid caption
+    /// `metadata.takenAt`, with `metadata.caption` and `metadata.song`) and returns its photo id. An invalid caption
     /// throws `SocialError.invalidCaption` before anything is stored.
     ///
     /// `selfie`: an optional second, small picture taken with the front camera (stage 5), stored

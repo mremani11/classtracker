@@ -78,7 +78,28 @@ extension FirestoreLayout {
                                 "createdAt": item.createdAt, "schemaVersion": schemaVersion]
         if let sessionID { f["sessionId"] = sessionID }
         if let caption { f["caption"] = caption }
+        if let song = item.song { f[postSongField] = songFields(song) }
         return f
+    }
+
+    /// The song on a photo post, written at creation only. The rules (`validSong`) refuse any other field in it.
+    static let postSongField = "song"
+
+    static func songFields(_ s: PostSong) -> [String: Any] {
+        var f: [String: Any] = ["trackId": s.id, "title": s.title, "artist": s.artist, "url": s.link.absoluteString,
+                                "start": s.start, "explicit": s.isExplicit]
+        if let preview = s.previewLink { f["previewUrl"] = preview.absoluteString }
+        return f
+    }
+
+    /// Nil when missing or when anything in it breaks a rule (`PostSong`): the post is then shown without a song.
+    static func postSong(_ value: Any?) -> PostSong? {
+        guard let f = value as? [String: Any], let id = f["trackId"] as? Int, let title = f["title"] as? String,
+              let artist = f["artist"] as? String, let link = f["url"] as? String,
+              let start = (f["start"] as? NSNumber)?.doubleValue,
+              f["previewUrl"] == nil || f["previewUrl"] is String else { return nil }
+        return PostSong(id: id, title: title, artist: artist, link: link, preview: f["previewUrl"] as? String,
+                        start: start, isExplicit: (f["explicit"] as? NSNumber)?.boolValue ?? false)
     }
 
     static func post(id docID: String, fields f: [String: Any]) -> FeedItem? {
@@ -90,7 +111,8 @@ extension FirestoreLayout {
             return FeedItem(id: FeedItem.photoID(photoID), memberID: author, createdAt: createdAt,
                             kind: .photo(photoID: photoID, sessionID: f["sessionId"] as? String,
                                          caption: f["caption"] as? String),
-                            badge: postBadge(f[postBadgeField]), badgePosition: badgePosition(f[badgePositionField]))
+                            badge: postBadge(f[postBadgeField]), badgePosition: badgePosition(f[badgePositionField]),
+                            song: postSong(f[postSongField]))
         default:
             // Written by a newer app: kept as `.unknown`, which screens skip.
             return FeedItem(id: "\(type):\(docID)", memberID: author, createdAt: createdAt, kind: .unknown(type: type))

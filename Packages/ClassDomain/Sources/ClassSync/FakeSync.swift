@@ -69,7 +69,8 @@ public actor FakeSync: SyncService {
         // Unique across fake Crews, as real ids are: the app caches images by photo id.
         let id = "photo-\(state.group.id)-\(nextPhotoNumber)"
         let post = FeedItem(id: FeedItem.photoID(id), memberID: meID, createdAt: metadata.takenAt,
-                            kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption))
+                            kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption),
+                            song: metadata.song)
         if state.group.memberIDs.contains(meID) { try state.addPost(post) }
         nextPhotoNumber += 1
         photos[id] = (data, metadata)

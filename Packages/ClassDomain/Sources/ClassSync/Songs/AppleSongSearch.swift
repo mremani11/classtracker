@@ -1,0 +1,169 @@
+import Foundation
+import ClassDomain
+
+/// `SongSearching` on Apple's iTunes Search API: no key, no account. What is sent is the search text (or a song's
+/// id) and the phone's region, nothing else; the app's `fetch` adds no cookies.
+public actor AppleSongSearch: SongSearching {
+    public typealias Fetch = @Sendable (URL) async throws -> (data: Data, status: Int)
+
+    public static let maxResults = 25
+    static let defaultRegion = "US"
+    static let keepsAnswersFor: TimeInterval = 600
+    static let maxKeptAnswers = 30
+
+    private let region: @Sendable () -> String?
+    private let now: @Sendable () -> Date
+    private let fetch: Fetch
+    private var budget = RequestBudget()
+    /// Recent searches, so typing back and forth asks once.
+    private var kept: [String: (at: Date, songs: [Song])] = [:]
+    /// Regions Apple has no store for.
+    private var refusedRegions: Set<String> = []
+
+    /// - Parameters:
+    ///   - region: the phone's region, like "CA".
+    ///   - fetch: gets a URL; throws when there is no answer at all.
+    public init(region: @escaping @Sendable () -> String?, now: @escaping @Sendable () -> Date = { Date() },
+                fetch: @escaping Fetch) {
+        self.region = region
+        self.now = now
+        self.fetch = fetch
+    }
+
+    public func search(_ text: String) async throws -> [Song] {
+        let term = Self.term(text)
+        guard !term.isEmpty else { return [] }
+        let key = "\(country)|\(term.lowercased())"
+        if let old = kept[key], abs(now().timeIntervalSince(old.at)) < Self.keepsAnswersFor { return old.songs }
+        let songs = try await load("search", [("term", term), ("media", "music"), ("entity", "song"),
+                                              ("limit", "\(Self.maxResults)")])
+        if kept.count >= Self.maxKeptAnswers, let oldest = kept.min(by: { $0.value.at < $1.value.at })?.key {
+            kept[oldest] = nil
+        }
+        kept[key] = (now(), songs)
+        return songs
+    }
+
+    public func song(id: Int) async throws -> Song? {
+        guard id > 0 else { return nil }
+        return try await load("lookup", [("id", "\(id)"), ("entity", "song")]).first { $0.id == id }
+    }
+
+    public func audioURL(for preview: URL) async throws -> URL {
+        guard let link = AppleLinks.preview(preview.absoluteString) else { throw SongSearchError.unavailable }
+        return link
+    }
+
+    // MARK: Asking
+
+    private var country: String {
+        guard let code = region()?.uppercased(), code.count == 2, code.allSatisfy({ $0.isASCII && $0.isLetter }),
+              !refusedRegions.contains(code) else { return Self.defaultRegion }
+        return code
+    }
+
+    private func load(_ path: String, _ query: [(String, String)]) async throws -> [Song] {
+        let country = self.country
+        guard let url = Self.url(path, query + [("country", country)]) else { throw SongSearchError.unavailable }
+        if let wait = budget.take(at: now()) { throw SongSearchError.tooManyRequests(retryIn: wait) }
+        let answer: (data: Data, status: Int)
+        do {
+            answer = try await fetch(url)
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            throw SongSearchError.offline
+        }
+        switch answer.status {
+        case 200:
+            guard let songs = Self.songs(in: answer.data) else { throw SongSearchError.unavailable }
+            return songs
+        case 400 where country != Self.defaultRegion:   // no store there
+            refusedRegions.insert(country)
+            return try await load(path, query)
+        case 403, 429:   // how Apple says "too many"
+            throw SongSearchError.tooManyRequests(retryIn: budget.refused(at: now()))
+        default:
+            throw SongSearchError.unavailable
+        }
+    }
+
+    /// What is sent of what was typed: one line, at most 100 characters.
+    static func term(_ text: String) -> String {
+        String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(100))
+    }
+
+    static func url(_ path: String, _ query: [(String, String)]) -> URL? {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = "itunes.apple.com"
+        parts.path = "/" + path
+        parts.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        // A plus would be read as a space.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return parts.url
+    }
+
+    // MARK: Reading the answer
+
+    /// Nil when it isn't an answer at all. Anything in it that isn't a whole song is skipped.
+    static func songs(in data: Data) -> [Song]? {
+        (try? JSONDecoder().decode(Answer.self, from: data))?.results.compactMap(\.song)
+    }
+
+    private struct Answer: Decodable { var results: [Row] }
+
+    private struct Row: Decodable {
+        let song: Song?
+
+        private struct Fields: Decodable {
+            var kind: String?
+            var trackId: Int
+            var trackName: String
+            var artistName: String
+            var trackViewUrl: String
+            var previewUrl: String?
+            var artworkUrl100: String?
+            var trackExplicitness: String?
+        }
+
+        init(from decoder: Decoder) throws {
+            guard let f = try? Fields(from: decoder), f.kind == "song" else {
+                song = nil
+                return
+            }
+            // The size is part of the address.
+            let artwork = f.artworkUrl100?.replacingOccurrences(of: "/100x100bb.", with: "/300x300bb.")
+            song = Song(id: f.trackId, title: f.trackName, artist: f.artistName, link: f.trackViewUrl,
+                        preview: f.previewUrl, artwork: artwork,
+                        isExplicit: f.trackExplicitness == "explicit", isClean: f.trackExplicitness == "cleaned")
+        }
+    }
+}
+
+/// Keeps this phone under Apple's limit of about 20 requests a minute.
+struct RequestBudget: Sendable, Hashable {
+    static let window: TimeInterval = 60
+    static let limit = 18
+    private var sent: [Date] = []
+    private var blockedSince: Date?
+
+    /// Nil: go ahead, and it's counted. Else how many seconds to wait.
+    mutating func take(at now: Date) -> TimeInterval? {
+        // A time in the future: the phone's clock was turned back.
+        func isRecent(_ date: Date) -> Bool { date <= now && now.timeIntervalSince(date) < Self.window }
+        sent.removeAll { !isRecent($0) }
+        if let since = blockedSince {
+            if isRecent(since) { return Self.window - now.timeIntervalSince(since) }
+            blockedSince = nil
+        }
+        if sent.count >= Self.limit, let first = sent.first { return Self.window - now.timeIntervalSince(first) }
+        sent.append(now)
+        return nil
+    }
+
+    /// Apple said it was too much all the same. Returns how long to wait.
+    mutating func refused(at now: Date) -> TimeInterval {
+        blockedSince = now
+        return Self.window
+    }
+}
