@@ -11,6 +11,8 @@ struct SongSheet: View {
     @State private var model: SongSearchModel
     /// "Choose the part" is up for this one.
     @State private var picked: ChosenSong?
+    /// Of "Choose the part". Kept here, so that what is halted stays so when that opens again.
+    @State private var partClip = ClipControl()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -29,7 +31,7 @@ struct SongSheet: View {
             SongSearchPage(model: model, isUp: picked == nil, pick: pick, close: { dismiss() })
                 .accessibilityHidden(picked != nil)
             if let picked {
-                SongPartPage(chosen: picked, back: { turn(to: nil) }, close: { dismiss() }, use: finish)
+                SongPartPage(chosen: picked, clip: partClip, back: { turn(to: nil) }, close: { dismiss() }, use: finish)
                     .id(picked.song.id)
                     .background(Theme.bar.ignoresSafeArea())
                     .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .trailing))
@@ -37,6 +39,8 @@ struct SongSheet: View {
             }
         }
         .foregroundStyle(Theme.ink)
+        .onAppear { partClip.opened() }
+        .onDisappear { partClip.end() }
         .showsFeedback(.above(130))
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
@@ -120,7 +124,10 @@ private struct SongSearchPage: View {
                     .titleFont(size: 22, relativeTo: .title3)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                SongSheetButton(icon: .close, label: "Close", action: close)
+                SongSheetButton(icon: .close, label: "Close") {
+                    clip.end()   // now, not once the sheet is down
+                    close()
+                }
                     .accessibilityIdentifier("song.close")
             }
             .padding(.leading, 22)
@@ -147,9 +154,7 @@ private struct SongSearchPage: View {
         .onChange(of: model.text) { _, _ in model.typed() }
         .onChange(of: model.state) { _, state in
             if let words = state.announcement { AccessibilityNotification.Announcement(words).post() }
-            // The songs are gone from the list, and with them the button.
-            if case .results = state { return }
-            clip.end()
+            clip.end()   // its button may not be in the new list
         }
         .task(id: clip.isOn) { if clip.isOn { await clip.keepUp() } }
         .stopsSong(clip)

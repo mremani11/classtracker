@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import ClassDomain
 
 /// A song on one screen: what its button shows and does (`ClipTurn`), and the clip that goes with it.
 @MainActor
@@ -21,7 +22,7 @@ final class ClipControl {
         case covered
         /// A finger moves the part.
         case sliding
-        /// The app was left, or the camera came up.
+        /// Control Center or a notification is over the app: it goes on after.
         case away
     }
 
@@ -33,6 +34,9 @@ final class ClipControl {
     @ObservationIgnored var onProblem: @MainActor (Problem) -> Void = { Feedback.shared.problem($0.words) }
 
     private var playing: UUID?
+    @ObservationIgnored private var wasOpened = false
+    /// Goes up when a song goes: what was still on its way for it no longer counts.
+    @ObservationIgnored private var visit = 0
     @ObservationIgnored private var holds: Set<Hold> = []
     @ObservationIgnored private var wasTapped = false
     @ObservationIgnored private var goesOnAt: TimeInterval?
@@ -70,25 +74,42 @@ final class ClipControl {
     func begin(_ clip: Clip, _ place: ClipTurn.Place, on owner: String, after wait: Duration = .milliseconds(400),
                isAtRest: () -> Bool = { true }) async {
         if self.owner != owner { end() }
+        let start = visit
         await player.lookAround()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, visit == start else { return }
         if self.owner != owner { show(clip, place, on: owner) }
+        let shown = visit
         repeat {
             try? await Task.sleep(for: wait)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, visit == shown else { return }
         } while !isAtRest()
-        await keepUp()
+        await keepUp(visit: shown)
     }
 
-    /// Stories or the song sheet were opened anew: what was halted may start.
-    func startAfresh() { player.forgetHalt() }
+    /// Stories or the song sheet were opened: what was halted may start. Only the first time; what is halted while
+    /// they are open stays so until a tap.
+    func opened() {
+        guard !wasOpened else { return }
+        wasOpened = true
+        player.forgetHalt()
+    }
+
+    /// What is on screen in Stories. `isUp`: they have come to rest; `song` nil: the photo has none.
+    func inStories(isUp: Bool, photo: String?, song: PostSong?, after wait: Duration = .milliseconds(400),
+                   isAtRest: () -> Bool = { true }) async {
+        if isUp { opened() }
+        guard isUp, let photo, let song else { return end() }
+        await begin(Clip(song), .stories, on: photo, after: wait, isAtRest: isAtRest)
+    }
 
     /// Starts what starts by itself, and stops it when something comes along that it makes room for. Until the task
     /// it's called in is cancelled.
-    func keepUp() async {
-        while !Task.isCancelled {
+    /// - Parameter visit: only for this song.
+    func keepUp(visit: Int? = nil) async {
+        func isOver() -> Bool { Task.isCancelled || (visit != nil && visit != self.visit) }
+        while !isOver() {
             await player.lookAround()
-            guard !Task.isCancelled else { return }
+            guard !isOver() else { return }
             // One I tapped finds out for itself, and says so.
             if !(wasTapped && player.isStarting(playing)) { change { $0.changed(player.surroundings) } }
             try? await Task.sleep(for: .seconds(2))
@@ -106,6 +127,7 @@ final class ClipControl {
 
     /// Another part of the same song: from its beginning, if it was playing.
     func move(to clip: Clip) {
+        guard turn != nil else { return }
         self.clip = clip
         goesOnAt = nil
         silence()
@@ -117,7 +139,7 @@ final class ClipControl {
         if isOn {
             if hold != .sliding { goesOnAt = position ?? goesOnAt }
             holds.insert(hold)
-            change { if hold == .away { $0.leave() } }
+            follow()
         } else {
             holds.remove(hold)
             Task {
@@ -127,8 +149,15 @@ final class ClipControl {
         }
     }
 
+    /// The app went to the background: nothing goes on by itself, also not on the next photo.
+    func leftApp() {
+        player.halt()
+        change { $0.changed(player.surroundings) }
+    }
+
     /// The photo is gone.
     func end() {
+        visit += 1
         silence()
         clip = nil
         owner = nil
@@ -188,7 +217,7 @@ final class SongSound {
 }
 
 extension View {
-    /// The song stops when the app is left.
+    /// The song pauses while something is over the app, and stops when the app is left.
     func stopsSong(_ control: ClipControl) -> some View { modifier(StopsWithTheApp(control: control)) }
 }
 
@@ -197,6 +226,9 @@ private struct StopsWithTheApp: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
-        content.onChange(of: scenePhase) { _, phase in control.hold(.away, phase != .active) }
+        content.onChange(of: scenePhase) { _, phase in
+            control.hold(.away, phase != .active)
+            if phase == .background { control.leftApp() }
+        }
     }
 }

@@ -177,7 +177,7 @@ final class SongPlayerTests: XCTestCase {
     func testHeadphonesPulledOut() async throws {
         for event in [ClipEvent.headphonesGone, .interrupted] {
             let stories = control()
-            stories.startAfresh()
+            stories.opened()
             let first = bringUp(stories, try song(1), on: "a")
             await until("it plays") { audio.isPlaying }
             audio.onEvent?(event)
@@ -200,9 +200,117 @@ final class SongPlayerTests: XCTestCase {
         await player.lookAround()
         audio.now.hasHeadphones = false
         let stories = control()
-        stories.startAfresh()
+        stories.opened()
         _ = bringUp(stories, try song(1), on: "a")
         await until("opened anew, it starts") { audio.isPlaying }
+    }
+
+    /// The halt is cleared when Stories open, not at the first photo that has a song.
+    func testHeadphonesPulledOutOnAPhotoWithoutASong() async throws {
+        let stories = control()
+        await stories.inStories(isUp: false, photo: "a", song: nil)
+        audio.onEvent?(.headphonesGone)
+        await stories.inStories(isUp: true, photo: "a", song: nil)
+        XCTAssertFalse(player.surroundings.isHalted, "opened: cleared, whatever the photo has")
+        audio.onEvent?(.headphonesGone)
+        let next = try song(1)
+        let task = Task { await stories.inStories(isUp: true, photo: "b", song: next, after: .milliseconds(10)) }
+        defer { task.cancel() }
+        await until("the next photo") { stories.owner == "b" }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(stories.turn?.button, .play)
+        stories.tap()
+        await until("a tap plays it") { audio.isPlaying }
+    }
+
+    /// The sheet keeps one control for "Choose the part", however often that opens.
+    func testHeadphonesPulledOutWhileChoosingAPart() async throws {
+        audio.onEvent?(.headphonesGone)
+        let part = control()
+        part.opened()
+        func choose(_ index: Int) -> Task<Void, Never> {
+            let found = FakeSongSearch.catalogue[index]
+            return Task { await part.begin(Clip(found, from: 0), .choosing, on: "part \(found.id)", after: .milliseconds(10)) }
+        }
+        let first = choose(0)
+        await until("the sheet was opened anew: it starts") { audio.isPlaying }
+        audio.onEvent?(.interrupted)
+        first.cancel()
+        part.end()
+        part.opened()
+        let second = choose(1)
+        defer { second.cancel() }
+        await until("the next song's part") { part.owner == "part 2" }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 1)
+        XCTAssertEqual(part.turn?.button, .play)
+    }
+
+    // MARK: Leaving the app
+
+    func testControlCenterOnlyPausesIt() async throws {
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("it plays") { audio.isPlaying }
+        stories.hold(.away, true)
+        XCTAssertFalse(audio.isPlaying)
+        stories.hold(.away, false)
+        await until("it goes on") { audio.isPlaying }
+        XCTAssertEqual(stories.turn?.button, .soundOn)
+    }
+
+    func testBackFromTheBackgroundItWaitsForATap() async throws {
+        let stories = control()
+        stories.opened()
+        let first = bringUp(stories, try song(1), on: "a")
+        await until("it plays") { audio.isPlaying }
+        stories.hold(.away, true)
+        stories.leftApp()
+        stories.hold(.away, false)
+        await aMoment()
+        XCTAssertFalse(audio.isPlaying)
+        XCTAssertEqual(stories.turn?.button, .play)
+        first.cancel()
+        stories.opened()   // Comments closed, or the view appeared again
+        _ = bringUp(stories, try song(2), on: "b")
+        await until("the next photo") { stories.owner == "b" }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 1, "nor does the next one")
+        stories.tap()
+        await until("a tap plays it") { audio.isPlaying }
+        XCTAssertTrue(sound.isOn, "nothing is remembered")
+    }
+
+    // MARK: Too late
+
+    func testALoadThatEndsAfterThePhotoHasGone() async throws {
+        audio.isHeld = true
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("it loads") { audio.loaded.count == 1 }
+        stories.end()
+        audio.isHeld = false
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertNil(stories.turn)
+        XCTAssertEqual(said, [])
+    }
+
+    /// "Use this part" at the moment the page asks what else plays: the page is still there, moving away.
+    func testClosedBeforeItStarted() async throws {
+        audio.isLookHeld = true
+        let part = control()
+        let found = FakeSongSearch.catalogue[0]
+        let page = Task { await part.begin(Clip(found, from: 0), .choosing, on: "part 1", after: .milliseconds(10)) }
+        defer { page.cancel() }
+        await until("it asks") { audio.looks == 1 }
+        part.end()
+        audio.isLookHeld = false
+        await aMoment()
+        XCTAssertNil(part.turn)
+        XCTAssertEqual(audio.loaded, [])
+        XCTAssertEqual(audio.played.count, 0)
     }
 
     // MARK: What doesn't work
@@ -301,16 +409,29 @@ private final class FakeAudio: ClipAudio {
     /// File names whose loading fails.
     var broken: Set<String> = []
     var hangs = false
+    /// Loading, or looking what else plays, waits, and doesn't hear that nobody wants it any more.
+    var isHeld = false
+    var isLookHeld = false
+    private(set) var looks = 0
     var onLoad: () -> Void = {}
     private(set) var loaded: [String] = []
     private(set) var played: [Played] = []
     private(set) var isPlaying = false
     private(set) var stoppedAtOnce = false
 
-    func look() async -> AudioLook { now }
+    func look() async -> AudioLook {
+        looks += 1
+        while isLookHeld { await Self.wait() }
+        return now
+    }
+
+    private static func wait() async {
+        await withCheckedContinuation { done in DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { done.resume() } }
+    }
 
     func load(_ url: URL) async throws -> ClipFile {
         loaded.append(url.lastPathComponent)
+        while isHeld { await Self.wait() }
         if hangs { try await Task.sleep(for: .seconds(60)) }
         if broken.contains(url.lastPathComponent) { throw URLError(.fileDoesNotExist) }
         onLoad()

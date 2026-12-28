@@ -61,9 +61,21 @@ final class SongPlayer {
         audio.onEvent = { [weak self] in self?.heard($0) }
     }
 
-    /// The camera's window: 5 minutes before one of my classes to 5 minutes after it.
     static func isInClass() -> Bool {
-        !CheckInGate.currentOccurrences(schedule: TrackingEngine.shared.schedule, now: .now, calendar: .current).isEmpty
+        let saved = AppGroup.defaults
+        // Missing is a phone without classes; there but unreadable isn't.
+        let schedule = saved.object(forKey: "schedule.v1") == nil ? Schedule()
+            : SavedJSON.read(Schedule.self, key: "schedule.v1", from: saved)
+        let store = TimetableStore.shared
+        let isUnread = TrackingEngine.shared.isSavedDataUnread || store.container == nil || store.cannotReadDayTimes
+        return mayBeInClass(schedule: isUnread ? nil : schedule, now: .now, calendar: .current)
+    }
+
+    /// The camera's window: 5 minutes before one of my classes to 5 minutes after it. `schedule` nil: it can't be read,
+    /// so a class may be on.
+    static func mayBeInClass(schedule: Schedule?, now: Date, calendar: Calendar) -> Bool {
+        guard let schedule else { return true }
+        return !CheckInGate.currentOccurrences(schedule: schedule, now: now, calendar: calendar).isEmpty
     }
 
     // MARK: Around it
@@ -83,6 +95,9 @@ final class SongPlayer {
         hadHeadphones = false   // taken off long ago, maybe
         if surroundings.isHalted { surroundings.isHalted = false }
     }
+
+    /// The app went to the background.
+    func halt() { if !surroundings.isHalted { surroundings.isHalted = true } }
 
     private func heard(_ event: ClipEvent) {
         switch event {

@@ -4,12 +4,12 @@ import ClassDomain
 /// "Choose the part": the strip is the whole preview, a tick per second; the frame on it is the part that plays.
 struct SongPartPage: View {
     let song: Song
+    var clip: ClipControl
     var back: () -> Void
     var close: () -> Void
     var use: (ChosenSong) -> Void
 
     @State private var part: PartChoice
-    @State private var clip = ClipControl()
     /// Said here and not in a pill: the button it's about stays on screen.
     @State private var ownMusic = false
     /// Where the part was when the finger came down.
@@ -17,8 +17,9 @@ struct SongPartPage: View {
     @GestureState private var isSliding = false
     @Environment(\.dynamicTypeSize) private var textSize
 
-    init(chosen: ChosenSong, back: @escaping () -> Void, close: @escaping () -> Void, use: @escaping (ChosenSong) -> Void) {
+    init(chosen: ChosenSong, clip: ClipControl, back: @escaping () -> Void, close: @escaping () -> Void, use: @escaping (ChosenSong) -> Void) {
         song = chosen.song
+        self.clip = clip
         self.back = back
         self.close = close
         self.use = use
@@ -32,13 +33,13 @@ struct SongPartPage: View {
             let isLow = geo.size.height < 650   // iPhone SE
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    SongSheetButton(icon: .chevronLeft, label: "Back to the search", action: back)
+                    SongSheetButton(icon: .chevronLeft, label: "Back to the search", action: { leave(back) })
                         .accessibilityIdentifier("song.back")
                     Text("Choose the part")
                         .titleFont(size: 22, relativeTo: .title3)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
-                    SongSheetButton(icon: .close, label: "Close", action: close)
+                    SongSheetButton(icon: .close, label: "Close", action: { leave(close) })
                         .accessibilityIdentifier("song.close")
                 }
                 .padding(.leading, 8)
@@ -58,7 +59,7 @@ struct SongPartPage: View {
                     } else if !isLarge {
                         courtesy
                     }
-                    Button("Use this part") { use(ChosenSong(song: song, part: part)) }
+                    Button("Use this part") { leave { use(ChosenSong(song: song, part: part)) } }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("song.use")
                 }
@@ -76,10 +77,7 @@ struct SongPartPage: View {
                 AccessibilityNotification.Announcement(problem.words).post()
             }
         }
-        .task {
-            clip.startAfresh()
-            await clip.begin(Clip(song, from: part.start), .choosing, on: "part", after: .milliseconds(300))
-        }
+        .task { await clip.begin(Clip(song, from: part.start), .choosing, on: "part \(song.id)", after: .milliseconds(300)) }
         .task {
             // Apple doesn't say how long a preview is.
             guard let length = await SongPlayer.shared.length(of: Clip(song, from: part.start)), length != part.length else { return }
@@ -94,7 +92,12 @@ struct SongPartPage: View {
             if !isSliding { slideFrom = nil }
         }
         .stopsSong(clip)
-        .onDisappear { clip.end() }
+    }
+
+    /// Silent at the tap, not once this has moved away. A swipe down ends it in `SongSheet`.
+    private func leave(_ action: () -> Void) {
+        clip.end()
+        action()
     }
 
     private var courtesy: some View {

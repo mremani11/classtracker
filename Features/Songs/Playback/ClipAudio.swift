@@ -9,7 +9,7 @@ struct ClipFile: @unchecked Sendable {
 
 /// What the phone's sound is doing.
 struct AudioLook: Equatable {
-    /// Another app plays something, or I'm on a call.
+    /// Another app plays music or a podcast.
     var hasOtherAudio = false
     var hasHeadphones = false
 }
@@ -71,8 +71,9 @@ final class SystemClipAudio: ClipAudio {
             Self.queue.async {
                 let session = AVAudioSession.sharedInstance()
                 let headphones: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio]
+                // Not `isOtherAudioPlaying`: it counts any other sound, and Apple advises this one.
                 done.resume(returning: AudioLook(
-                    hasOtherAudio: session.isOtherAudioPlaying || session.secondaryAudioShouldBeSilencedHint,
+                    hasOtherAudio: session.secondaryAudioShouldBeSilencedHint,
                     hasHeadphones: session.currentRoute.outputs.contains { headphones.contains($0.portType) }))
             }
         }

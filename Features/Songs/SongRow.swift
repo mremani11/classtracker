@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import ClassDomain
+import ClassSync
 
 /// The song on a posted photo (docs/design/songs.md, section 4): its name, which opens Apple Music, and the sound
 /// button. White on the photo's dark film, in Stories and on Home.
@@ -41,7 +42,12 @@ struct SongRow: View {
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
-    static func open(_ song: PostSong) { UIApplication.shared.open(song.link) }
+    static func open(_ song: PostSong) {
+        if let page = page(of: song, search: SongSearch.current) { UIApplication.shared.open(page) }
+    }
+
+    /// Nil: a made-up song, whose page leads nowhere.
+    static func page(of song: PostSong, search: any SongSearching) -> URL? { search is FakeSongSearch ? nil : song.link }
 
     private var link: some View {
         HStack(spacing: 3) {

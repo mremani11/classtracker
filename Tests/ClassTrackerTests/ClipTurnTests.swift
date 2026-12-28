@@ -3,11 +3,12 @@ import ClassDomain
 @testable import ClassTracker
 
 /// When a song may play and what its button shows (docs/design/songs.md, "The sound button").
+@MainActor
 final class ClipTurnTests: XCTestCase {
     private let quiet = ClipSurroundings()
     private let inTheWay: [String: ClipSurroundings] = [
         "own music": .init(ownMusic: true), "a class": .init(classIsOn: true), "VoiceOver": .init(voiceOver: true),
-        "headphones out": .init(isHalted: true),
+        "headphones out, or back from the background": .init(isHalted: true),
     ]
 
     private func turn(_ place: ClipTurn.Place, hasClip: Bool = true, _ around: ClipSurroundings = .init(), isSoundOn: Bool = true) -> ClipTurn {
@@ -94,12 +95,22 @@ final class ClipTurnTests: XCTestCase {
     }
 
     func testLeavingTheApp() {
-        var stories = turn(.stories), home = turn(.byHand)
+        var stories = turn(.stories), off = turn(.stories, isSoundOn: false), home = turn(.byHand)
         _ = home.tap()
-        stories.leave()
-        home.leave()
-        XCTAssertTrue(stories.wantsSound, "goes on when I'm back")
-        XCTAssertFalse(home.wantsSound)
+        for left in [ClipSurroundings(isHalted: true), quiet] {
+            stories.changed(left)
+            off.changed(left)
+            home.changed(left)
+            for song in [stories, off, home] {
+                XCTAssertFalse(song.wantsSound)
+                XCTAssertEqual(song.button, .play, "waits for a tap")
+            }
+        }
+    }
+
+    func testATimetableThatCannotBeReadMayHaveAClassOn() {
+        XCTAssertTrue(SongPlayer.mayBeInClass(schedule: nil, now: .now, calendar: .current))
+        XCTAssertFalse(SongPlayer.mayBeInClass(schedule: Schedule(), now: .now, calendar: .current), "no classes at all")
     }
 
     func testOneThatCannotPlayWaitsForATap() {

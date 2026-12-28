@@ -22,6 +22,8 @@ final class SongSearchModel {
     var text = ""
 
     @ObservationIgnored private var asked = ""
+    /// The search is under way, not waiting for a pause in typing.
+    @ObservationIgnored private var isSent = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private let search: @MainActor () -> any SongSearching
     @ObservationIgnored private let pause: Duration
@@ -47,7 +49,13 @@ final class SongSearchModel {
 
     /// The Search key: at once.
     func searchNow() {
-        if words == asked, case .results(_, areOld: false) = state { return }
+        if words == asked {
+            if isSent { return }
+            switch state {
+            case .results(_, areOld: false), .nothing: return
+            default: break
+            }
+        }
         ask(after: nil)
     }
 
@@ -55,6 +63,7 @@ final class SongSearchModel {
 
     private func ask(after pause: Duration?) {
         work?.cancel()
+        isSent = false
         let words = self.words
         asked = words
         guard words.count >= Self.fewestLetters else {
@@ -65,8 +74,12 @@ final class SongSearchModel {
         work = Task {
             if let pause { try? await Task.sleep(for: pause) }
             guard !Task.isCancelled else { return }
+            isSent = true
             let next = await answer(to: words)
-            if !Task.isCancelled, let next { state = next }
+            // Typing went on: another search has taken over.
+            guard !Task.isCancelled else { return }
+            isSent = false
+            if let next { state = next }
         }
     }
 

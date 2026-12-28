@@ -30,7 +30,6 @@ struct StoriesView: View {
     @State private var lastTap: (at: Date, before: StoryRun)?
     /// The song on the photo.
     @State private var clip = ClipControl()
-    @State private var isFresh = true
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(request: TabRouter.StoriesRequest, isUp: Bool = true) {
@@ -145,16 +144,21 @@ struct StoriesView: View {
 
     // MARK: Its song
 
-    /// The photo whose song may play; nil: these Stories aren't up (yet), or they are leaving.
-    private var songTurn: String? {
-        isUp && TabRouter.shared.stories?.id == request.id ? run.current?.id : nil
+    private struct SongTurn: Equatable {
+        /// False: these Stories aren't up (yet), or they are leaving.
+        var isUp: Bool
+        var photo: String?
+    }
+
+    private var songTurn: SongTurn {
+        SongTurn(isUp: isUp && TabRouter.shared.stories?.id == request.id, photo: run.current?.id)
     }
 
     private func playSong() async {
-        guard let id = songTurn, let song = run.current?.item.song else { return clip.end() }
-        if isFresh { clip.startAfresh() }   // once: not each time Comments close
-        isFresh = false
-        await clip.begin(Clip(song), .stories, on: id) { !swiping.isMovingTabs && !swiping.areStoriesOver }
+        let turn = songTurn
+        await clip.inStories(isUp: turn.isUp, photo: turn.photo, song: run.current?.item.song) {
+            !swiping.isMovingTabs && !swiping.areStoriesOver
+        }
     }
 
     // MARK: One photo

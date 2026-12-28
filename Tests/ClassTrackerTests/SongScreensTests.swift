@@ -59,7 +59,38 @@ final class SongScreensTests: XCTestCase {
         model.searchNow()
         await until("results") { model.state != .searching }
         model.searchNow()
-        await until("still there") { asked.texts == ["song"] }
+        try? await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(asked.texts, ["song"])
+    }
+
+    func testTheSearchKeyAgainWhileItSearches() async {
+        let asked = CountingSearch(answersAfter: ["song": 0.1])
+        let model = SongSearchModel(pause: .zero, search: { asked })
+        model.text = "song"
+        model.searchNow()
+        await until("asked") { asked.texts == ["song"] }
+        model.searchNow()
+        await until("results") { model.state != .searching }
+        XCTAssertEqual(asked.texts, ["song"])
+    }
+
+    func testALateAnswerToAnOldSearch() async {
+        let asked = CountingSearch(answersAfter: ["song": 0.15])
+        let model = SongSearchModel(pause: .zero, search: { asked })
+        model.text = "song"
+        model.searchNow()
+        await until("asked") { asked.texts == ["song"] }
+        model.text = "papr lantrens"
+        model.searchNow()
+        await until("the new answer") { model.state == .nothing("papr lantrens") }
+        try? await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(model.state, .nothing("papr lantrens"))
+    }
+
+    func testMadeUpSongsOpenNothing() {
+        let song = PostSong(FakeSongSearch.catalogue[0])
+        XCTAssertNil(SongRow.page(of: song, search: FakeSongSearch()))
+        XCTAssertEqual(SongRow.page(of: song, search: CountingSearch()), song.link)
     }
 
     func testSongsWithoutAPreviewAreOnlyThereWithClipsOff() async {
@@ -179,9 +210,16 @@ final class SongScreensTests: XCTestCase {
 
 private final class CountingSearch: SongSearching, @unchecked Sendable {
     private(set) var texts: [String] = []
+    /// In seconds, also when nobody waits any more.
+    private let answersAfter: [String: Double]
+
+    init(answersAfter: [String: Double] = [:]) { self.answersAfter = answersAfter }
 
     func search(_ text: String) async throws -> [Song] {
         texts.append(text)
+        if let seconds = answersAfter[text] {
+            await withCheckedContinuation { done in DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { done.resume() } }
+        }
         return try await FakeSongSearch().search(text)
     }
     func song(id: Int) async throws -> Song? { nil }

@@ -4,11 +4,12 @@ import Foundation
 struct ClipSurroundings: Equatable {
     /// My own music, a podcast or a call. Never interrupted and never played over.
     var ownMusic = false
-    /// One of my classes is on (the camera's window).
+    /// One of my classes is on (the camera's window), or may be: the timetable can't be read.
     var classIsOn = false
     /// It would talk over the reading.
     var voiceOver = false
-    /// Headphones were pulled out, or a call came in: silent until I tap play or open Stories again.
+    /// Headphones were pulled out, a call came in, or the app was in the background: silent until I tap play or open
+    /// Stories (or the song sheet) anew.
     var isHalted = false
 
     var letSongsStart: Bool { !ownMusic && !classIsOn && !voiceOver && !isHalted }
@@ -85,9 +86,6 @@ struct ClipTurn: Equatable {
         wantsSound = false
         isByHand = true
     }
-
-    /// The app is left. Back in it, a song goes on only where it starts by itself.
-    mutating func leave() { if isByHand { wantsSound = false } }
 }
 
 /// Which 15 seconds of a preview play, in whole seconds ("Choose the part").
