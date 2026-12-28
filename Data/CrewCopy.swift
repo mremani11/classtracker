@@ -141,15 +141,16 @@ enum CrewCopy {
     // MARK: Me
 
     /// "8 of 9 this week"; with a class picked "7 of 7, 4 left".
-    static func week(went: Int, counted: Int, left: Int, showsLeft: Bool) -> String {
+    static func week(went: Int, counted: Int, left: Int, showsLeft: Bool, hasUnknown: Bool = false) -> String {
         if showsLeft, left > 0 { return "\(went) of \(counted), \(left) left" }
+        if counted == 0, hasUnknown { return "No classes counted yet" }
         if counted == 0 { return left > 0 ? "\(left) \(left == 1 ? "class" : "classes") this week" : "No classes this week" }
         return "\(went) of \(counted) this week"
     }
 
     /// "20 of 23 this month", "No classes in May".
-    static func month(went: Int, counted: Int, isThisMonth: Bool, name: String) -> String {
-        counted == 0 ? (isThisMonth ? "No classes counted yet" : "No classes in \(name)")
+    static func month(went: Int, counted: Int, isThisMonth: Bool, name: String, hasUnknown: Bool = false) -> String {
+        counted == 0 ? (isThisMonth ? "No classes counted yet" : "No classes \(hasUnknown ? "counted " : "")in \(name)")
             : "\(went) of \(counted) \(isThisMonth ? "this month" : "in \(name)")"
     }
 

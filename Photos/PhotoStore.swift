@@ -59,6 +59,8 @@ final class PhotoStore: ObservableObject {
     private let write: (Data, URL) throws -> Void
     /// The list is on disk but couldn't be read (`recoverIndex`). Until it was, nothing may replace it.
     private var isIndexUnread = false
+    /// When a list that made no sense was last set aside.
+    private var indexSetAside: Date?
     /// Photos that are only in memory: writing the list failed.
     private var unsaved: Set<String> = []
 
@@ -77,6 +79,9 @@ final class PhotoStore: ObservableObject {
             isIndexUnread = FileManager.default.fileExists(atPath: index.path)
             if isIndexUnread { TrackingLog.write("photo.index_unread") }
         }
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        indexSetAside = files.filter { $0.lastPathComponent.hasPrefix(Self.setAsidePrefix) }
+            .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
     }
 
     /// Tries again to read a list that couldn't be read when the app started: iOS can start the app in the
@@ -99,8 +104,9 @@ final class PhotoStore: ObservableObject {
             library = decoded
             library.photos += since
         } else {
-            let copy = directory.appendingPathComponent("photos-unreadable-\(UUID().uuidString).json")
+            let copy = directory.appendingPathComponent("\(Self.setAsidePrefix)\(UUID().uuidString).json")
             guard (try? data.write(to: copy, options: .atomic)) != nil else { return }
+            indexSetAside = .now
             TrackingLog.write("photo.index_set_aside", ["file": copy.lastPathComponent, "bytes": data.count])
         }
         isIndexUnread = false
@@ -110,6 +116,11 @@ final class PhotoStore: ObservableObject {
 
     /// False: there are photos, and the list of them can't be read yet.
     var canReadList: Bool { !isIndexUnread }
+
+    /// Photos from before then may be missing from the list (`LostResults`). Nil: none are.
+    func listLostUntil(now: Date) -> Date? { isIndexUnread ? now : indexSetAside }
+
+    private static let setAsidePrefix = "photos-unreadable-"
 
     /// The private archive, newest first.
     var photos: [PhotoRecord] { library.photos.sorted { $0.takenAt > $1.takenAt } }

@@ -123,12 +123,84 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(mark(56), .unsure)
         // Location is still finishing its record: nothing is published yet, and it's no reason to say it doesn't count.
         XCTAssertEqual(mark(180), .unsure)
-        XCTAssertEqual(mark(50 + 24 * 60 - 1), .unsure)
-        XCTAssertEqual(mark(50 + 24 * 60), .missed, "too late to answer, so nothing is asked")
+        XCTAssertEqual(mark(1_489), .unsure)
+        XCTAssertEqual(mark(1_490), .missed, "too late to answer, so nothing is asked")
         XCTAssertEqual(mark(180, sessions: [result("bio", start)]), .went, "it finished")
         // Added to the timetable during the class: a photo counts it until the camera closes.
         XCTAssertEqual(mark(51, predating: ["bio"]), .upcoming)
         XCTAssertEqual(mark(56, predating: ["bio"]), .noResult)
+    }
+
+    // MARK: Results that can't be read
+
+    func testAClassWhoseResultIsLostIsNeverMissed() {
+        let monday = at(2026, 1, 12, 9), tuesday = at(2026, 1, 13, 9), wednesday = at(2026, 1, 14, 9), lost = at(2026, 1, 13, 12)
+        func classes(_ lostUntil: Date?) -> [CalendarClass] {
+            ClassCalendar.classes(sessions: [], planned: [planned("mon", monday), planned("tue", tuesday), planned("wed", wednesday)],
+                                  photos: [CalendarPhoto(id: "p", sessionID: "tue", label: "BIO 201", takenAt: tuesday)],
+                                  results: ResultsState(loadedAt: now, lostUntil: lostUntil), in: week, at: now)
+        }
+        XCTAssertEqual(classes(lost).map(\.mark), [.noResult, .photo, .missed], "Wednesday was after it")
+        XCTAssertEqual(classes(lost).map(\.missing), [.unreadable, nil, nil])
+        XCTAssertEqual(classes(now).map(\.mark), [.noResult, .photo, .noResult], "still unreadable")
+        XCTAssertEqual(ClassCalendar.score(classes(now)).counted, 1, "only the photo")
+        XCTAssertEqual(classes(nil).map(\.mark), [.missed, .photo, .missed], "readable: the 24-hour rule")
+        // Also within the 24 hours: nobody knows whether it was answered.
+        let today = ClassCalendar.classes(sessions: [], planned: [planned("a", at(2026, 1, 15, 9)), planned("b", at(2026, 1, 15, 11, 30))],
+                                          results: ResultsState(loadedAt: now, lostUntil: now), in: week, at: now)
+        XCTAssertEqual(today.map(\.mark), [.noResult, .upcoming])
+    }
+
+    func testNothingIsMissedBeforeMyResultsAreLoaded() {
+        let monday = at(2026, 1, 12, 9), today = at(2026, 1, 15, 9)
+        func classes(_ results: ResultsState, notOn: Bool = false) -> [CalendarClass] {
+            ClassCalendar.classes(sessions: [], planned: [planned("mon", monday, notOn: notOn), planned("today", today)],
+                                  results: results, in: week, at: now)
+        }
+        XCTAssertEqual(classes(.notLoaded).map(\.mark), [.noResult, .unsure])
+        XCTAssertEqual(classes(.notLoaded).first?.missing, .notLoaded)
+        XCTAssertEqual(ClassCalendar.score(classes(.notLoaded)).counted, 0)
+        XCTAssertNil(classes(.notLoaded, notOn: true).first?.missing, "off says enough")
+        // Loaded, but while it could still be answered: what happened since isn't here yet.
+        XCTAssertEqual(classes(ResultsState(loadedAt: at(2026, 1, 12, 12))).first?.missing, .notLoaded)
+        XCTAssertEqual(classes(ResultsState(loadedAt: at(2026, 1, 13, 12))).map(\.mark), [.missed, .unsure])
+    }
+
+    func testARecordTheTrackerNeverFinishedIsNotAMiss() {
+        let monday = at(2026, 1, 12, 9), tuesday = at(2026, 1, 13, 9), today = at(2026, 1, 15, 9)
+        let state = ResultsState(loadedAt: now, unfinished: ["mon", "today"])
+        let classes = ClassCalendar.classes(sessions: [], planned: [planned("mon", monday), planned("tue", tuesday), planned("today", today)],
+                                            results: state, in: week, at: now)
+        XCTAssertEqual(classes.map(\.mark), [.noResult, .missed, .unsure])
+        XCTAssertEqual(classes.map(\.missing), [.unfinished, nil, nil])
+        XCTAssertEqual(ClassCalendar.score(classes).counted, 1)
+    }
+
+    func testOnlyProofCountsWhileSomethingIsLost() {
+        let start = at(2026, 1, 13, 9), later = at(2026, 1, 14, 9)
+        let mine = [result("went", start), result("photo", start, status: .missed, photo: "p"), result("note", start, status: .unverified, note: "there"),
+                    result("off", start, status: .unverified, notOn: true), result("missed", start, status: .missed),
+                    result("unsure", start, status: .unverified), result("after", later, status: .missed)]
+        XCTAssertEqual(LostResults.known(mine, lostUntil: at(2026, 1, 13, 12), at: now).map(\.id), ["went", "photo", "note", "off", "after"])
+        XCTAssertEqual(LostResults.known(mine, lostUntil: at(2026, 1, 13, 12), at: start.adding(hours: 2)).map(\.id),
+                       ["went", "photo", "note", "off", "after"], "Unsure would be Missed a day later")
+        XCTAssertEqual(LostResults.known(mine, lostUntil: nil, at: now), mine)
+        let known = LostResults.known(mine, lostUntil: now, at: now)
+        XCTAssertEqual(Scoring.score(for: "me", sessions: known, in: week, at: now).attendancePercent, 100)
+        XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: known, at: now).current, 3)
+    }
+
+    func testNoResultIsMadeForAClassWhoseResultIsLost() {
+        let start = at(2026, 1, 13, 9)
+        let occurrences = [start, at(2026, 1, 14, 9)].map {
+            TimetableOccurrence(id: "\($0.timeIntervalSince1970)", meetingID: "m", scheduledStart: $0, scheduledEnd: $0.adding(minutes: 50))
+        }
+        func due(_ lostUntil: Date?) -> [TimetableOccurrence] {
+            Backfill.occurrencesNeedingResult(occurrences, lastRun: at(2026, 1, 12), now: now, addedAt: ["m": at(2026, 1, 1)], hasResult: [],
+                                              lostUntil: lostUntil)
+        }
+        XCTAssertEqual(due(nil), occurrences)
+        XCTAssertEqual(due(at(2026, 1, 13, 12)), [occurrences[1]])
     }
 
     func testOverlappingClassesEachHaveTheirOwnMinutes() {

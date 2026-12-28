@@ -393,6 +393,8 @@ final class TrackingEngine: NSObject {
         let inside = sighting == .inside
         let t = location.timestamp
         let existing = VisitStore.get(occ.id)
+        // Its result can't be read: a new one would be made up from what is left.
+        if existing == nil, LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: LostData.results()) { return }
         let predates = existing == nil && ResultBackfill.predatesTimetable(occ)
         // Added to the timetable after it started, and I'm not there: no record, so no result (`reconcile`).
         if predates && !inside { return }
@@ -448,10 +450,13 @@ final class TrackingEngine: NSObject {
         guard LocationSetting.isOn else { return }
         foldPushReadings()
         let schedule = self.schedule
+        let lostUntil = LostData.results(now: now)
         for occ in schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3) where occ.watchEnd < now {
             let existing = VisitStore.get(occ.id)
             // Never a result for a class from before it was added to the timetable.
             if existing == nil, ResultBackfill.predatesTimetable(occ) { continue }
+            // Nor for one whose result can't be read.
+            if existing == nil, LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: lostUntil) { continue }
             var rec = existing ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
                                               scheduledStart: occ.start, scheduledEnd: occ.end)
             guard rec.status == .watching else { continue }

@@ -167,12 +167,12 @@ final class BreaksAndAlertsTests: XCTestCase {
         try withSavedTimetable {
             let engine = TrackingEngine.shared
             try BreakStore.add(from: dayFromNow(2), to: dayFromNow(5))
-            XCTAssertEqual(offDays, try (2...5).map(dayFromNow))
+            XCTAssertEqual(offDays, try (2...5).map { try dayFromNow($0) })
 
             // One class of it is on after all, and the next save leaves it on.
             let entry = try XCTUnwrap(engine.schedule.notOn?.entries.first)
             try NotOnThisWeekStore.undo(entry.id)
-            XCTAssertEqual(offDays, try (3...5).map(dayFromNow))
+            XCTAssertEqual(offDays, try (3...5).map { try dayFromNow($0) })
             var timetable = engine.schedule
             timetable.meetings += daily("econ")
             engine.schedule = timetable
@@ -187,8 +187,22 @@ final class BreaksAndAlertsTests: XCTestCase {
             let undone = try BreakStore.undo(all[0].id)
             XCTAssertEqual(undone.back, 5)
             XCTAssertEqual(undone.stillOff, 2)
-            XCTAssertEqual(Set(offDays), Set(try (5...6).map(dayFromNow)))
+            XCTAssertEqual(Set(offDays), Set(try (5...6).map { try dayFromNow($0) }))
             XCTAssertEqual(BreakStore.read()?.list.map(\.id), [all[1].id])
+        }
+    }
+
+    /// Its start can be on the next day where the phone is now.
+    func testPuttingAClassBackOnFarFromHome() throws {
+        try withSavedTimetable {
+            try BreakStore.add(from: dayFromNow(2), to: dayFromNow(5))
+            var entry = try XCTUnwrap(TrackingEngine.shared.schedule.notOn?.entries.first)
+            entry.scheduledStart += 86_400
+            XCTAssertEqual(entry.day, try dayFromNow(2))
+            try BreakStore.putBackOn(entry)
+            let kept = try XCTUnwrap(BreakStore.read()?.list.first), classID = TimetableConversion.classID(fromMeetingID: entry.meetingID)
+            XCTAssertFalse(kept.covers(classID: classID, on: try dayFromNow(2)))
+            XCTAssertTrue(kept.covers(classID: classID, on: try dayFromNow(3)))
         }
     }
 
@@ -201,7 +215,7 @@ final class BreaksAndAlertsTests: XCTestCase {
             XCTAssertThrowsError(try BreakStore.undo("x"))
             let timetable = TrackingEngine.shared.schedule
             TrackingEngine.shared.schedule = timetable
-            XCTAssertEqual(offDays, try (2...3).map(dayFromNow), "what is off stays off")
+            XCTAssertEqual(offDays, try (2...3).map { try dayFromNow($0) }, "what is off stays off")
             XCTAssertEqual(AppGroup.defaults.data(forKey: BreakStore.key), garbage)
         }
     }
@@ -217,6 +231,81 @@ final class BreaksAndAlertsTests: XCTestCase {
             XCTAssertThrowsError(try NotOnThisWeekStore.mark(occ)) { XCTAssertEqual($0 as? NotOnThisWeekError, .hasResult) }
             XCTAssertFalse(NotOnThisWeekStore.isMarked(occ.id))
         }
+    }
+
+    // MARK: Results that can't be read
+
+    func testResultsThatCantBeReadAreNotReplacedByMisses() throws {
+        try withSavedTimetable {
+            let defaults = AppGroup.defaults, copies = VisitStore.visitsKey + ".unreadable", since = VisitStore.visitsKey + ".lostUntil"
+            let saved = [copies, since, ResultBackfill.lastRunKey].map { ($0, defaults.object(forKey: $0)) }
+            defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+            for (key, _) in saved { defaults.removeObject(forKey: key) }
+            let schedule = TrackingEngine.shared.schedule, now = Date.now
+            let added = Dictionary(uniqueKeysWithValues: schedule.meetings.map { ($0.id, now.timeIntervalSince1970 - 30 * 86_400) })
+            defaults.set(added, forKey: ResultBackfill.meetingsKey)
+            defaults.set(now.timeIntervalSince1970 - 5 * 86_400, forKey: ResultBackfill.lastRunKey)
+            let garbage = Data("nonsense".utf8)
+            defaults.set(garbage, forKey: VisitStore.visitsKey)
+
+            for locationOn in [false, true] {
+                LocationSetting.set(locationOn)
+                XCTAssertEqual(ResultBackfill.run(now: now), 0, "location \(locationOn)")
+                XCTAssertEqual(defaults.data(forKey: VisitStore.visitsKey), garbage)
+            }
+            LocationSetting.set(false)
+
+            // Classes from now on get theirs, and the lost ones stay unknown.
+            let later = now.addingTimeInterval(2 * 86_400)
+            XCTAssertGreaterThan(ResultBackfill.run(now: later), 0)
+            XCTAssertTrue(VisitStore.all().values.allSatisfy { $0.scheduledEnd > now })
+            let lost = try XCTUnwrap(LostData.results(now: later))
+            XCTAssertEqual(lost.timeIntervalSince1970, now.timeIntervalSince1970, accuracy: 1)
+            XCTAssertEqual(defaults.array(forKey: copies) as? [Data], [garbage])
+        }
+    }
+
+    func testNothingIsKnownBeforeTheFirstLoad() {
+        XCTAssertEqual(AppDataModel().results, .notLoaded)
+    }
+
+    func testLostAnswersAndPhotosDontMakeAMiss() throws {
+        let schedule = Schedule(places: [], meetings: meetings()), now = date(2, 12, 12)
+        let records = try [date(2, 8), date(2, 10)].map { day -> VisitRecord in
+            let occ = try XCTUnwrap(schedule.occurrences(on: day, calendar: calendar).first)
+            var record = VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start, scheduledEnd: occ.end)
+            record.status = .unverified
+            return record
+        }
+        func mine(_ lostUntil: Date?) -> [Date] {
+            SessionAdapter.summaries(records: records, schedule: schedule, memberID: "me", resolutions: [:], countTestClasses: false,
+                                     lostUntil: lostUntil, now: now, calendar: calendar).map(\.scheduledStart)
+        }
+        XCTAssertEqual(mine(nil).count, 2)
+        XCTAssertEqual(mine(date(2, 9)), [date(2, 10, 9)])
+        XCTAssertEqual(mine(now), [])
+    }
+
+    func testAPhotoListSetAsideIsRemembered() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertNil(PhotoStore(directory: directory).listLostUntil(now: .now))
+        try Data("nonsense".utf8).write(to: directory.appendingPathComponent("photos.json"))
+        let store = PhotoStore(directory: directory), now = Date.now
+        XCTAssertEqual(store.listLostUntil(now: now), now, "not read yet")
+        store.recoverIndex()
+        XCTAssertNotNil(store.listLostUntil(now: .distantFuture))
+        XCTAssertNotEqual(store.listLostUntil(now: .distantFuture), .distantFuture)
+        XCTAssertNotNil(PhotoStore(directory: directory).listLostUntil(now: .now), "also after a relaunch")
+    }
+
+    func testNoQuestionAboutAClassWhoseResultIsLost() {
+        let now = date(2, 10, 9, 55)
+        var facts = ClassReminders.Facts()
+        facts.lostUntil = now
+        let plan = self.plan(Schedule(places: [], meetings: meetings()), facts, now: now)
+        XCTAssertEqual(times(plan, .question).first, date(2, 12, 10, 5))
+        XCTAssertFalse(plan.openQuestions.contains("bio#r0#d4:20270210"))
     }
 
     // MARK: Answers

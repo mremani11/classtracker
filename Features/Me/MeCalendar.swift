@@ -16,6 +16,7 @@ enum MeCalendar {
         let list = ClassCalendar.classes(sessions: Array(model.mySessions.values), planned: planned, photos: photos,
                                          cancelled: CrewScreens.myCancelledClasses,
                                          predating: DataFlags.useFakeData ? [] : ResultBackfill.predating(planned),
+                                         results: model.results,
                                          in: interval, at: now)
         return withPreviews(list, now: now)
     }

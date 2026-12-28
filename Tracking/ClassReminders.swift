@@ -65,6 +65,8 @@ enum ClassReminders {
         /// When those questions came, and when the app was last opened.
         var askedAt: [Date] = []
         var opened: Date?
+        /// Results from before then can't be read (`LostResults`): nothing is asked about those classes.
+        var lostUntil: Date?
         /// When each class was added to the timetable: what was before that gets no result.
         var addedAt: [String: Date] = [:]
         var countsTests = false
@@ -110,6 +112,7 @@ enum ClassReminders {
             all.append(PlannedAlert(kind: .classStart, key: occ.id, fireAt: occ.start))
             guard facts.asks, !plan.keeps.contains(.question), facts.countsTests || !occ.meeting.isTest, !facts.settled.contains(occ.id),
                   Attendance.canAnswer(scheduledEnd: occ.end, at: now),
+                  !LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: facts.lostUntil),
                   facts.addedAt[occ.meeting.id].map({ occ.start >= $0 }) ?? true else { continue }
             plan.openQuestions.insert(occ.id)
             if !facts.asked.contains(occ.id),
@@ -319,6 +322,7 @@ enum ClassReminders {
         facts.asked = Set(came.keys)
         facts.askedAt = came.values.map(Date.init(timeIntervalSince1970:))
         facts.opened = opened
+        facts.lostUntil = LostData.until(now: now)
         facts.addedAt = ResultBackfill.addedAt()
         facts.countsTests = DataFlags.countTestClasses
         let breaks = BreakStore.read()   // only says when classes are back

@@ -46,8 +46,8 @@ enum BreakStore {
 
     /// One class of a break is on after all. Without this the next save would take it off again. Breaks that
     /// can't be read take nothing off, so then there is nothing to keep.
-    static func putBackOn(_ entry: NotOnThisWeek.Entry, calendar: Calendar = .current) throws {
-        let day = CalendarDay(entry.scheduledStart, calendar: calendar)
+    static func putBackOn(_ entry: NotOnThisWeek.Entry) throws {
+        let day = entry.day
         guard var breaks = read(), breaks.list.contains(where: { $0.contains(day) }) else { return }
         breaks.putBackOn(classID: TimetableConversion.classID(fromMeetingID: entry.meetingID), on: day)
         try save(breaks)
@@ -61,6 +61,11 @@ enum BreakStore {
     private static func save(_ breaks: ClassBreaks) throws {
         AppGroup.defaults.set(try JSONEncoder().encode(breaks), forKey: key)
     }
+}
+
+extension NotOnThisWeek.Entry {
+    /// The timetable's day. Its start can fall on another one where the phone is now.
+    var day: CalendarDay { ClassOccurrence.calendarDay(ofID: id) ?? CalendarDay(scheduledStart, calendar: .current) }
 }
 
 extension Schedule {
@@ -95,7 +100,7 @@ extension Schedule {
         guard var marks = notOn else { return ([], []) }
         let result = marks.undo(breakID: id, at: now) { entry in
             breaks.other(than: id, covering: TimetableConversion.classID(fromMeetingID: entry.meetingID),
-                         on: CalendarDay(entry.scheduledStart, calendar: calendar))?.id
+                         on: entry.day)?.id
         }
         notOn = marks.isEmpty ? nil : marks
         return result

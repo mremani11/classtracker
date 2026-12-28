@@ -4,7 +4,8 @@ import ClassDomain
 /// Turns the tracker's `VisitRecord`s into the `SessionSummary`s that scoring, Home and sync use.
 /// Pure: no clock, no storage.
 enum SessionAdapter {
-    /// - Skips records still `watching` (not finished yet).
+    /// - Skips records still `watching` (not finished yet). They count for nothing, on Me neither
+    ///   (`ResultsState.unfinished`); a photo of the class counts once its 24 hours are over.
     /// - Status by raw value (the tracker and the domain share them).
     /// - Class label from the meeting (falls back to "Class"); class id = the timetable class, so
     ///   streaks run across edits and across a class's weekdays.
@@ -22,9 +23,11 @@ enum SessionAdapter {
     ///   `notOnThisWeek` (scored like a cancellation, never Missed). A marked session with no result
     ///   gets a flagged summary at once (Unverified, 0 minutes), so my Crews see it, even ahead of
     ///   the class. Nothing else about it changes, so undoing the mark brings back what was there.
+    /// - **Something saved can't be read** (`lostUntil`, `LostResults`): classes from before then are left out unless
+    ///   there is proof, so nobody hears "missed".
     static func summaries(records: [VisitRecord], schedule: Schedule, memberID: String,
                           resolutions: [String: SessionResolution], countTestClasses: Bool,
-                          classPhotos: [PhotoRecord] = [], now: Date = .now,
+                          classPhotos: [PhotoRecord] = [], lostUntil: Date? = nil, now: Date = .now,
                           calendar: Calendar = .current) -> [SessionSummary] {
         func isTest(_ meetingID: String, _ meeting: ClassMeeting?) -> Bool {
             !countTestClasses && (meeting?.isTest ?? !TimetableConversion.isTimetableMeeting(meetingID))
@@ -44,7 +47,9 @@ enum SessionAdapter {
             return out
         }
 
-        let recorded = Set(records.map(\.occurrenceID))
+        // Once it's too late to answer, a record the tracker never finished no longer keeps its photo from counting.
+        let recorded = Set(records.filter { $0.status != .watching || Attendance.canAnswer(scheduledEnd: $0.scheduledEnd, at: now) }
+            .map(\.occurrenceID))
         let photoOnly = photosBySession.keys.sorted().compactMap { id -> SessionSummary? in
             guard !recorded.contains(id), let first = photosBySession[id]?.first,
                   let occ = schedule.occurrences(on: first.takenAt, calendar: calendar, includingNotOn: true)
@@ -89,7 +94,8 @@ enum SessionAdapter {
                              classLabel: meeting?.className ?? "Class",
                              isTest: isTest(e.meetingID, meeting))
         }
-        return out.sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
+        return LostResults.known(out, lostUntil: lostUntil, at: now)
+            .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
     /// Applies a local resolution: note and photo. Minutes are never touched: a resolved

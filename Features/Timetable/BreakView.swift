@@ -74,7 +74,7 @@ struct BreaksSection: View {
         let marks = TrackingEngine.shared.schedule.notOn?.entries ?? []
         Section {
             ForEach(breaks?.coming(now: .now, calendar: .current) ?? []) { one in
-                BreakRow(one: one, count: marks.filter { one.contains(CalendarDay($0.scheduledStart, calendar: .current)) }.count) {
+                BreakRow(one: one, count: marks.filter { one.contains($0.day) }.count) {
                     do {
                         let (back, stillOff) = try BreakStore.undo(one.id)
                         problem = nil

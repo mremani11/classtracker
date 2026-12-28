@@ -23,14 +23,20 @@ struct SessionDetailView: View {
             if let s = model.session(id: sessionID) {
                 content(s, now: .now)
             } else {
-                ContentUnavailableView("Class not found", systemImage: "calendar.badge.exclamationmark",
-                                       description: Text("It may have been removed when the data source changed."))
+                ContentUnavailableView(model.results.isLoaded ? "Class not found" : "Not loaded yet",
+                                       systemImage: "calendar.badge.exclamationmark", description: Text(whyNothing))
             }
         }
         .background(Theme.background)
         .navigationTitle("Class")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+    }
+
+    private var whyNothing: String {
+        guard model.results.isLoaded else { return "Your results are still being loaded. Try again in a moment." }
+        return model.results.lostUntil == nil ? "There’s no result saved for it, or it was removed."
+            : "Its saved result can’t be read, or it was removed."
     }
 
     @ViewBuilder

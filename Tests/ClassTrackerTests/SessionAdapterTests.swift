@@ -220,6 +220,10 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(s[0].scoringState(at: t(60)), .counted(attended: true))
         // A watching record is the tracker's to finish: no duplicate.
         XCTAssertEqual(adapt([record(.watching)], photos: [photo("p1", at: 20)], now: 56).count, 0)
+        // A day later it won't: the photo is proof by itself. Without one there is still no result.
+        let stuck = adapt([record(.watching)], photos: [photo("p1", at: 20)], now: 1_500)
+        XCTAssertEqual(stuck.map(\.photoID), ["p1"])
+        XCTAssertTrue(adapt([record(.watching)], photos: [], now: 1_500).isEmpty)
         // A photo out of its window makes nothing up.
         XCTAssertTrue(adapt([], photos: [photo("p1", at: 120)], now: 600).isEmpty)
     }

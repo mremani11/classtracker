@@ -40,13 +40,25 @@ enum SavedJSON {
         defaults.data(forKey: key).map { (try? JSONDecoder().decode(type, from: $0)) == nil } ?? false
     }
 
+    /// Up to when what was saved here is lost: when it was first found unreadable, also after something new was
+    /// saved in its place. Nil: nothing ever was. See `LostResults`.
+    static func lostUntil<T: Decodable>(_ type: T.Type, key: String, in defaults: UserDefaults, now: Date = .now) -> Date? {
+        if isUnreadable(type, key: key, in: defaults), let data = defaults.data(forKey: key) { setAside(data, key: key, in: defaults, now: now) }
+        guard defaults.array(forKey: key + ".unreadable")?.isEmpty == false else { return nil }
+        if let time = defaults.object(forKey: key + ".lostUntil") as? Double { return Date(timeIntervalSince1970: time) }
+        // Set aside by a version that didn't say when.
+        defaults.set(now.timeIntervalSince1970, forKey: key + ".lostUntil")
+        return now
+    }
+
     /// Keeps a copy of what can't be read, once.
-    static func setAside(_ data: Data, key: String, in defaults: UserDefaults) {
+    static func setAside(_ data: Data, key: String, in defaults: UserDefaults, now: Date = .now) {
         let copies = key + ".unreadable"
         var kept = defaults.array(forKey: copies) as? [Data] ?? []
         if !kept.contains(data) {
             kept.append(data)
             defaults.set(kept, forKey: copies)
+            defaults.set(now.timeIntervalSince1970, forKey: key + ".lostUntil")
             TrackingLog.write("saved.set_aside", ["key": key, "bytes": data.count])
         }
     }

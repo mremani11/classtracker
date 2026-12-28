@@ -240,8 +240,8 @@ final class AlertPlanTests: XCTestCase {
 
     func testBetterNoQuestionThanOneThatIsTooLateToAnswer() {
         let end = at(2027, 2, 10, 9, 50)
-        XCTAssertNil(questionTime(end, classes([(at(2027, 2, 10, 10), 24 * 60)])))
-        for minutes in stride(from: 0.0, to: 24 * 60, by: 10) {
+        XCTAssertNil(questionTime(end, classes([(at(2027, 2, 10, 10), 1_440)])))
+        for minutes in stride(from: 0.0, to: 1_440.0, by: 10.0) {
             let time = questionTime(end.adding(minutes: minutes))
             XCTAssertTrue(Attendance.canAnswer(scheduledEnd: end.adding(minutes: minutes), at: time ?? .distantFuture), "ends \(minutes) later")
         }

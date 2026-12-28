@@ -28,6 +28,7 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - **Days with another time than the rest of their class** (`timetable.dayTimes.v1` in the App Group, `TimetableDayTimesStore`): the timetable isn't shown or changed, and the tracker keeps the times it has. If they stay unreadable, the user can have them restored from the tracker's schedule; a copy is kept.
 - **A class's earlier meetings** (`retiredMeetingsData`), which can also be those until a change: the tracker's copy is used, and what couldn't be read is kept before anything new is saved.
 - **Timetable, photo list or answers and the alerts:** what depends on the unreadable part stays planned as it was (`ClassReminders.Plan.keeps`), and the same for breaks and for what the Crew last said. Breaks that can't be read can't be added to or undone, and the classes they took off stay off.
+- **Results, answers, photos or the timetable's marks:** a class that was over before they were found unreadable is never Missed for want of a result, on any screen, in scores or in what Crews get (`LostResults`, `LostData`). It isn't counted, unless there is proof. This stays so after new data has taken the place of what couldn't be read. The same goes for Me until my results are loaded, and for a class whose record the tracker never finished (`ResultsState`).
 - **Photo list and saved JSON that make no sense:** a copy is kept before anything new is saved (`PhotoStore.recoverIndex`, `SavedJSON`).
 
 ## Moving between the pages

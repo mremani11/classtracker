@@ -1,6 +1,25 @@
 import Foundation
 import ClassDomain
 
+/// Up to when something is lost that says how a class went (`ClassDomain.LostResults`).
+@MainActor
+enum LostData {
+    /// Results, answers, photos and the marks in the timetable: for whatever reads a class without a result.
+    static func until(now: Date = .now) -> Date? {
+        if TrackingEngine.shared.isSavedDataUnread { return now }
+        let defaults = AppGroup.defaults
+        return [results(now: now), PhotoStore.shared.listLostUntil(now: now),
+                SavedJSON.lostUntil([String: SessionResolution].self, key: ResolutionStore.savedKey, in: defaults, now: now),
+                SavedJSON.lostUntil(Schedule.self, key: "schedule.v1", in: defaults, now: now)].compactMap { $0 }.max()
+    }
+
+    /// Only the results themselves: for whatever makes new ones. They must still be made while the photos can't be
+    /// read yet, or those classes would never get one.
+    static func results(now: Date = .now) -> Date? {
+        SavedJSON.lostUntil([String: VisitRecord].self, key: VisitStore.visitsKey, in: AppGroup.defaults, now: now)
+    }
+}
+
 /// Glue for `ClassDomain.Backfill`: a result for every past class, with or without location.
 ///
 /// Runs at launch and each time the app comes to the foreground. It walks the timetable from the
@@ -78,7 +97,7 @@ enum ResultBackfill {
         let hasResult = Set(records.values.filter { Self.hasResult($0, locationOn: locationOn) }.map(\.occurrenceID))
         let due = Backfill.occurrencesNeedingResult(occurrences(schedule, from: lastRun, to: now, calendar: calendar),
                                                     lastRun: lastRun, now: now, addedAt: added, hasResult: hasResult,
-                                                    notOn: schedule.notOnIDs)
+                                                    notOn: schedule.notOnIDs, lostUntil: LostData.results(now: now))
         guard !due.isEmpty else { return 0 }
 
         let results: [VisitRecord] = due.map { occ in

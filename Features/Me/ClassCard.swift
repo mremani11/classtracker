@@ -201,6 +201,12 @@ private struct QuietNote: View {
     }
 
     private var explanation: String {
+        switch item.missing {
+        case .unreadable: return "Its saved result can’t be read, so it doesn’t count for or against you."
+        case .notLoaded: return "Its result isn’t loaded yet. Until then it doesn’t count for or against you."
+        case .unfinished: return "The app stopped before it knew how it went, so it doesn’t count for or against you."
+        case nil: break
+        }
         if item.mark == .noResult {
             return "It was over before it was in your timetable, so it doesn’t count for or against you."
         }
@@ -253,9 +259,12 @@ private struct UnsureCard: View {
                 case .ask: buttons
                 case .note: noteField
                 case .missed:
-                    Button("I was there after all") { step = .note }
-                        .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, border: Theme.onAccent))
-                        .padding(.top, 16)
+                    VStack(spacing: 8) {
+                        Button("I was there after all") { step = .note }
+                            .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, border: Theme.onAccent))
+                        cancelledButton
+                    }
+                    .padding(.top, 16)
                 case .late: EmptyView()
                 }
             }
@@ -299,13 +308,18 @@ private struct UnsureCard: View {
                 Button("Take the photo now") { PhotoRouter.shared.show(occurrenceID: item.id) }
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
             }
-            if PostCancellationView.canPost(item.cancellation, now: now) {
-                Button("The class was cancelled") { tellCrews(item.cancellation) }
-                    .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
-                    .padding(.bottom, -8)
-            }
+            cancelledButton
         }
         .padding(.top, 16)
+    }
+
+    @ViewBuilder
+    private var cancelledButton: some View {
+        if PostCancellationView.canPost(item.cancellation, now: now) {
+            Button("The class was cancelled") { tellCrews(item.cancellation) }
+                .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
+                .padding(.bottom, -8)
+        }
     }
 
     private var noteField: some View {

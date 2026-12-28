@@ -40,6 +40,8 @@ final class AppDataModel {
     private(set) var seasonIsGroupSetting = false
     /// All my sessions (not just the recent ones), by occurrence id.
     private(set) var mySessions: [String: SessionSummary] = [:]
+    /// Whether a class that isn't in `mySessions` has no result, or just isn't known (yet).
+    private(set) var results: ResultsState = .notLoaded
     private(set) var lastLoaded: Date = .now
 
     /// Which reload is the newest, and its turn to publish.
@@ -50,7 +52,7 @@ final class AppDataModel {
     private var observedSync: FirebaseSync?
     private var latestSnapshot: GroupSnapshot?
     /// What the latest Firebase reload computed locally: me, my sessions, my terms.
-    private var liveContext: (me: Member, mine: [SessionSummary], terms: [TermRange])?
+    private var liveContext: (me: Member, mine: [SessionSummary], terms: [TermRange], results: ResultsState)?
     private let resolutions: ResolutionStore
 
     private let seasons: SeasonStore
@@ -68,7 +70,9 @@ final class AppDataModel {
         let token = reloads.begin()
         let calendar = Calendar.current
         let saved = resolutions.all()
+        let wasFake = isFake
         isFake = DataFlags.useFakeData
+        if wasFake, !isFake { results = .notLoaded }   // `mySessions` still holds the made-up ones
         showsExamples = DataFlags.showsExamples
         savedSeason = seasons.get()
 
@@ -100,18 +104,22 @@ final class AppDataModel {
         }
 
         let schedule = TrackingEngine.shared.schedule
+        let lostUntil = LostData.until(now: now)
+        let records = Array(VisitStore.all().values)
+        let results = ResultsState(loadedAt: now, lostUntil: lostUntil,
+                                   unfinished: Set(records.filter { $0.status == .watching }.map(\.occurrenceID)))
         if let firebase {
             reloadFirebase(firebase, crews: SyncProvider.shared.allSyncs, legacyGroupID: SyncProvider.shared.legacyGroupID,
-                           schedule: schedule, resolutions: saved, token: token, now: now, calendar: calendar)
+                           schedule: schedule, records: records, results: results, resolutions: saved, token: token, now: now, calendar: calendar)
             return
         }
 
         let seed = SeedData.generate(now: now, calendar: calendar)
         let me = Self.liveMember
-        let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule,
+        let mine = SessionAdapter.summaries(records: records, schedule: schedule,
                                             memberID: me.id, resolutions: saved,
                                             countTestClasses: DataFlags.countTestClasses,
-                                            classPhotos: PhotoStore.shared.photos, now: now, calendar: calendar)
+                                            classPhotos: PhotoStore.shared.photos, lostUntil: lostUntil, now: now, calendar: calendar)
         let seedMe = seed.members[0].id
         let friends = seed.members.filter { $0.id != seedMe }
         let members = [me] + friends
@@ -131,7 +139,7 @@ final class AppDataModel {
             let snapshot = await sync.snapshot()
             guard let self, self.reloads.isNewest(token) else { return }
             self.publish(me: me, group: snapshot.group, members: snapshot.members, summaries: snapshot.summaries,
-                         terms: terms, sampleSeason: nil, now: now, calendar: calendar)
+                         terms: terms, sampleSeason: nil, results: results, now: now, calendar: calendar)
         }
     }
 
@@ -139,12 +147,14 @@ final class AppDataModel {
     /// gets a class photo's id there, only if one was posted there, `CrewFanout`), and keep one
     /// snapshot listener running on the Crew on screen (`sync`). Home updates on every snapshot.
     private func reloadFirebase(_ sync: FirebaseSync, crews: [FirebaseSync], legacyGroupID: String?,
-                                schedule: Schedule, resolutions: [String: SessionResolution],
+                                schedule: Schedule, records: [VisitRecord], results: ResultsState,
+                                resolutions: [String: SessionResolution],
                                 token: Int, now: Date, calendar: Calendar) {
         let terms = SessionAdapter.terms(for: schedule, calendar: calendar)
-        let records = Array(VisitStore.all().values)
         let countTests = DataFlags.countTestClasses
         let classPhotos = PhotoStore.shared.photos
+        // Without the timetable every mark looks undone.
+        let knowsMarks = !TrackingEngine.shared.isScheduleUnreadable
         Task { [weak self] in
             let me: Member
             do {
@@ -155,7 +165,7 @@ final class AppDataModel {
             }
             let mine = SessionAdapter.summaries(records: records, schedule: schedule, memberID: me.id,
                                                 resolutions: resolutions, countTestClasses: countTests,
-                                                classPhotos: classPhotos, now: now, calendar: calendar)
+                                                classPhotos: classPhotos, lostUntil: results.lostUntil, now: now, calendar: calendar)
             // Only the newest reload publishes or withdraws, one at a time: an older one doesn't know a
             // mark made or undone since.
             guard let self else { return }
@@ -165,14 +175,14 @@ final class AppDataModel {
                     do {
                         let photos = CrewPhotoSharing.photos(in: crew.groupID, records: classPhotos, legacyGroupID: legacyGroupID)
                         try await crew.publish(CrewFanout.summaries(due, photos: photos))
-                        try await crew.withdrawUndoneNotOn(mine: mine)
+                        if knowsMarks { try await crew.withdrawUndoneNotOn(mine: mine) }
                     } catch {
                         TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
                     }
                 }
             }
             guard isNewest else { return }
-            self.liveContext = (me, mine, terms)
+            self.liveContext = (me, mine, terms, results)
             self.startObserving(sync)
             self.recomputeFromSnapshot(now: now, calendar: calendar)
         }
@@ -212,7 +222,7 @@ final class AppDataModel {
                                                memberIDs: [], agreement: "")
         group.memberIDs = members.map(\.id)
         publish(me: ctx.me, group: group, members: members, summaries: others + ctx.mine,
-                terms: ctx.terms, sampleSeason: nil, now: now, calendar: calendar)
+                terms: ctx.terms, sampleSeason: nil, results: ctx.results, now: now, calendar: calendar)
     }
 
     /// My timetable's classes this week that haven't ended yet (test classes only when they count).
@@ -227,13 +237,14 @@ final class AppDataModel {
     /// `sampleSeason` is shown only when no season is saved (fake data mode). `classesLeft` nil:
     /// counted from this phone's timetable.
     private func publish(me: Member, group: FriendGroup, members: [Member], summaries: [SessionSummary],
-                         terms: [TermRange], sampleSeason: Season?, classesLeft: Int? = nil,
+                         terms: [TermRange], sampleSeason: Season?, results: ResultsState = .complete, classesLeft: Int? = nil,
                          now: Date, calendar: Calendar) {
         let overlay = SocialModel.shared.homeOverlay(groupID: group.id, at: now)
         let summaries = overlay?.summaries(summaries) ?? summaries
         self.group = group
         mySessions = Dictionary(summaries.filter { $0.memberID == me.id }.map { ($0.id, $0) },
                                 uniquingKeysWith: { a, _ in a })
+        self.results = results
         seasonIsGroupSetting = overlay != nil
         let season = HomeSocialOverlay.season(groupSeason: overlay?.season, inGroup: overlay != nil,
                                               saved: savedSeason, sample: sampleSeason)
