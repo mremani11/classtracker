@@ -1,0 +1,190 @@
+import XCTest
+import SwiftUI
+import UIKit
+import ClassDomain
+import ClassSync
+@testable import ClassTracker
+
+/// "Add a song": what the search does while I type, and pictures of every state of the song screens (kept with the
+/// others, `rendered-screens`, to compare with docs/design/screens/16-song*.jpg).
+@MainActor
+final class SongScreensTests: XCTestCase {
+    override func setUp() async throws { DataFlags.useFakeData = true }
+    override func tearDown() async throws { UserDefaults.standard.removeObject(forKey: DataFlags.useFakeDataKey) }
+
+    private func until(_ what: String, _ isTrue: () -> Bool) async {
+        for _ in 0..<400 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(isTrue(), what)
+    }
+
+    /// A search that has ended.
+    private func model(_ text: String, failure: SongSearchError? = nil, needsPreview: Bool = true) async -> SongSearchModel {
+        let model = SongSearchModel(needsPreview: needsPreview, pause: .zero, search: { FakeSongSearch(failure: failure) })
+        model.text = text
+        model.searchNow()
+        await until("the search ends") { model.state != .searching }
+        return model
+    }
+
+    // MARK: The search
+
+    func testSearchesOnceWhenTypingPauses() async {
+        let asked = CountingSearch()
+        let model = SongSearchModel(pause: .milliseconds(80), search: { asked })
+        for text in ["s", "so", "son", "song"] {
+            model.text = text
+            model.typed()
+        }
+        XCTAssertEqual(model.state, .searching)
+        await until("results") { model.state != .searching }
+        XCTAssertEqual(asked.texts, ["song"])
+        model.text = "song "
+        model.typed()
+        guard case .results(_, areOld: false) = model.state else { return XCTFail("the same words: nothing to ask") }
+        model.text = "songx"
+        model.typed()
+        guard case .results(_, areOld: true) = model.state else { return XCTFail("the earlier ones stay, at half strength") }
+        await until("nothing found") { model.state == .nothing("songx") }
+        model.text = "s"
+        model.typed()
+        XCTAssertEqual(model.state, .empty, "from two letters")
+        XCTAssertEqual(asked.texts, ["song", "songx"])
+    }
+
+    func testTheSearchKeyDoesNotWait() async {
+        let asked = CountingSearch()
+        let model = SongSearchModel(pause: .seconds(30), search: { asked })
+        model.text = "song"
+        model.typed()
+        model.searchNow()
+        await until("results") { model.state != .searching }
+        model.searchNow()
+        await until("still there") { asked.texts == ["song"] }
+    }
+
+    func testSongsWithoutAPreviewAreOnlyThereWithClipsOff() async {
+        for (needsPreview, count) in [(true, 6), (false, 7)] {
+            let model = await model("song", needsPreview: needsPreview)
+            guard case .results(let songs, areOld: false) = model.state else { return XCTFail("\(model.state)") }
+            XCTAssertEqual(songs.count, count)
+            XCTAssertEqual(model.state.announcement, "\(count) songs found")
+        }
+    }
+
+    func testWhatItSaysWhenThereIsNothing() async {
+        let offline = await model("song", failure: .offline), busy = await model("song", failure: .tooManyRequests(retryIn: 9))
+        XCTAssertEqual(offline.state, .offline)
+        XCTAssertEqual(busy.state, .unavailable)
+        XCTAssertTrue(offline.state.canTryAgain && busy.state.canTryAgain)
+        XCTAssertEqual(offline.state.announcement, "You’re offline, so songs can’t be searched. You can post the photo without one.")
+        let none = await model("papr lantrens")
+        XCTAssertEqual(none.state.words(clipsAreOn: true)?.title, "No songs found for “papr lantrens”.")
+        XCTAssertEqual(SongSearchModel.State.empty.words(clipsAreOn: false)?.title, "The song’s name shows on your photo.")
+    }
+
+    func testTheChosenPartIsPosted() throws {
+        let song = try XCTUnwrap(FakeSongSearch.catalogue.first)
+        let chosen = ChosenSong(song: song, part: PartChoice(start: 8))
+        XCTAssertEqual(chosen.post.start, 8)
+        XCTAssertEqual(chosen.post.id, song.id)
+        XCTAssertEqual(chosen.post.spoken, "Front Row by The Early Birds")
+        XCTAssertEqual(ChosenSong(song: FakeSongSearch.catalogue[1]).post.spoken, "Eight A.M. (Snooze Mix), explicit, by Paper Umbrella")
+    }
+
+    // MARK: Pictures
+
+    func testTheSearchSheet() async throws {
+        let results = await model("song"), none = await model("papr lantrens"), offline = await model("song", failure: .offline)
+        let label = await model("song", needsPreview: false)
+        let empty = SongSearchModel()
+        for (name, model) in [("empty", empty), ("results", results), ("nothing-found", none), ("offline", offline), ("label-only", label)] {
+            try await shoot("song-search-\(name)") { SongSheet(model: model) { _ in }.background(Theme.bar) }
+        }
+        try await shoot("song-search-results-large-text", light: false) {
+            SongSheet(model: results) { _ in }.background(Theme.bar).environment(\.dynamicTypeSize, .accessibility3)
+        }
+    }
+
+    func testChoosingThePart() async throws {
+        let songs = FakeSongSearch.catalogue
+        let chosen = ChosenSong(song: songs[0], part: PartChoice(start: 8))
+        try await shoot("song-part") { SongSheet(chosen: chosen) { _ in }.background(Theme.bar) }
+        try await shoot("song-part-short-preview", light: false) { SongSheet(chosen: ChosenSong(song: songs[3])) { _ in }.background(Theme.bar) }
+        try await shoot("song-part-long-title", light: false) { SongSheet(chosen: ChosenSong(song: songs[5])) { _ in }.background(Theme.bar) }
+        try await shoot("song-part-small-iphone", light: false, size: CGSize(width: 375, height: 620)) {
+            SongSheet(chosen: chosen) { _ in }.background(Theme.bar)
+        }
+        try await shoot("song-part-large-text", light: false) {
+            SongSheet(chosen: chosen) { _ in }.background(Theme.bar).environment(\.dynamicTypeSize, .accessibility3)
+        }
+    }
+
+    func testTheRowOnAPhoto() async throws {
+        let songs = FakeSongSearch.catalogue.map { PostSong($0) }
+        let rows = VStack(spacing: 14) {
+            SongRow(song: songs[0], button: .soundOn, tapSound: {})
+            SongRow(song: songs[1], button: .soundOff, tapSound: {})
+            SongRow(song: songs[5], button: .play, tapSound: {})
+            SongRow(song: songs[6], button: .pause, tapSound: {})
+            SongRow(song: songs[4], tapSound: {})
+            PostSongPill(open: {}, remove: {})
+            PostSongPill(song: ChosenSong(song: FakeSongSearch.catalogue[0]), open: {}, remove: {})
+            PostSongPill(song: ChosenSong(song: FakeSongSearch.catalogue[5]), open: {}, remove: {})
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.1, green: 0.17, blue: 0.23))
+        try await shoot("song-rows", light: false) { rows }
+        try await shoot("song-rows-large-text", light: false, size: CGSize(width: 402, height: 1500)) {
+            rows.environment(\.dynamicTypeSize, .accessibility3)
+        }
+    }
+
+    /// Colours in a 40 × 40 reduction of the picture.
+    private static func distinctColors(_ image: UIImage) -> Int {
+        let side = 40
+        var pixels = [UInt32](repeating: 0, count: side * side)
+        guard let picture = image.cgImage,
+              let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return 0 }
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return Set(pixels).count
+    }
+
+    private func shoot<Screen: View>(_ name: String, light: Bool = true, size: CGSize = CGSize(width: 402, height: 812),
+                                     @ViewBuilder _ screen: () -> Screen) async throws {
+        for style in [UIUserInterfaceStyle.dark, .light] where style == .dark || light {
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+            window.frame = CGRect(origin: .zero, size: size)
+            window.overrideUserInterfaceStyle = style
+            window.rootViewController = UIHostingController(rootView: screen().tendanceTheme())
+            window.isHidden = false
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(1))   // covers come in
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            window.isHidden = true
+            window.rootViewController = nil
+            XCTAssertGreaterThan(Self.distinctColors(image), 4, "\(name) is blank")
+            guard let folder = ProcessInfo.processInfo.environment["SHOTS_FOLDER"] else { continue }
+            try image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(style == .dark ? "dark" : "light").jpg"))
+        }
+    }
+}
+
+private final class CountingSearch: SongSearching, @unchecked Sendable {
+    private(set) var texts: [String] = []
+
+    func search(_ text: String) async throws -> [Song] {
+        texts.append(text)
+        return try await FakeSongSearch().search(text)
+    }
+    func song(id: Int) async throws -> Song? { nil }
+    func audioURL(for preview: URL) async throws -> URL { preview }
+    func coverData(for artwork: URL) async throws -> Data { throw SongSearchError.unavailable }
+}

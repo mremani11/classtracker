@@ -1,0 +1,344 @@
+import XCTest
+import ClassDomain
+import ClassSync
+@testable import ClassTracker
+
+/// One clip at a time, and every way it has to stop, with a made-up phone instead of its sound.
+@MainActor
+final class SongPlayerTests: XCTestCase {
+    private var audio: FakeAudio!
+    private var search: LinkSearch!
+    private var sound: SongSound!
+    private var player: SongPlayer!
+    private var isInClass = false
+    private var said: [ClipControl.Problem] = []
+
+    override func setUp() async throws {
+        let suite = "ct-tests-\(UUID().uuidString)"
+        sound = SongSound(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        audio = FakeAudio()
+        search = LinkSearch()
+        player = makePlayer()
+    }
+
+    private func makePlayer(patience: Duration = .seconds(15)) -> SongPlayer {
+        SongPlayer(audio: audio, search: { [unowned self] in self.search }, classIsOn: { [unowned self] in self.isInClass },
+                   isVoiceOverOn: { false }, patience: patience)
+    }
+
+    private func control() -> ClipControl {
+        let control = ClipControl(player: player, sound: sound)
+        control.onProblem = { [unowned self] in said.append($0) }
+        return control
+    }
+
+    private func song(_ id: Int, preview: String? = nil, start: Double = 0) throws -> PostSong {
+        let link = preview ?? "https://audio-ssl.itunes.apple.com/\(id).m4a"
+        let song = try XCTUnwrap(Song(id: id, title: "Song \(id)", artist: "Someone", link: "https://music.apple.com/us/album/x/\(id)", preview: link))
+        return PostSong(song, start: start)
+    }
+
+    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ isTrue: () -> Bool) async {
+        for _ in 0..<400 where !isTrue() { try? await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(isTrue(), what, file: file, line: line)
+    }
+
+    private func aMoment() async { try? await Task.sleep(for: .milliseconds(60)) }
+
+    /// As Stories do for a photo.
+    private func bringUp(_ control: ClipControl, _ song: PostSong, on photo: String, isAtRest: @escaping () -> Bool = { true }) -> Task<Void, Never> {
+        let task = Task { await control.begin(Clip(song), .stories, on: photo, after: .milliseconds(10), isAtRest: isAtRest) }
+        addTeardownBlock { task.cancel() }
+        return task
+    }
+
+    // MARK: Playing
+
+    func testOnlyTheChosenPartOverAndOver() async throws {
+        let stories = control()
+        _ = bringUp(stories, try song(1, start: 8), on: "a")
+        await until("it starts by itself") { audio.isPlaying }
+        XCTAssertEqual(audio.played.last?.range, 8...23)
+        XCTAssertEqual(audio.played.last?.repeats, true)
+        XCTAssertEqual(said, [])
+    }
+
+    func testOneClipInTheWholeApp() async throws {
+        let home = control(), other = control()
+        home.show(Clip(try song(1)), .byHand)
+        home.tap()
+        await until("the first plays") { audio.isPlaying }
+        other.show(Clip(try song(2)), .byHand)
+        other.tap()
+        await until("the second plays") { audio.played.count == 2 }
+        XCTAssertEqual(home.turn?.button, .play, "the first one's button knows")
+        XCTAssertEqual(other.turn?.button, .pause)
+        home.end()
+        XCTAssertTrue(audio.isPlaying, "the first can't stop the second")
+        other.end()
+        XCTAssertFalse(audio.isPlaying)
+        XCTAssertEqual(said, [])
+    }
+
+    func testPassingByMakesNoSound() async throws {
+        let stories = control()
+        var isAtRest = false
+        let passing = bringUp(stories, try song(1), on: "a", isAtRest: { isAtRest })
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0, "still moving")
+        passing.cancel()
+        stories.end()
+        isAtRest = true
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(audio.loaded, [], "not even asked for")
+    }
+
+    func testCommentsPauseItAndItGoesOn() async throws {
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("it plays") { audio.isPlaying }
+        audio.position = 6
+        stories.hold(.covered, true)
+        XCTAssertFalse(audio.isPlaying)
+        stories.hold(.covered, false)
+        await until("it goes on") { audio.isPlaying }
+        XCTAssertEqual(audio.played.last?.position, 6)
+        XCTAssertEqual(audio.loaded.count, 1, "not loaded again")
+    }
+
+    func testTheSoundIsRememberedForEveryPhoto() async throws {
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("it plays") { audio.isPlaying }
+        stories.tap()
+        XCTAssertFalse(audio.isPlaying)
+        XCTAssertFalse(sound.isOn)
+        XCTAssertEqual(stories.button(for: Clip(try song(2)), .stories, on: "b"), .soundOff)
+        _ = bringUp(stories, try song(2), on: "b")
+        await aMoment()
+        XCTAssertFalse(audio.isPlaying)
+    }
+
+    // MARK: Making room
+
+    func testNeverOverMyOwnMusic() async throws {
+        audio.now.hasOtherAudio = true
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("the button is there") { stories.turn != nil }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(audio.loaded, [])
+        XCTAssertEqual(stories.turn?.button, .play)
+        XCTAssertEqual(said, [], "nobody asked")
+        stories.tap()
+        await until("it says why") { said == [.ownMusic] }
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(stories.turn?.button, .play)
+        audio.now.hasOtherAudio = false
+        stories.tap()
+        await until("paused, it plays") { audio.isPlaying }
+    }
+
+    func testMyMusicStartsWhileItLoads() async throws {
+        audio.onLoad = { [unowned self] in audio.now.hasOtherAudio = true }
+        let home = control()
+        home.show(Clip(try song(1)), .byHand)
+        home.tap()
+        await until("it says why") { said == [.ownMusic] }
+        XCTAssertEqual(audio.played.count, 0)
+    }
+
+    func testMyMusicStartsWhileItPlays() async throws {
+        let home = control()
+        home.show(Clip(try song(1)), .byHand)
+        home.tap()
+        await until("it plays") { audio.isPlaying }
+        audio.onEvent?(.ownMusicStarted)
+        XCTAssertFalse(audio.isPlaying)
+        XCTAssertEqual(home.turn?.button, .play)
+        XCTAssertEqual(said, [], "I know that I put it on")
+    }
+
+    func testInClassNothingStartsButATapDoes() async throws {
+        isInClass = true
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("the button is there") { stories.turn != nil }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        stories.tap()
+        await until("it plays") { audio.isPlaying }
+        XCTAssertTrue(sound.isOn, "nothing is remembered")
+    }
+
+    func testHeadphonesPulledOut() async throws {
+        for event in [ClipEvent.headphonesGone, .interrupted] {
+            let stories = control()
+            stories.startAfresh()
+            let first = bringUp(stories, try song(1), on: "a")
+            await until("it plays") { audio.isPlaying }
+            audio.onEvent?(event)
+            XCTAssertFalse(audio.isPlaying)
+            XCTAssertTrue(audio.stoppedAtOnce, "without fading out")
+            first.cancel()
+            let count = audio.played.count
+            _ = bringUp(stories, try song(2), on: "b")
+            await until("the next photo") { stories.owner == "b" }
+            await aMoment()
+            XCTAssertEqual(audio.played.count, count, "nor does the next photo's song, out loud")
+            XCTAssertEqual(stories.turn?.button, .play)
+            stories.end()
+        }
+        XCTAssertEqual(said, [])
+    }
+
+    func testHeadphonesTakenOffLongAgo() async throws {
+        audio.now.hasHeadphones = true
+        await player.lookAround()
+        audio.now.hasHeadphones = false
+        let stories = control()
+        stories.startAfresh()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("opened anew, it starts") { audio.isPlaying }
+    }
+
+    // MARK: What doesn't work
+
+    func testAnOldLinkIsLookedUpOnce() async throws {
+        let old = try song(1, preview: "https://audio-ssl.itunes.apple.com/old.m4a")
+        audio.broken = ["old.m4a"]
+        search.now[1] = "https://audio-ssl.itunes.apple.com/new.m4a"
+        for _ in 0..<2 {
+            let home = control()
+            home.show(Clip(old), .byHand)
+            home.tap()
+            await until("the new link plays") { audio.isPlaying }
+            home.end()
+            // Another one between them, so that the first isn't still open.
+            home.show(Clip(try song(2)), .byHand)
+            home.tap()
+            await until("another") { audio.isPlaying }
+            home.end()
+        }
+        XCTAssertEqual(audio.loaded.filter { $0 == "old.m4a" }.count, 1)
+        XCTAssertEqual(search.lookedUp, [1])
+        XCTAssertEqual(said, [])
+    }
+
+    func testOneThatCannotPlayIsOnlySaidAfterATap() async throws {
+        audio.broken = ["1.m4a"]
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("a tap can try again") { stories.turn?.button == .play }
+        XCTAssertEqual(said, [])
+        stories.tap()
+        await until("now it says so") { said == [.cannotPlay] }
+        XCTAssertEqual(stories.turn?.button, .play)
+        XCTAssertTrue(sound.isOn)
+    }
+
+    func testASlowNetworkGivesUp() async throws {
+        player = makePlayer(patience: .milliseconds(50))
+        audio.hangs = true
+        let home = control()
+        home.show(Clip(try song(1)), .byHand)
+        home.tap()
+        await until("it gives up") { said == [.cannotPlay] }
+        XCTAssertEqual(home.turn?.button, .play)
+    }
+
+    func testAPreviewInTheSearchPlaysOnce() async throws {
+        let found = try XCTUnwrap(FakeSongSearch.catalogue.first)
+        let list = control()
+        list.show(Clip(wholePreviewOf: found), .byHand)
+        list.tap()
+        await until("it plays") { audio.isPlaying }
+        XCTAssertEqual(audio.played.last?.range, 0...30)
+        XCTAssertEqual(audio.played.last?.repeats, false)
+        audio.onEvent?(.finished)
+        XCTAssertEqual(list.turn?.button, .play)
+        XCTAssertEqual(said, [])
+    }
+
+    func testMovingThePart() async throws {
+        let found = try XCTUnwrap(FakeSongSearch.catalogue.first)
+        let page = control()
+        page.show(Clip(found, from: 0), .choosing)
+        let keeping = Task { await page.keepUp() }
+        defer { keeping.cancel() }
+        await until("it plays") { audio.isPlaying }
+        page.hold(.sliding, true)
+        XCTAssertFalse(audio.isPlaying, "silent under the finger")
+        page.move(to: Clip(found, from: 3))
+        page.move(to: Clip(found, from: 4))
+        XCTAssertFalse(audio.isPlaying)
+        page.hold(.sliding, false)
+        await until("the new part") { audio.isPlaying }
+        XCTAssertEqual(audio.played.last?.range, 4...19)
+        XCTAssertNil(audio.played.last?.position, "from its beginning")
+        page.tap()
+        page.move(to: Clip(found, from: 9))
+        await aMoment()
+        XCTAssertFalse(audio.isPlaying, "paused, it stays silent")
+        XCTAssertEqual(audio.loaded.count, 1)
+    }
+}
+
+@MainActor
+private final class FakeAudio: ClipAudio {
+    struct Played {
+        var range: ClosedRange<TimeInterval>
+        var position: TimeInterval?
+        var repeats: Bool
+    }
+
+    var onEvent: ((ClipEvent) -> Void)?
+    var position: TimeInterval?
+    var now = AudioLook()
+    /// File names whose loading fails.
+    var broken: Set<String> = []
+    var hangs = false
+    var onLoad: () -> Void = {}
+    private(set) var loaded: [String] = []
+    private(set) var played: [Played] = []
+    private(set) var isPlaying = false
+    private(set) var stoppedAtOnce = false
+
+    func look() async -> AudioLook { now }
+
+    func load(_ url: URL) async throws -> ClipFile {
+        loaded.append(url.lastPathComponent)
+        if hangs { try await Task.sleep(for: .seconds(60)) }
+        if broken.contains(url.lastPathComponent) { throw URLError(.fileDoesNotExist) }
+        onLoad()
+        return ClipFile(length: 30)
+    }
+
+    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool) async -> Bool {
+        played.append(Played(range: range, position: position, repeats: repeats))
+        isPlaying = true
+        return true
+    }
+
+    func stop(atOnce: Bool) {
+        isPlaying = false
+        stoppedAtOnce = atOnce
+    }
+}
+
+/// Preview links lead to themselves; `now`: what a song's link is today.
+private final class LinkSearch: SongSearching, @unchecked Sendable {
+    var now: [Int: String] = [:]
+    private(set) var lookedUp: [Int] = []
+
+    func search(_ text: String) async throws -> [Song] { [] }
+    func song(id: Int) async throws -> Song? {
+        lookedUp.append(id)
+        return now[id].flatMap { Song(id: id, title: "Song", artist: "Someone", link: "https://music.apple.com/us/album/x/\(id)", preview: $0) }
+    }
+    func audioURL(for preview: URL) async throws -> URL { preview }
+    func coverData(for artwork: URL) async throws -> Data { throw SongSearchError.unavailable }
+}

@@ -28,6 +28,9 @@ struct StoriesView: View {
     @State private var headerBottom: CGFloat = 0
     /// The last tap on the photo, and what was on before it.
     @State private var lastTap: (at: Date, before: StoryRun)?
+    /// The song on the photo.
+    @State private var clip = ClipControl()
+    @State private var isFresh = true
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(request: TabRouter.StoriesRequest, isUp: Bool = true) {
@@ -81,8 +84,14 @@ struct StoriesView: View {
         .onChange(of: isUp ? photo?.crewID : nil, initial: true) { _, id in conversations.hold(id) }
         .onDisappear {
             // Comments open over this without closing it.
-            if TabRouter.shared.stories?.id != request.id { conversations.releaseAll() }
+            if TabRouter.shared.stories?.id != request.id {
+                conversations.releaseAll()
+                clip.end()
+            }
         }
+        .task(id: songTurn) { await playSong() }
+        .onChange(of: commenting != nil || deleting != nil) { _, isCovered in clip.hold(.covered, isCovered) }
+        .stopsSong(clip)
         // Opened before a Crew had loaded: its photos come in now.
         .onChange(of: waiting) { _, _ in
             if run.people.isEmpty { run = Self.makeRun(crewID: crewID, start: request.start) }
@@ -134,6 +143,20 @@ struct StoriesView: View {
         }
     }
 
+    // MARK: Its song
+
+    /// The photo whose song may play; nil: these Stories aren't up (yet), or they are leaving.
+    private var songTurn: String? {
+        isUp && TabRouter.shared.stories?.id == request.id ? run.current?.id : nil
+    }
+
+    private func playSong() async {
+        guard let id = songTurn, let song = run.current?.item.song else { return clip.end() }
+        if isFresh { clip.startAfresh() }   // once: not each time Comments close
+        isFresh = false
+        await clip.begin(Clip(song), .stories, on: id) { !swiping.isMovingTabs && !swiping.areStoriesOver }
+    }
+
     // MARK: One photo
 
     /// `photo`: with the conversation shown. The picture itself always comes from the Crew it opened in, so
@@ -155,6 +178,11 @@ struct StoriesView: View {
                             .padding(.top, 52)
                         header(photo)
                             .padding(.top, 8)
+                        if let song = picture.item.song {
+                            SongRow(song: song, button: clip.button(for: Clip(song), .stories, on: picture.id), tapSound: { clip.tap() })
+                                .padding(.top, textSize.isAccessibilitySize ? 10 : 2)
+                                .id(picture.id)
+                        }
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 4)

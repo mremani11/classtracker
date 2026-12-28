@@ -239,6 +239,16 @@ final class ScreenTourTests: XCTestCase {
         t.see(t.reading("You’ve commented"), "that I commented")
         t.screenshot("comments-posted")
         t.tap(t.element("comments.done"), "the comments' close button")
+        // Every second photo or so has a song.
+        for _ in 0..<6 where !t.element("song.link").waitForExistence(timeout: 2) { t.element("stories.next").tap() }
+        t.see(t.element("song.link"), "a photo with a song")
+        t.screenshot("stories-song")
+        let place = t.storyPlace
+        t.tap(t.element("song.sound"), "the song's sound button")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(t.storyPlace, place, "The sound button must not change the photo")
+        t.screenshot("stories-song-sound-tapped")
+        t.tap(t.element("song.sound"), "the song's sound button again")
         t.tap(t.element("stories.close"), "Stories' close button")
     }
 
@@ -514,6 +524,26 @@ final class ScreenTourTests: XCTestCase {
         t.see(t.button("Open it"), above: false, "the yearbook from the weekly page")
     }
 
+    /// Searches one, moves its part, and is back on the post screen with it.
+    @MainActor
+    private func addASong(_ t: TendanceApp) {
+        t.tap(t.element("song.add"), "Add a song")
+        t.see(t.element("song.field"), "the song search")
+        t.screenshot("song-search")
+        t.type("song", into: t.element("song.field"), "the song search field")
+        t.see(t.element("song.row.Front Row"), "a song that was found")
+        t.screenshot("song-results")
+        t.tap(t.element("song.row.Front Row"), "a song that was found")
+        t.see(t.element("song.use"), "Use this part")
+        t.tap(t.button("Later"), "Later")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(t.element("song.part").value as? String, "second 1 to second 16 of 30")
+        t.screenshot("song-part")
+        t.tapAway(t.element("song.use"), "Use this part")
+        t.see(t.element("song.remove"), "the chosen song's ✕")
+        t.screenshot("camera-post-song")
+    }
+
     @MainActor
     private func camera(_ t: TendanceApp) {
         open(t, home: "newPhoto", classInProgress: true)
@@ -521,6 +551,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("home-class-is-on")
         t.takePhoto()
         t.screenshot("camera-post")
+        addASong(t)
         t.type("Lab day with the whole crew", into: t.element("camera.caption"), "the caption field")
         t.screenshot("camera-post-typing")
         t.app.typeText("\n")
