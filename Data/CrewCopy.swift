@@ -93,16 +93,6 @@ enum CrewCopy {
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
     static func weekday(_ date: Date) -> String { date.formatted(.dateTime.weekday(.wide)) }
 
-    /// A row: "8 of 9, 5 photos", "7 of 9, 10 streak", "5 of 9, not in bet". One extra at most.
-    static func boardRow(attended: Int, counted: Int, photos: Int, streak: Int, notInBet: Bool) -> String {
-        guard counted > 0 else { return notInBet ? "No classes yet, not in bet" : "No classes yet" }
-        let score = "\(attended) of \(counted)"
-        if notInBet { return "\(score), not in bet" }
-        if streak >= 10 { return "\(score), \(streak) streak" }
-        if photos > 0 { return "\(score), \(photos) \(photos == 1 ? "photo" : "photos")" }
-        return score
-    }
-
     static func percent(_ line: ScoreLine) -> String {
         line.attendancePercent.map { "\(Int($0.rounded()))%" } ?? "–"
     }
@@ -186,7 +176,7 @@ enum CrewCopy {
             return "Everyone tied. You’re all on the hook"
         }
         switch crowned.count {
-        case 0: return "Nobody wins the week"
+        case 0: return recap.notAllIn.isEmpty ? "Nobody wins the week" : "No winner yet"
         case 1: winners = crowned[0] == me ? "You win." : "\(name(crowned[0])) wins."
         case 2: winners = "\(name(crowned[0])) and \(name(crowned[1])) win."
         default: winners = "\(crowned.count) of you win."
@@ -197,9 +187,10 @@ enum CrewCopy {
         return hook[0] == me ? "\(winners) You’re on the hook" : "\(winners) \(name(hook[0]))’s on the hook"
     }
 
-    /// "You came 2nd · 89%"
+    /// "You came 2nd · 89%". Not while my own results aren't all in: my place would be a guess.
     static func recapSub(_ recap: Recap, me: String?) -> String {
-        guard let mine = recap.leaderboard.first(where: { $0.memberID == me }), mine.score.countedCount > 0
+        guard let mine = recap.leaderboard.first(where: { $0.memberID == me }), mine.score.countedCount > 0,
+              !recap.notAllIn.contains(mine.memberID)
         else { return "Tap to watch last week" }
         return "You came \(ordinal(mine.rank)) · \(percent(mine.score))"
     }
