@@ -477,11 +477,13 @@ feed/{uid}_{uuid}                        photo posts only; doc id = the photo's 
     title, artist: string                  one line, app ≤ 100 characters and 400 bytes, rules ≤ 400
     url: string                            its Apple Music page: https, music. or itunes.apple.com
     previewUrl?: string                    its preview: https, audio….itunes.apple.com. Absent = only the label
+    artworkUrl?: string                    its cover, 150 px: https, ….mzstatic.com. Absent = no cover
     start: number                          where the clip starts, 0–15 s; it plays 15 s, or to the end of a
                                            shorter preview (`SongClip`)
     explicit: bool
   }
-                                         a song that breaks any of this is read as no song
+                                         a song that breaks any of this is read as no song,
+                                         except a bad cover: that is read as no cover
   badge?: string                         a BadgeKind raw value; never at creation, set, changed or
                                          removed afterwards by the author
   badgeAt?: { x, y }                     where the badge's centre sits, 0–1 of the photo from its top left;
@@ -741,7 +743,8 @@ message to show. They work the same with real and with fake data.
 | `PostSong(_:start:previewLength:)`, `SongClip.latestStart(previewLength:)` | The picked song and part. Pass the length the player measured |
 | `FeedItem.song`, `PostSong.clip(previewLength:)` | The label, the link (`link`) and what plays |
 | `SongSearch.current.audioURL(for:)`, `.freshAudioURL(for:)` | What the player opens for a post's song; nil = only the label. If it won't play, ask the second once |
-| `SongNotices.shared.message`, `.clear()` | "Your photo is posted, but … couldn't go with it": show it, then clear |
+| `SongSearch.current.coverData(for:)` | The picture for `Song.artwork`, `.largeArtwork` and `PostSong.artwork`. Not `AsyncImage`: with fake data nothing may contact Apple |
+| `SongNotices.shared.posts`, `.said(_:)` | Photos that arrived without their song, one entry per photo with its Crew ids. Say it with `PhotoPosting.doneWithoutSong(_:)` ("Posted to Lab Rats, without the song"), then call `said` |
 
 **Stage 7 (timetable)**
 

@@ -89,17 +89,19 @@ extension FirestoreLayout {
         var f: [String: Any] = ["trackId": s.id, "title": s.title, "artist": s.artist, "url": s.link.absoluteString,
                                 "start": s.start, "explicit": s.isExplicit]
         if let preview = s.previewLink { f["previewUrl"] = preview.absoluteString }
+        if let artwork = s.artwork { f["artworkUrl"] = artwork.absoluteString }
         return f
     }
 
     /// Nil when missing or when anything in it breaks a rule (`PostSong`): the post is then shown without a song.
+    /// A bad cover only costs the cover.
     static func postSong(_ value: Any?) -> PostSong? {
         guard let f = value as? [String: Any], let id = f["trackId"] as? Int, let title = f["title"] as? String,
               let artist = f["artist"] as? String, let link = f["url"] as? String,
               let start = (f["start"] as? NSNumber)?.doubleValue,
               f["previewUrl"] == nil || f["previewUrl"] is String else { return nil }
         return PostSong(id: id, title: title, artist: artist, link: link, preview: f["previewUrl"] as? String,
-                        start: start, isExplicit: (f["explicit"] as? NSNumber)?.boolValue ?? false)
+                        artwork: f["artworkUrl"] as? String, start: start, isExplicit: (f["explicit"] as? NSNumber)?.boolValue ?? false)
     }
 
     static func post(id docID: String, fields f: [String: Any]) -> FeedItem? {

@@ -17,6 +17,9 @@ public actor AppleSongSearch: SongSearching {
     private var budget = RequestBudget()
     /// Recent searches, so typing back and forth asks once.
     private var kept: [String: (at: Date, songs: [Song])] = [:]
+    static let maxKeptCovers = 60
+    /// Covers already loaded, while the app runs. The oldest goes first.
+    private var covers: [(link: URL, data: Data)] = []
     /// Regions Apple has no store for.
     private var refusedRegions: Set<String> = []
 
@@ -54,7 +57,27 @@ public actor AppleSongSearch: SongSearching {
         return link
     }
 
+    /// Doesn't count as a search: covers come from other servers of Apple's, which have no such limit.
+    public func coverData(for artwork: URL) async throws -> Data {
+        guard let link = AppleLinks.artwork(artwork.absoluteString) else { throw SongSearchError.unavailable }
+        if let cover = covers.first(where: { $0.link == link }) { return cover.data }
+        let answer = try await get(link)
+        guard answer.status == 200, !answer.data.isEmpty else { throw SongSearchError.unavailable }
+        if !covers.contains(where: { $0.link == link }) { covers.append((link, answer.data)) }
+        if covers.count > Self.maxKeptCovers { covers.removeFirst() }
+        return answer.data
+    }
+
     // MARK: Asking
+
+    private func get(_ url: URL) async throws -> (data: Data, status: Int) {
+        do {
+            return try await fetch(url)
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            throw SongSearchError.offline
+        }
+    }
 
     private var country: String {
         guard let code = region()?.uppercased(), code.count == 2, code.allSatisfy({ $0.isASCII && $0.isLetter }),
@@ -66,13 +89,7 @@ public actor AppleSongSearch: SongSearching {
         let country = self.country
         guard let url = Self.url(path, query + [("country", country)]) else { throw SongSearchError.unavailable }
         if let wait = budget.take(at: now()) { throw SongSearchError.tooManyRequests(retryIn: wait) }
-        let answer: (data: Data, status: Int)
-        do {
-            answer = try await fetch(url)
-        } catch {
-            if Task.isCancelled || error is CancellationError { throw CancellationError() }
-            throw SongSearchError.offline
-        }
+        let answer = try await get(url)
         switch answer.status {
         case 200:
             guard let songs = Self.songs(in: answer.data) else { throw SongSearchError.unavailable }
@@ -131,10 +148,8 @@ public actor AppleSongSearch: SongSearching {
                 song = nil
                 return
             }
-            // The size is part of the address.
-            let artwork = f.artworkUrl100?.replacingOccurrences(of: "/100x100bb.", with: "/300x300bb.")
             song = Song(id: f.trackId, title: f.trackName, artist: f.artistName, link: f.trackViewUrl,
-                        preview: f.previewUrl, artwork: artwork,
+                        preview: f.previewUrl, artwork: f.artworkUrl100,
                         isExplicit: f.trackExplicitness == "explicit", isClean: f.trackExplicitness == "cleaned")
         }
     }

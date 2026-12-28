@@ -82,7 +82,7 @@ final class SongSyncTests: XCTestCase {
         XCTAssertEqual(songs.map(\.isExplicit), [true, false, false])
         XCTAssertEqual(songs.map(\.isClean), [false, true, false])
         XCTAssertEqual(songs.map { $0.previewLink != nil }, [true, false, false])
-        XCTAssertEqual(songs[0].artwork?.absoluteString, "https://is1-ssl.mzstatic.com/a/300x300bb.jpg")
+        XCTAssertEqual(songs[0].artwork?.absoluteString, "https://is1-ssl.mzstatic.com/a/150x150bb.jpg")
     }
 
     func testTheSameSearchIsAskedOnceForAWhile() async throws {
@@ -163,6 +163,30 @@ final class SongSyncTests: XCTestCase {
         XCTAssertNil(other, "not in this region")
     }
 
+    func testACoverIsLoadedOnceAndOnlyFromApple() async throws {
+        let apple = Apple(now) { url in
+            if url.host == "itunes.apple.com" { return (Self.answer([Self.row(1)]), 200) }
+            return url.path.contains("gone") ? (Data(), 404) : (Data([1, 2]), 200)
+        }
+        let service = client(apple)
+        let cover = try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/a/150x150bb.jpg"))
+        for _ in 0..<2 {
+            let data = try await service.coverData(for: cover)
+            XCTAssertEqual(data, Data([1, 2]))
+        }
+        XCTAssertEqual(apple.asked, [cover])
+        for bad in ["https://evil.com/a.jpg", "https://is1-ssl.mzstatic.com/gone.jpg"] {
+            let link = try XCTUnwrap(URL(string: bad))
+            await assertThrows(.unavailable) { _ = try await service.coverData(for: link) }
+        }
+        XCTAssertFalse(apple.asked.contains { $0.host == "evil.com" })
+        for n in 0..<RequestBudget.limit + 5 {
+            _ = try await service.coverData(for: try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/\(n).jpg")))
+        }
+        let song = try await service.song(id: 1)
+        XCTAssertNotNil(song, "covers don't use up the searches")
+    }
+
     // MARK: Made up
 
     func testTheMadeUpSearchNeedsNoNetwork() async throws {
@@ -171,11 +195,17 @@ final class SongSyncTests: XCTestCase {
         XCTAssertEqual(all, FakeSongSearch.catalogue)
         XCTAssertEqual(none + blank, [])
         XCTAssertTrue(all.contains { $0.previewLink == nil })
+        XCTAssertTrue(all.contains { $0.artwork == nil })
         XCTAssertTrue(all.contains(where: \.isExplicit))
         XCTAssertTrue(all.contains(where: \.isClean))
         for song in all {
             let found = try await fake.song(id: song.id)
             XCTAssertEqual(found, song)
+            if let artwork = song.artwork {
+                let cover = try await fake.coverData(for: artwork)
+                XCTAssertEqual(cover.prefix(2), Data("BM".utf8))
+                XCTAssertEqual(cover.count, 54 + (MadeUpCover.side * 3 + 2) * MadeUpCover.side)
+            }
             guard let preview = song.previewLink else { continue }
             let file = try await fake.audioURL(for: preview)
             XCTAssertTrue(file.isFileURL)

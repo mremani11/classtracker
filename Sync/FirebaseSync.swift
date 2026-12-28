@@ -841,9 +841,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     /// The server has the photo, but only since its song was left out: the author has to hear that.
     private func tellSongLeftOut(_ write: PendingWrite) async {
-        guard let title = write.songLeftOut else { return }
+        guard write.songLeftOut != nil, case .photo(let metadata, _) = write.payload else { return }
         TrackingLog.write("sync.song_left_out", ["group": groupID, "what": write.id])
-        await archive.songLeftOut(write.id, groupID, title)
+        await archive.songLeftOut(write.id, groupID, metadata.takenAt)
     }
 
     /// Saved before the write is sent, so closing the app at any moment after can't lose it.
@@ -1162,8 +1162,8 @@ struct SharedPhotoArchive: Sendable {
     var notShared: @Sendable (_ photoID: String, _ groupID: String) async -> Void
     /// The selfie taken with it, to send it again.
     var selfie: @Sendable (_ photoID: String) async -> Data? = { _ in nil }
-    /// The Crew has this photo, but the server refused its song (`title`).
-    var songLeftOut: @Sendable (_ photoID: String, _ groupID: String, _ title: String) async -> Void = { _, _, _ in }
+    /// The Crew has this photo, but the server refused its song.
+    var songLeftOut: @Sendable (_ photoID: String, _ groupID: String, _ takenAt: Date) async -> Void = { _, _, _ in }
 
     static let phone = SharedPhotoArchive(
         jpeg: { photoID in
@@ -1182,7 +1182,7 @@ struct SharedPhotoArchive: Sendable {
                 PhotoStore.shared.record(sharedPhotoID: photoID).flatMap { PhotoStore.shared.selfieData(for: $0) }
             }
         },
-        songLeftOut: { photoID, groupID, title in
-            await SongNotices.shared.add(.init(photoID: photoID, crewID: groupID, title: title))
+        songLeftOut: { photoID, groupID, takenAt in
+            await SongNotices.shared.add(.init(photoID: photoID, crewID: groupID, takenAt: takenAt))
         })
 }

@@ -79,6 +79,41 @@ final class SongTests: XCTestCase {
         XCTAssertNil(AppleLinks.page(preview))
     }
 
+    func testACoverComesInTheSizeAskedFor() throws {
+        let link = "https://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg"
+        XCTAssertEqual(AppleLinks.artwork(link, pixels: 150)?.absoluteString, "https://is1-ssl.mzstatic.com/image/thumb/a/150x150bb.jpg")
+        XCTAssertEqual(AppleLinks.artwork(link)?.absoluteString, link)
+        let other = "https://is1-ssl.mzstatic.com/100x100bb.jpg/cover.png"
+        XCTAssertEqual(AppleLinks.artwork(other, pixels: 150)?.absoluteString, other, "no size at the end")
+        for bad in ["https://.mzstatic.com/a", "https://a.b.mzstatic.com/a", "https://mzstatic.com/a", "https://evilmzstatic.com/a"] {
+            XCTAssertNil(AppleLinks.artwork(bad, pixels: 150), bad)
+        }
+        let song = try XCTUnwrap(Song(id: 1, title: "A", artist: "B", link: page, artwork: link))
+        XCTAssertEqual(song.largeArtwork?.lastPathComponent, "450x450bb.jpg")
+        XCTAssertEqual(PostSong(song).artwork?.lastPathComponent, "150x150bb.jpg")
+        XCTAssertEqual(Song(id: 1, title: "A", artist: "B", link: page, artwork: "https://evil.com/a.jpg")?.artwork, nil)
+    }
+
+    func testABadCoverOnlyCostsTheCover() throws {
+        let cover = "https://is1-ssl.mzstatic.com/a/150x150bb.jpg"
+        let song = try XCTUnwrap(PostSong(id: 7, title: "A", artist: "B", link: page, preview: nil, artwork: cover, start: 0, isExplicit: false))
+        XCTAssertEqual(song.artwork?.absoluteString, cover)
+        let data = try JSONEncoder().encode(song)
+        XCTAssertEqual(try JSONDecoder().decode(PostSong.self, from: data), song)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for bad in ["https://evil.com/a.jpg", "", 5] as [Any] {
+            fields["artwork"] = bad
+            let read = try JSONDecoder().decode(PostSong.self, from: JSONSerialization.data(withJSONObject: fields))
+            XCTAssertNil(read.artwork)
+            XCTAssertEqual(read.title, "A")
+        }
+    }
+
+    func testTheWordsWhenTheSongDidntGo() {
+        XCTAssertEqual(PhotoPosting.doneWithoutSong(["Lab Rats"]), "Posted to Lab Rats, without the song")
+        XCTAssertEqual(PhotoPosting.doneWithoutSong(["A", "B", "C"]), "Posted to 3 Crews, without the song")
+    }
+
     // MARK: What's stored
 
     func testASongThatBreaksARuleIsNoSong() {

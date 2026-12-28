@@ -65,7 +65,7 @@ final class PendingWriteTests: XCTestCase {
         return FirebaseSync(groupID: groupID, fallbackDisplayName: "Alex", db: db, store: store, calendar: calendar,
                             photoCache: cache,
                             archive: SharedPhotoArchive(jpeg: { _ in nil }, notShared: { photo, _ in await lost?.add(photo) },
-                                                        songLeftOut: { photo, _, title in await songs?.add("\(photo) \(title)") }),
+                                                        songLeftOut: { photo, _, _ in await songs?.add(photo) }),
                             identity: { me },
                             server: ServerLookup(waitForQueue: { _ in }, fields: { _ in try await lookup() }), now: { now })
     }
@@ -271,7 +271,7 @@ final class PendingWriteTests: XCTestCase {
         _ = await launch(server: ["stored": true], lost: lost, songs: songs).settlePending()
         told = await songs.photos
         let gone = await lost.photos
-        XCTAssertEqual(told, ["\(id) Front Row"])
+        XCTAssertEqual(told, [id])
         XCTAssertEqual(gone, [], "it counts as shared")
         XCTAssertTrue(pending.isEmpty)
         withExtendedLifetime(first) {}
@@ -290,7 +290,7 @@ final class PendingWriteTests: XCTestCase {
         }
         try await Task.sleep(nanoseconds: 200_000_000)
         let told = await songs.photos
-        XCTAssertEqual(told, ["\(id) Front Row"])
+        XCTAssertEqual(told, [id])
     }
 
     func testASongTheServerTookIsNotReportedAndNotAllowedToLookKeepsIt() async throws {
