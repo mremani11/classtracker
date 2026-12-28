@@ -343,7 +343,8 @@ final class TrackingEngine: NSObject {
             Task { @MainActor in self?.sample() }
         }
         stopTimer?.invalidate()
-        stopTimer = Timer.scheduledTimer(withTimeInterval: max(60, end.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+        // Every reading sets this again, so never later than a second after the end.
+        stopTimer = Timer.scheduledTimer(withTimeInterval: max(0, end.timeIntervalSinceNow) + 1, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 self?.reconcile()
                 ClassReminders.refresh()   // location settled it: no "Were you there?"
@@ -383,8 +384,13 @@ final class TrackingEngine: NSObject {
         }
         guard let place = schedule.place(id: occ.meeting.placeID) else { return }
 
-        let distance = place.distance(to: location)
-        let inside = distance <= place.radius + min(location.horizontalAccuracy, 100)
+        let sighting = LocationVerdict.sighting(distance: place.distance(to: location), radius: place.radius,
+                                                accuracy: location.horizontalAccuracy)
+        guard sighting != .unclear else {   // says nothing, so it doesn't count as having watched either
+            TrackingLog.write("reading.ignored")
+            return
+        }
+        let inside = sighting == .inside
         let t = location.timestamp
         let existing = VisitStore.get(occ.id)
         let predates = existing == nil && ResultBackfill.predatesTimetable(occ)
@@ -464,7 +470,7 @@ final class TrackingEngine: NSObject {
             let verdict = LocationVerdict.status(
                 hasPlace: schedule.canTrack(occ), partUnwatched: rec.partUnwatched == true,
                 checkedInLate: rec.checkInTappedAt != nil, leaveUnseen: leaveUnseen, sawArrival: rec.arrival != nil,
-                sawLeave: rec.leftAt != nil, attended: rec.attended,
+                attended: rec.attended,
                 watchedThrough: rec.coverage?.covers(start: occ.start, end: occ.end) ?? false)
             rec.status = VisitRecord.Status(rawValue: verdict.rawValue) ?? .unverified   // same raw values
             VisitStore.put(rec)

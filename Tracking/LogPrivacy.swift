@@ -9,14 +9,19 @@ enum LogPrivacy {
     /// Events made from location. Gone from the log when location is turned off, and once when updating from
     /// a version that wrote coordinates and the names of places in them.
     static func isFromLocation(_ event: String) -> Bool {
-        ["reading", "reading.ignored", "visit", "presence", "arrival", "leave", "final", "push_reading", "regions", "health"].contains(event)
+        ["reading", "reading.ignored", "visit", "presence", "arrival", "leave", "final", "push_reading", "regions", "health", "location.fail"].contains(event)
             || ["region.", "continuous.", "clmonitor."].contains { event.hasPrefix($0) }
     }
 
-    /// What location adds to lines about something else: what the camera heard from it, and that a place woke the app.
+    /// What location adds to lines about something else: what the camera heard from it, that a place woke the app, and
+    /// that it was tracking when it was closed.
     static func locationFields(in event: String) -> Set<String> {
         if event.hasPrefix("camera.") { return ["location"] }
-        return event == "launch" ? ["reason"] : []
+        switch event {
+        case "launch": return ["reason"]
+        case "will_terminate": return ["tracking"]
+        default: return []
+        }
     }
 
     static func cleaned(_ fields: [String: Any]) -> [String: Any] {
