@@ -1,5 +1,6 @@
 import XCTest
 import ClassDomain
+import ClassSync
 @testable import ClassTracker
 
 final class SessionAdapterTests: XCTestCase {
@@ -205,11 +206,9 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(s.photoID, "resolved")
     }
 
-    func testPhotoWithNoTrackerRecordStillCountsOnceTheWindowIsOver() {
+    func testAPhotoCountsTheClassAtOnce() {
         // Location was never set up: no visit record at all, just the photo.
-        XCTAssertTrue(adapt([], photos: [photo("p1", at: 20)], now: 40).isEmpty, "class still on")
-        XCTAssertTrue(adapt([], photos: [photo("p1", at: 20)], now: 55).isEmpty, "camera window still open")
-        let s = adapt([], photos: [photo("p1", at: 20)], now: 56)
+        let s = adapt([], photos: [photo("p1", at: 20)], now: 20)
         XCTAssertEqual(s.count, 1)
         XCTAssertEqual(s[0].id, "bio#r0#d3:20260113")
         XCTAssertEqual(s[0].classID, "bio")
@@ -217,15 +216,94 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(s[0].status, .unverified)
         XCTAssertEqual(s[0].minutesPresent, 0)
         XCTAssertEqual(s[0].photoID, "p1")
-        XCTAssertEqual(s[0].scoringState(at: t(60)), .counted(attended: true))
-        // A watching record is the tracker's to finish: no duplicate.
-        XCTAssertEqual(adapt([record(.watching)], photos: [photo("p1", at: 20)], now: 56).count, 0)
-        // A day later it won't: the photo is proof by itself. Without one there is still no result.
-        let stuck = adapt([record(.watching)], photos: [photo("p1", at: 20)], now: 1_500)
+        XCTAssertEqual(s[0].scoringState(at: t(20)), .counted(attended: true))
+        // From 5 minutes before class to 5 after it.
+        XCTAssertEqual(adapt([], photos: [photo("early", at: -5)], now: -5).first?.scoringState(at: t(-5)), .counted(attended: true))
+        XCTAssertEqual(adapt([], photos: [photo("late", at: 55)], now: 55).map(\.photoID), ["late"])
+        // Outside of that it makes nothing up.
+        XCTAssertTrue(adapt([], photos: [photo("p1", at: -6)], now: 20).isEmpty)
+        XCTAssertTrue(adapt([], photos: [photo("p1", at: 120)], now: 600).isEmpty)
+        // No photo: nothing before the class has its result.
+        XCTAssertTrue(adapt([], photos: [], now: 20).isEmpty)
+    }
+
+    /// What friends got while the class was on is the class's one result: nothing is sent again when it's over.
+    func testTheResultAfterClassIsTheSameOne() {
+        let photos = [photo("p1", at: 20)]
+        let during = adapt([], photos: photos, now: 20)
+        XCTAssertEqual(adapt([], photos: photos, now: 56), during)
+        XCTAssertEqual(adapt([record(.unverified, intervals: [])], photos: photos, now: 600), during, "the backfill's record")
+        var ledger = PublishLedger()
+        ledger.record(during)
+        XCTAssertTrue(ledger.changed(adapt([record(.unverified, intervals: [])], photos: photos), weekStart: t(-1000)).isEmpty)
+    }
+
+    func testLocationOnlyAddsToAPhoto() {
+        let photos = [photo("p1", at: 20)]
+        // Still watching: one result, and the same one however long that takes.
+        let during = adapt([record(.watching, intervals: [(5, 10)])], photos: photos, now: 21)
+        XCTAssertEqual(during.count, 1)
+        XCTAssertEqual(during[0].minutesPresent, 0)
+        XCTAssertEqual(during[0].scoringState(at: t(21)), .counted(attended: true))
+        XCTAssertEqual(adapt([record(.watching, intervals: [(5, 40)])], photos: photos, now: 40), during)
+        XCTAssertTrue(adapt([record(.watching)], photos: [], now: 40).isEmpty)
+        XCTAssertTrue(adapt([record(.watching)], photos: [photo("p1", at: -6)], now: 40).isEmpty, "not of this class")
+        // The tracker never finished: still one result, and none without a photo.
+        let stuck = adapt([record(.watching)], photos: photos, now: 1_500)
         XCTAssertEqual(stuck.map(\.photoID), ["p1"])
         XCTAssertTrue(adapt([record(.watching)], photos: [], now: 1_500).isEmpty)
-        // A photo out of its window makes nothing up.
-        XCTAssertTrue(adapt([], photos: [photo("p1", at: 120)], now: 600).isEmpty)
+        // Whatever the tracker ends with, it stays attended, with the tracker's minutes.
+        for status in [VisitRecord.Status.verified, .estimated, .lateCheckIn, .unverified, .missed] {
+            let after = adapt([record(status, intervals: status == .verified ? [(5, 50)] : [])], photos: photos)
+            XCTAssertEqual(after.map(\.key), during.map(\.key), "\(status)")
+            XCTAssertEqual(after[0].scoringState(at: t(600)), .counted(attended: true), "\(status)")
+            XCTAssertEqual(after[0].minutesPresent, status == .verified ? 45 : 0, "\(status)")
+        }
+    }
+
+    /// Every Crew counts it at once: with the photo where it was posted, else with only the fact. Deleting it
+    /// from a Crew takes the picture away, not the class.
+    func testEveryCrewCountsItPostedOrNot() {
+        let mine = adapt([], photos: [photo("p1", at: 20)], now: 20)
+        let posted = CrewPhoto(archiveID: "p1", sessionID: "bio#r0#d3:20260113", takenAt: t(20), sharedID: "me_1")
+        for (photos, id) in [([posted], "me_1"), ([], nil)] as [([CrewPhoto], String?)] {
+            let there = CrewFanout.summaries(mine, photos: photos)
+            XCTAssertEqual(there.map(\.photoID), [id])
+            XCTAssertEqual(there.map(\.classPhotoTaken), [id == nil])
+            XCTAssertEqual(there[0].scoringState(at: t(20)), .counted(attended: true))
+            XCTAssertTrue(there[0].hasVerifiedSeal)
+        }
+    }
+
+    func testAClassThatIsOffAfterAllDoesntCount() throws {
+        let photos = [photo("p1", at: -4)]
+        let occ = try XCTUnwrap(schedule.occurrences(on: t(0), calendar: utc).first { $0.meeting.id == realMeeting.id })
+        var marked = schedule
+        try marked.markNotOn(occ, at: t(10))
+        for records in [[], [record(.watching)]] {
+            let off = SessionAdapter.summaries(records: records, schedule: marked, memberID: "me", resolutions: [:],
+                                               countTestClasses: false, classPhotos: photos, now: t(10), calendar: utc)
+            XCTAssertEqual(off.map { $0.scoringState(at: t(10)) }, [.cancelled])
+            XCTAssertEqual(off.map(\.photoID), ["p1"])
+        }
+        // Back on: the photo counts it again.
+        try marked.undoNotOn(occ.id, at: t(12))
+        let on = SessionAdapter.summaries(records: [], schedule: marked, memberID: "me", resolutions: [:], countTestClasses: false,
+                                          classPhotos: photos, now: t(12), calendar: utc)
+        XCTAssertEqual(on.map { $0.scoringState(at: t(12)) }, [.counted(attended: true)])
+        // Called cancelled for the Crew: out of the score too.
+        var cancelled = on[0]
+        cancelled.isCancelled = true
+        XCTAssertEqual(cancelled.scoringState(at: t(12)), .cancelled)
+    }
+
+    @MainActor
+    func testAClassThatAlreadyCountsIsntLeft() {
+        func left(_ counted: Set<String>) -> Int {
+            AppDataModel.classesLeftThisWeek(schedule: Schedule(places: [], meetings: [realMeeting]), counted: counted, now: t(20), calendar: utc)
+        }
+        XCTAssertEqual(left([]), 1)
+        XCTAssertEqual(left(["bio#r0#d3:20260113"]), 0)
     }
 
     func testResolutionStoreRoundTrip() {

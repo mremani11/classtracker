@@ -222,7 +222,7 @@ extension SessionSummary {
     ///
     /// **Hours come only from location.** `minutesPresent` is always what the tracker measured;
     /// a photo or a note never adds minutes. So a photo-only class counts as attended with 0 hours
-    /// (or whatever little the tracker did see), which only matters for the hours tiebreak.
+    /// (or whatever little the tracker did see), which changes no rank.
     public func scoringState(at now: Date) -> ScoringState {
         if isCancelled || notOnThisWeek { return .cancelled }
         if isTest { return .test }

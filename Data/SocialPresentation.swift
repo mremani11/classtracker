@@ -370,20 +370,17 @@ enum GapCopy {
     ///   - rank: my weekly rank (nil: not on the board).
     ///   - aboveName: the person directly above me (nil at rank 1).
     ///   - classesBehind: `Motivation.classesBehind` (nil with someone above: out of reach on %).
-    ///   - minutesBehind: when level on % with the person above, the hours tiebreak in minutes.
     ///   - countedThisWeek: my counted classes this week.
-    static func headline(rank: Int?, aboveName: String?, classesBehind: Int?, minutesBehind: Int?,
-                         countedThisWeek: Int) -> String {
+    static func headline(rank: Int?, aboveName: String?, classesBehind: Int?, countedThisWeek: Int) -> String {
         guard let rank else { return "Not in a Crew yet." }
         if rank == 1 || aboveName == nil {
             return countedThisWeek == 0 ? "Nobody has a class counted yet." : "You're on top. Stay there."
         }
+        if countedThisWeek == 0 { return "No class counted for you yet." }
         let who = aboveName ?? "the person above"
         switch classesBehind {
         case .none: return "\(who) hasn't missed a class yet"
-        case .some(0):
-            if let minutesBehind, minutesBehind > 0 { return "Level with \(who) on % · \(minutesBehind) min behind" }
-            return "Level with \(who)"
+        case .some(0): return "Level with \(who)"
         case .some(1): return "1 class behind \(who)"
         case .some(let n): return "\(n) classes behind \(who)"
         }

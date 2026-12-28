@@ -154,6 +154,14 @@ final class SeveralCrewsTests: XCTestCase {
         counted.resolutionNote = nil
         func stays(_ written: SessionSummary, _ new: SessionSummary) -> Bool { CrewFanout.canStay(written, insteadOf: new, weekStart: .distantPast) }
         XCTAssertTrue(stays(counted, noted))
+        // The same with the photo it was counted with; a photo the Crew doesn't know of is news.
+        var photographed = noted, both = counted
+        photographed.photoID = "me_1"
+        XCTAssertFalse(stays(counted, photographed))
+        both.photoID = "me_1"
+        XCTAssertTrue(stays(both, photographed))
+        photographed.photoID = "me_2"
+        XCTAssertFalse(stays(both, photographed))
         var unsure = noted, missed = noted, cancelled = noted
         unsure.resolutionNote = nil
         XCTAssertFalse(stays(unsure, noted), "the answer goes to the Crew")

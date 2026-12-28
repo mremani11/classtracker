@@ -9,7 +9,8 @@ public struct ScoreLine: Codable, Sendable, Hashable {
     public var countedCount: Int
     /// Unverified sessions still inside their 24 h window (shown, not scored).
     public var pendingCount: Int
-    /// Minutes present across all counted sessions (the tiebreak).
+    /// Minutes present across all counted sessions. Only location measures them, so they rank nobody (they
+    /// broke ties until `ScoringRules.oldRulesEnd`).
     public var minutesPresent: Int
 
     public init(memberID: String, attendedCount: Int = 0, countedCount: Int = 0,
@@ -34,7 +35,7 @@ public struct LeaderboardEntry: Codable, Sendable, Hashable {
     public struct Gap: Codable, Sendable, Hashable {
         /// Attendance points behind (≥ 0). Members with nothing counted are treated as 0 %.
         public var percentPoints: Double
-        /// Minutes behind, given only when tied on attendance % (so hours decided the order).
+        /// Old rules only: minutes behind, given when tied on attendance % (hours decided the order).
         public var minutes: Int?
 
         public init(percentPoints: Double, minutes: Int? = nil) {
@@ -45,7 +46,8 @@ public struct LeaderboardEntry: Codable, Sendable, Hashable {
         public var hours: Double? { minutes.map { Double($0) / 60 } }
     }
 
-    /// Competition ranking: ties on both % and hours share a rank (1, 1, 3).
+    /// Competition ranking: the same % shares a rank (1, 1, 3). Someone who sits out (`sitsOut`) comes
+    /// after everyone else; show no number for them.
     public var rank: Int
     public var score: ScoreLine
     /// nil for rank 1.
@@ -58,11 +60,34 @@ public struct LeaderboardEntry: Codable, Sendable, Hashable {
     }
 
     public var memberID: String { score.memberID }
+
+    /// Nothing counted: they sit this one out. Not last, just not in it.
+    public var sitsOut: Bool { score.countedCount == 0 }
+}
+
+/// Which rules a period is scored by. Recaps are worked out again on every open, so a finished period keeps
+/// the rules it was played by: its winner and its bet never change afterwards.
+public enum ScoringRules: Sendable, Hashable {
+    /// Up to and including the week of 21 December 2026: hours break ties, somebody without a class can be on
+    /// the hook, and so can everyone after a perfect week.
+    case hoursBreakTies
+    /// The owner's rules of 28 December 2026: the same % is the same rank, no classes means sitting out, and
+    /// a perfect week for everyone in the bet puts nobody on the hook.
+    case fair
+
+    /// The latest moment, anywhere on Earth, at which that last week ended (Monday 28 December, 00:00 in UTC-12).
+    /// The week after it ends six days later at the earliest, so every time zone agrees.
+    static let oldRulesEnd = Date(timeIntervalSince1970: 1_798_459_200)
+
+    /// By the end of the period: what was over by then stays as it was, what still ran is scored fairly.
+    public static func rules(for period: DateInterval) -> ScoringRules {
+        period.end <= oldRulesEnd ? .hoursBreakTies : .fair
+    }
 }
 
 /// Scores and leaderboards for the three scoring periods: the Mon–Sun week, the calendar
-/// month, and a user-set season. All three use the same score, ranking and tiebreaks
-/// (attendance %, then hours); only the period differs.
+/// month, and a user-set season. All three use the same score and ranking (attendance % alone;
+/// `ScoringRules` for periods from before); only the period differs.
 public enum Scoring {
     /// The Mon 00:00 – next Mon 00:00 local week containing `date`, in `calendar`'s time zone.
     /// Ignores `calendar.firstWeekday`: rounds always start on Monday. DST weeks are 167 or
@@ -107,8 +132,8 @@ public enum Scoring {
         return line
     }
 
-    /// Ranked leaderboard over any period: attendance % first, then total hours.
-    /// Members with nothing counted rank below everyone with a percentage.
+    /// Ranked leaderboard over any period, by attendance %. Members with nothing counted come after
+    /// everyone with a percentage.
     public static func leaderboard(
         memberIDs: [String],
         sessions: [SessionSummary],
@@ -116,7 +141,7 @@ public enum Scoring {
         at now: Date
     ) -> [LeaderboardEntry] {
         let lines = memberIDs.map { score(for: $0, sessions: sessions, in: interval, at: now) }
-        return rank(lines)
+        return rank(lines, rules: .rules(for: interval))
     }
 
     /// The weekly round containing `date`.
@@ -160,29 +185,29 @@ public enum Scoring {
     }
 
     /// Orders and ranks score lines. Exposed for callers that build lines themselves.
-    public static func rank(_ lines: [ScoreLine]) -> [LeaderboardEntry] {
+    public static func rank(_ lines: [ScoreLine], rules: ScoringRules = .fair) -> [LeaderboardEntry] {
         let sorted = lines.sorted { a, b in
-            let c = compare(a, b)
+            let c = compare(a, b, rules: rules)
             return c != 0 ? c < 0 : a.memberID < b.memberID
         }
         var entries: [LeaderboardEntry] = []
         var groupStart = 0 // index of the first entry of the current rank group
         for (i, line) in sorted.enumerated() {
-            if i > 0 && compare(sorted[i - 1], line) != 0 { groupStart = i }
+            if i > 0 && compare(sorted[i - 1], line, rules: rules) != 0 { groupStart = i }
             let gap: LeaderboardEntry.Gap? = groupStart == 0 ? nil : {
                 let above = sorted[groupStart - 1]
                 let points = (above.attendancePercent ?? 0) - (line.attendancePercent ?? 0)
-                let tiedOnPercent = samePercent(above, line)
+                let decidedByHours = rules == .hoursBreakTies && samePercent(above, line)
                 return .init(percentPoints: points,
-                             minutes: tiedOnPercent ? above.minutesPresent - line.minutesPresent : nil)
+                             minutes: decidedByHours ? above.minutesPresent - line.minutesPresent : nil)
             }()
             entries.append(LeaderboardEntry(rank: groupStart + 1, score: line, gapToAbove: gap))
         }
         return entries
     }
 
-    /// Exact (integer) comparison: negative when `a` ranks above `b`, 0 when tied on both.
-    static func compare(_ a: ScoreLine, _ b: ScoreLine) -> Int {
+    /// Exact (integer) comparison: negative when `a` ranks above `b`, 0 when tied.
+    static func compare(_ a: ScoreLine, _ b: ScoreLine, rules: ScoringRules = .fair) -> Int {
         switch (a.countedCount > 0, b.countedCount > 0) {
         case (true, false): return -1
         case (false, true): return 1
@@ -191,7 +216,7 @@ public enum Scoring {
             if lhs != rhs { return lhs > rhs ? -1 : 1 }
         case (false, false): break
         }
-        if a.minutesPresent != b.minutesPresent { return a.minutesPresent > b.minutesPresent ? -1 : 1 }
+        if rules == .hoursBreakTies, a.minutesPresent != b.minutesPresent { return a.minutesPresent > b.minutesPresent ? -1 : 1 }
         return 0
     }
 

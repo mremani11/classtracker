@@ -124,15 +124,6 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertNil(CrewCopy.friendLine(item(.went), name: "Sam", now: now))
     }
 
-    func testBoardRowsSayOneThingMore() {
-        XCTAssertEqual(CrewCopy.boardRow(attended: 8, counted: 9, photos: 5, streak: 3, notInBet: false), "8 of 9, 5 photos")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 7, counted: 9, photos: 2, streak: 10, notInBet: false), "7 of 9, 10 streak")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 5, counted: 9, photos: 1, streak: 12, notInBet: true), "5 of 9, not in bet")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 6, counted: 9, photos: 0, streak: 0, notInBet: false), "6 of 9")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 6, counted: 9, photos: 1, streak: 0, notInBet: false), "6 of 9, 1 photo")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 0, counted: 0, photos: 0, streak: 0, notInBet: false), "No classes yet")
-    }
-
     func testAgo() {
         func ago(_ seconds: TimeInterval, _ style: CrewCopy.AgoStyle) -> String {
             CrewCopy.ago(now.addingTimeInterval(-seconds), now: now, style: style)
@@ -184,7 +175,8 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "Everyone tied. You’re all on the hook")
         var nobody = recap(["jo"], hook: ["jo"], mine: 0)
         nobody.leaderboard = Scoring.rank([line("me", 0, 9), line("jo", 0, 9)])
-        XCTAssertEqual(CrewCopy.recapTitle(nobody, names: names, me: "me"), "Nobody wins the week")
+        XCTAssertEqual(CrewCopy.recapTitle(nobody, names: names, me: "me"), "Nobody wins the week. Jo’s on the hook")
+        XCTAssertEqual(CrewCopy.recapSub(nobody, me: "me"), "A fresh week starts now", "no 1st place at 0%")
         XCTAssertEqual(CrewCopy.recapSub(recap(["jo"], hook: [], mine: 8), me: "me"), "You came 2nd · 89%")
         XCTAssertEqual([1, 2, 3, 4, 11, 12, 21, 22].map(CrewCopy.ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "21st", "22nd"])
     }

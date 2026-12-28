@@ -170,17 +170,18 @@ final class SocialPresentationTests: XCTestCase {
     // MARK: Gap framing
 
     func testGapHeadlines() {
-        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 1, minutesBehind: nil, countedThisWeek: 3),
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 1, countedThisWeek: 3),
                        "1 class behind Jo")
-        XCTAssertEqual(GapCopy.headline(rank: 3, aboveName: "Jo", classesBehind: 2, minutesBehind: nil, countedThisWeek: 3),
+        XCTAssertEqual(GapCopy.headline(rank: 3, aboveName: "Jo", classesBehind: 2, countedThisWeek: 3),
                        "2 classes behind Jo")
-        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 0, minutesBehind: 25, countedThisWeek: 3),
-                       "Level with Jo on % · 25 min behind")
-        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: nil, minutesBehind: nil, countedThisWeek: 3),
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 0, countedThisWeek: 3), "Level with Jo")
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: 1, countedThisWeek: 0),
+                       "No class counted for you yet.", "sitting out isn't behind")
+        XCTAssertEqual(GapCopy.headline(rank: 2, aboveName: "Jo", classesBehind: nil, countedThisWeek: 3),
                        "Jo hasn't missed a class yet")
-        XCTAssertEqual(GapCopy.headline(rank: 1, aboveName: nil, classesBehind: nil, minutesBehind: nil, countedThisWeek: 3),
+        XCTAssertEqual(GapCopy.headline(rank: 1, aboveName: nil, classesBehind: nil, countedThisWeek: 3),
                        "You're on top. Stay there.")
-        XCTAssertEqual(GapCopy.headline(rank: 1, aboveName: nil, classesBehind: nil, minutesBehind: nil, countedThisWeek: 0),
+        XCTAssertEqual(GapCopy.headline(rank: 1, aboveName: nil, classesBehind: nil, countedThisWeek: 0),
                        "Nobody has a class counted yet.")
     }
 

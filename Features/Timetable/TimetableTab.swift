@@ -107,7 +107,7 @@ private struct TimetableList: View {
             Button("Delete", role: .destructive) { deleteClass(c) }
             Button("Cancel", role: .cancel) {}
         } message: { c in
-            Text(DeleteText.message(c.entry, today: .now, calendar: .current))
+            Text(DeleteText.message(c.entry, today: .now, calendar: .current, photos: PhotoStore.shared.photos))
         }
         .alert(deletingPlace.map { "Delete \($0.name)?" } ?? "",
                isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }), presenting: deletingPlace) { p in
@@ -264,7 +264,7 @@ private struct TimetableList: View {
             return
         }
         let name = c.name   // it may be gone after this
-        if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: .current) {
+        if let archived = TimetableConversion.archive(c.entry, today: .now, calendar: .current, photos: PhotoStore.shared.photos) {
             c.update(from: archived)
         } else {
             ClassRoomStore.forget(c.classID)
@@ -289,7 +289,10 @@ private struct TimetableList: View {
 
 /// What deleting a class does, in words.
 enum DeleteText {
-    static func message(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> String {
+    static func message(_ entry: TimetableEntry, today: Date, calendar: Calendar, photos: [PhotoRecord] = []) -> String {
+        guard !TimetableConversion.countsToday(entry, photos: photos, now: today, calendar: calendar) else {
+            return "It stops after today’s class, which counts because of your photo. Your past classes and their results stay in your history and keep counting."
+        }
         guard TimetableConversion.hasPast(entry, today: today, calendar: calendar) || !entry.retired.isEmpty else {
             return "It has no past classes, so nothing of it stays."
         }

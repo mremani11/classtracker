@@ -271,12 +271,12 @@ final class BreaksAndAlertsTests: XCTestCase {
             let saved = extra.map { ($0, defaults.object(forKey: $0)) }
             defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
             for key in extra { defaults.removeObject(forKey: key) }
-            let engine = TrackingEngine.shared, now = Date.now
-            let occ = try XCTUnwrap(engine.schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3).last { $0.watchEnd < now })
+            let schedule = TrackingEngine.shared.schedule, now = Date.now
+            let occ = try XCTUnwrap(schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3).last { $0.watchEnd < now })
             defaults.set(Data("nonsense".utf8), forKey: VisitStore.visitsKey)
             let lostUntil = try XCTUnwrap(LostData.results(now: now))
             func mine() -> [SessionSummary] {
-                SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: engine.schedule, memberID: "me",
+                SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule, memberID: "me",
                                          resolutions: ResolutionStore.shared.all(), countTestClasses: false, lostUntil: lostUntil, now: now)
             }
             XCTAssertEqual(mine(), [])

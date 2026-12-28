@@ -62,6 +62,18 @@ final class TendanceApp {
     private var shots = 0
     /// Since the app was opened, a field had to be tapped again for the keyboard (`focus`).
     private var hasLostFocus = false
+    /// Just before the last `tap`.
+    private var tappedAt = Date()
+    /// How long a field may take to get the keyboard focus.
+    private let focusWait: TimeInterval = 12
+    /// As lib.sh has iOS's log write it.
+    private let logTime: DateFormatter = {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return format
+    }()
     /// What floats over the lower end of the content: the Snap button and the tab bar.
     private let bars: [XCUIElement]
 
@@ -158,8 +170,8 @@ final class TendanceApp {
         return element
     }
 
-    /// Sees it, and taps it like a finger would.
-    func tap(_ element: XCUIElement, timeout: TimeInterval = 30, above bars: Bool = true, _ what: String,
+    /// Sees it, and taps it like a finger would. `hold`: how long the finger stays; nil for iOS's own quick tap.
+    func tap(_ element: XCUIElement, timeout: TimeInterval = 30, above bars: Bool = true, hold: TimeInterval? = nil, _ what: String,
              file: StaticString = #filePath, line: UInt = #line) {
         see(element, timeout: timeout, above: bars, what, file: file, line: line)
         guard element.exists else { return }
@@ -175,7 +187,8 @@ final class TendanceApp {
             screenshot("FAILED-tap-\(what)")
             XCTFail("\(what) can't be tapped: something is over it", file: file, line: line)
         }
-        element.tap()
+        tappedAt = Date()
+        if let hold { element.press(forDuration: hold) } else { element.tap() }
     }
 
     /// Taps a button that goes away when it works. On a busy machine the tap can get lost: if the button is
@@ -229,29 +242,33 @@ final class TendanceApp {
     func scrollToTop() { for _ in 0..<5 { app.swipeDown(velocity: .fast) } }
 
     /// Taps the field and types (`focus`).
-    func type(_ text: String, into field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        guard focus(field, what, file: file, line: line) else { return }
+    func type(_ text: String, into field: XCUIElement, hold: TimeInterval? = nil, _ what: String,
+              file: StaticString = #filePath, line: UInt = #line) {
+        guard focus(field, hold: hold, what, file: file, line: line) else { return }
         field.typeText(text)
     }
 
     /// Taps the field until what is typed goes to it. On a busy machine iOS can lose its keyboard and take the focus
     /// back: then the field is tapped once more, as a person would, so the rest can still be tested. That is only
-    /// excused when iOS's log says it did that: lib.sh fails the test for a tap that never gave the field the focus.
+    /// excused when iOS's log says it did that, between the tap and the message here: lib.sh fails the test for a tap
+    /// that never gave the field the focus. The second tap is always a quick one.
     /// One that still has no focus fails here, and so does the second time since the app was opened.
     @discardableResult
-    func focus(_ field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        tap(field, what, file: file, line: line)
+    func focus(_ field: XCUIElement, hold: TimeInterval? = nil, _ what: String,
+               file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        tap(field, hold: hold, what, file: file, line: line)
         // A new iPhone explains its keyboard first.
         let tip = app.buttons["Continue"].firstMatch
         if app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch.exists, tip.exists { tip.tap() }
-        if hasFocus(field, within: 5) { return true }
+        if hasFocus(field, within: focusWait) { return true }
         let isFirstTime = !hasLostFocus
         hasLostFocus = true
         if isFirstTime {
             screenshot("focus-lost-\(what)")
-            print("LOST FOCUS: \(step), \(what) had no keyboard focus; tapping it again")   // lib.sh looks up why
+            let times = "\(logTime.string(from: tappedAt)) to \(logTime.string(from: Date()))"
+            print("LOST FOCUS: \(times), \(step), \(what) had no keyboard focus; tapping it again")   // lib.sh looks up why
             tap(field, what, file: file, line: line)
-            if hasFocus(field, within: 10) { return true }
+            if hasFocus(field, within: focusWait) { return true }
         }
         screenshot("FAILED-focus-\(what)")
         XCTFail(isFirstTime ? "\(what) doesn't take the keyboard focus, not even after a second tap"
@@ -259,13 +276,17 @@ final class TendanceApp {
         return false
     }
 
+    /// The tap that gave the empty name field no focus, the first since its page opened, lasted this long (run
+    /// 52302234608). The field is in a scroll view, which may keep a touch to itself for the first 0.15 s.
+    static let slowTap: TimeInterval = 0.18
+
     /// The field takes the focus however long the finger stays, up to a long press: people hold for 0.05 to 0.3 s.
-    /// Never taps again. In run 52302234608 a tap that lasted 0.18 s reached the app and gave no focus.
+    /// Never taps again.
     func seeTakesSlowTaps(_ field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         for hold in [0.05, 0.12, 0.18, 0.25, 0.35] {
             see(field, what, file: file, line: line)
             field.press(forDuration: hold)
-            guard hasFocus(field, within: 10) else {
+            guard hasFocus(field, within: focusWait) else {
                 screenshot("FAILED-focus-after-\(hold)-s")
                 XCTFail("\(what) didn't take the keyboard focus from a finger that stayed \(hold) s", file: file, line: line)
                 continue
@@ -405,9 +426,20 @@ final class TendanceApp {
         seePicked(shown, "\(name) should now be the Crew shown", file: file, line: line)
     }
 
-    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo".
+    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo", or
+    /// "No place yet, Ana, No classes yet".
     func boardRow(_ name: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS %@", ", \(name)")).firstMatch
+        app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS %@", ", \(name)")).firstMatch
+    }
+
+    /// Their row on the Board, once it says they went to their one class.
+    @discardableResult
+    func seeCounted(_ name: String) -> XCUIElement {
+        let row = boardRow(name)
+        see(row, "\(name)'s row on the Board")
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 of 1'"), object: row)
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Board doesn't say \(name) went (\(row.label))")
+        return row
     }
 
     // MARK: Me → Settings → Your Crews
@@ -433,7 +465,7 @@ final class TendanceApp {
             screenshot("your-picture")
             tapAway(element("join.takePicture"), "Take my picture")
             see(.person, atLeast: 0.02)
-            type(me + "\n", into: element("crews.name"), "the name field")
+            type(me + "\n", into: element("crews.name"), hold: Self.slowTap, "the name field")
             screenshot("your-picture-taken")
             let done = element("join.sitDown")
             tap(done, "Looks good")

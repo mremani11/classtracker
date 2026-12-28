@@ -51,7 +51,9 @@ enum FirebaseSyncError: Error, LocalizedError {
 /// **Refused writes.** Rules from before stages 5, 7 and 8 refuse a selfie, drawn strokes and the "Not
 /// on this week" flag. Those writes are remembered (`PendingWrites`) until the server has them; a
 /// refused one is sent again without its optional part, in this run or after a relaunch
-/// (`settlePending`), so the photo or the signature itself is never lost. A photo I delete is remembered the
+/// (`settlePending`), so the photo or the signature itself is never lost. Rules from before songs refuse a post
+/// with one: it goes out without the song, and once the server has it the author is told
+/// (`SharedPhotoArchive.songLeftOut`). A photo I delete is remembered the
 /// same way until the server says it's gone.
 final class FirebaseSync: SyncService, @unchecked Sendable {
     let groupID: String
@@ -152,6 +154,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             store.clearLedger(groupID: groupID, memberID: uid)
             store.savePending(PendingWrites(), groupID: groupID, memberID: uid)
         }
+        await archive.forgetSongNotice(nil, groupID)
     }
 
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
@@ -227,7 +230,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     ///
     /// Remembered until the server has it. If the batch with a selfie is refused (rules from before
     /// stage 5 not replaced yet), it is written again without the selfie under the same ids, also when
-    /// the app was closed in between (`settlePending`), so the photo still reaches the Crew.
+    /// the app was closed in between (`settlePending`), so the photo still reaches the Crew. The same goes for a
+    /// song, which is left out first (`PendingWrite`).
     func publishPhoto(_ data: Data, selfie: Data?, metadata: PhotoMetadata) async throws -> String {
         guard !data.isEmpty else { throw SyncError.emptyPhoto }
         guard data.count <= FirestoreLayout.maxPhotoBytes else { throw FirebaseSyncError.photoTooLarge(data.count) }
@@ -249,7 +253,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         remember(pending, uid: uid)
         writePhoto(id, uid: uid, jpeg: data, selfie: selfie, metadata: metadata, hasPost: sharePost,
                    completion: answer(to: pending, uid: uid))
-        TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "selfie": selfie?.count ?? 0, "post": sharePost])
+        TrackingLog.write("sync.photo", ["id": id, "bytes": data.count, "selfie": selfie?.count ?? 0, "post": sharePost,
+                                         "song": metadata.song != nil])
         return id
     }
 
@@ -270,6 +275,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         forgetCached(photoID)
         TrackingLog.write("sync.photo_deleted", ["group": groupID, "id": photoID])
         await archive.notShared(photoID, groupID)
+        await archive.forgetSongNotice(photoID, groupID)
     }
 
     /// Two writes, not a batch: the rules refuse deleting a doc that isn't there, and one of the two may not be
@@ -313,7 +319,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
 
     private static func photoPost(_ id: String, uid: String, metadata: PhotoMetadata) -> FeedItem {
         FeedItem(id: FeedItem.photoID(id), memberID: uid, createdAt: metadata.takenAt,
-                 kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption))
+                 kind: .photo(photoID: id, sessionID: metadata.sessionID, caption: metadata.caption),
+                 song: metadata.song)
     }
 
     private func writePhoto(_ id: String, uid: String, jpeg: Data, selfie: Data?, metadata: PhotoMetadata,
@@ -678,8 +685,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     // MARK: - Writes the server hasn't answered yet (`PendingWrites`)
 
     /// Checks what was still waiting when the app was closed (or couldn't be checked at the time), and
-    /// sends again what the server refused, without its optional part. Call at launch and on
-    /// foreground; costs nothing when nothing waits, else one read per write. Offline it waits for the
+    /// sends again what the server doesn't have, without its optional part (`PendingWrite.next`). Call at
+    /// launch and on foreground; costs nothing when nothing waits, else one read per write. Offline it waits for the
     /// network. Returns true when a "Not on this week" flag has to be published again (reload).
     func settlePending() async -> Bool {
         guard let uid = try? await identity() else { return false }
@@ -704,14 +711,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             return ids
         }
         var publishAgain = false
-        for id in left where await settle(id, uid: uid) { publishAgain = true }
+        for id in left where await settle(id, uid: uid, refused: false) { publishAgain = true }
         return publishAgain
     }
 
     /// Asks the server about one pending write and does what `PendingWrite.next(after:)` says.
-    /// Returns true when the summary has to be published again.
+    /// `refused`: its completion handler just said so. Returns true when the summary has to be published again.
     @discardableResult
-    private func settle(_ id: String, uid: String) async -> Bool {
+    private func settle(_ id: String, uid: String, refused: Bool) async -> Bool {
         let stored = savedLock.withLock { store.pending(groupID: groupID, memberID: uid).entry(id) }
         guard let write = stored else {
             forgetPending(id, uid: uid)
@@ -719,11 +726,11 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
         let answer = await serverAnswer(write, uid: uid)
         guard !isGone else { return false }   // left the Crew while asking
-        let step = write.next(after: answer)
-        TrackingLog.write("sync.settle", ["group": groupID, "what": id, "try": write.tries, "step": Self.name(step)])
+        let step = write.next(after: answer, refused: refused)
+        TrackingLog.write("sync.settle", ["group": groupID, "what": id, "try": write.tries, "refused": refused, "step": Self.name(step)])
         switch step {
         case .done, .drop:
-            forgetPending(id, uid: uid)
+            if forgetPending(id, uid: uid), step == .done { await tellSongLeftOut(write, uid: uid) }
             // Again, in case the app was closed before the archive heard of it.
             if case .deletePhoto(let photoID) = write.payload { await archive.notShared(photoID, groupID) }
         case .askAgain(let asked):
@@ -783,14 +790,19 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
     }
 
-    /// Sends a refused write again without its optional part, under the same ids. Not when its entry is
-    /// gone by now (I left the Crew, or withdrew it).
+    /// Sends a write the server doesn't have again (`PendingWrite.next` says with what), under the same ids.
+    /// Not when its entry is gone by now (I left the Crew, or withdrew it).
     private func resend(_ write: PendingWrite, uid: String) async {
-        var jpeg: Data?
+        var jpeg: Data?, selfie: Data?
         if case .photo = write.payload {
             jpeg = photoCache.data(for: write.id)
             if jpeg == nil { jpeg = await archive.jpeg(write.id) }
             guard jpeg != nil else { await giveUp(write, uid: uid); return }
+            if write.keepsSelfie {
+                selfie = photoCache.data(for: FirestoreLayout.selfieCacheKey(write.id))
+                if selfie == nil { selfie = await archive.selfie(write.id) }
+                if selfie == FirestoreLayout.noSelfie { selfie = nil }
+            }
         }
         // Nothing to wait for between this check and the write.
         guard replacePending(write, uid: uid) else {
@@ -801,8 +813,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         switch write.payload {
         case .photo(let metadata, let hasPost):
             guard let jpeg else { return }   // fetched above
-            photoCache.store(FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(write.id))
-            writePhoto(write.id, uid: uid, jpeg: jpeg, selfie: nil, metadata: metadata, hasPost: hasPost,
+            photoCache.store(selfie ?? FirestoreLayout.noSelfie, for: FirestoreLayout.selfieCacheKey(write.id))
+            writePhoto(write.id, uid: uid, jpeg: jpeg, selfie: selfie, metadata: metadata, hasPost: hasPost,
                        completion: completion)
             // Deleted at this very moment: that delete may have gone out just before this.
             let deletionID = PendingWrite.deletionID(write.id)
@@ -829,6 +841,18 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         if case .photo = write.payload { await archive.notShared(write.id, groupID) }
     }
 
+    /// The server has the photo, but only since its song was left out: the author has to hear that.
+    private func tellSongLeftOut(_ write: PendingWrite, uid: String) async {
+        guard write.songLeftOut != nil, case .photo(let metadata, _) = write.payload else { return }
+        TrackingLog.write("sync.song_left_out", ["group": groupID, "what": write.id])
+        await archive.songLeftOut(write.id, groupID, metadata.takenAt)
+        // Deleted, or left the Crew, at this very moment: that may have cleared the notice just before it came.
+        let isDeleted = savedLock.withLock {
+            store.pending(groupID: groupID, memberID: uid).entry(PendingWrite.deletionID(write.id)) != nil
+        }
+        if isGone || isDeleted { await archive.forgetSongNotice(write.id, groupID) }
+    }
+
     /// Saved before the write is sent, so closing the app at any moment after can't lose it.
     private func remember(_ write: PendingWrite, uid: String) {
         savedLock.withLock {
@@ -852,13 +876,16 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         }
     }
 
-    private func forgetPending(_ id: String, uid: String) {
+    /// False when it wasn't remembered (any more).
+    @discardableResult
+    private func forgetPending(_ id: String, uid: String) -> Bool {
         savedLock.withLock {
             inFlight.remove(id)
             var pending = store.pending(groupID: groupID, memberID: uid)
-            guard !isGone, pending.entry(id) != nil else { return }
+            guard !isGone, pending.entry(id) != nil else { return false }
             pending.remove(id)
             store.savePending(pending, groupID: groupID, memberID: uid)
+            return true
         }
     }
 
@@ -878,12 +905,12 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             guard let self else { return }   // still remembered: checked at the next launch
             // Not here: this is the main thread (`savedLock`).
             guard let error else {
-                Task { self.forgetPending(write.id, uid: uid) }
+                Task { if self.forgetPending(write.id, uid: uid) { await self.tellSongLeftOut(write, uid: uid) } }
                 return
             }
             TrackingLog.write("sync.write_failed", ["what": write.id, "try": write.tries, "err": "\(error)"])
             _ = SyncTrouble.explain(error, what: "write")
-            Task { await self.settle(write.id, uid: uid) }
+            Task { await self.settle(write.id, uid: uid, refused: true) }
         }
     }
 
@@ -1140,6 +1167,12 @@ struct SharedPhotoArchive: Sendable {
     var jpeg: @Sendable (_ photoID: String) async -> Data?
     /// The server won't take this photo in this Crew.
     var notShared: @Sendable (_ photoID: String, _ groupID: String) async -> Void
+    /// The selfie taken with it, to send it again.
+    var selfie: @Sendable (_ photoID: String) async -> Data? = { _ in nil }
+    /// The Crew has this photo, but the server refused its song.
+    var songLeftOut: @Sendable (_ photoID: String, _ groupID: String, _ takenAt: Date) async -> Void = { _, _, _ in }
+    /// Nothing to say any more about that photo's song, or about any in this Crew (nil: I left it).
+    var forgetSongNotice: @Sendable (_ photoID: String?, _ groupID: String) async -> Void = { _, _ in }
 
     static let phone = SharedPhotoArchive(
         jpeg: { photoID in
@@ -1152,5 +1185,16 @@ struct SharedPhotoArchive: Sendable {
                 PhotoStore.shared.markNotShared(photoID: photoID, groupID: groupID)
                 AppDataModel.shared.reload()   // my summary there drops the photo's id
             }
+        },
+        selfie: { photoID in
+            await MainActor.run {
+                PhotoStore.shared.record(sharedPhotoID: photoID).flatMap { PhotoStore.shared.selfieData(for: $0) }
+            }
+        },
+        songLeftOut: { photoID, groupID, takenAt in
+            await SongNotices.shared.add(.init(photoID: photoID, crewID: groupID, takenAt: takenAt))
+        },
+        forgetSongNotice: { photoID, groupID in
+            await SongNotices.shared.forget(photoID: photoID, crewID: groupID)
         })
 }

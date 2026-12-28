@@ -107,10 +107,10 @@ public enum ClassCalendar {
     /// My classes starting in `interval`, in order: the ones with a result, the ones still coming
     /// (`planned`), and photos whose class is no longer in the timetable (nothing saved disappears).
     ///
-    /// A class gets its result when its photo window closes, 5 minutes after the end. Until then it's still
-    /// "coming up": a photo counts it. After that it asks "Were you there?", also while the tracker is
-    /// still finishing its record. After 24 hours it's too late to answer: missed, unless
-    /// the result may exist (`ResultsState.missing`).
+    /// A photo gives a class its result at once. Without one it comes when the photo window closes, 5 minutes
+    /// after the end; until then the class is still "coming up". After that it asks "Were you there?", also while
+    /// the tracker is still finishing its record. After 24 hours it's too late to answer: missed, but only when
+    /// results are loaded and readable, so that having none means something (`ResultsState.missing`).
     ///
     /// - Parameters:
     ///   - cancelled: ids of classes I said are cancelled. One that's still coming has no session yet to

@@ -350,12 +350,16 @@ enum TimetableConversion {
 
     /// Deleting a class: past sessions keep their meetings (retired), nothing from today on.
     /// Returns nil when the class never had a past day, so it can be removed outright.
-    static func archive(_ entry: TimetableEntry, today: Date, calendar: Calendar) -> TimetableEntry? {
+    ///
+    /// - Parameter photos: my class photos. Today's class stays when one of them counts it: my Crews already have it.
+    static func archive(_ entry: TimetableEntry, today: Date, calendar: Calendar, photos: [PhotoRecord] = []) -> TimetableEntry? {
         guard !entry.isArchived else { return entry }
         var entry = entry
+        let cutover = cutoverDay(entry, now: today, calendar: calendar)
+        let end = countsToday(entry, photos: photos, now: today, calendar: calendar) ? cutover : today
         // What would go on until a later change stops too.
-        entry.retired = cut(entry.retired, before: cutoverDay(entry, now: today, calendar: calendar), calendar: calendar)
-        guard hasPast(entry, today: today, calendar: calendar) else {
+        entry.retired = cut(entry.retired, before: cutover, calendar: calendar)
+        guard hasPast(entry, today: end, calendar: calendar) else {
             return entry.retired.isEmpty ? nil : {
                 var e = entry
                 e.archivedAt = today
@@ -363,9 +367,18 @@ enum TimetableConversion {
             }()
         }
         var e = entry
-        e.retired = entry.retired + retire(entry, today: today, calendar: calendar)
+        e.retired = entry.retired + retire(entry, today: end, calendar: calendar)
         e.archivedAt = today
         return e
+    }
+
+    /// A photo already counts today's class.
+    static func countsToday(_ entry: TimetableEntry, photos: [PhotoRecord], now: Date, calendar: Calendar) -> Bool {
+        Schedule(places: [], meetings: allMeetings(entry, calendar: calendar)).occurrences(on: now, calendar: calendar).contains { occ in
+            photos.contains {
+                $0.occurrenceID == occ.id && Attendance.isInPhotoWindow($0.takenAt, scheduledStart: occ.start, scheduledEnd: occ.end)
+            }
+        }
     }
 
     // MARK: Timetable -> Schedule

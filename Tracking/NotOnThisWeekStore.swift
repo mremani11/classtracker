@@ -111,7 +111,7 @@ enum NotOnThisWeekStore {
     ///
     /// - Parameter createsRecord: whether to make a record when there is none. Not with location off
     ///   (nothing would finish it) nor for a class added to the timetable after it started (it gets no
-    ///   result): the photo path takes only classes without a record, so a needless one loses the photo.
+    ///   result). A photo counts the class either way.
     nonisolated static func partUnwatchedRecord(_ entry: NotOnThisWeek.Entry, existing: VisitRecord?, undoneAt now: Date,
                                                 createsRecord: Bool = true) -> VisitRecord? {
         guard NotOnThisWeek.undoLeavesGap(scheduledStart: entry.scheduledStart, undoneAt: now),

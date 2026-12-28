@@ -10,7 +10,7 @@ rules_version = '2';
 //   groups/{groupId}/summaries/{uid_occurrenceId}  hasClassPhoto? (a photo not posted to this Crew),
 //                                       notOn? ("Not on this week": counts neither way)
 //   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes, selfie? (~20 KB)
-//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?, badge?, badgeAt?
+//   groups/{groupId}/feed/{uid_uuid}           photo posts (doc id = the photo's), caption?, song?, badge?, badgeAt?
 //   groups/{groupId}/reactions/{uid_sha256}    one per member, item and emoji
 //   groups/{groupId}/comments/{uid_itemId}     my one comment on an item; reports: { uid: time }
 //   groups/{groupId}/comments/{uid_re_parentId} the photographer's one reply to a comment
@@ -158,13 +158,14 @@ service cloud.firestore {
 
         allow create: if isMember(groupId)
           && postId.matches(me() + '_.+')
-          && incoming().keys().hasOnly(['authorId', 'type', 'photoId', 'sessionId', 'caption', 'createdAt', 'schemaVersion'])
+          && incoming().keys().hasOnly(['authorId', 'type', 'photoId', 'sessionId', 'caption', 'song', 'createdAt', 'schemaVersion'])
           && incoming().authorId == me()
           && incoming().type == 'photo'
           && incoming().photoId == postId
           && incoming().createdAt is timestamp
           && optionalString(incoming(), 'sessionId', 200)
           && optionalString(incoming(), 'caption', 640)
+          && (!('song' in incoming()) || validSong(incoming().song))
           && existsAfter(/databases/$(database)/documents/groups/$(groupId)/photos/$(postId));
 
         // After posting, the author may put one of their badges on it, drag it to a place
@@ -368,6 +369,28 @@ service cloud.firestore {
 
     function optionalString(d, key, limit) {
       return !(key in d) || (d[key] is string && d[key].size() <= limit);
+    }
+
+    // The song on a photo post: which one and where its clip starts, never the audio. Its links may only
+    // lead to Apple over https (AppleLinks in the app), so a post can't make a phone contact another server.
+    // A clip is 15 of at most 30 seconds, so it starts at 15 at the latest.
+    function validSong(s) {
+      return s is map
+        && s.keys().hasOnly(['trackId', 'title', 'artist', 'url', 'previewUrl', 'artworkUrl', 'start', 'explicit'])
+        && s.keys().hasAll(['trackId', 'title', 'artist', 'url', 'start', 'explicit'])
+        && s.trackId is int && s.trackId > 0
+        && s.title is string && s.title.size() >= 1 && s.title.size() <= 400
+        && s.artist is string && s.artist.size() >= 1 && s.artist.size() <= 400
+        && s.url is string && s.url.size() <= 1000
+        && s.url.matches('^https://(music|itunes)[.]apple[.]com/[!-~]+$')
+        && (!('previewUrl' in s)
+            || (s.previewUrl is string && s.previewUrl.size() <= 1000
+                && s.previewUrl.matches('^https://audio[a-z0-9-]*[.]itunes[.]apple[.]com/[!-~]+$')))
+        && (!('artworkUrl' in s)
+            || (s.artworkUrl is string && s.artworkUrl.size() <= 1000
+                && s.artworkUrl.matches('^https://[a-z0-9-]+[.]mzstatic[.]com/[!-~]+$')))
+        && s.start is number && s.start >= 0 && s.start <= 15
+        && s.explicit is bool;
     }
 
     // A badge kind (BadgeKind in the app, e.g. 'perfectWeek'). Any short plain word, so a new kind

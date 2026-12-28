@@ -152,12 +152,12 @@ public enum CrewFanout {
     /// its photo is said differently; it counts the same. An id the Crew does have (`{memberID}_…`) is
     /// corrected at any age: it changes when the server refused that photo.
     ///
-    /// A class location counted also stays when all I have left is a note: the phone lost its result
-    /// (`LostResults`), I said I was there, and the note would take the hours away.
+    /// A class location counted also stays when all I have left is a note, or the photo the Crew knows already: the
+    /// phone lost its result (`LostResults`), and sending this would take the hours away.
     public static func canStay(_ written: SessionSummary, insteadOf new: SessionSummary, weekStart: Date) -> Bool {
         if written.status != .unverified, written.scoringState(at: new.scheduledEnd) == .counted(attended: true),
            new.status == .unverified, new.isResolved, new.minutesPresent == 0,
-           !new.hasClassPhoto, !new.isCancelled, !new.notOnThisWeek { return true }
+           !new.hasClassPhoto || (written.hasClassPhoto && written.photoID == new.photoID), !new.isCancelled, !new.notOnThisWeek { return true }
         guard new.scheduledStart < weekStart, written.hasClassPhoto, new.hasClassPhoto,
               written.photoID?.hasPrefix("\(written.memberID)_") != true else { return false }
         var same = written

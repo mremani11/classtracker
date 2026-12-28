@@ -6,10 +6,10 @@ The thick line is how a class you photographed reaches your friends' boards.
 
 ## Follow one class photo
 
-1. The camera saves the photo to `PhotoStore`. From here the class counts, even offline.
+1. The camera saves the photo to `PhotoStore`. From here the class counts, even offline and before it's over.
 2. `SessionAdapter` combines the timetable, class results and photos into your sessions.
-3. `AppDataModel` updates your stats and publishes changed results to every Crew.
-4. If you tap **Post photo**, `SocialModel` sends a small copy only to the Crews you ticked. A Crew that hasn't loaded yet gets it too: the phone keeps the post until the server has it, also after a restart, and that Crew then counts as having it.
+3. `AppDataModel` updates your stats and publishes changed results to every Crew. A class with a photo goes out right away, so friends see it even if you never open the app after class. Deleting the class from your timetable that same day doesn't take it back.
+4. If you tap **Post photo**, `SocialModel` sends a small copy, with its caption and song, only to the Crews you ticked. A Crew that hasn't loaded yet gets it too: the phone keeps the post until the server has it, also after a restart, and that Crew then counts as having it.
 5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
 6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.
 
@@ -48,4 +48,5 @@ Unreadable is never the same as empty: nothing may be saved over it.
 - **Alerts** are all planned on the phone (`ClassReminders`): class starts, "Were you there?", the recap and the return after a break. iOS keeps 64 pending; `AlertPlan` divides 60 (up to 4 recaps and returns, up to 3 questions, the rest for class starts, nearest first), and moves all but class starts out of the way of classes and nights. The plan is made again at every launch, open, timetable save and change in my classes or Crew. `PhotoRouter` and `AlertRouter` open what was tapped.
 - **Breaks** (`ClassBreaks`, `breaks.v1` in the App Group) stay on the phone. Their classes become ordinary "Not on this week" marks with a `breakID`, put on at every timetable save, so Crews get nothing new. Those are sent two weeks ahead (`CrewFanout.due`).
 - **What stays on the phone:** location, places, original photos and the full timetable. Crews see the names and times of classes that have a result or are marked "Not on this week".
+- **Songs on photos** are found with Apple's free iTunes Search API. Apple gets what you type in the song search (or a song's id) and the phone's region, without cookies or anything about you. Playing a clip and showing a cover load them from Apple. A post holds the title, artist, links (page, preview, cover) and where the clip starts, never the audio, and a link that isn't Apple's is never opened. `SongPlayback.isOn` turns all playing off; titles and links stay.
 - **Builds:** GitHub Actions makes an unsigned `.ipa`; SideStore signs and installs it. The Firestore rules are pasted by hand ([firebase.md](firebase.md), step 5).

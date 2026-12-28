@@ -350,6 +350,24 @@ final class Stage8StoreTests: XCTestCase {
         XCTAssertEqual(relaunched.showing.count, 1, "fake badges are remembered apart")
     }
 
+    func testAStreakThatAPhotoFinishesIsCelebratedAfterClass() {
+        let start = Date(timeIntervalSince1970: 1_797_000_000), end = start.addingTimeInterval(3_000)
+        for kind in [BadgeKind.tenStreak, .photoStreak] {
+            let badge = ClassDomain.Badge(kind: kind, classID: "bio", classLabel: "BIO 201", earnedAt: end,
+                                          periodStart: start.addingTimeInterval(-30 * 86_400))
+            let center = BadgeCenter(defaults: UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!)
+            for minutes in [10.0, 20] {
+                center.check([badge], fake: false, now: start.addingTimeInterval(minutes * 60))
+                XCTAssertTrue(center.showing.isEmpty && center.againCard.isEmpty, "\(kind) during class")
+            }
+            center.check([badge], fake: false, now: end.addingTimeInterval(60))
+            XCTAssertEqual(center.showing, [badge])
+            center.finish()
+            center.check([badge], fake: false, now: end.addingTimeInterval(120))
+            XCTAssertTrue(center.showing.isEmpty, "once")
+        }
+    }
+
     func testABadgeEarnedAgainGetsTheSmallCard() {
         let defaults = UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!
         let now = Date()
@@ -650,6 +668,9 @@ final class Stage8FakeDataTests: XCTestCase {
         tied.page?.winners = LabRats.order.map { .init(memberID: $0, name: LabRats.names[$0]!, attended: 9, counted: 9) }
         try await show("reel-tied", recap(tied, at: 5))
         try await show("week-page-tied", recap(tied, at: 5, page: true))
+        // A perfect week for everyone in the bet.
+        tied.recap.stake = .init(text: "buys everyone coffee", inTheBet: LabRats.order, onTheHook: [], isPerfect: true)
+        try await show("reel-perfect", recap(tied, at: 5))
         try await show("week-page-large", recap(story, at: 5, page: true).dynamicTypeSize(.accessibility2))
         let social = SocialModel.shared
         let lastWeek = Recaps.lastFinishedWeek(before: .now, calendar: .current)

@@ -47,11 +47,11 @@ struct HomeStats {
     /// "1 class behind Jo · 3 left this week · ends Sun 11:59 pm".
     var gapLine: String {
         GapCopy.line(headline: GapCopy.headline(rank: myWeeklyRank, aboveName: aboveName, classesBehind: classesBehind,
-                                                minutesBehind: gapToAbove?.minutes, countedThisWeek: week.countedCount),
+                                                countedThisWeek: week.countedCount),
                      classesLeft: classesLeft, weekEnd: weekInterval.end)
     }
 
-    // Month (calendar month, same scoring and tiebreaks as the week)
+    // Month (calendar month, same scoring as the week)
     var monthInterval: DateInterval
     var monthly: [Row]
     var myMonthlyRank: Int?
