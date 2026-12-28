@@ -79,7 +79,10 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - A Crew **can** have a bet. It's optional; a Crew without one is just for fun.
 - It can be **anything you type** (coffee, dishes, karaoke), so the design never depends on a fixed icon. The text shows up in handwriting on a sheet of paper, and everyone who's in signs it with a finger.
-- **Whoever goes to class least is on the hook.** If everyone in the bet ties, it's on everyone. The app never says "pays" itself: the bet may have nothing to do with money.
+- **Whoever goes to class least is on the hook**, by percentage. If the lowest are tied, it's on all of them; if everyone in the bet ties, it's on everyone. Two exceptions (owner's decisions, December 2026):
+  - **A perfect week** for everyone in the bet: nobody is on the hook, and the recap celebrates it.
+  - **No class that counted that week: you sit out.** You're not on the hook, can't win, and aren't part of a tie. With fewer than two people left, nobody is on the hook.
+- The app never says "pays" itself: the bet may have nothing to do with money.
 - **Members who sign it are "in the bet"**. Non-signers still appear on the board, just not in the bet.
 - Changes need everyone in the bet to agree and take effect the following Monday.
 - Cancellations: if a class is cancelled you can post it so it doesn't count. Anyone can challenge within 48 h and the Crew votes, on a small card on Home that goes away once you vote. It shows who has voted, never which way.
@@ -173,7 +176,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Camera.** One full view with a small selfie in the corner. **No countdown, no "late" label, no retake counter.** The caption is typed on the photo. Below it: All crews, or one button per Crew; with three or more Crews it becomes "All crews" and "Choose crews" with a tick list.
 
-**Board.** You against the person next to you as two photos, then the full list and the bet.
+**Board.** You against the person next to you as two photos, then the full list and the bet. The same percentage is the same place; minutes in class never break a tie. A row says how the score came about: "8 of 9 · 2 notes · 1 off" (classes counted by a note, classes marked "Not on this week"). Without a class that counted there's a dash instead of a place.
 
 **The bet.** A sheet of paper: type it, then everyone signs.
 

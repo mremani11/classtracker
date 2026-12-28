@@ -124,15 +124,6 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertNil(CrewCopy.friendLine(item(.went), name: "Sam", now: now))
     }
 
-    func testBoardRowsSayOneThingMore() {
-        XCTAssertEqual(CrewCopy.boardRow(attended: 8, counted: 9, photos: 5, streak: 3, notInBet: false), "8 of 9, 5 photos")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 7, counted: 9, photos: 2, streak: 10, notInBet: false), "7 of 9, 10 streak")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 5, counted: 9, photos: 1, streak: 12, notInBet: true), "5 of 9, not in bet")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 6, counted: 9, photos: 0, streak: 0, notInBet: false), "6 of 9")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 6, counted: 9, photos: 1, streak: 0, notInBet: false), "6 of 9, 1 photo")
-        XCTAssertEqual(CrewCopy.boardRow(attended: 0, counted: 0, photos: 0, streak: 0, notInBet: false), "No classes yet")
-    }
-
     func testAgo() {
         func ago(_ seconds: TimeInterval, _ style: CrewCopy.AgoStyle) -> String {
             CrewCopy.ago(now.addingTimeInterval(-seconds), now: now, style: style)

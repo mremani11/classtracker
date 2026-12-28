@@ -98,10 +98,14 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
         public var text: String
         /// Who the bet was on (names as on the page). Empty: nobody.
         public var losers: [Person]
+        /// How many were in the bet: with two or more, no losers means nobody was on the hook, not that the bet
+        /// didn't load. Nil on pages of weeks under the old rules.
+        public var people: Int?
 
-        public init(text: String, losers: [Person]) {
+        public init(text: String, losers: [Person], people: Int? = nil) {
             self.text = text
             self.losers = losers
+            self.people = people
         }
     }
 
@@ -218,21 +222,25 @@ public enum WeekPages {
                             WeekAward(memberID: $0.memberID, name: name($0.memberID), kind: $0.kind, count: $0.count)
                         },
                         photo: photo,
-                        stake: recap.stake.map { .init(text: $0.text, losers: $0.onTheHook.map(person)) })
+                        stake: recap.stake.map {
+                            .init(text: $0.text, losers: $0.onTheHook.map(person),
+                                  people: ScoringRules.rules(for: recap.interval) == .fair ? $0.inTheBet.count : nil)
+                        })
     }
 
     /// May a page that was just made take the place of the `saved` one of the same week? Not when it would
     /// lose something the feed or the Crew no longer has:
     /// - someone named on the saved page left the Crew (they'd vanish from their own week);
     /// - the saved page has a photo and the Crew now has no posts at all for that week, or it has a bet
-    ///   (or says who pays) and there's none (nobody) now: a part that couldn't be loaded counts as empty.
+    ///   (or says who it was on) and there's none (nobody) now: a part that couldn't be loaded counts as empty.
+    ///   A bet that did load and is on nobody (`Stake.people`) is a real result.
     public static func mayReplace(_ saved: WeekPage?, with new: WeekPage, memberIDs: [String], hasPosts: Bool) -> Bool {
         guard let saved else { return true }
         guard saved.memberIDs.isSubset(of: memberIDs) else { return false }
         if saved.photo != nil, !hasPosts { return false }
         guard let stake = saved.stake else { return true }
         guard let newStake = new.stake else { return false }
-        return stake.losers.isEmpty || !newStake.losers.isEmpty
+        return stake.losers.isEmpty || !newStake.losers.isEmpty || (newStake.people ?? 0) >= 2
     }
 
     /// Up to `maxAwards`, at most one each so more people get one. An award always goes to who really

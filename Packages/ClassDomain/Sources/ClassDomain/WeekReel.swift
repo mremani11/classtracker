@@ -91,7 +91,7 @@ public enum WeekReel {
         case won
         /// Missed this many more classes than the winner.
         case behind(Int)
-        /// Missed no more than the winner, and still ranked lower (fewer classes, or the tiebreak).
+        /// Missed no more than the winner, and still ranked lower (fewer classes).
         case place(Int)
         /// No class of mine counted, or I'm not in the Crew.
         case noClasses

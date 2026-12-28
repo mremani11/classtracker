@@ -650,6 +650,9 @@ final class Stage8FakeDataTests: XCTestCase {
         tied.page?.winners = LabRats.order.map { .init(memberID: $0, name: LabRats.names[$0]!, attended: 9, counted: 9) }
         try await show("reel-tied", recap(tied, at: 5))
         try await show("week-page-tied", recap(tied, at: 5, page: true))
+        // A perfect week for everyone in the bet.
+        tied.recap.stake = .init(text: "buys everyone coffee", inTheBet: LabRats.order, onTheHook: [], isPerfect: true)
+        try await show("reel-perfect", recap(tied, at: 5))
         try await show("week-page-large", recap(story, at: 5, page: true).dynamicTypeSize(.accessibility2))
         let social = SocialModel.shared
         let lastWeek = Recaps.lastFinishedWeek(before: .now, calendar: .current)
