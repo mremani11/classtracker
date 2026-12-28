@@ -1,15 +1,17 @@
 import SwiftUI
 import CoreLocation
+import ClassDomain
 
 /// Settings → Location: "Count classes without a photo" (docs/design/screens/11-location.jpg,
 /// `docs/design/source/PickLoc.html`). Off by default. Turning it on asks for location permission
-/// right then; the day's timeline shows the phone checks only around classes.
+/// right then. The sentence and the day's timeline say exactly what `TrackingEngine` does: change them together.
 struct LocationSettingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isOn = LocationSetting.isOn
     @State private var authorization: CLAuthorizationStatus = .notDetermined
     @State private var precise = true
     @State private var rows: [LocationTimeline.Row] = []
+    @State private var hasClasses = false
 
     var body: some View {
         ScrollView {
@@ -18,7 +20,7 @@ struct LocationSettingView: View {
                     .titleFont(size: 38, relativeTo: .largeTitle)
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Your phone checks during class, and only then. Friends see that you went, never where you are.")
+                Text(LocationTimeline.explanation)
                     .font(.figtree(size: 16, relativeTo: .callout))
                     .foregroundStyle(Theme.inkMute)
                     .fixedSize(horizontal: false, vertical: true)
@@ -26,7 +28,9 @@ struct LocationSettingView: View {
 
                 Group {
                     if rows.isEmpty {
-                        Text("Add your timetable first. Your phone will check only during your classes.")
+                        Text(hasClasses
+                             ? "None of your coming classes has a place, so nothing is checked. Open a class in your timetable to add one."
+                             : "Add your timetable first, with a place for each class.")
                             .font(.figtree(size: 16, relativeTo: .callout))
                             .foregroundStyle(Theme.inkMute)
                     } else {
@@ -133,13 +137,25 @@ struct LocationSettingView: View {
         isOn = LocationSetting.isOn
         authorization = engine.authorizationStatus
         precise = engine.accuracyAuthorization == .fullAccuracy
+        hasClasses = !engine.schedule.meetings.isEmpty
         rows = LocationTimeline.rows(for: LocationTimeline.sampleDay(engine.schedule, now: .now, calendar: .current))
     }
 }
 
 /// The day on the Location screen: "Off" stretches with dashed lines, and an apricot "Checking for
-/// BIO 201" pill per class. Pure, so it can be tested.
+/// BIO 201" pill per class, from the moment location is read for it. Pure, so it can be tested.
 enum LocationTimeline {
+    /// What location does, in full. The minutes are the tracker's own.
+    static var explanation: String {
+        let before = Int(TrackingEngine.approachWindow / 60), after = Int(Attendance.graceAfter / 60)
+        return """
+        Tendance checks where you are from \(before) minutes before class until \(after) minutes after, and when you tap a button \
+        that asks for it. The rest of the day, your iPhone only tells it when you reach or leave a place in your timetable.
+
+        It keeps when it checked and when you were in class, not where you were. Friends see whether you went, never where.
+        """
+    }
+
     enum Row: Equatable, Identifiable {
         /// Not checking. `label` is the time it starts; the last row also says "Night".
         case off(label: String, isLast: Bool)
@@ -153,13 +169,13 @@ enum LocationTimeline {
         }
     }
 
-    /// The classes of today, or of the next day with classes (within a week). Real classes first:
-    /// test classes only when there are no real ones.
+    /// The classes location checks today, or on the next day it does (within a week): those with a place.
+    /// Real classes first: test classes only when there are no real ones.
     static func sampleDay(_ schedule: Schedule, now: Date, calendar: Calendar) -> [ClassOccurrence] {
         let today = calendar.startOfDay(for: now)
         for offset in 0..<7 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
-            let all = schedule.occurrences(on: day, calendar: calendar)
+            let all = schedule.occurrences(on: day, calendar: calendar).filter(schedule.canTrack)
             let real = all.filter { !$0.meeting.isTest }
             if !real.isEmpty { return real }
             if !all.isEmpty { return all }
@@ -171,15 +187,15 @@ enum LocationTimeline {
                      time: (Date) -> String = { $0.formatted(date: .omitted, time: .shortened) }) -> [Row] {
         let sorted = occurrences.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
         guard let first = sorted.first else { return [] }
-        var rows: [Row] = [.off(label: time(first.start.addingTimeInterval(-3600)), isLast: false)]
-        for (index, occ) in sorted.enumerated() {
-            rows.append(.checking(label: time(occ.start), className: occ.meeting.className))
-            let isLast = index == sorted.count - 1
-            // No "Off" between back-to-back classes.
-            if isLast || sorted[index + 1].start > occ.end {
-                rows.append(.off(label: time(occ.end), isLast: isLast))
-            }
+        var rows: [Row] = [.off(label: time(first.checkStart.addingTimeInterval(-3600)), isLast: false)]
+        var checkedUntil = first.checkStart
+        for occ in sorted {
+            // No "Off" when the next class's check has begun by then.
+            if occ.checkStart > checkedUntil { rows.append(.off(label: time(checkedUntil), isLast: false)) }
+            rows.append(.checking(label: time(max(occ.checkStart, checkedUntil)), className: occ.meeting.className))
+            checkedUntil = max(checkedUntil, occ.watchEnd)
         }
+        rows.append(.off(label: time(checkedUntil), isLast: true))
         return rows
     }
 }

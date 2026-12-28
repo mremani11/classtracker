@@ -140,16 +140,29 @@ final class PhotoFirstTests: XCTestCase {
 
     // MARK: The Location screen
 
+    private var clock: (Date) -> String {
+        { date in
+            let c = self.calendar.dateComponents([.hour, .minute], from: date)
+            return "\(c.hour!):" + String(format: "%02d", c.minute!)
+        }
+    }
+
     func testLocationTimelineChecksOnlyAroundClasses() {
-        let time: (Date) -> String = { "\(self.calendar.component(.hour, from: $0)):00" }
+        let time = clock
         let rows = LocationTimeline.rows(for: [occurrence(14, hour: 13, name: "ECON 101"), occurrence(14)], time: time)
         XCTAssertEqual(rows, [
-            .off(label: "8:00", isLast: false),
-            .checking(label: "9:00", className: "BIO 201"),
-            .off(label: "9:00", isLast: false),
-            .checking(label: "13:00", className: "ECON 101"),
-            .off(label: "13:00", isLast: true),
+            .off(label: "7:15", isLast: false),
+            .checking(label: "8:15", className: "BIO 201"),
+            .off(label: "9:55", isLast: false),
+            .checking(label: "12:15", className: "ECON 101"),
+            .off(label: "13:55", isLast: true),
         ])
+        XCTAssertEqual(LocationTimeline.rows(for: [occurrence(14, hour: 10, name: "ECON 101"), occurrence(14)], time: time), [
+            .off(label: "7:15", isLast: false),
+            .checking(label: "8:15", className: "BIO 201"),
+            .checking(label: "9:55", className: "ECON 101"),
+            .off(label: "10:55", isLast: true),
+        ], "back to back: it goes on")
         XCTAssertEqual(LocationTimeline.rows(for: [], time: time), [])
     }
 }

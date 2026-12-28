@@ -35,7 +35,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 | In-app photo during class | Attended | The photo, "Verified ✓" |
 | No photo, a friend confirms you were there | Attended | "Ria saw you" |
 | No photo, you add a note | Attended | The note |
-| Location is turned on and saw you there | Attended | A status only |
+| Location is turned on and saw you there | Attended | That you went |
 | No photo and nothing else yet | Unsure: the app asks "Were you there?", resolve within 24 h | Nothing until resolved |
 | You didn't go | Missed | **Nothing is posted.** The board shows it. |
 | Field trip (see below) | Missed | Your field trip photos |
@@ -50,7 +50,10 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - **Off by default, and the average user never sees it.** It isn't part of setup.
 - It can be turned on in Settings. Then classes count without a photo.
-- It's only checked around class times and **never leaves the phone.** Friends only ever see a status, never a map, place or coordinates.
+- The app reads it only around class: from 45 minutes before (so that it's awake when class starts) until 5 minutes after. What it reads before the last 10 minutes is dropped unread. The rest of the day iOS itself watches the places in the timetable and only tells the app "reached" or "left"; without that nothing would wake the app before a class. Outside that it reads location only right after a tap that asks for it (the arrow on the map for a place, "Use my current location" for a test class), also with the setting off; that reading isn't kept. The Location screen says exactly this.
+- **Location says Missed only about a class it really followed:** readings from start to end, never more than 15 minutes apart. Seen leaving isn't enough: you may have come back unseen. Without those readings, what it did see decides: half the class or more counts, and seen arriving but never leaving, because the app stopped running, counts too ("Estimated": taken as there until the end). Anything else is Unsure and the app asks. A reading too inaccurate to tell whether you were there says nothing. The price of not following you all day: get there more than 45 minutes early, or stay in one building through a long gap between classes, and nothing may wake the app, so the class can end Unsure although you were there. A photo or a note counts it. With "While Using" instead of "Always" that happens more often, and a class you really missed can then end Unsure as well: nobody was looking.
+- It keeps when it checked and when you were in class, not where you were: no coordinate or place is saved or written in the diagnostics log. Turning location off also clears what the log had from it. The places you set stay.
+- **Where you were never leaves the phone.** Friends see whether you went, never a map, place or coordinates. The number of minutes in class is sent to your Crews too, because older versions of the app score with it; no screen shows a friend's minutes.
 
 ## Field trips
 

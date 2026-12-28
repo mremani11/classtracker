@@ -1,4 +1,5 @@
 import Foundation
+import ClassDomain
 
 /// Shared App Group so the app, the widget and (phase 2) the location push extension
 /// read and write the same files. Must match the App Group in project.yml.
@@ -47,7 +48,7 @@ enum SavedJSON {
 }
 
 /// Append-only diagnostics log (one JSON object per line). This is what the in-app
-/// log screen shows and what you export after each test.
+/// log screen shows and what you export after each test. Never a coordinate or a place in it (`LogPrivacy`).
 enum TrackingLog {
     private static let queue = DispatchQueue(label: "tracking.log")
     /// The log is cut back to its newest half when it gets this big, so it never fills the phone.
@@ -55,7 +56,7 @@ enum TrackingLog {
     private static var url: URL { AppGroup.containerURL.appendingPathComponent("tracking-log.jsonl") }
 
     static func write(_ event: String, _ fields: [String: Any] = [:]) {
-        var entry = fields
+        var entry = LogPrivacy.cleaned(fields)
         entry["event"] = event
         entry["t"] = ISO8601DateFormatter().string(from: .now)
         queue.async {
@@ -81,6 +82,31 @@ enum TrackingLog {
         let tail = log.suffix(bytes)
         guard let firstBreak = tail.firstIndex(of: 0x0A) else { return Data() }
         return Data(tail[tail.index(after: firstBreak)...])
+    }
+
+    /// Location was turned off: what came from it goes.
+    static func removeLocation() {
+        queue.async { _ = removeLocation(at: url) }
+    }
+
+    static let cleanedKey = "trackingLog.withoutPlaces.v1"
+
+    /// Once after updating: older versions wrote coordinates and places in the log. Asked at every launch and
+    /// tried again while the log can't be read.
+    static func removeOldPlaces() {
+        guard !AppGroup.defaults.bool(forKey: cleanedKey) else { return }
+        queue.async {
+            if removeLocation(at: url) { AppGroup.defaults.set(true, forKey: cleanedKey) }
+        }
+    }
+
+    /// True: nothing from location is left in that file.
+    static func removeLocation(at url: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: url.path) else { return true }
+        guard let log = try? Data(contentsOf: url) else { return false }
+        let kept = LogPrivacy.withoutLocation(log)
+        guard kept.count != log.count else { return true }
+        return (try? kept.write(to: url, options: .atomic)) != nil
     }
 
     static func exportURL() -> URL { url }
@@ -135,6 +161,8 @@ struct VisitRecord: Codable, Hashable {
     /// timetable: the minutes before weren't measured, so it never ends Missed (`LocationVerdict`).
     /// Optional so saved records still decode.
     var partUnwatched: Bool?
+    /// When readings came in. Nil: none did, or a record from before this was kept.
+    var coverage: ReadingCoverage?
 
     var minutesPresent: Int {
         let lower = scheduledStart.addingTimeInterval(-10 * 60), upper = scheduledEnd.addingTimeInterval(5 * 60)

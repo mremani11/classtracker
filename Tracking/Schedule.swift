@@ -70,6 +70,8 @@ struct ClassOccurrence: Hashable, Identifiable {
     /// Grace windows from the spec: 10 minutes before start, 5 after end.
     var watchStart: Date { start.addingTimeInterval(-10 * 60) }
     var watchEnd: Date { end.addingTimeInterval(5 * 60) }
+    /// When location may start to be read for it (`TrackingEngine.approachWindow`); `watchEnd` is when it stops.
+    var checkStart: Date { start.addingTimeInterval(-TrackingEngine.approachWindow) }
     var halfwayPoint: Date { start.addingTimeInterval(end.timeIntervalSince(start) / 2) }
 
     /// The day in an occurrence id (`meetingID:yyyyMMdd`), at midnight. Fake ids have the same form.
@@ -99,6 +101,15 @@ struct Schedule: Codable {
     /// Location can say something about this class: it has a place, and the place is known. Any other
     /// class is never tracked and never Missed by the tracker (`LocationVerdict`).
     func canTrack(_ occ: ClassOccurrence) -> Bool { occ.meeting.hasPlace && place(id: occ.meeting.placeID) != nil }
+
+    /// The places iOS watches: the buildings of classes still to come, and with one of those the rings. None
+    /// once the term is over.
+    func placesToWatch(now: Date, calendar: Calendar = .current) -> [WatchedPlace] {
+        let today = calendar.startOfDay(for: now)
+        let coming = Set(meetings.filter { $0.hasPlace && $0.termEnd >= today }.map(\.placeID))
+        let buildings = places.filter { $0.kind == .building && coming.contains($0.id) }
+        return buildings.isEmpty ? [] : places.filter { $0.kind != .building } + buildings
+    }
 
     /// Occurrence ids marked "Not on this week".
     var notOnIDs: Set<String> { notOn?.occurrenceIDs ?? [] }

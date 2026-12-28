@@ -12,7 +12,8 @@ struct PlaceDraft: Equatable {
 }
 
 /// Map picker: search (MKLocalSearch), tap the map to drop the pin, drag the pin to fine-tune,
-/// and set the radius. Never asks for location itself: it starts at the tracker's last fix.
+/// and set the radius. Never asks for permission, and reads where you are only when
+/// you tap the arrow.
 struct PlacePickerView: View {
     let title: String
     let radiusRange: ClosedRange<Double>
@@ -36,9 +37,8 @@ struct PlacePickerView: View {
         self.onDone = onDone
         _name = State(initialValue: initial?.name ?? defaultName)
         _radius = State(initialValue: initial?.radius ?? defaultRadius)
-        let start = initial?.coordinate ?? TrackingEngine.shared.lastKnownLocation?.coordinate
         _pin = State(initialValue: initial?.coordinate)
-        if let start {
+        if let start = initial?.coordinate {
             _position = State(initialValue: .region(MKCoordinateRegion(center: start, latitudinalMeters: 800, longitudinalMeters: 800)))
         } else {
             _position = State(initialValue: .automatic)
@@ -78,6 +78,14 @@ struct PlacePickerView: View {
                 .submitLabel(.search)
                 .onSubmit { Task { await search() } }
             if searching { ProgressView() }
+            if TrackingEngine.shared.mayReadLocation {
+                Button { Task { await goToMe() } } label: {
+                    Image(systemName: "location").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .foregroundStyle(Theme.accentLine)
+                .disabled(searching)
+                .accessibilityLabel("Show where I am")
+            }
         }
         .padding(10)
         .background(Theme.bar)
@@ -146,6 +154,17 @@ struct PlacePickerView: View {
         }
         .padding()
         .background(Theme.bar)
+    }
+
+    private func goToMe() async {
+        searching = true
+        searchError = ""
+        defer { searching = false }
+        guard let me = await TrackingEngine.shared.locationAfterTap() else {
+            searchError = "Your location wasn’t found. Search, or move the map."
+            return
+        }
+        position = .region(MKCoordinateRegion(center: me.coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
     }
 
     private func search() async {

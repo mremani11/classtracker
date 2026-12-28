@@ -25,7 +25,7 @@ struct TestClassView: View {
                     .keyboardType(.numbersAndPunctuation)
                 TextField("Longitude", text: $longitude)
                     .keyboardType(.numbersAndPunctuation)
-                Button("Use my current location") { fillCurrentLocation() }
+                Button("Use my current location") { Task { await fillCurrentLocation() } }
                 if !locationNote.isEmpty {
                     Text(locationNote).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
                 }
@@ -77,10 +77,7 @@ struct TestClassView: View {
         }
         .themedList()
         .navigationTitle("Test classes")
-        .onAppear {
-            if LocationSetting.isOn { TrackingEngine.shared.requestOneLocation() }
-            reload()
-        }
+        .onAppear { reload() }
         .refreshable { reload() }
     }
 
@@ -92,17 +89,19 @@ struct TestClassView: View {
             .sorted { $0.scheduledStart > $1.scheduledStart }
     }
 
-    private func fillCurrentLocation() {
-        guard let loc = TrackingEngine.shared.lastKnownLocation else {
-            locationNote = "No location yet. Wait a few seconds and tap again."
-            TrackingEngine.shared.requestOneLocation()
+    private func fillCurrentLocation() async {
+        guard TrackingEngine.shared.mayReadLocation else {
+            locationNote = "Tendance may not use your location. Allow it in the iPhone's Settings."
+            return
+        }
+        locationNote = "Looking…"
+        guard let loc = await TrackingEngine.shared.locationAfterTap() else {
+            locationNote = "No location found. Tap again."
             return
         }
         latitude = String(format: "%.6f", loc.coordinate.latitude)
         longitude = String(format: "%.6f", loc.coordinate.longitude)
-        let age = Int(-loc.timestamp.timeIntervalSinceNow)
-        locationNote = "±\(Int(loc.horizontalAccuracy)) m, \(age) s old"
-        TrackingEngine.shared.requestOneLocation()
+        locationNote = "±\(Int(loc.horizontalAccuracy)) m"
     }
 
     private func save() {

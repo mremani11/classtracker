@@ -25,9 +25,10 @@ final class ReconcileTests: XCTestCase {
         }
         let schedule = Schedule(places: [WatchedPlace(id: "sci", name: "Science", kind: .building, latitude: 42, longitude: -71, radius: 150)],
                                 meetings: [meeting("placed", place: "sci"), meeting("imported", place: ClassMeeting.noPlaceID),
-                                           meeting("undone", place: "sci")])
+                                           meeting("undone", place: "sci"), meeting("silent", place: "sci"), meeting("still", place: "sci")])
         let occurrences = Dictionary(uniqueKeysWithValues: schedule.occurrences(on: yesterday).map { ($0.meeting.id, $0) })
         let undone = try XCTUnwrap(occurrences["undone"]), placed = try XCTUnwrap(occurrences["placed"])
+        let silent = try XCTUnwrap(occurrences["silent"]), still = try XCTUnwrap(occurrences["still"])
 
         // Written straight to the store, so no region or reminder is registered by the test.
         let defaults = AppGroup.defaults
@@ -35,13 +36,22 @@ final class ReconcileTests: XCTestCase {
         defaults.set(nil, forKey: "visits.v1")
         defaults.set(nil, forKey: ResultBackfill.meetingsKey)
         LocationSetting.set(true)
-        VisitStore.heartbeat(placed.halfwayPoint)   // the app was watching
+        // Awake during all of them. One was read the whole time, one never, and one only when I came in.
+        for minute in stride(from: 0.0, through: 50, by: 5) { VisitStore.heartbeat(placed.start.addingTimeInterval(minute * 60)) }
+        func reading(_ occ: ClassOccurrence, _ minute: Double, lat: Double) -> [String: Any] {
+            ["occurrenceID": occ.id, "t": occ.start.addingTimeInterval(minute * 60).timeIntervalSince1970, "lat": lat, "lon": -71.0, "acc": 10.0]
+        }
+        defaults.set(stride(from: 0.0, through: 50, by: 5).map { reading(placed, $0, lat: 43) } + [reading(still, -8, lat: 42)],
+                     forKey: "pushReadings.v1")
         let entry = NotOnThisWeek.Entry(id: undone.id, meetingID: "undone", scheduledStart: undone.start, scheduledEnd: undone.end,
                                         markedAt: undone.start.addingTimeInterval(-3600))
         VisitStore.put(try XCTUnwrap(NotOnThisWeekStore.partUnwatchedRecord(entry, existing: nil, undoneAt: undone.halfwayPoint)))
 
         TrackingEngine.shared.reconcile(now: now)
-        XCTAssertEqual(VisitStore.get(placed.id)?.status, .missed, "as before")
+        XCTAssertEqual(VisitStore.get(placed.id)?.status, .missed, "seen elsewhere from start to end")
+        XCTAssertEqual(VisitStore.get(silent.id)?.status, .unverified, "no reading at all")
+        XCTAssertEqual(VisitStore.get(still.id)?.status, .unverified, "there early, then nothing more was read")
+        XCTAssertNotNil(VisitStore.get(still.id)?.arrival)
         XCTAssertEqual(VisitStore.get(try XCTUnwrap(occurrences["imported"]).id)?.status, .unverified, "no place: a photo decides")
         XCTAssertEqual(VisitStore.get(undone.id)?.status, .unverified, "put back on halfway through")
 
@@ -51,6 +61,30 @@ final class ReconcileTests: XCTestCase {
         let imported = try XCTUnwrap(mine.first { $0.classID == "imported" })
         XCTAssertTrue(imported.isPending(at: imported.scheduledEnd.addingTimeInterval(23 * 3600)))
         XCTAssertEqual(imported.effectiveStatus(at: imported.scheduledEnd.addingTimeInterval(25 * 3600)), .missed)
+    }
+
+    /// Seen leaving, then nothing: I may have come back.
+    func testSeenLeavingAndThenNothingIsUnsure() throws {
+        let away: [(String, inside: [Double], outside: [Double])] = [
+            ("before class", [-9, -5], [-4, 0, 3]), ("just after the start", [-5, 0, 4], [5, 9]),
+        ]
+        for (when, inside, outside) in away {
+            let occ = try lateClass(locationOn: true, addedLate: false).occ
+            func reading(_ minute: Double, lat: Double) -> [String: Any] {
+                ["occurrenceID": occ.id, "t": occ.start.addingTimeInterval(minute * 60).timeIntervalSince1970, "lat": lat, "lon": -71.0, "acc": 10.0]
+            }
+            let readings = inside.map { reading($0, lat: 42) } + outside.map { reading($0, lat: 43) }
+            AppGroup.defaults.set(readings, forKey: "pushReadings.v1")
+            TrackingEngine.shared.reconcile()
+            let record = try XCTUnwrap(VisitStore.get(occ.id))
+            XCTAssertNotNil(record.leftAt, when)
+            XCTAssertEqual(record.status, .unverified, when)
+            // Watched until the end, it is a miss.
+            VisitStore.put(VisitRecord(occurrenceID: occ.id, meetingID: "late", scheduledStart: occ.start, scheduledEnd: occ.end))
+            AppGroup.defaults.set(readings + stride(from: 10.0, through: 50, by: 10).map { reading($0, lat: 43) }, forKey: "pushReadings.v1")
+            TrackingEngine.shared.reconcile()
+            XCTAssertEqual(VisitStore.get(occ.id)?.status, .missed, when)
+        }
     }
 
     // MARK: Added to the timetable after it started
