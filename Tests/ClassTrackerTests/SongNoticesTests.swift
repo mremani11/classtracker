@@ -2,7 +2,7 @@ import XCTest
 import ClassSync
 @testable import ClassTracker
 
-/// "Your photo is posted, but the song couldn't go with it": kept until a screen has said it.
+/// "Posted to Lab Rats, without the song": kept until a screen has said it.
 @MainActor
 final class SongNoticesTests: XCTestCase {
     func testANoticeWaitsAlsoAfterARelaunchUntilItWasSaid() throws {
@@ -10,20 +10,23 @@ final class SongNoticesTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
         let notices = SongNotices(defaults: defaults)
-        XCTAssertNil(notices.message)
-        for crew in ["lab", "room"] { notices.add(.init(photoID: "me_\(crew)", crewID: crew, title: "Front Row")) }
-        notices.add(.init(photoID: "me_lab", crewID: "lab", title: "Front Row"))
-        let again = SongNotices(defaults: defaults)
-        XCTAssertEqual(again.waiting.map(\.crewID), ["lab", "room"])
-        XCTAssertEqual(again.message, "Your photo is posted, but “Front Row” couldn’t go with it.", "once, not per Crew")
-        again.clear()
-        XCTAssertNil(again.message)
-        XCTAssertNil(SongNotices(defaults: defaults).message)
-    }
+        XCTAssertEqual(notices.posts, [])
+        let monday = Date(timeIntervalSince1970: 1_797_523_200.25), later = monday.addingTimeInterval(60)
+        for crew in ["lab", "room"] { notices.add(.init(photoID: "me_\(crew)", crewID: crew, takenAt: monday)) }
+        notices.add(.init(photoID: "me_lab", crewID: "lab", takenAt: monday))
+        notices.add(.init(photoID: "me_2", crewID: "lab", takenAt: later))
 
-    func testSeveralSongsAreSaidTogether() {
-        let two = ["A", "B"].map { SongNotices.Notice(photoID: $0, crewID: "lab", title: $0) }
-        XCTAssertEqual(SongNotices.message(for: two), "Your photos are posted, but their songs couldn’t go with them.")
+        let again = SongNotices(defaults: defaults)
+        XCTAssertEqual(again.posts, [.init(takenAt: monday, crewIDs: ["lab", "room"]), .init(takenAt: later, crewIDs: ["lab"])],
+                       "one entry per photo")
+        let shown = again.posts[0]
+        again.add(.init(photoID: "me_gym", crewID: "gym", takenAt: monday))
+        again.said(shown)
+        XCTAssertEqual(again.posts, [.init(takenAt: later, crewIDs: ["lab"]), .init(takenAt: monday, crewIDs: ["gym"])],
+                       "a Crew that answered while it was being said comes after")
+        for post in again.posts { again.said(post) }
+        XCTAssertEqual(SongNotices(defaults: defaults).posts, [])
+        XCTAssertNil(defaults.data(forKey: SongNotices.key))
     }
 
     func testFakeDataNeverAsksApple() {

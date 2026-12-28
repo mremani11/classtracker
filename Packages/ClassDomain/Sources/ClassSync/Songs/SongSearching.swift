@@ -16,6 +16,10 @@ public protocol SongSearching: Sendable {
     /// What a player opens for a preview link: the link itself, or in the fake a made-up tone on this phone.
     /// Always go through this, so fake data never contacts Apple.
     func audioURL(for preview: URL) async throws -> URL
+
+    /// The picture behind `Song.artwork`, `.largeArtwork` or `PostSong.artwork`, for `UIImage(data:)`. Always load
+    /// covers with this (not `AsyncImage`), so fake data never contacts Apple. Any error: draw no cover.
+    func coverData(for artwork: URL) async throws -> Data
 }
 
 extension SongSearching {

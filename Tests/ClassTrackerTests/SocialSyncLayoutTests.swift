@@ -81,7 +81,7 @@ final class SocialSyncLayoutTests: XCTestCase {
     func testAPostsSongRoundTripsAndABadOneOnlyCostsTheSong() throws {
         func song(preview: String?) throws -> PostSong {
             try XCTUnwrap(PostSong(id: 1_440_861_221, title: "Front Row", artist: "The Early Birds", link: "https://music.apple.com/us/album/1?i=2",
-                                   preview: preview, start: 7.5, isExplicit: true))
+                                   preview: preview, artwork: "https://is1-ssl.mzstatic.com/a/150x150bb.jpg", start: 7.5, isExplicit: true))
         }
         var post = FeedItem(id: FeedItem.photoID("uidA_p1"), memberID: "uidA", createdAt: now,
                             kind: .photo(photoID: "uidA_p1", sessionID: nil, caption: "hi"))
@@ -92,7 +92,7 @@ final class SocialSyncLayoutTests: XCTestCase {
         }
         post.song = try song(preview: "https://audio-ssl.itunes.apple.com/a.m4a")
         let fields = try XCTUnwrap(FirestoreLayout.postFields(post)), good = try XCTUnwrap(fields["song"] as? [String: Any])
-        XCTAssertEqual(Set(good.keys), ["trackId", "title", "artist", "url", "previewUrl", "start", "explicit"], "what the rules allow")
+        XCTAssertEqual(Set(good.keys), ["trackId", "title", "artist", "url", "previewUrl", "artworkUrl", "start", "explicit"], "what the rules allow")
         post.song = nil
         let changes: [(String, Any?)] = [("url", "https://evil.com/a"), ("previewUrl", "https://evil.com/a.m4a"), ("previewUrl", 5),
                                          ("start", 99.0), ("start", "1"), ("title", nil), ("trackId", "x")]
@@ -106,6 +106,14 @@ final class SocialSyncLayoutTests: XCTestCase {
             var f = fields
             f["song"] = value
             XCTAssertEqual(FirestoreLayout.post(id: "uidA_p1", fields: f), post, "\(value)")
+        }
+        for cover in ["https://evil.com/a.jpg", 5] as [Any] {
+            var f = fields, s = good
+            s["artworkUrl"] = cover
+            f["song"] = s
+            let read = FirestoreLayout.post(id: "uidA_p1", fields: f)?.song
+            XCTAssertEqual(read?.title, "Front Row", "a bad cover only costs the cover")
+            XCTAssertNil(read?.artwork)
         }
     }
 

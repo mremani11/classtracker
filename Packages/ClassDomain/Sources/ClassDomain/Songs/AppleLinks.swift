@@ -21,9 +21,18 @@ public enum AppleLinks {
         }
     }
 
-    /// Cover art in search results. Never stored in a post.
-    public static func artwork(_ text: String?) -> URL? {
-        link(text) { $0.hasSuffix(".mzstatic.com") }
+    /// Cover art: `is1-ssl.mzstatic.com`, or another host beside it.
+    ///
+    /// `pixels`: the size wanted. It is the end of the address ("…/100x100bb.jpg"); an address without one stays
+    /// as it is.
+    public static func artwork(_ text: String?, pixels: Int? = nil) -> URL? {
+        let end = ".mzstatic.com"
+        guard let text, let url = link(text, { host in
+            host.hasSuffix(end) && host.count > end.count && !host.dropLast(end.count).contains(".")
+        }) else { return nil }
+        guard let pixels, let size = text.range(of: "/[0-9]+x[0-9]+bb[.][a-z]+$", options: .regularExpression),
+              let dot = text[size].lastIndex(of: ".") else { return url }
+        return artwork("\(text[..<size.lowerBound])/\(pixels)x\(pixels)bb\(text[dot...])") ?? url
     }
 
     private static let hostCharacters = Set("abcdefghijklmnopqrstuvwxyz0123456789-.")

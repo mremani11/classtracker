@@ -10,8 +10,11 @@ public struct Song: Sendable, Hashable, Identifiable {
     public let link: URL
     /// The preview, when Apple has one. To play it use `previewToPlay`.
     public let previewLink: URL?
-    /// Cover art, about 300 px square.
+    /// The cover, for a row or the pill on a photo: 150 px, which is up to 50 pt on a 3x screen. Load covers with
+    /// `SongSearching.coverData(for:)`.
     public let artwork: URL?
+    /// The same cover for up to 150 pt: 450 px.
+    public let largeArtwork: URL?
     /// Marked "Explicit" by Apple.
     public let isExplicit: Bool
     /// The clean version of a song that also has an explicit one.
@@ -27,10 +30,14 @@ public struct Song: Sendable, Hashable, Identifiable {
         self.artist = artist
         self.link = page
         previewLink = AppleLinks.preview(preview)
-        self.artwork = AppleLinks.artwork(artwork)
+        self.artwork = AppleLinks.artwork(artwork, pixels: Self.coverPixels)
+        largeArtwork = AppleLinks.artwork(artwork, pixels: Self.largeCoverPixels)
         self.isExplicit = isExplicit
         self.isClean = isClean
     }
+
+    public static let coverPixels = 150
+    public static let largeCoverPixels = 450
 
     /// The preview, or nil: Apple has none, or clips are turned off (`SongPlayback`).
     public var previewToPlay: URL? { SongPlayback.toPlay(previewLink) }
@@ -49,6 +56,8 @@ public struct PostSong: Sendable, Hashable, Identifiable {
     /// The preview as it was when posting; nil: Apple had none, so there is only the label. It can stop working:
     /// look the song up again by `id` then. To play it use `previewToPlay`.
     public let previewLink: URL?
+    /// The small cover (`Song.artwork`). Nil: Apple had none, or what is stored isn't a link to Apple's covers.
+    public let artwork: URL?
     /// Where the clip starts, in seconds: 0 to `SongClip.latestStart`.
     public let start: TimeInterval
     public let isExplicit: Bool
@@ -60,13 +69,14 @@ public struct PostSong: Sendable, Hashable, Identifiable {
         artist = song.artist
         link = song.link
         previewLink = song.previewLink
+        artwork = song.artwork
         self.start = song.previewLink == nil ? 0 : SongClip.start(start, previewLength: previewLength)
         isExplicit = song.isExplicit
     }
 
-    /// From stored fields. Nil when anything in it breaks a rule.
-    public init?(id: Int, title: String, artist: String, link: String, preview: String?, start: TimeInterval,
-                 isExplicit: Bool) {
+    /// From stored fields. Nil when anything in it breaks a rule, except the cover: a bad one is only left out.
+    public init?(id: Int, title: String, artist: String, link: String, preview: String?, artwork: String? = nil,
+                 start: TimeInterval, isExplicit: Bool) {
         let title = SongText.clean(title), artist = SongText.clean(artist)
         guard id > 0, !title.isEmpty, !artist.isEmpty, let page = AppleLinks.page(link),
               start.isFinite, (0...SongClip.latestStart).contains(start) else { return nil }
@@ -77,6 +87,7 @@ public struct PostSong: Sendable, Hashable, Identifiable {
         self.artist = artist
         self.link = page
         self.previewLink = previewLink
+        self.artwork = AppleLinks.artwork(artwork)
         self.start = start
         self.isExplicit = isExplicit
     }
@@ -92,7 +103,7 @@ public struct PostSong: Sendable, Hashable, Identifiable {
 
 /// Decoding goes through the same checks and throws when they fail; whoever holds one reads it with `try?`.
 extension PostSong: Codable {
-    enum CodingKeys: String, CodingKey { case id, title, artist, link, preview, start, isExplicit }
+    enum CodingKeys: String, CodingKey { case id, title, artist, link, preview, artwork, start, isExplicit }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -101,6 +112,7 @@ extension PostSong: Codable {
                                   artist: try c.decode(String.self, forKey: .artist),
                                   link: try c.decode(String.self, forKey: .link),
                                   preview: try c.decodeIfPresent(String.self, forKey: .preview),
+                                  artwork: (try? c.decodeIfPresent(String.self, forKey: .artwork)) ?? nil,
                                   start: try c.decode(Double.self, forKey: .start),
                                   isExplicit: try c.decodeIfPresent(Bool.self, forKey: .isExplicit) ?? false) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "not a valid song"))
@@ -115,6 +127,7 @@ extension PostSong: Codable {
         try c.encode(artist, forKey: .artist)
         try c.encode(link.absoluteString, forKey: .link)
         try c.encodeIfPresent(previewLink?.absoluteString, forKey: .preview)
+        try c.encodeIfPresent(artwork?.absoluteString, forKey: .artwork)
         try c.encode(start, forKey: .start)
         try c.encode(isExplicit, forKey: .isExplicit)
     }

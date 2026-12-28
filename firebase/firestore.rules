@@ -376,7 +376,7 @@ service cloud.firestore {
     // A clip is 15 of at most 30 seconds, so it starts at 15 at the latest.
     function validSong(s) {
       return s is map
-        && s.keys().hasOnly(['trackId', 'title', 'artist', 'url', 'previewUrl', 'start', 'explicit'])
+        && s.keys().hasOnly(['trackId', 'title', 'artist', 'url', 'previewUrl', 'artworkUrl', 'start', 'explicit'])
         && s.keys().hasAll(['trackId', 'title', 'artist', 'url', 'start', 'explicit'])
         && s.trackId is int && s.trackId > 0
         && s.title is string && s.title.size() >= 1 && s.title.size() <= 400
@@ -386,6 +386,9 @@ service cloud.firestore {
         && (!('previewUrl' in s)
             || (s.previewUrl is string && s.previewUrl.size() <= 1000
                 && s.previewUrl.matches('^https://audio[a-z0-9-]*[.]itunes[.]apple[.]com/[!-~]+$')))
+        && (!('artworkUrl' in s)
+            || (s.artworkUrl is string && s.artworkUrl.size() <= 1000
+                && s.artworkUrl.matches('^https://[a-z0-9-]+[.]mzstatic[.]com/[!-~]+$')))
         && s.start is number && s.start >= 0 && s.start <= 15
         && s.explicit is bool;
     }
