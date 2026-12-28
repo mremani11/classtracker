@@ -9,15 +9,21 @@ enum LogPrivacy {
     /// Events made from location. Gone from the log when location is turned off, and once when updating from
     /// a version that wrote coordinates and the names of places in them.
     static func isFromLocation(_ event: String) -> Bool {
-        ["reading", "reading.ignored", "visit", "presence", "arrival", "leave", "final", "push_reading", "regions"].contains(event)
+        ["reading", "reading.ignored", "visit", "presence", "arrival", "leave", "final", "push_reading", "regions", "health"].contains(event)
             || ["region.", "continuous.", "clmonitor."].contains { event.hasPrefix($0) }
+    }
+
+    /// What location adds to lines about something else: what the camera heard from it, and that a place woke the app.
+    static func locationFields(in event: String) -> Set<String> {
+        if event.hasPrefix("camera.") { return ["location"] }
+        return event == "launch" ? ["reason"] : []
     }
 
     static func cleaned(_ fields: [String: Any]) -> [String: Any] {
         fields.filter { !placeKeys.contains($0.key) }
     }
 
-    /// `log` without the lines that came from location. One that can't be read goes too: nobody can tell what
+    /// `log` without what came from location: whole lines, or a field of one. A line that can't be read goes too: nobody can tell what
     /// is in it.
     static func withoutLocation(_ log: Data) -> Data {
         var out = Data()
@@ -25,7 +31,14 @@ enum LogPrivacy {
             guard let entry = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
                   let event = entry["event"] as? String, !isFromLocation(event),
                   placeKeys.isDisjoint(with: entry.keys) else { continue }
-            out.append(contentsOf: line)
+            let fields = locationFields(in: event)
+            if fields.isDisjoint(with: entry.keys) {
+                out.append(contentsOf: line)
+            } else {
+                guard let rest = try? JSONSerialization.data(withJSONObject: entry.filter { !fields.contains($0.key) },
+                                                             options: [.sortedKeys]) else { continue }
+                out.append(rest)
+            }
             out.append(0x0A)
         }
         return out

@@ -4,9 +4,9 @@ import XCTest
 /// What a finished class becomes with location on: never Missed when the phone couldn't have seen it.
 final class LocationVerdictTests: XCTestCase {
     private func verdict(place: Bool = true, gap: Bool = false, late: Bool = false, noLeave: Bool = false,
-                         arrived: Bool = false, attended: Bool = false, watching: Bool = true) -> SessionStatus {
+                         arrived: Bool = false, left: Bool = false, attended: Bool = false, watching: Bool = true) -> SessionStatus {
         LocationVerdict.status(hasPlace: place, partUnwatched: gap, checkedInLate: late, leaveUnseen: noLeave,
-                               sawArrival: arrived, attended: attended, appWasWatching: watching)
+                               sawArrival: arrived, sawLeave: left, attended: attended, watchedThrough: watching)
     }
 
     func testAsBeforeForAClassWithAPlace() {
@@ -17,6 +17,32 @@ final class LocationVerdictTests: XCTestCase {
         XCTAssertEqual(verdict(noLeave: true, arrived: true, attended: true), .estimated)
         XCTAssertEqual(verdict(noLeave: true, arrived: true), .estimated)
         XCTAssertEqual(verdict(late: true), .lateCheckIn)
+    }
+
+    func testMissedOnlyWhenItWasReallySeen() {
+        XCTAssertEqual(verdict(arrived: true, watching: false), .unverified, "seen arriving, then no more readings")
+        XCTAssertEqual(verdict(arrived: true, left: true, watching: false), .missed, "seen leaving")
+        XCTAssertEqual(verdict(arrived: true, attended: true, watching: false), .verified)
+    }
+
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    /// A 50-minute class with readings at these minutes.
+    private func covers(_ minutes: [Double]) -> Bool {
+        var coverage = ReadingCoverage()
+        for m in minutes { coverage.add(start.addingTimeInterval(m * 60), classStart: start) }
+        return coverage.covers(start: start, end: start.addingTimeInterval(50 * 60))
+    }
+
+    func testReadingsMustCoverTheWholeClass() {
+        XCTAssertTrue(covers([0, 5, 10, 15, 20, 25, 30, 35, 40, 45]))
+        XCTAssertTrue(covers([-9, 15, 30, 45]), "two in a row may fail")
+        XCTAssertFalse(covers([]), "awake, but nothing was read")
+        XCTAssertFalse(covers([-9, -4]), "only before class")
+        XCTAssertFalse(covers([0, 5, 10]), "then nothing until the end")
+        XCTAssertFalse(covers([30, 40, 50]), "nothing in the first half hour")
+        XCTAssertFalse(covers([0, 10, 30, 45]), "a hole in the middle")
+        XCTAssertFalse(covers([0, 10, 30, 20, 45]), "one that comes in late doesn't fill it")
     }
 
     func testAClassWithoutAPlaceIsNeverMissed() {

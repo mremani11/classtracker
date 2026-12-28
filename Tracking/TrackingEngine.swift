@@ -31,6 +31,8 @@ final class TrackingEngine: NSObject {
     static let leaveConfirmation: TimeInterval = 3 * 60
     static let sampleInterval: TimeInterval = 5 * 60
     static let maxRegions = 20
+    /// Metres to move before iOS sends another reading.
+    static let movesOf: CLLocationDistance = 15
 
     private let manager = CLLocationManager()
     private var serviceSession: AnyObject?          // CLServiceSession on iOS 18+
@@ -91,7 +93,8 @@ final class TrackingEngine: NSObject {
         manager.showsBackgroundLocationIndicator = false
         manager.activityType = .other
 
-        let reason = launchOptions?[.location] != nil ? "location" : "other"
+        // Woken by a place is something from location: only while that is on.
+        let reason = setting != true ? "-" : launchOptions?[.location] != nil ? "location" : "other"
         TrackingLog.write("launch", ["reason": reason, "appState": UIApplication.shared.applicationState.rawValue,
                                      "auth": manager.authorizationStatus.rawValue,
                                      "appGroup": AppGroup.isAvailable, "location": setting == true,
@@ -110,6 +113,7 @@ final class TrackingEngine: NSObject {
     /// comes to the front and on location events; free when all is well. True when it just worked.
     @discardableResult
     func readSavedDataAgain(isOnScreen: Bool) -> Bool {
+        TrackingLog.removeOldPlaces()   // the log may have been locked at launch as well
         guard isSavedDataUnread, let setting = readSetting(isOnScreen: isOnScreen) else { return false }
         isSavedDataUnread = false
         TrackingLog.write("launch.saved_data_read", ["location": setting])
@@ -232,14 +236,52 @@ final class TrackingEngine: NSObject {
 
     var authorizationStatus: CLAuthorizationStatus { manager.authorizationStatus }
     var accuracyAuthorization: CLAccuracyAuthorization { manager.accuracyAuthorization }
-    var lastKnownLocation: CLLocation? { manager.location }
     var monitoredRegionIdentifiers: [String] { manager.monitoredRegions.map(\.identifier).sorted() }
 
-    /// One-shot reading (the result arrives through the delegate and updates `lastKnownLocation`).
-    /// Callers gate it on the Location setting; only the Debug "Test classes" screen, an explicit
-    /// developer action, asks with the setting off.
+    /// One reading for the class whose camera is open (the result arrives through the delegate). Only with the
+    /// Location setting on.
     func requestOneLocation() {
-        manager.requestLocation()
+        guard LocationSetting.isOn else { return }
+        freshReading()
+    }
+
+    /// iOS lets the app read location (Settings → Location can still be off).
+    var mayReadLocation: Bool {
+        manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse
+    }
+
+    /// Where I am, because I just tapped a button that asks for it: the only time location is read outside
+    /// class, and the only time with the setting off. Nothing keeps it. Nil: not allowed, or not found.
+    func locationAfterTap() async -> CLLocation? {
+        guard mayReadLocation else { return nil }
+        let asked = Date()
+        freshReading()
+        for _ in 0..<60 {
+            if let found = manager.location, found.timestamp.timeIntervalSince(asked) > -10 { return found }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return nil
+    }
+
+    /// Asks iOS where I am now. While updates run, `requestLocation()` does nothing, and somebody who sits still
+    /// sets off no update either (`distanceFilter`). Apple's way to force one is to stop and start again
+    /// (documentation of `CLLocationManager.location`).
+    private func freshReading() {
+        guard isTrackingContinuously else { manager.requestLocation(); return }
+        // With "While Using", updates stopped in the background may not start again. Without a reading the class
+        // ends Unsure, so better that than losing the updates.
+        guard manager.authorizationStatus == .authorizedAlways || UIApplication.shared.applicationState != .background else { return }
+        manager.stopUpdatingLocation()
+        // The first one can be an old one again, and the filter would then hold back the new one a few metres on.
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.startUpdatingLocation()
+    }
+
+    /// The fresh reading is in: from here on only real moves.
+    private func filterAgain(after readings: [CLLocation]) {
+        guard isTrackingContinuously, manager.distanceFilter != Self.movesOf,
+              readings.contains(where: { $0.timestamp.timeIntervalSinceNow > -60 }) else { return }
+        manager.distanceFilter = Self.movesOf
     }
 
     /// Re-runs the health checks (the app calls this when it comes to the foreground).
@@ -257,11 +299,11 @@ final class TrackingEngine: NSObject {
 
         // Classes without a place are left to the photo path.
         if let current = sched.currentOccurrence(at: now, trackable: true) {
-            startContinuous(until: current.watchEnd, reason: "in-class:\(trigger)")
+            let justStarted = startContinuous(until: current.watchEnd, reason: "in-class:\(trigger)")
             if let loc = location ?? manager.location, Self.isUsable(loc.timestamp, for: current) {
                 handle(location: loc, for: current)
-            } else if location == nil {
-                manager.requestLocation()   // the last one is from before this class
+            } else if location == nil, !justStarted {   // starting gives a first reading by itself
+                freshReading()   // the last one is from before this class
             }
         } else if let next = sched.upcomingOccurrence(within: Self.approachWindow, at: now, trackable: true) {
             // Only to stay awake: what comes in before `watchStart` isn't looked at.
@@ -285,10 +327,13 @@ final class TrackingEngine: NSObject {
 
     // MARK: Continuous low-power updates (approach mode + in class)
 
-    private func startContinuous(until end: Date, reason: String) {
-        if !isTrackingContinuously {
+    /// True when they weren't running yet.
+    @discardableResult
+    private func startContinuous(until end: Date, reason: String) -> Bool {
+        let starts = !isTrackingContinuously
+        if starts {
             manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-            manager.distanceFilter = 15
+            manager.distanceFilter = Self.movesOf
             manager.startUpdatingLocation()
             isTrackingContinuously = true
             TrackingLog.write("continuous.start", ["reason": reason, "until": end.timeIntervalSince1970])
@@ -305,6 +350,7 @@ final class TrackingEngine: NSObject {
                 self?.evaluate(trigger: "stop-timer")
             }
         }
+        return starts
     }
 
     private func stopContinuous(reason: String) {
@@ -316,15 +362,15 @@ final class TrackingEngine: NSObject {
         TrackingLog.write("continuous.stop", ["reason": reason])
     }
 
-    /// While stationary the distance filter sends nothing, so record presence from the latest fix.
+    /// While stationary the distance filter sends nothing, so ask. The answer comes through the delegate.
     private func sample() {
         VisitStore.heartbeat()
         guard let current = schedule.currentOccurrence(trackable: true) else { evaluate(trigger: "sample"); return }
-        if let loc = manager.location, loc.timestamp.timeIntervalSinceNow > -Self.sampleInterval * 2,
+        if let loc = manager.location, loc.timestamp.timeIntervalSinceNow > -60,
            Self.isUsable(loc.timestamp, for: current) {
             handle(location: loc, for: current)
         } else {
-            manager.requestLocation()
+            freshReading()
         }
     }
 
@@ -348,6 +394,8 @@ final class TrackingEngine: NSObject {
                                           scheduledStart: occ.start, scheduledEnd: occ.end)
         // I am there: the minutes can count it, but the ones before it was added weren't measured.
         if predates { rec.partUnwatched = true }
+        rec.coverage = rec.coverage ?? ReadingCoverage()
+        rec.coverage?.add(t, classStart: occ.start)
         let simulated = location.sourceInformation?.isSimulatedBySoftware == true
         if simulated { rec.usedSimulatedLocation = true }
         TrackingLog.write("presence", ["class": occ.meeting.className, "inside": inside, "simulated": simulated])
@@ -388,7 +436,8 @@ final class TrackingEngine: NSObject {
 
     /// The tracker's verdict on finished classes. Location only: without it, `ResultBackfill`
     /// gives every past class its result. What each one becomes is `LocationVerdict`: a class it
-    /// couldn't have seen (no place, or put back on after it had started) ends Unsure, never Missed.
+    /// couldn't have seen (no place, put back on after it had started, or no readings for a good part of it)
+    /// ends Unsure, never Missed.
     func reconcile(now: Date = .now) {
         guard LocationSetting.isOn else { return }
         foldPushReadings()
@@ -415,7 +464,8 @@ final class TrackingEngine: NSObject {
             let verdict = LocationVerdict.status(
                 hasPlace: schedule.canTrack(occ), partUnwatched: rec.partUnwatched == true,
                 checkedInLate: rec.checkInTappedAt != nil, leaveUnseen: leaveUnseen, sawArrival: rec.arrival != nil,
-                attended: rec.attended, appWasWatching: VisitStore.wasAlive(between: occ.watchStart, and: occ.watchEnd))
+                sawLeave: rec.leftAt != nil, attended: rec.attended,
+                watchedThrough: rec.coverage?.covers(start: occ.start, end: occ.end) ?? false)
             rec.status = VisitRecord.Status(rawValue: verdict.rawValue) ?? .unverified   // same raw values
             VisitStore.put(rec)
             TrackingLog.write("final", ["class": occ.meeting.className, "status": rec.status.rawValue,
@@ -462,16 +512,24 @@ final class TrackingEngine: NSObject {
         for region in manager.monitoredRegions where !wanted.contains(region.identifier) {
             manager.stopMonitoring(for: region)
         }
-        let existing = Set(manager.monitoredRegions.map(\.identifier))
-        for place in chosen where !existing.contains(place.regionIdentifier) {
+        // A place that was moved or resized keeps its identifier: iOS then replaces the region it had.
+        let watched = manager.monitoredRegions, largest = manager.maximumRegionMonitoringDistance
+        for place in chosen where !watched.contains(where: { Self.region($0, isFor: place, largest: largest) }) {
             let r = CLCircularRegion(center: place.center,
-                                     radius: min(place.radius, manager.maximumRegionMonitoringDistance),
+                                     radius: min(place.radius, largest),
                                      identifier: place.regionIdentifier)
             r.notifyOnEntry = true
             r.notifyOnExit = true
             manager.startMonitoring(for: r)
         }
         TrackingLog.write("regions", ["count": chosen.count])
+    }
+
+    /// The region iOS watches is this place as it is now, not as it was before it was moved.
+    nonisolated static func region(_ region: CLRegion, isFor place: WatchedPlace, largest: CLLocationDistance) -> Bool {
+        guard let circle = region as? CLCircularRegion, circle.identifier == place.regionIdentifier else { return false }
+        return abs(circle.center.latitude - place.latitude) < 0.00001 && abs(circle.center.longitude - place.longitude) < 0.00001
+            && abs(circle.radius - min(place.radius, largest)) < 1
     }
 
     // MARK: Swipe-away warning
@@ -509,11 +567,11 @@ final class TrackingEngine: NSObject {
 extension TrackingEngine: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         Task { @MainActor in
-            // With the setting off, a reading (a one-off from the Debug screen, or one already
-            // in flight when it was turned off) is neither logged nor used; `manager.location`
-            // still holds it for that screen.
+            // With the setting off, a reading (one I tapped a button for, or one already in flight when it
+            // was turned off) is neither logged nor used; `locationAfterTap` picks its own up.
             guard LocationSetting.isOn else { return }
             VisitStore.heartbeat()
+            self.filterAgain(after: locations)
             for loc in locations { self.evaluate(trigger: "reading", location: loc) }
         }
     }

@@ -149,10 +149,10 @@ enum LocationTimeline {
     static var explanation: String {
         let before = Int(TrackingEngine.approachWindow / 60), after = Int(Attendance.graceAfter / 60)
         return """
-        Tendance checks where you are only around class: from \(before) minutes before it starts until \(after) minutes after it ends. \
-        The rest of the day, your iPhone only tells it when you reach or leave a place you added to your timetable.
+        Tendance checks where you are from \(before) minutes before class until \(after) minutes after, and when you tap a button \
+        that asks for it. The rest of the day, your iPhone only tells it when you reach or leave a place in your timetable.
 
-        It keeps when you were in class, never where you were. Friends only see that you went.
+        Where you were isn’t saved. Friends see whether you went, never where.
         """
     }
 

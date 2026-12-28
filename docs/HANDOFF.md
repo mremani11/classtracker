@@ -34,7 +34,7 @@ roasts. A separate gym mode logs gym visits for gym leaderboards. No money moves
 **Tracking (top priority).** It must start with no manual app open. Layered design:
 - Classic `CLCircularRegion` zones: one per classroom building (150 m), campus ring (~600 m), home ring, gym.
   Chosen over `CLMonitor` (developers report far fewer CLMonitor events on iOS 26). The test build A/B's both on one test place.
-- Significant-change and `CLVisit` monitoring (visits are only used to reconcile, never as proof).
+- ~~Significant-change and `CLVisit` monitoring.~~ Removed on 28 Dec 2026: the app doesn't follow anybody all day (`docs/PRODUCT.md`, "Location is optional").
 - "Approach mode": low-power continuous updates on any wake within 45 min of a class, and during class.
 - `CLServiceSession(authorization: .always)` re-created as the first thing on every launch.
 - Swipe-away warning on `applicationWillTerminate`.

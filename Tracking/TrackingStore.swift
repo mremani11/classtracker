@@ -1,4 +1,5 @@
 import Foundation
+import ClassDomain
 
 /// Shared App Group so the app, the widget and (phase 2) the location push extension
 /// read and write the same files. Must match the App Group in project.yml.
@@ -165,6 +166,8 @@ struct VisitRecord: Codable, Hashable {
     /// timetable: the minutes before weren't measured, so it never ends Missed (`LocationVerdict`).
     /// Optional so saved records still decode.
     var partUnwatched: Bool?
+    /// When readings came in. Nil: none did, or a record from before this was kept.
+    var coverage: ReadingCoverage?
 
     var minutesPresent: Int {
         let lower = scheduledStart.addingTimeInterval(-10 * 60), upper = scheduledEnd.addingTimeInterval(5 * 60)
