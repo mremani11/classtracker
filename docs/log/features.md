@@ -6,12 +6,14 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 | Feature | Decision | Where |
 |---|---|---|
-| Song on a photo: search, saving, Firestore rule | D24 | #49, in checks |
-| Song on a photo: screens and playback | D23, D24, D25 | #51, in checks. Design: #48 |
-| A fair bet and an honest Board | D26 to D30 | started 2026-12-28 |
-| Alerts, breaks, honest location screen | D31 to D33 | started 2026-12-28 |
-| The first day: empty Home, hidden extras | D34 | started 2026-12-28 |
-| "Your name" field sometimes gets no keyboard in tests: is it real? | | #50 |
+| Song on a photo: search, saving, Firestore rule | D24 | #49, reviewed, last check running |
+| Song on a photo: screens and playback | D23, D24, D25 | #51, reviewed, in checks. Design: #48 |
+| Fair scoring: ties, sitting out, perfect weeks, notes and "off" on the Board | D26 to D28, D30 | #54, in checks |
+| A photo counts at once | D38 | #58, in review |
+| The first day: empty Home, hidden extras, whole name field reacts to a tap | D34 | #55, in checks |
+| Honest location | D31 | #53, being fixed after review |
+| Breaks by dates, new alerts, longer reminders | D32, D33, D39 | #56, being fixed after review |
+| Better evidence if "Your name" gets no keyboard in tests again (cause still unknown) | | #57, in checks |
 
 ## Built
 
@@ -45,7 +47,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | **Navigation** | Swipe through Home, Stories, Board and Me; Crews change in place | 2026-12-26 | #39, #45 |
 | **Look** | Name, icon, colours, fonts, light and dark | 2026-12-22 | #14 |
 | **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
-| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46 |
+| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50 |
 
 ## Removed or dropped
 

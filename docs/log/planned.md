@@ -11,6 +11,9 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P1 | Tidy the design: faces visible on the Board, a smaller vote card on Home, season settings off the bet page, readable disabled buttons, one back button, one set of badge drawings, "Were you there?" pointing at the right class, the same card for every class on Me | Design audit | M | Owner's go; fair bet and first day to merge (same screens) |
 | P2 | Stories swiped past aren't marked as seen | A photo is used up without being looked at | S | Owner's go; songs to merge |
 | P3 | "You can miss 2 more" per course, only for yourself | Useful without a Crew | M | Owner's go and a design |
+| P25 | Exact missing results: someone who stays off the app no longer looks perfect | D29, D37 | M | Owner's yes to sharing daily class counts; one Firestore rule. Designed |
+| P26 | Stop sending minutes in class to friends' phones: nothing shows or scores them any more | Privacy | S | Everyone on the new version |
+| P27 | Shorter setup: ask for the picture later, reminders at the end of the import, invite after adding classes | First-day work | M | Owner's go |
 | P4 | Small known faults, below | | S | A free Chair |
 
 ## Before people you don't know use it
@@ -57,6 +60,7 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - A season saved while the Crew is still loading stays private.
 - Badges: friends never see Full term; Full houses can drop when someone leaves; Early bird follows the viewer's time zone.
 - Posting: a selfie can be lost when the app closes at the exact moment of posting a photo without a song.
+- Just joined and offline: Home can say you're alone in the Crew until the server answers (after #51, Data Chair).
 - Songs: a "without the song" message can appear for a photo deleted moments before.
 - Changing tabs may feel jerky on some phones: not confirmed.
 
