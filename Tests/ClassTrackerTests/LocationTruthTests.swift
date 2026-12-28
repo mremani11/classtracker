@@ -1,4 +1,5 @@
 import XCTest
+import CoreLocation
 import ClassDomain
 @testable import ClassTracker
 
@@ -19,7 +20,10 @@ final class LocationTruthTests: XCTestCase {
     /// Lines as earlier versions wrote them.
     private var oldLog: Data {
         let lines: [[String: Any]] = [
-         ["event": "launch", "t": "2026-12-01T08:00:00Z", "auth": 3],
+         ["event": "launch", "t": "2026-12-01T08:00:00Z", "auth": 3, "reason": "location"],
+         ["event": "health", "regions": 2, "lastHeartbeat": 1_768_298_400],
+         ["event": "camera.open", "occurrence": "bio:20261201", "gate": "open", "location": "confirmed"],
+         ["event": "camera.saved", "occurrence": "bio:20261201", "location": "arrivalNotLogged"],
          ["event": "reading", "lat": 42.36012, "lon": -71.09415, "acc": 12],
          ["event": "visit", "lat": 42.36012, "lon": -71.09415, "arr": 0, "dep": 0],
          ["event": "region.enter", "id": "homeRing:1234"],
@@ -37,9 +41,9 @@ final class LocationTruthTests: XCTestCase {
     func testNothingFromLocationStaysInAnOldLog() throws {
         let log = oldLog + Data("{\"event\":\"reading\",\"lat\":42.36".utf8)   // cut off halfway
         let kept = LogPrivacy.withoutLocation(log)
-        XCTAssertEqual(events(kept), ["launch", "photo.saved"])
+        XCTAssertEqual(events(kept), ["launch", "camera.open", "camera.saved", "photo.saved"])
         let text = String(decoding: kept, as: UTF8.self)
-        for secret in ["42.36", "-71.09", "sci", "homeRing"] { XCTAssertFalse(text.contains(secret), secret) }
+        for secret in ["42.36", "-71.09", "sci", "homeRing", "location", "confirmed", "arrivalNotLogged", "lastHeartbeat"] { XCTAssertFalse(text.contains(secret), secret) }
         XCTAssertEqual(LogPrivacy.withoutLocation(kept), kept, "nothing left to remove")
         XCTAssertEqual(LogPrivacy.withoutLocation(Data()), Data())
     }
@@ -51,7 +55,7 @@ final class LocationTruthTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         try oldLog.write(to: url)
         XCTAssertTrue(TrackingLog.removeLocation(at: url))
-        XCTAssertEqual(events(try Data(contentsOf: url)), ["launch", "photo.saved"])
+        XCTAssertEqual(events(try Data(contentsOf: url)), ["launch", "camera.open", "camera.saved", "photo.saved"])
     }
 
     /// A folder can't be read as a log: like one that is still locked. It must be tried again.
@@ -78,6 +82,22 @@ final class LocationTruthTests: XCTestCase {
 
     private func place(_ id: String, _ kind: WatchedPlace.Kind = .building) -> WatchedPlace {
         WatchedPlace(id: id, name: id, kind: kind, latitude: 42, longitude: -71, radius: 150)
+    }
+
+    func testAMovedPlaceIsWatchedWhereItIsNow() {
+        let old = place("sci")
+        let region = CLCircularRegion(center: old.center, radius: old.radius, identifier: old.regionIdentifier)
+        func isFor(_ p: WatchedPlace, largest: Double = 1000) -> Bool { TrackingEngine.region(region, isFor: p, largest: largest) }
+        XCTAssertTrue(isFor(old))
+        var moved = old
+        moved.latitude += 0.001
+        XCTAssertFalse(isFor(moved))
+        var resized = old
+        resized.radius = 300
+        XCTAssertFalse(isFor(resized))
+        XCTAssertFalse(isFor(place("other")))
+        let capped = CLCircularRegion(center: old.center, radius: 200, identifier: old.regionIdentifier)
+        XCTAssertTrue(TrackingEngine.region(capped, isFor: resized, largest: 200), "as large as iOS allows")
     }
 
     func testOnlyPlacesOfClassesStillToComeAreWatched() throws {
@@ -108,6 +128,6 @@ final class LocationTruthTests: XCTestCase {
                                                                    meeting("econ", place: ClassMeeting.noPlaceID, until: .distantFuture)])
         for i in schedule.meetings.indices { schedule.meetings[i].weekday = calendar.component(.weekday, from: today) }
         XCTAssertEqual(LocationTimeline.sampleDay(schedule, now: now, calendar: calendar).map(\.meeting.id), ["bio"])
-        XCTAssertTrue(LocationTimeline.explanation.contains("45 minutes before it starts until 5 minutes after it ends"))
+        XCTAssertTrue(LocationTimeline.explanation.contains("from 45 minutes before class until 5 minutes after"))
     }
 }

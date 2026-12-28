@@ -77,8 +77,7 @@ struct CameraCheckInView: View {
             .onAppear {
                 refreshGate()
                 TrackingLog.write("camera.open", ["occurrence": occurrenceID,
-                                                  "gate": gate.refusal?.rawValue ?? "open",
-                                                  "location": gate.location?.rawValue ?? "-"])
+                                                  "gate": gate.refusal?.rawValue ?? "open"])
             }
             .onDisappear {
                 camera.stop()
@@ -402,10 +401,10 @@ struct CameraCheckInView: View {
 
     private func makeSave(_ photo: UIImage, waitsForSelfie: Bool) -> ClassPhotoSave? {
         guard let shot else { return nil }
-        let location = gate.location?.rawValue ?? "-", onSaved = self.onSaved
+        let onSaved = self.onSaved
         let save = ClassPhotoSave(main: photo, waitsForSelfie: waitsForSelfie, occurrence: shot.occurrence,
                                   takenAt: shot.takenAt) { record in
-            TrackingLog.write("camera.saved", ["occurrence": record.occurrenceID, "location": location,
+            TrackingLog.write("camera.saved", ["occurrence": record.occurrenceID,
                                                "selfieBytes": record.selfieBytes ?? 0, "selfieToCome": waitsForSelfie])
             onSaved?(record)
             // The photo counts this class as attended once it's over (SessionAdapter).

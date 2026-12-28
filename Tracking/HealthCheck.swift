@@ -46,12 +46,12 @@ enum HealthCheck {
                              signingExpiry: SigningExpiry.date, now: Date())
 
         current = found
-        TrackingLog.write("health", [
-            "problems": found.map { "\($0)" },
-            "location": locationOn,
-            "regions": manager.monitoredRegions.count,
-            "lastHeartbeat": VisitStore.lastHeartbeat()?.timeIntervalSince1970 ?? 0,
-        ])
+        var fields: [String: Any] = ["problems": found.map { "\($0)" }, "location": locationOn]
+        if locationOn {
+            fields["regions"] = manager.monitoredRegions.count
+            fields["lastHeartbeat"] = VisitStore.lastHeartbeat()?.timeIntervalSince1970 ?? 0
+        }
+        TrackingLog.write("health", fields)
 
         for p in found where shouldAlert(p) {
             ClassReminders.postNow(title: p.isLocation ? "Class tracking needs a fix" : "Tendance needs a refresh",

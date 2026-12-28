@@ -55,8 +55,8 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
   attended classes in a row; Full house = a day on which at least 3 Crew members had class and
   nobody missed one (for those who had class). They never change a score. Up to 3 kinds are worn
   (`WornBadges`).
-- **What location may say** (`LocationVerdict`): a class without a place, or put back on after it
-  started, ends Unsure, never Missed.
+- **What location may say** (`LocationVerdict`): a class without a place, put back on after it
+  started, or without readings for more than 15 minutes of it (`ReadingCoverage`), ends Unsure, never Missed.
 - **Signature** (`SignatureStrokes`): the bet's finger signature, at most 8 000 bytes.
 - Servers are not trusted: every `SyncService` runs commands through the `GroupSnapshot`
   reducer, which calls these rules, before writing anything.
