@@ -47,8 +47,8 @@ enum FirstDay {
         let engine = TrackingEngine.shared
         if engine.readSavedDataAgain(isOnScreen: true) {
             PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
-            ClassReminders.reschedule(schedule: engine.schedule)
             ResultBackfill.run()
+            ClassReminders.reschedule()   // leaves the alerts alone while the timetable can't be read
         }
         TimetableStore.shared.retry()
         // The timetable is what counts. What the tracker had and can't be read is kept aside (`SavedJSON`).
