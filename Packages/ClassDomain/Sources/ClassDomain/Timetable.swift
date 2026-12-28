@@ -129,10 +129,13 @@ extension MeetingRecurrence: Codable {
 public enum NotOnThisWeekError: Error, LocalizedError, Sendable, Hashable {
     /// The class is over: what happened is settled (a photo, Unsure, Missed…).
     case classEnded
+    /// It has a photo or another result: it can't be both.
+    case hasResult
 
     public var message: String {
         switch self {
         case .classEnded: return "That class is over, so it can't be changed now."
+        case .hasResult: return "That class has a result already, so it can't be off."
         }
     }
 
@@ -217,12 +220,23 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
         entries.removeAll { $0.id == occurrenceID }
     }
 
-    /// Undoes a break: its classes that haven't ended are on again. Returns them.
-    public mutating func undo(breakID: String, at now: Date) -> [Entry] {
-        let back = entries.filter { $0.breakID == breakID && Self.canChange($0.scheduledEnd, at: now) }
-        let ids = Set(back.map(\.id))
-        entries.removeAll { ids.contains($0.id) }
-        return back
+    /// Undoes a break: its classes that haven't ended are on again, except those another break takes over
+    /// (`otherBreak`: its id), also one that's running. Returns both.
+    public mutating func undo(breakID: String, at now: Date,
+                              otherBreak: (Entry) -> String? = { _ in nil }) -> (back: [Entry], stillOff: [Entry]) {
+        var back: [Entry] = [], stillOff: [Entry] = []
+        entries = entries.compactMap { entry -> Entry? in
+            guard entry.breakID == breakID, Self.canChange(entry.scheduledEnd, at: now) else { return entry }
+            guard let other = otherBreak(entry) else {
+                back.append(entry)
+                return nil
+            }
+            var kept = entry
+            kept.breakID = other
+            stillOff.append(kept)
+            return kept
+        }
+        return (back, stillOff)
     }
 }
 

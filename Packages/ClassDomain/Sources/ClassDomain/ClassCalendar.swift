@@ -106,7 +106,7 @@ public enum ClassCalendar {
     ///
     /// A class gets its result when its photo window closes, 5 minutes after the end. Until then it's still
     /// "coming up": a photo counts it. After that it asks "Were you there?", also while the tracker is
-    /// still finishing its record.
+    /// still finishing its record. After 24 hours it's too late to answer: missed, whatever is on record.
     ///
     /// - Parameters:
     ///   - cancelled: ids of classes I said are cancelled. One that's still coming has no session yet to
@@ -120,7 +120,8 @@ public enum ClassCalendar {
         for p in planned where inside(p.scheduledStart) && !p.isTest {
             let isCancelled = cancelled.contains(p.id) && !p.notOnThisWeek
             let isOpen = now <= Attendance.photoWindow(scheduledStart: p.scheduledStart, scheduledEnd: p.scheduledEnd).end
-            let open: ClassMark = isOpen ? .upcoming : (predating.contains(p.id) ? .noResult : .unsure)
+            let open: ClassMark = isOpen ? .upcoming : predating.contains(p.id) ? .noResult
+                : Attendance.canAnswer(scheduledEnd: p.scheduledEnd, at: now) ? .unsure : .missed
             byID[p.id] = CalendarClass(id: p.id, classID: p.classID, label: p.classLabel, start: p.scheduledStart,
                                        end: p.scheduledEnd, mark: p.notOnThisWeek || isCancelled ? .off : open,
                                        isCancelled: isCancelled)
@@ -138,7 +139,7 @@ public enum ClassCalendar {
             if var c = byID[p.sessionID] {
                 if !c.photoIDs.contains(p.id) { c.photoIDs.append(p.id) }
                 // Taken in a class without a result yet (it's still on): the photo shows at once.
-                let isOpen = c.mark == .upcoming || c.mark == .noResult || (c.mark == .unsure && !withResult.contains(c.id))
+                let isOpen = c.mark == .upcoming || c.mark == .noResult || ((c.mark == .unsure || c.mark == .missed) && !withResult.contains(c.id))
                 if c.photoID == nil, isOpen {
                     c.mark = .photo
                     c.photoID = p.id

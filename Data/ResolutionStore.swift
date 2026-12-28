@@ -1,9 +1,12 @@
 import Foundation
+import ClassDomain
 
 /// How the user resolved a session the app couldn't verify (or attached a photo to any session).
 struct SessionResolution: Codable, Hashable {
     /// Free-text explanation ("phone died, I was there").
     var note: String?
+    /// "I missed it": nothing more is asked. It scores like no answer, and a note takes it back.
+    var missed: Bool? = nil
     /// Legacy: "how long were you there" from the first resolve screen. Kept only so older saved
     /// resolutions still decode; never written and never used for scoring (a resolved Unverified
     /// session counts as attended, its minutes stay what the tracker measured).
@@ -36,13 +39,28 @@ final class ResolutionStore {
 
     func get(_ occurrenceID: String) -> SessionResolution? { all()[occurrenceID] }
 
-    /// Resolves with a note (keeps any photo). A resolved Unverified session counts as attended.
-    func resolve(_ occurrenceID: String, note: String, at now: Date = .now) {
+    /// Resolves with a note (keeps any photo). A resolved Unverified session counts as attended. False: it's
+    /// more than 24 hours after `classEnd`, so nothing was saved.
+    func resolve(_ occurrenceID: String, note: String, classEnd: Date, at now: Date = .now) -> Bool {
+        answer(occurrenceID, classEnd: classEnd, at: now) {
+            $0.note = note
+            $0.missed = nil
+        }
+    }
+
+    /// "I missed it". False as above.
+    func resolveMissed(_ occurrenceID: String, classEnd: Date, at now: Date = .now) -> Bool {
+        answer(occurrenceID, classEnd: classEnd, at: now) { $0.missed = true }
+    }
+
+    private func answer(_ occurrenceID: String, classEnd: Date, at now: Date, _ change: (inout SessionResolution) -> Void) -> Bool {
+        guard Attendance.canAnswer(scheduledEnd: classEnd, at: now) else { return false }
         var r = get(occurrenceID) ?? SessionResolution(updatedAt: now)
-        r.note = note
+        change(&r)
         r.claimedMinutes = nil
         r.updatedAt = now
         put(occurrenceID, r)
+        return true
     }
 
     /// Attaches an in-app camera photo to a session (keeps any note).

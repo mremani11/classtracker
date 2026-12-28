@@ -76,9 +76,9 @@ struct BreaksSection: View {
             ForEach(breaks?.coming(now: .now, calendar: .current) ?? []) { one in
                 BreakRow(one: one, count: marks.filter { one.contains(CalendarDay($0.scheduledStart, calendar: .current)) }.count) {
                     do {
-                        try BreakStore.undo(one.id)
+                        let (back, stillOff) = try BreakStore.undo(one.id)
                         problem = nil
-                        Feedback.shared.done("Your classes are back on")
+                        Feedback.shared.done(BreakText.undone(back: back, stillOff: stillOff))
                     } catch { problem = BreakText.problem(error) }
                 }
             }
@@ -158,6 +158,16 @@ enum BreakText {
         case 0: return "Your timetable has no classes on these days. Any you add later will be off too."
         case 1: return "1 class is off on these days."
         default: return "\(count) classes are off on these days."
+        }
+    }
+
+    /// After an undo. Classes another break covers stay off.
+    static func undone(back: Int, stillOff: Int) -> String {
+        switch (back, stillOff) {
+        case (0, 0): return "That break is gone"
+        case (_, 0): return "Your classes are back on"
+        case (0, _): return "Still off: another break covers these classes"
+        default: return "\(back) back on, \(stillOff) still off for another break"
         }
     }
 

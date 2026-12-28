@@ -28,17 +28,20 @@ enum BreakStore {
         AppDataModel.shared.reload()
     }
 
-    /// From now on: classes that are over stay off.
-    static func undo(_ id: String, now: Date = .now, calendar: Calendar = .current) throws {
+    /// From now on: classes that are over stay off, and so do those another break covers. Returns how many are
+    /// back on and how many stay off.
+    @discardableResult
+    static func undo(_ id: String, now: Date = .now, calendar: Calendar = .current) throws -> (back: Int, stillOff: Int) {
         var breaks = try current()
         breaks.undo(id, now: now, calendar: calendar)
         var schedule = TrackingEngine.shared.schedule
-        let back = schedule.undoBreak(id, at: now)
+        let (back, stillOff) = schedule.undoBreak(id, of: breaks, at: now, calendar: calendar)
         try save(breaks)
         VisitStore.putAll(back.compactMap { NotOnThisWeekStore.recordAfterUndo($0, undoneAt: now) })
         TrackingEngine.shared.schedule = schedule
         TrackingLog.write("break.undo")
         AppDataModel.shared.reload()
+        return (back.count, stillOff.count)
     }
 
     /// One class of a break is on after all. Without this the next save would take it off again. Breaks that
@@ -61,13 +64,13 @@ enum BreakStore {
 }
 
 extension Schedule {
-    /// Takes off every class in a break that hasn't started. One that is off already stays as it was marked.
-    /// Test classes count for nothing and stay on.
-    mutating func applyBreaks(_ breaks: ClassBreaks, now: Date, calendar: Calendar = .current) {
+    /// Takes off every class in a break that hasn't started and has no result (`withResult`). One that is off
+    /// already stays as it was marked. Test classes count for nothing and stay on.
+    mutating func applyBreaks(_ breaks: ClassBreaks, withResult: Set<String> = [], now: Date, calendar: Calendar = .current) {
         var marks = notOn ?? NotOnThisWeek()
         for one in breaks.list {
             for occ in classes(from: one.first, to: one.last, now: now, calendar: calendar)
-            where one.covers(classID: TimetableConversion.classID(fromMeetingID: occ.meeting.id), on: CalendarDay(occ.start, calendar: calendar)) {
+            where !withResult.contains(occ.id) && one.covers(classID: TimetableConversion.classID(fromMeetingID: occ.meeting.id), on: CalendarDay(occ.start, calendar: calendar)) {
                 try? marks.mark(TimetableOccurrence(id: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start,
                                                     scheduledEnd: occ.end), at: now, breakID: one.id)
             }
@@ -85,11 +88,16 @@ extension Schedule {
             .filter { ClassBreak.canTakeOff($0.start, at: now) && !$0.meeting.isTest }
     }
 
-    /// Puts back what a break took off and hasn't ended. Returns those classes.
-    mutating func undoBreak(_ id: String, at now: Date) -> [NotOnThisWeek.Entry] {
-        guard var marks = notOn else { return [] }
-        let back = marks.undo(breakID: id, at: now)
+    /// Puts back what a break took off and hasn't ended, unless another of my `breaks` covers it: then it's that
+    /// one's from now on.
+    mutating func undoBreak(_ id: String, of breaks: ClassBreaks, at now: Date,
+                            calendar: Calendar = .current) -> (back: [NotOnThisWeek.Entry], stillOff: [NotOnThisWeek.Entry]) {
+        guard var marks = notOn else { return ([], []) }
+        let result = marks.undo(breakID: id, at: now) { entry in
+            breaks.other(than: id, covering: TimetableConversion.classID(fromMeetingID: entry.meetingID),
+                         on: CalendarDay(entry.scheduledStart, calendar: calendar))?.id
+        }
         notOn = marks.isEmpty ? nil : marks
-        return back
+        return result
     }
 }

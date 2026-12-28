@@ -42,6 +42,11 @@ public enum Attendance {
     public static let graceAfter: TimeInterval = 5 * 60
     /// An Unverified session left unresolved this long after its scheduled end becomes Missed.
     public static let unverifiedDeadline: TimeInterval = 24 * 60 * 60
+    /// "Were you there?" can be answered until then. Also what saving an answer goes by.
+    public static func canAnswer(scheduledEnd: Date, at now: Date) -> Bool {
+        now < scheduledEnd.addingTimeInterval(unverifiedDeadline)
+    }
+
     /// The in-app camera opens 5 minutes before the scheduled start …
     public static let photoWindowBefore: TimeInterval = 5 * 60
     /// … and closes 5 minutes after the scheduled end.

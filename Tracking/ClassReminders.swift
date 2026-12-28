@@ -1,19 +1,23 @@
 import Foundation
 import UserNotifications
 import ClassDomain
+import ClassSync
 
 /// Everything the phone says by itself (docs/PRODUCT.md, "Notifications"):
 /// - **a class starts:** "BIO 201 is on". Tapping it opens the camera for that class;
-/// - **"Were you there?"** after a class without a photo or a result, once per class. It opens the question;
+/// - **"Were you there?"** after a class without a photo or a result, once per class, for the last classes of the
+///   day, and not again and again to somebody who doesn't answer. It opens the question;
 /// - **the week's recap** on Monday morning, if there is one;
 /// - **classes are back**, the evening before the first one after a break.
+///
+/// Except for the first, none of them comes while a class of mine is on, or at night.
 ///
 /// There is no server to send these, so they're handed to iOS ahead of time. When each comes and which of them
 /// get one of the 64 places is `AlertPlan` (pure, tested). The plan is made again at every launch, every time the
 /// app comes to the front, every timetable save and whenever my classes or my Crew change (`refresh`).
 ///
-/// What can't be read is never taken for nothing: without a readable timetable, photo list or answers, the
-/// alerts that depend on it stay as they are.
+/// What can't be read is never taken for nothing: without a readable timetable, photo list, answers, breaks or
+/// Crew facts, the alerts that depend on it stay as they are (`Plan.keeps`).
 enum ClassReminders {
     static let identifierPrefix = "classstart:"
     static let questionPrefix = "question:"
@@ -33,12 +37,14 @@ enum ClassReminders {
 
     static func identifier(for occurrenceID: String) -> String { identifierPrefix + occurrenceID }
 
-    static func identifier(for alert: PlannedAlert) -> String {
-        switch alert.kind {
-        case .classStart: return identifierPrefix + alert.key
-        case .question: return questionPrefix + alert.key
-        case .recap: return recapPrefix + alert.key
-        case .backToClass: return backPrefix + alert.key
+    static func identifier(for alert: PlannedAlert) -> String { prefix(for: alert.kind) + alert.key }
+
+    static func prefix(for kind: PlannedAlert.Kind) -> String {
+        switch kind {
+        case .classStart: return identifierPrefix
+        case .question: return questionPrefix
+        case .recap: return recapPrefix
+        case .backToClass: return backPrefix
         }
     }
 
@@ -50,12 +56,15 @@ enum ClassReminders {
     /// What the plan depends on besides the timetable.
     struct Facts {
         var photographed: Set<String> = []
-        /// Answered with a note, or location gave a result.
+        /// Answered with a note or "I missed it", or location gave a result.
         var settled: Set<String> = []
         /// I told my Crews they're cancelled.
         var cancelled: Set<String> = []
         /// Asked before: a class is asked about once.
         var asked: Set<String> = []
+        /// When those questions came, and when the app was last opened.
+        var askedAt: [Date] = []
+        var opened: Date?
         /// When each class was added to the timetable: what was before that gets no result.
         var addedAt: [String: Date] = [:]
         var countsTests = false
@@ -66,6 +75,9 @@ enum ClassReminders {
         var asks = true
         /// False: photos or answers can't be read, so what is planned stays.
         var canTellAnswers = true
+        /// The same for breaks (when classes are back), and for what the Crew says (its recaps, cancelled classes).
+        var canTellBreaks = true
+        var canTellCrew = true
     }
 
     struct Plan: Equatable {
@@ -74,31 +86,45 @@ enum ClassReminders {
         var openQuestions: Set<String> = []
         var openRecaps: Set<String> = []
         var classes: [String: ClassOccurrence] = [:]
-        var keepsQuestions = false
+        /// What it depends on can't be read: the pending ones stay, and so do those on the Lock Screen.
+        var keeps: Set<PlannedAlert.Kind> = []
     }
 
     static func plan(_ schedule: Schedule, facts: Facts, now: Date, calendar: Calendar) -> Plan {
-        var plan = Plan(keepsQuestions: !facts.canTellAnswers)
-        var all: [PlannedAlert] = []
+        var plan = Plan()
+        if !facts.canTellAnswers || !facts.canTellCrew { plan.keeps.insert(.question) }
+        if !facts.canTellCrew { plan.keeps.insert(.recap) }
+        if !facts.canTellBreaks { plan.keeps.insert(.backToClass) }
+        var all: [PlannedAlert] = [], questions: [PlannedAlert] = []
         // From yesterday on: a class that ended late is asked about in the morning.
         let from = calendar.date(byAdding: .day, value: -1, to: now) ?? now
-        for occ in schedule.occurrences(from: from, days: daysAhead + 1, calendar: calendar) {
+        let occurrences = schedule.occurrences(from: from, days: daysAhead + 1, calendar: calendar)
+        /// When I'm in class, also one that has its photo.
+        func inClass(_ occurrences: [ClassOccurrence]) -> [DateInterval] {
+            occurrences.filter { !facts.cancelled.contains($0.id) }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) }
+        }
+        let classes = inClass(occurrences)
+        for occ in occurrences {
             guard !facts.photographed.contains(occ.id), !facts.cancelled.contains(occ.id) else { continue }
             plan.classes[occ.id] = occ
             all.append(PlannedAlert(kind: .classStart, key: occ.id, fireAt: occ.start))
-            guard facts.asks, facts.canTellAnswers, facts.countsTests || !occ.meeting.isTest, !facts.settled.contains(occ.id),
-                  now < occ.end.addingTimeInterval(Attendance.unverifiedDeadline),
+            guard facts.asks, !plan.keeps.contains(.question), facts.countsTests || !occ.meeting.isTest, !facts.settled.contains(occ.id),
+                  Attendance.canAnswer(scheduledEnd: occ.end, at: now),
                   facts.addedAt[occ.meeting.id].map({ occ.start >= $0 }) ?? true else { continue }
             plan.openQuestions.insert(occ.id)
-            if !facts.asked.contains(occ.id) {
-                all.append(PlannedAlert(kind: .question, key: occ.id, fireAt: AlertPlan.questionTime(scheduledEnd: occ.end, calendar: calendar)))
+            if !facts.asked.contains(occ.id),
+               let time = AlertPlan.questionTime(scheduledEnd: occ.end, classes: classes, calendar: calendar) {
+                questions.append(PlannedAlert(kind: .question, key: occ.id, fireAt: time))
             }
         }
-        if facts.asks {
+        all += AlertPlan.questions(questions, asked: facts.askedAt, opened: facts.opened, now: now, calendar: calendar)
+        if facts.asks, !plan.keeps.contains(.recap) {
             for week in facts.recapWeeks {
                 let key = dayKey(week, calendar: calendar)
                 plan.openRecaps.insert(key)
-                all.append(PlannedAlert(kind: .recap, key: key, fireAt: AlertPlan.recapTime(forWeekOf: week, calendar: calendar)))
+                if let time = AlertPlan.recapTime(forWeekOf: week, classes: classes, calendar: calendar) {
+                    all.append(PlannedAlert(kind: .recap, key: key, fireAt: time))
+                }
             }
         }
         var returns: [String: PlannedAlert] = [:]
@@ -107,13 +133,18 @@ enum ClassReminders {
             guard let last = one.last.date(in: calendar)?.addingTimeInterval(12 * 3600), let next = calendar.date(byAdding: .day, value: 1, to: last),
                   let first = schedule.occurrences(from: next, days: daysAhead, calendar: calendar)
                       .first(where: { !$0.meeting.isTest && !facts.cancelled.contains($0.id) }),
-                  let time = AlertPlan.backTime(firstClass: first.start, calendar: calendar) else { continue }
+                  let before = calendar.date(byAdding: .day, value: -2, to: first.start),
+                  let time = AlertPlan.backTime(firstClass: first.start, classes: inClass(schedule.occurrences(from: before, days: 2, calendar: calendar)),
+                                                calendar: calendar) else { continue }
             plan.classes[first.id] = first
             // Two breaks in a row have one first day back.
             returns[first.id] = PlannedAlert(kind: .backToClass, key: first.id, fireAt: time)
         }
         all += returns.values
-        plan.alerts = AlertPlan.choose(all, now: now, limit: AlertPlan.limit - (plan.keepsQuestions ? AlertPlan.questionLimit : 0))
+        // Room for the ones that stay.
+        let kept = (plan.keeps.contains(.question) ? AlertPlan.questionLimit : 0)
+            + (plan.keeps.contains(.recap) || plan.keeps.contains(.backToClass) ? AlertPlan.rareLimit : 0)
+        plan.alerts = AlertPlan.choose(all, now: now, limit: AlertPlan.limit - kept)
         return plan
     }
 
@@ -202,9 +233,9 @@ enum ClassReminders {
         let calendar = Calendar.current
         let next = plan(schedule, facts: facts(now: now), now: now, calendar: calendar)
         latest = next
-        if !next.keepsQuestions { remember(next.alerts.filter { $0.kind == .question }, now: now) }
+        if !next.keeps.contains(.question) { remember(next.alerts.filter { $0.kind == .question }, now: now) }
         let requests = next.alerts.compactMap { request(for: $0, about: next.classes[$0.key], calendar: calendar) }
-        let prefixes = [identifierPrefix, recapPrefix, backPrefix] + (next.keepsQuestions ? [] : [questionPrefix]) + legacyPrefixes
+        let prefixes = PlannedAlert.Kind.allCases.filter { !next.keeps.contains($0) }.map(prefix(for:)) + legacyPrefixes
         enqueue { center in
             let pending = await center.pendingNotificationRequests().map(\.identifier)
             center.removePendingNotificationRequests(withIdentifiers: pending.filter { id in prefixes.contains { id.hasPrefix($0) } })
@@ -212,8 +243,8 @@ enum ClassReminders {
             // Answered, too late to answer, or watched: gone from the Lock Screen too.
             let delivered = await center.deliveredNotifications().map(\.request.identifier)
             center.removeDeliveredNotifications(withIdentifiers: delivered.filter { id in
-                if id.hasPrefix(questionPrefix) { return !next.keepsQuestions && !next.openQuestions.contains(String(id.dropFirst(questionPrefix.count))) }
-                if id.hasPrefix(recapPrefix) { return !next.openRecaps.contains(String(id.dropFirst(recapPrefix.count))) }
+                if id.hasPrefix(questionPrefix) { return !next.keeps.contains(.question) && !next.openQuestions.contains(String(id.dropFirst(questionPrefix.count))) }
+                if id.hasPrefix(recapPrefix) { return !next.keeps.contains(.recap) && !next.openRecaps.contains(String(id.dropFirst(recapPrefix.count))) }
                 return false
             })
         }
@@ -256,6 +287,16 @@ enum ClassReminders {
 
     static let askedKey = "reminders.asked.v1"
     static let crewKey = "reminders.crew.v1"
+    static let openedKey = "reminders.opened.v1"
+
+    /// The app came to the front: from here on questions count as unanswered again.
+    static func noteOpened(now: Date = .now) {
+        AppGroup.defaults.set(now.timeIntervalSince1970, forKey: openedKey)
+    }
+
+    private static var opened: Date? {
+        (AppGroup.defaults.object(forKey: openedKey) as? Double).map(Date.init(timeIntervalSince1970:))
+    }
 
     /// The last thing known about the Crew on screen: the plan is also made before it has loaded.
     struct CrewFacts: Codable, Equatable {
@@ -274,14 +315,22 @@ enum ClassReminders {
             && !SavedJSON.isUnreadable([String: VisitRecord].self, key: VisitStore.visitsKey, in: defaults)
         facts.settled = settled(records: VisitStore.all(), resolutions: ResolutionStore.shared.all())
         // Those whose time has come were shown, whatever the clock or the time zone says later.
-        facts.asked = Set(asked().filter { $0.value <= now.timeIntervalSince1970 }.keys)
+        let came = asked().filter { $0.value <= now.timeIntervalSince1970 }
+        facts.asked = Set(came.keys)
+        facts.askedAt = came.values.map(Date.init(timeIntervalSince1970:))
+        facts.opened = opened
         facts.addedAt = ResultBackfill.addedAt()
         facts.countsTests = DataFlags.countTestClasses
-        facts.breaks = BreakStore.read() ?? ClassBreaks()   // only says when classes are back
+        let breaks = BreakStore.read()   // only says when classes are back
+        facts.breaks = breaks ?? ClassBreaks()
+        facts.canTellBreaks = breaks != nil
         facts.asks = !DataFlags.useFakeData
-        if facts.asks, let crew = SavedJSON.read(CrewFacts.self, key: crewKey, from: defaults) {
-            facts.cancelled = crew.cancelled
-            facts.recapWeeks = crew.recapWeeks
+        if facts.asks {
+            facts.canTellCrew = !SavedJSON.isUnreadable(CrewFacts.self, key: crewKey, in: defaults)
+            if let crew = SavedJSON.read(CrewFacts.self, key: crewKey, from: defaults) {
+                facts.cancelled = crew.cancelled
+                facts.recapWeeks = crew.recapWeeks
+            }
         }
         return facts
     }
@@ -290,7 +339,7 @@ enum ClassReminders {
     static func settled(records: [String: VisitRecord], resolutions: [String: SessionResolution]) -> Set<String> {
         let byLocation = records.values.filter { $0.status != .watching && $0.status != .unverified }.map(\.occurrenceID)
         let answered = resolutions.filter { r in
-            r.value.photoID != nil || !(r.value.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            r.value.photoID != nil || r.value.missed == true || !(r.value.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.map(\.key)
         return Set(byLocation).union(answered)
     }
@@ -301,13 +350,15 @@ enum ClassReminders {
     }
 
     private static func remember(_ questions: [PlannedAlert], now: Date) {
-        AppGroup.defaults.set(askedAfter(asked(), planning: questions, now: now), forKey: askedKey)
+        AppGroup.defaults.set(askedAfter(asked(), planning: questions, opened: opened, now: now), forKey: askedKey)
     }
 
-    /// The ones that came stay for a week (nobody can answer that long); the ones to come are replaced (pure).
-    static func askedAfter(_ asked: [String: Double], planning questions: [PlannedAlert], now: Date) -> [String: Double] {
+    /// The ones that came stay for a week (nobody can answer that long), and until the app is opened: they're
+    /// counted. The ones to come are replaced (pure).
+    static func askedAfter(_ asked: [String: Double], planning questions: [PlannedAlert], opened: Date?, now: Date) -> [String: Double] {
         let time = now.timeIntervalSince1970
-        let shown = asked.filter { $0.value <= time && $0.value > time - 7 * 86_400 }
+        let since = min(time - 7 * 86_400, opened?.timeIntervalSince1970 ?? 0)
+        let shown = asked.filter { $0.value <= time && $0.value > since }
         return shown.merging(questions.map { ($0.key, $0.fireAt.timeIntervalSince1970) }) { shown, _ in shown }
     }
 
@@ -315,22 +366,28 @@ enum ClassReminders {
     @MainActor
     static func noteCrew(now: Date = .now) {
         let social = SocialModel.shared, defaults = AppGroup.defaults
-        guard !DataFlags.useFakeData else { return }
+        guard !DataFlags.useFakeData, !TrackingEngine.shared.isSavedDataUnread else { return }
         guard let crewID = social.selectedCrewID else {
-            defaults.removeObject(forKey: crewKey)
+            // Crews that can't be read are not no Crew.
+            if !SavedJSON.isUnreadable(CrewList.self, key: CircleStore.crewsKey, in: .standard) { defaults.removeObject(forKey: crewKey) }
             return
         }
+        let isUnreadable = SavedJSON.isUnreadable(CrewFacts.self, key: crewKey, in: defaults)
+        var hasLoaded = false
         var known = SavedJSON.read(CrewFacts.self, key: crewKey, from: defaults) ?? CrewFacts(crewID: crewID)
         let before = known
         if known.crewID != crewID { known = CrewFacts(crewID: crewID) }
         if let snapshot = social.snapshot, social.inGroup, snapshot.group.id == crewID, snapshot.loaded == .all {
+            hasLoaded = true
             known.cancelled = CrewScreens.myCancelledClasses
             let week = Scoring.weekInterval(containing: now, calendar: social.calendar)
             known.recapWeeks = [Recaps.lastFinishedWeek(before: now, calendar: social.calendar).start, week.start].filter {
                 social.recap(.week, containing: $0, at: now)?.hasActivity == true
             }
         }
+        // Until the Crew says how it is, what can't be read isn't replaced by nothing.
+        if isUnreadable, !hasLoaded { return }
         known.recapWeeks.removeAll { RecapCenter.shared.hasWatched($0, crewID: crewID) }
-        if known != before || defaults.data(forKey: crewKey) == nil, let data = try? JSONEncoder().encode(known) { defaults.set(data, forKey: crewKey) }
+        if known != before || isUnreadable || defaults.data(forKey: crewKey) == nil, let data = try? JSONEncoder().encode(known) { defaults.set(data, forKey: crewKey) }
     }
 }

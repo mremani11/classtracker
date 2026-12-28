@@ -52,7 +52,7 @@ public struct ClassBreak: Codable, Sendable, Hashable, Identifiable {
     }
 
     /// Whether it can take a class off that starts then. Never one that has started: a break is no way to
-    /// erase a class already missed.
+    /// erase a class already missed. (Nor one that has a result: a photo can be taken 5 minutes early.)
     public static func canTakeOff(_ scheduledStart: Date, at now: Date) -> Bool { scheduledStart > now }
 }
 
@@ -91,6 +91,11 @@ public struct ClassBreaks: Codable, Sendable, Hashable {
                   .map({ CalendarDay($0, calendar: calendar) }) else { return }
         list[i].last = min(list[i].last, yesterday)
         if list[i].last < list[i].first { list.remove(at: i) }
+    }
+
+    /// The break that takes this class off, other than `id`.
+    public func other(than id: String, covering classID: String, on day: CalendarDay) -> ClassBreak? {
+        list.first { $0.id != id && $0.covers(classID: classID, on: day) }
     }
 
     /// One class in a break is on after all.

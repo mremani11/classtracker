@@ -57,7 +57,7 @@ final class TrackingEngine: NSObject {
         set {
             var newValue = newValue
             // A class added, moved or imported during a break is off too.
-            if let breaks = BreakStore.read() { newValue.applyBreaks(breaks, now: .now) }
+            if let breaks = BreakStore.read() { newValue.applyBreaks(breaks, withResult: NotOnThisWeekStore.withResult, now: .now) }
             if let data = try? JSONEncoder().encode(newValue) { AppGroup.defaults.set(data, forKey: "schedule.v1") }
             // When each meeting was added, so the backfill never fills classes from before that.
             ResultBackfill.noteMeetings(newValue.meetings.map(\.id))

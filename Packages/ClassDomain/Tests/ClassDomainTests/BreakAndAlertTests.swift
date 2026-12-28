@@ -76,8 +76,64 @@ final class BreakTests: XCTestCase {
         try marks.mark(occ("over", at(2027, 2, 15, 9)), at: now, breakID: "a")
         try marks.mark(occ("coming", at(2027, 2, 18, 11)), at: now, breakID: "a")
         try marks.mark(occ("mine", at(2027, 2, 18, 9)), at: now, breakID: "a")   // already off: stays mine
-        XCTAssertEqual(marks.undo(breakID: "a", at: at(2027, 2, 17)).map(\.id), ["coming"])
+        XCTAssertEqual(marks.undo(breakID: "a", at: at(2027, 2, 17)).back.map(\.id), ["coming"])
         XCTAssertEqual(marks.occurrenceIDs, ["mine", "over"])
+    }
+
+    func testAnotherBreakTakesOverWhatItCoversAlsoAClassThatIsOn() throws {
+        var breaks = try readingWeek()
+        try breaks.add(from: day(2, 17), to: day(2, 23), id: "b", now: now, calendar: newYork)
+        var marks = NotOnThisWeek()
+        for d in [15, 16, 17, 18, 19] {
+            let start = at(2027, 2, d, 9)
+            try marks.mark(TimetableOccurrence(id: "\(d)", meetingID: "bio", scheduledStart: start, scheduledEnd: start.adding(minutes: 50)),
+                           at: now, breakID: "a")
+        }
+        breaks.putBackOn(classID: "bio", on: day(2, 19))   // a class "b" doesn't take off isn't its to keep
+        let result = marks.undo(breakID: "a", at: at(2027, 2, 17, 9, 20)) {
+            breaks.other(than: "a", covering: $0.meetingID, on: CalendarDay($0.scheduledStart, calendar: newYork))?.id
+        }
+        XCTAssertEqual(result.back.map(\.id), ["19"])
+        XCTAssertEqual(result.stillOff.map(\.id), ["17", "18"], "17 is on right now")
+        XCTAssertEqual(marks.entries.map(\.breakID), ["a", "a", "b", "b"], "what is over stays as it was")
+    }
+
+    // MARK: What a break does to the rest
+
+    private func off(_ start: Date, classID: String = "bio") -> SessionSummary {
+        var s = session(start, present: 0, status: .unverified, classID: classID)
+        s.notOnThisWeek = true
+        return s
+    }
+
+    /// Bio on Mondays, Wednesdays and Fridays, went to all; reading week from 15 to 19 February is off.
+    private var aroundReadingWeek: [SessionSummary] {
+        let went: [SessionSummary] = [1, 3, 5, 8, 10, 12, 22, 24, 26].map { session(at(2027, 2, $0, 9)) }
+        let breakWeek: [SessionSummary] = [15, 17, 19].map { off(at(2027, 2, $0, 9)) }
+        return went + breakWeek
+    }
+
+    func testStreaksWaitForABreak() {
+        let sessions = aroundReadingWeek, after = at(2027, 3, 2)
+        XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions, at: after).current, 9)
+        XCTAssertEqual(Streaks.dayStreak(for: "me", sessions: sessions, calendar: newYork, at: after).current, 9)
+        XCTAssertEqual(Standings.weekStreak(for: "me", sessions: sessions, calendar: newYork, at: at(2027, 2, 28)), 3)
+        XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions, at: at(2027, 2, 20)).current, 6, "during the break too")
+        let missed: [SessionSummary] = [15, 17, 19].map { session(at(2027, 2, $0, 9), present: 0, status: .missed) }
+        XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions.filter { !$0.notOnThisWeek } + missed, at: after).current, 3,
+                       "without the break")
+    }
+
+    func testBadgesAcrossABreak() {
+        func badges(_ kind: BadgeKind, _ sessions: [SessionSummary]) -> [Date] {
+            Badges.earned(by: "me", sessions: sessions, terms: [], calendar: newYork, at: at(2027, 3, 2))
+                .filter { $0.kind == kind }.map(\.periodStart)
+        }
+        XCTAssertEqual(badges(.perfectWeek, aroundReadingWeek), [at(2027, 2, 1), at(2027, 2, 8), at(2027, 2, 22)], "none for a week off")
+        XCTAssertEqual(badges(.fullMonth, aroundReadingWeek), [at(2027, 2, 1)], "every class that was on")
+        // Half a week off: what is left can still be perfect.
+        let half = [session(at(2027, 2, 15, 9)), off(at(2027, 2, 17, 9)), off(at(2027, 2, 19, 9))]
+        XCTAssertEqual(badges(.perfectWeek, half), [at(2027, 2, 15)])
     }
 
     func testMarksFromBeforeBreaksStillRead() throws {
@@ -107,38 +163,113 @@ final class AlertPlanTests: XCTestCase {
         XCTAssertEqual(count(plan, .recap), 2, "far away, but they get their place")
         XCTAssertEqual(count(plan, .backToClass), 1)
         XCTAssertEqual(count(plan, .question), AlertPlan.questionLimit)
-        XCTAssertEqual(count(plan, .classStart), 60 - 3 - 16)
+        XCTAssertEqual(count(plan, .classStart), 60 - 3 - 3)
         XCTAssertEqual(plan.first { $0.kind == .classStart }?.key, "0", "the nearest")
     }
 
-    func testRoomThatOneKindLeavesGoesToTheOther() {
-        let few = AlertPlan.choose(alerts(.classStart, 100, every: 5) + alerts(.question, 3, every: 5), now: now)
-        XCTAssertEqual([count(few, .question), count(few, .classStart)], [3, 57])
-        let many = AlertPlan.choose(alerts(.classStart, 10, every: 5) + alerts(.question, 100, every: 5), now: now)
-        XCTAssertEqual([count(many, .question), count(many, .classStart)], [50, 10])
+    func testClassStartsGetAllTheRoomThatIsLeft() {
+        let few = AlertPlan.choose(alerts(.classStart, 100, every: 5) + alerts(.question, 1, every: 5), now: now)
+        XCTAssertEqual([count(few, .question), count(few, .classStart)], [1, 59])
+        let rare = AlertPlan.choose(alerts(.classStart, 100, every: 5) + alerts(.question, 9, every: 5) + alerts(.backToClass, 9, every: 200), now: now)
+        XCTAssertEqual([count(rare, .question), count(rare, .backToClass), count(rare, .classStart)], [3, 4, 53])
+        XCTAssertEqual(AlertPlan.choose(alerts(.question, 9, every: 5) + alerts(.classStart, 9, every: 5), now: now, limit: 0), [])
+    }
+
+    // MARK: How many questions
+
+    private func question(_ day: Int, _ hour: Int) -> PlannedAlert {
+        PlannedAlert(kind: .question, key: "\(day)-\(hour)", fireAt: at(2027, 2, day, hour))
+    }
+
+    private func questions(_ all: [PlannedAlert], asked: [Date] = [], opened: Date?, now: Date? = nil) -> [String] {
+        AlertPlan.questions(all, asked: asked, opened: opened, now: now ?? self.now, calendar: newYork).map(\.key)
+    }
+
+    func testAtMostTwoQuestionsADayForItsLastClasses() {
+        let today = [question(10, 13), question(10, 14), question(10, 15), question(10, 17)]
+        XCTAssertEqual(questions(today, opened: now), ["10-15", "10-17"])
+        // One came at 15:00: the last one is left. After two, nothing more.
+        let evening = at(2027, 2, 10, 16)
+        XCTAssertEqual(questions(today, asked: [at(2027, 2, 10, 15)], opened: now, now: evening), ["10-17"])
+        XCTAssertEqual(questions(today, asked: [at(2027, 2, 10, 14), at(2027, 2, 10, 15)], opened: now, now: evening), [])
+        XCTAssertEqual(questions(today, asked: [at(2027, 2, 10, 14), at(2027, 2, 10, 15)], opened: evening, now: evening), [],
+                       "opening the app doesn't make it more than two a day")
+    }
+
+    func testNoneAfterThreeWithoutAnAnswerUntilTheAppIsOpened() {
+        let week = (10...14).flatMap { [question($0, 14), question($0, 16)] }
+        XCTAssertEqual(questions(week, opened: now), ["10-14", "10-16", "11-16"], "whoever doesn't open the app gets three")
+        let asked = [at(2027, 2, 10, 14), at(2027, 2, 10, 16), at(2027, 2, 11, 16)], friday = at(2027, 2, 12, 8)
+        XCTAssertEqual(questions(week, asked: asked, opened: now, now: friday), [])
+        XCTAssertEqual(questions(week, asked: asked, opened: nil, now: friday), [], "never opened, as far as known")
+        XCTAssertEqual(questions(week, asked: asked, opened: friday, now: friday), ["12-14", "12-16", "13-16"])
     }
 
     func testWhatHasBeenIsLeftOut() {
         XCTAssertEqual(AlertPlan.choose([PlannedAlert(kind: .question, key: "a", fireAt: now)], now: now), [])
     }
 
-    func testTheQuestionComesAfterClassButNotAtNight() {
-        XCTAssertEqual(AlertPlan.questionTime(scheduledEnd: at(2027, 2, 10, 9, 50), calendar: newYork), at(2027, 2, 10, 10, 5))
-        XCTAssertEqual(AlertPlan.questionTime(scheduledEnd: at(2027, 2, 10, 21, 44), calendar: newYork), at(2027, 2, 10, 21, 59))
-        XCTAssertEqual(AlertPlan.questionTime(scheduledEnd: at(2027, 2, 10, 21, 50), calendar: newYork), at(2027, 2, 11, 9))
-        XCTAssertEqual(AlertPlan.questionTime(scheduledEnd: at(2027, 2, 11, 0, 30), calendar: newYork), at(2027, 2, 11, 9))
-        // The night the clocks go forward.
-        XCTAssertEqual(AlertPlan.questionTime(scheduledEnd: at(2027, 3, 13, 22), calendar: newYork), at(2027, 3, 14, 9))
+    // MARK: Never in class, never at night
+
+    private func classes(_ times: [(Date, Double)]) -> [DateInterval] {
+        times.map { DateInterval(start: $0.0, end: $0.0.adding(minutes: $0.1)) }
     }
 
-    func testTheRecapComesOnMondayMorning() {
-        XCTAssertEqual(AlertPlan.recapTime(forWeekOf: at(2027, 2, 10, 12), calendar: newYork), at(2027, 2, 15, 8, 45))
-        XCTAssertEqual(AlertPlan.recapTime(forWeekOf: at(2027, 3, 14, 12), calendar: newYork), at(2027, 3, 15, 8, 45), "clock change on Sunday")
-        XCTAssertEqual(AlertPlan.recapTime(forWeekOf: at(2027, 2, 10, 12, 0, amsterdam), calendar: amsterdam), at(2027, 2, 15, 8, 45, amsterdam))
+    private func questionTime(_ end: Date, _ classes: [DateInterval] = []) -> Date? {
+        AlertPlan.questionTime(scheduledEnd: end, classes: classes, calendar: newYork)
+    }
+
+    func testTheQuestionComesAfterClassButNotAtNight() {
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 9, 50)), at(2027, 2, 10, 10, 5))
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 21, 44)), at(2027, 2, 10, 21, 59))
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 21, 50)), at(2027, 2, 11, 9))
+        XCTAssertEqual(questionTime(at(2027, 2, 11, 0, 30)), at(2027, 2, 11, 9))
+        // The night the clocks go forward.
+        XCTAssertEqual(questionTime(at(2027, 3, 13, 22)), at(2027, 3, 14, 9))
+    }
+
+    func testTheQuestionWaitsUntilNoClassIsOn() {
+        let day = classes([(at(2027, 2, 10, 9), 50), (at(2027, 2, 10, 10), 50), (at(2027, 2, 10, 10, 55), 50), (at(2027, 2, 10, 14), 50)])
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 9, 50), day), at(2027, 2, 10, 11, 50), "over the next two, and 5 minutes for a photo")
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 9, 40), classes([(at(2027, 2, 10, 9, 55), 50)])), at(2027, 2, 10, 10, 50), "also at its first minute")
+        // In the morning there is a class at 9:00.
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 21, 50), classes([(at(2027, 2, 11, 9), 50)])), at(2027, 2, 11, 9, 55))
+        // The class it waited for ends at night.
+        XCTAssertEqual(questionTime(at(2027, 2, 10, 20, 50), classes([(at(2027, 2, 10, 21), 90)])), at(2027, 2, 11, 9))
+    }
+
+    func testBetterNoQuestionThanOneThatIsTooLateToAnswer() {
+        let end = at(2027, 2, 10, 9, 50)
+        XCTAssertNil(questionTime(end, classes([(at(2027, 2, 10, 10), 24 * 60)])))
+        for minutes in stride(from: 0.0, to: 24 * 60, by: 10) {
+            let time = questionTime(end.adding(minutes: minutes))
+            XCTAssertTrue(Attendance.canAnswer(scheduledEnd: end.adding(minutes: minutes), at: time ?? .distantFuture), "ends \(minutes) later")
+        }
+    }
+
+    func testAnswersAreAcceptedForADay() {
+        let end = at(2027, 2, 10, 9, 50)
+        XCTAssertTrue(Attendance.canAnswer(scheduledEnd: end, at: end.adding(hours: 23.9)))
+        XCTAssertFalse(Attendance.canAnswer(scheduledEnd: end, at: end.adding(hours: 24)))
+    }
+
+    func testTheRecapComesOnMondayMorningOrAfterClass() {
+        func time(_ day: Date, _ classes: [DateInterval] = [], _ calendar: Calendar = newYork) -> Date? {
+            AlertPlan.recapTime(forWeekOf: day, classes: classes, calendar: calendar)
+        }
+        XCTAssertEqual(time(at(2027, 2, 10, 12)), at(2027, 2, 15, 8, 45))
+        XCTAssertEqual(time(at(2027, 3, 14, 12)), at(2027, 3, 15, 8, 45), "clock change on Sunday")
+        XCTAssertEqual(time(at(2027, 2, 10, 12, 0, amsterdam), [], amsterdam), at(2027, 2, 15, 8, 45, amsterdam))
+        XCTAssertEqual(time(at(2027, 2, 10, 12), classes([(at(2027, 2, 15, 8, 30), 50)])), at(2027, 2, 15, 9, 25))
     }
 
     func testClassesAreBackTheEveningBefore() {
-        XCTAssertEqual(AlertPlan.backTime(firstClass: at(2027, 2, 22, 9), calendar: newYork), at(2027, 2, 21, 18))
-        XCTAssertEqual(AlertPlan.backTime(firstClass: at(2027, 3, 15, 9), calendar: newYork), at(2027, 3, 14, 18))
+        func time(_ first: Date, _ classes: [DateInterval] = []) -> Date? {
+            AlertPlan.backTime(firstClass: first, classes: classes, calendar: newYork)
+        }
+        XCTAssertEqual(time(at(2027, 2, 22, 9)), at(2027, 2, 21, 18))
+        XCTAssertEqual(time(at(2027, 3, 15, 9)), at(2027, 3, 14, 18))
+        XCTAssertEqual(time(at(2027, 2, 22, 9), classes([(at(2027, 2, 21, 17, 30), 60)])), at(2027, 2, 21, 18, 35))
+        XCTAssertNil(time(at(2027, 2, 22, 9), classes([(at(2027, 2, 21, 17, 30), 300)])), "a day later, tomorrow is wrong")
     }
 }

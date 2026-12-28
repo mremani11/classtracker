@@ -80,8 +80,171 @@ final class BreaksAndAlertsTests: XCTestCase {
         let now = date(2, 10, 12)
         var schedule = Schedule(places: [], meetings: meetings())
         schedule.applyBreaks(try readingWeek(now: now), now: now, calendar: calendar)
-        XCTAssertEqual(schedule.undoBreak("rw", at: date(2, 17, 9, 20)).map(\.scheduledStart), [date(2, 17, 9), date(2, 19, 9)])
+        let undone = schedule.undoBreak("rw", of: ClassBreaks(), at: date(2, 17, 9, 20), calendar: calendar)
+        XCTAssertEqual(undone.back.map(\.scheduledStart), [date(2, 17, 9), date(2, 19, 9)])
+        XCTAssertEqual(undone.stillOff, [])
         XCTAssertEqual(schedule.notOn?.entries.map(\.scheduledStart), [date(2, 15, 9)])
+    }
+
+    func testUndoingOneOfTwoOverlappingBreaksLeavesTheOther() throws {
+        let now = date(2, 10, 12), during = date(2, 17, 9, 20)
+        var breaks = try readingWeek(now: now)
+        try breaks.add(from: day(2, 17), to: day(2, 24), id: "trip", now: now, calendar: calendar)
+        var schedule = Schedule(places: [], meetings: meetings())
+        schedule.applyBreaks(breaks, now: now, calendar: calendar)
+        XCTAssertEqual(schedule.notOn?.entries.map(\.breakID), ["rw", "rw", "rw", "trip", "trip"])
+        breaks.undo("rw", now: during, calendar: calendar)
+        let undone = schedule.undoBreak("rw", of: breaks, at: during, calendar: calendar)
+        XCTAssertEqual(undone.back, [])
+        XCTAssertEqual(undone.stillOff.map(\.scheduledStart), [date(2, 17, 9), date(2, 19, 9)], "also the one that's on")
+        XCTAssertEqual(schedule.notOn?.entries.map(\.breakID), ["rw", "trip", "trip", "trip", "trip"])
+        // And then the other one.
+        breaks.undo("trip", now: during, calendar: calendar)
+        XCTAssertEqual(schedule.undoBreak("trip", of: breaks, at: during, calendar: calendar).back.count, 4)
+        XCTAssertEqual(schedule.notOn?.entries.map(\.scheduledStart), [date(2, 15, 9)])
+    }
+
+    func testWhatAnUndoSays() {
+        XCTAssertEqual(BreakText.undone(back: 3, stillOff: 0), "Your classes are back on")
+        XCTAssertEqual(BreakText.undone(back: 0, stillOff: 2), "Still off: another break covers these classes")
+        XCTAssertEqual(BreakText.undone(back: 1, stillOff: 2), "1 back on, 2 still off for another break")
+        XCTAssertEqual(BreakText.undone(back: 0, stillOff: 0), "That break is gone")
+    }
+
+    func testAClassWithAResultIsNeverTakenOff() throws {
+        let now = date(2, 15, 8, 57)   // its photo can be taken since two minutes
+        var schedule = Schedule(places: [], meetings: meetings())
+        schedule.applyBreaks(try readingWeek(now: now), withResult: ["bio#r0#d2:20270215"], now: now, calendar: calendar)
+        XCTAssertEqual(schedule.notOn?.entries.map(\.scheduledStart), [date(2, 17, 9), date(2, 19, 9)])
+    }
+
+    func testABreakTakesOnlyTheWeeksAClassMeets() throws {
+        let now = date(2, 10, 12)
+        var breaks = ClassBreaks()
+        try breaks.add(from: day(2, 15), to: day(2, 28), id: "long", now: now, calendar: calendar)
+        var fortnightly = meetings("lab"), exact = meetings("trip")
+        for i in fortnightly.indices { fortnightly[i].recurrence = .everyTwoWeeks(anchor: day(2, 8)) }
+        for i in exact.indices { exact[i].recurrence = .exactDates([day(2, 12), day(2, 19), day(3, 5)]) }
+        var schedule = Schedule(places: [], meetings: fortnightly + exact)
+        schedule.applyBreaks(breaks, now: now, calendar: calendar)
+        let off = Dictionary(grouping: schedule.notOn?.entries ?? []) { TimetableConversion.classID(fromMeetingID: $0.meetingID) }
+        XCTAssertEqual(off["lab"]?.map(\.scheduledStart), [date(2, 22, 9), date(2, 24, 9), date(2, 26, 9)])
+        XCTAssertEqual(off["trip"]?.map(\.scheduledStart), [date(2, 19, 9)])
+        XCTAssertEqual(schedule.occurrences(from: date(3, 1), days: 7, calendar: calendar).map(\.start), [date(3, 5, 9)])
+    }
+
+    // MARK: Breaks as they're saved
+
+    /// 9:00 to 9:50 every day, saved as the tracker's own timetable. Puts everything back afterwards.
+    private func withSavedTimetable(_ body: () throws -> Void) throws {
+        let defaults = AppGroup.defaults
+        let keys = ["schedule.v1", "visits.v1", ResolutionStore.savedKey, BreakStore.key, BreakStore.key + ".unreadable", LocationSetting.key, ResultBackfill.meetingsKey]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) }
+            ClassReminders.reschedule()
+        }
+        for key in keys { defaults.removeObject(forKey: key) }
+        LocationSetting.set(false)
+        TrackingEngine.shared.schedule = Schedule(places: [], meetings: daily("bio"))
+        try body()
+    }
+
+    private func daily(_ classID: String) -> [ClassMeeting] {
+        (1...7).map { ClassMeeting(id: "\(classID)#r0#d\($0)", className: "BIO 201", placeID: "", weekday: $0, startMinute: 540, endMinute: 590,
+                                   termStart: .distantPast, termEnd: .distantFuture) }
+    }
+
+    private func dayFromNow(_ days: Int) throws -> CalendarDay {
+        CalendarDay(try XCTUnwrap(Calendar.current.date(byAdding: .day, value: days, to: .now)), calendar: .current)
+    }
+
+    private var offDays: [CalendarDay] {
+        (TrackingEngine.shared.schedule.notOn?.entries ?? []).map { CalendarDay($0.scheduledStart, calendar: .current) }
+    }
+
+    func testABreakIsSavedUndoneAndKeptThroughASave() throws {
+        try withSavedTimetable {
+            let engine = TrackingEngine.shared
+            try BreakStore.add(from: dayFromNow(2), to: dayFromNow(5))
+            XCTAssertEqual(offDays, try (2...5).map(dayFromNow))
+
+            // One class of it is on after all, and the next save leaves it on.
+            let entry = try XCTUnwrap(engine.schedule.notOn?.entries.first)
+            try NotOnThisWeekStore.undo(entry.id)
+            XCTAssertEqual(offDays, try (3...5).map(dayFromNow))
+            var timetable = engine.schedule
+            timetable.meetings += daily("econ")
+            engine.schedule = timetable
+            let off = Dictionary(grouping: engine.schedule.notOn?.entries ?? []) { TimetableConversion.classID(fromMeetingID: $0.meetingID) }
+            XCTAssertEqual(off["bio"]?.count, 3)
+            XCTAssertEqual(off["econ"]?.count, 4, "a class added later is off on all of them")
+
+            // A second break over part of it takes those over.
+            try BreakStore.add(from: dayFromNow(5), to: dayFromNow(6))
+            let all = try XCTUnwrap(BreakStore.read()?.list)
+            XCTAssertEqual(all.count, 2)
+            let undone = try BreakStore.undo(all[0].id)
+            XCTAssertEqual(undone.back, 5)
+            XCTAssertEqual(undone.stillOff, 2)
+            XCTAssertEqual(Set(offDays), Set(try (5...6).map(dayFromNow)))
+            XCTAssertEqual(BreakStore.read()?.list.map(\.id), [all[1].id])
+        }
+    }
+
+    func testBreaksThatCantBeReadChangeNothing() throws {
+        try withSavedTimetable {
+            try BreakStore.add(from: dayFromNow(2), to: dayFromNow(3))
+            let garbage = Data("nonsense".utf8)
+            AppGroup.defaults.set(garbage, forKey: BreakStore.key)
+            XCTAssertThrowsError(try BreakStore.add(from: dayFromNow(4), to: dayFromNow(5))) { XCTAssertEqual($0 as? ClassBreakError, .unreadable) }
+            XCTAssertThrowsError(try BreakStore.undo("x"))
+            let timetable = TrackingEngine.shared.schedule
+            TrackingEngine.shared.schedule = timetable
+            XCTAssertEqual(offDays, try (2...3).map(dayFromNow), "what is off stays off")
+            XCTAssertEqual(AppGroup.defaults.data(forKey: BreakStore.key), garbage)
+        }
+    }
+
+    func testAClassWithAResultCantBeMarkedOff() throws {
+        try withSavedTimetable {
+            let occ = try XCTUnwrap(TrackingEngine.shared.schedule.occurrences(from: .now, days: 3).last)
+            var record = VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start, scheduledEnd: occ.end)
+            VisitStore.put(record)
+            XCTAssertFalse(NotOnThisWeekStore.withResult.contains(occ.id), "watching isn't a result")
+            record.status = .verified
+            VisitStore.put(record)
+            XCTAssertThrowsError(try NotOnThisWeekStore.mark(occ)) { XCTAssertEqual($0 as? NotOnThisWeekError, .hasResult) }
+            XCTAssertFalse(NotOnThisWeekStore.isMarked(occ.id))
+        }
+    }
+
+    // MARK: Answers
+
+    func testAnAnswerIsKeptForADayAndIMissedItToo() throws {
+        let suite = "test.answers.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ResolutionStore(defaults: defaults), end = date(2, 10, 9, 50)
+        XCTAssertFalse(store.resolve("a", note: "there", classEnd: end, at: date(2, 11, 9, 50)))
+        XCTAssertFalse(store.resolveMissed("a", classEnd: end, at: date(2, 11, 9, 50)))
+        XCTAssertNil(store.get("a"), "too late: nothing is saved")
+
+        XCTAssertTrue(store.resolveMissed("a", classEnd: end, at: date(2, 10, 12)))
+        XCTAssertEqual(ClassReminders.settled(records: [:], resolutions: store.all()), ["a"], "no more questions")
+        let start = date(2, 10, 9)
+        let summary = SessionSummary(id: "a", memberID: "me", classID: "bio", classLabel: "BIO 201", scheduledStart: start, scheduledEnd: end,
+                                     minutesPresent: 0, status: .unverified)
+        XCTAssertEqual(SessionAdapter.apply(store.get("a"), to: summary), summary, "it scores like no answer")
+
+        XCTAssertTrue(store.resolve("a", note: "I was there after all", classEnd: end, at: date(2, 10, 13)))
+        XCTAssertNil(store.get("a")?.missed)
+        XCTAssertEqual(SessionAdapter.apply(store.get("a"), to: summary).resolutionNote, "I was there after all")
+    }
+
+    func testAnswersSavedBeforeStillRead() throws {
+        let old = #"{"a":{"note":"phone died","updatedAt":0}}"#
+        XCTAssertEqual(try JSONDecoder().decode([String: SessionResolution].self, from: Data(old.utf8))["a"]?.note, "phone died")
     }
 
     func testBreaksThatCantBeReadAreNotNone() throws {
@@ -156,16 +319,70 @@ final class BreaksAndAlertsTests: XCTestCase {
         var facts = ClassReminders.Facts()
         facts.canTellAnswers = false
         let plan = self.plan(Schedule(places: [], meetings: meetings()), facts, now: date(2, 10, 12))
-        XCTAssertTrue(plan.keepsQuestions)
+        XCTAssertEqual(plan.keeps, [.question])
         XCTAssertEqual(times(plan, .question), [])
         XCTAssertLessThanOrEqual(plan.alerts.count, AlertPlan.limit - AlertPlan.questionLimit, "room for the ones that stay")
+    }
+
+    func testBreaksOrCrewFactsThatCantBeReadLeaveTheirAlertsAlone() throws {
+        let schedule = Schedule(places: [], meetings: meetings()), now = date(2, 10, 12)
+        var facts = ClassReminders.Facts()
+        facts.canTellBreaks = false
+        XCTAssertEqual(plan(schedule, facts, now: now).keeps, [.backToClass])
+        XCTAssertFalse(times(plan(schedule, facts, now: now), .question).isEmpty, "the rest goes on")
+        facts = ClassReminders.Facts()
+        facts.canTellCrew = false
+        let noCrew = plan(schedule, facts, now: now)
+        XCTAssertEqual(noCrew.keeps, [.question, .recap], "one of them may be cancelled")
+        XCTAssertEqual(times(noCrew, .question), [])
+        XCTAssertFalse(times(noCrew, .classStart).isEmpty)
+        XCTAssertLessThanOrEqual(noCrew.alerts.count, AlertPlan.limit - AlertPlan.questionLimit - AlertPlan.rareLimit)
+    }
+
+    /// 9:00, 10:00 and 11:00 on Monday, Wednesday and Friday.
+    private var fullDays: Schedule { Schedule(places: [], meetings: meetings("a") + meetings("b", hour: 10) + meetings("c", hour: 11)) }
+
+    func testNoAlertComesDuringAClass() {
+        let now = date(2, 10, 8, 50)
+        var facts = ClassReminders.Facts()
+        facts.photographed = ["b#r0#d4:20270210"]   // I'm in it, with or without a photo
+        facts.recapWeeks = [date(2, 8)]
+        let plan = self.plan(fullDays, facts, now: now)
+        XCTAssertEqual(times(plan, .question).prefix(2), [date(2, 10, 10, 55), date(2, 10, 12, 5)], "between two classes, not in one")
+        let others = plan.alerts.filter { $0.kind != .classStart }.map(\.fireAt)
+        let classes = fullDays.occurrences(from: now, days: 60, calendar: calendar)
+        XCTAssertFalse(others.contains { time in classes.contains { $0.start <= time && time < $0.end } })
+        XCTAssertEqual(times(plan, .classStart).first, date(2, 10, 9), "these stay as they are")
+        // Early on Monday there is one at 8:30.
+        let early = Schedule(places: [], meetings: [ClassMeeting(id: "e#r0#d2", className: "E", placeID: "", weekday: 2, startMinute: 510, endMinute: 560,
+                                                                 termStart: date(1, 4), termEnd: date(5, 1))])
+        XCTAssertEqual(times(self.plan(early, facts, now: now), .recap), [date(2, 15, 9, 25)])
+    }
+
+    func testFewQuestionsAndTheRestIsForClassStarts() {
+        let now = date(2, 10, 8, 50)
+        var facts = ClassReminders.Facts()
+        facts.opened = now
+        let plan = self.plan(fullDays, facts, now: now)
+        XCTAssertEqual(times(plan, .question).count, 3)
+        XCTAssertEqual(times(plan, .classStart).count, 57)
+        // They came, and the app stayed closed.
+        facts.askedAt = times(plan, .question)
+        facts.asked = Set(plan.alerts.filter { $0.kind == .question }.map(\.key))
+        let later = date(2, 15, 8)
+        XCTAssertEqual(times(self.plan(fullDays, facts, now: later), .question), [])
+        facts.opened = later
+        XCTAssertEqual(times(self.plan(fullDays, facts, now: later), .question).count, 3)
     }
 
     func testWhichClassesAreAskedAboutIsRemembered() {
         let now = date(2, 10, 12)
         let before = ["shown": now.timeIntervalSince1970 - 60, "coming": now.timeIntervalSince1970 + 60, "old": now.timeIntervalSince1970 - 8 * 86_400]
-        let after = ClassReminders.askedAfter(before, planning: [PlannedAlert(kind: .question, key: "next", fireAt: date(2, 12, 10))], now: now)
+        let after = ClassReminders.askedAfter(before, planning: [PlannedAlert(kind: .question, key: "next", fireAt: date(2, 12, 10))],
+                                              opened: now, now: now)
         XCTAssertEqual(Set(after.keys), ["shown", "next"], "one that is no longer planned never came")
+        let closed = ClassReminders.askedAfter(before, planning: [], opened: now.addingTimeInterval(-9 * 86_400), now: now)
+        XCTAssertEqual(Set(closed.keys), ["shown", "old"], "unanswered since the app was last opened")
     }
 
     func testTheRecapOnlyWhenThereIsOne() {

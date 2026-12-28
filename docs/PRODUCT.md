@@ -70,7 +70,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - A class can have a **different time (and room) on some of its days**: 8:30 on Tuesdays, 9:30 on Fridays. It stays one class.
 - A class that gets **new times later in the term** stays one class too. After importing again, "Change mine" changes it from that day on; its streak, room, photos, results and "Not on this week" marks stay.
 - A single class can be marked **"Not on this week"**. Crews can see that you changed it.
-- **A break** ("No classes from … to …", up to 60 days) takes every class on those days off at once, for reading week or holidays. They count neither way, get no reminder and streaks wait; Crews see them as off. It can't start before today, and a class that has started stays. Undo puts back what isn't over yet; one class in it can be put back on by itself. Classes added or imported later are off on those days too.
+- **A break** ("No classes from … to …", up to 60 days) takes every class on those days off at once, for reading week or holidays. They count neither way, get no reminder and streaks wait; Crews see them as off, from two weeks before: the app sends the next ones each time it's opened. If it stays closed for longer than that, friends see nothing for the later classes (no miss either) until it's opened again. It can't start before today, and a class that has started stays. Undo puts back what isn't over yet; one class in it can be put back on by itself. Where two breaks overlap, undoing one leaves the classes the other covers off. A class that already has a photo or another result is never taken off (nor by "Not on this week"). Classes added or imported later are off on those days too.
 
 ## Crews
 
@@ -133,11 +133,14 @@ The recap is the moment people screenshot and share, and it gives the weekly wip
 From the phone itself, on by default:
 
 - **A class starts:** it opens the camera, since the photo is how a class counts.
-- **"Were you in BIO 201?"** 15 minutes after a class without a photo or a result, once per class. Between 22:00 and 8:00 it waits until 9:00. It goes once it's answered or too late to answer. Not for classes that are off or cancelled.
-- **"Your recap is ready"** on Monday at 8:45, only when there is one that hasn't been watched.
+- **"Were you in BIO 201?"** 15 minutes after a class without a photo or a result, once per class. Between 22:00 and 8:00 it waits until 9:00. It goes once it's answered ("I missed it" too) or too late to answer. Not for classes that are off or cancelled.
+- **Not too many of those** (decided December 2026): at most two a day, for the day's last classes without an answer, and none after three unanswered in a row until the app is opened again. On Me the question stays for every class.
+- **"Your recap is ready"** on Monday at 8:45, only when there is one that hasn't been watched. The phone can only know that if the app was opened during that week.
 - **"Classes are back tomorrow"** at 18:00 on the evening before the first class after a break.
 
-They're planned up to 8 weeks ahead, nearest first, so some weeks away don't silence the app. Never guilt trips after a miss. Friend-driven ones ("Oscar just posted", "Vote needed") need real push notifications, so the $99 Apple Developer account.
+**None of them comes while one of your classes is on**, except that a class starts: the others wait until it's over, or don't come.
+
+iOS keeps at most 64 planned per app, so they're planned ahead, nearest first. With 15 classes a week that's about three and a half weeks of class reminders (at most 8 weeks for few classes); each opening adds more. An app that stays closed for longer goes quiet. Never guilt trips after a miss. Friend-driven ones ("Oscar just posted", "Vote needed") need real push notifications, so the $99 Apple Developer account.
 
 ## Tone
 

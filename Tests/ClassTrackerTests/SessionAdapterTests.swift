@@ -229,7 +229,7 @@ final class SessionAdapterTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ResolutionStore(defaults: defaults)
-        store.resolve("a:1", note: "there", at: t(0))
+        XCTAssertTrue(store.resolve("a:1", note: "there", classEnd: t(0), at: t(0)))
         store.attachPhoto("p1", to: "a:1", at: t(1))
         let r = store.get("a:1")
         XCTAssertEqual(r?.note, "there")

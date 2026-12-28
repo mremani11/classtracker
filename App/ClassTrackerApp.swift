@@ -43,6 +43,7 @@ struct RootView: View {
             TrackingEngine.shared.readSavedDataAgain(isOnScreen: true)   // first: the rest reads the timetable
             PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
             let filled = ResultBackfill.run()
+            ClassReminders.noteOpened()
             ClassReminders.reschedule()
             if SyncProvider.shared.readSavedAgain() || filled > 0 { AppDataModel.shared.reload() }
             SyncProvider.shared.settlePendingWrites()

@@ -123,6 +123,8 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(mark(56), .unsure)
         // Location is still finishing its record: nothing is published yet, and it's no reason to say it doesn't count.
         XCTAssertEqual(mark(180), .unsure)
+        XCTAssertEqual(mark(50 + 24 * 60 - 1), .unsure)
+        XCTAssertEqual(mark(50 + 24 * 60), .missed, "too late to answer, so nothing is asked")
         XCTAssertEqual(mark(180, sessions: [result("bio", start)]), .went, "it finished")
         // Added to the timetable during the class: a photo counts it until the camera closes.
         XCTAssertEqual(mark(51, predating: ["bio"]), .upcoming)

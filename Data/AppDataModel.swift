@@ -159,11 +159,12 @@ final class AppDataModel {
             // Only the newest reload publishes or withdraws, one at a time: an older one doesn't know a
             // mark made or undone since.
             guard let self else { return }
+            let due = CrewFanout.due(mine, at: now)
             let isNewest = await self.reloads.run(token) {
                 for crew in crews {
                     do {
                         let photos = CrewPhotoSharing.photos(in: crew.groupID, records: classPhotos, legacyGroupID: legacyGroupID)
-                        try await crew.publish(CrewFanout.summaries(mine, photos: photos))
+                        try await crew.publish(CrewFanout.summaries(due, photos: photos))
                         try await crew.withdrawUndoneNotOn(mine: mine)
                     } catch {
                         TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])

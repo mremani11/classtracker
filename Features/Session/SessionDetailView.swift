@@ -145,7 +145,11 @@ struct SessionDetailView: View {
             TextField("What happened? (e.g. phone died, I was there)", text: $note, axis: .vertical)
                 .lineLimit(2...5)
             Button(s.isResolved ? "Update note" : "I was there: save this note") {
-                ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+                guard ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                     classEnd: s.scheduledEnd) else {
+                    savedMessage = "It’s too late to answer: that was possible until 24 h after class."
+                    return
+                }
                 TrackingLog.write("session.resolve", ["id": s.id])
                 model.reload()
                 savedMessage = "Saved. This class counts as attended."

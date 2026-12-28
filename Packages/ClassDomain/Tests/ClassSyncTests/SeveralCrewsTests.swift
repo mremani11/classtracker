@@ -41,6 +41,20 @@ final class SeveralCrewsTests: XCTestCase {
 
     // MARK: - Fan-out
 
+    func testAClassThatIsOffIsSentTwoWeeksAhead() {
+        func off(_ days: Double) -> SessionSummary {
+            var s = plainClass()
+            s.id = "calc:\(days)"
+            s.scheduledStart = now.addingTimeInterval(days * 86_400)
+            s.scheduledEnd = s.scheduledStart.addingTimeInterval(50 * 60)
+            s.notOnThisWeek = true
+            return s
+        }
+        let mine = [plainClass()] + [-20, 1, 13.9, 14.1, 40].map(off)
+        XCTAssertEqual(CrewFanout.due(mine, at: now).map(\.id), mine.prefix(4).map(\.id), "what has been always stays")
+        XCTAssertEqual(CrewFanout.due(mine, at: now.addingTimeInterval(86_400)).count, 5, "a day later, one more")
+    }
+
     func testSummaryAsACrewSeesIt() {
         let s = photoClass()
         let shared = CrewFanout.summary(s, photoVisible: true)

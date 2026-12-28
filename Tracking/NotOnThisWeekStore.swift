@@ -73,9 +73,16 @@ enum NotOnThisWeekStore {
         NotOnThisWeek.canChange(occ.end, at: now)
     }
 
+    /// Classes with a photo, a note or a result from location. They can't be off as well.
+    static var withResult: Set<String> {
+        PhotoStore.shared.savedOccurrenceIDs
+            .union(ClassReminders.settled(records: VisitStore.all(), resolutions: ResolutionStore.shared.all()))
+    }
+
     /// "It's not on this week". Throws `NotOnThisWeekError` (its `message` is ready to show) when the
-    /// class is over.
+    /// class is over or has a result.
     static func mark(_ occ: ClassOccurrence, now: Date = .now) throws {
+        guard isMarked(occ.id) || !withResult.contains(occ.id) else { throw NotOnThisWeekError.hasResult }
         var schedule = TrackingEngine.shared.schedule
         try schedule.markNotOn(occ, at: now)
         save(schedule, occurrenceID: occ.id, event: "not_on.mark")
