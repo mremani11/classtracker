@@ -104,8 +104,8 @@ public enum ClassCalendar {
     /// My classes starting in `interval`, in order: the ones with a result, the ones still coming
     /// (`planned`), and photos whose class is no longer in the timetable (nothing saved disappears).
     ///
-    /// A class gets its result when its photo window closes, 5 minutes after the end. Until then it's still
-    /// "coming up": a photo counts it. After that it asks "Were you there?", also while the tracker is
+    /// A photo gives a class its result at once. Without one it comes when the photo window closes, 5 minutes
+    /// after the end; until then the class is still "coming up". After that it asks "Were you there?", also while the tracker is
     /// still finishing its record.
     ///
     /// - Parameters:

@@ -215,11 +215,12 @@ final class AppDataModel {
     }
 
     /// My timetable's classes this week that haven't ended yet (test classes only when they count).
-    static func classesLeftThisWeek(schedule: Schedule, now: Date, calendar: Calendar) -> Int {
+    /// `counted`: the ones a photo already counts, so they aren't left.
+    static func classesLeftThisWeek(schedule: Schedule, counted: Set<String> = [], now: Date, calendar: Calendar) -> Int {
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
         let countTests = DataFlags.countTestClasses
         return schedule.occurrences(from: calendar.startOfDay(for: now), days: 7, calendar: calendar)
-            .filter { $0.end > now && $0.start < week.end && (countTests || !$0.meeting.isTest) }
+            .filter { $0.end > now && $0.start < week.end && (countTests || !$0.meeting.isTest) && !counted.contains($0.id) }
             .count
     }
 
@@ -237,6 +238,7 @@ final class AppDataModel {
         let season = HomeSocialOverlay.season(groupSeason: overlay?.season, inGroup: overlay != nil,
                                               saved: savedSeason, sample: sampleSeason)
         let left = classesLeft ?? Self.classesLeftThisWeek(schedule: TrackingEngine.shared.schedule,
+                                                           counted: Set(mySessions.values.filter(\.hasClassPhoto).map(\.id)),
                                                            now: now, calendar: calendar)
         stats = HomeStats.compute(me: me, members: members, summaries: summaries, terms: terms,
                                   season: season.season, seasonIsSample: season.isSample,

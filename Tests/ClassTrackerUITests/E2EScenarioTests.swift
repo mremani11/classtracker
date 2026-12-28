@@ -225,18 +225,11 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("bet-both-signed")
         a.tap(a.button("Back"), "Back to the Board")
 
-        // A class counts once its photo window (until 5 min after the end) has closed. Open the app again
-        // until the Board in Roomies says so.
+        // The photo counts the class at once, also in Roomies, which didn't get it.
         a.pickCrew(E2E.crewB)
         let went = a.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you' AND label CONTAINS '1 of 1'"))
             .firstMatch
-        let deadline = Date().addingTimeInterval(8 * 60)
-        while !went.waitForExistence(timeout: 20), Date() < deadline {
-            a.launch()
-            a.closeNewBadgeIfShown()
-            a.openTab("Board")
-        }
-        a.see(went, "'1 of 1' next to my name on the Board in Roomies")
+        a.see(went, timeout: 60, "'1 of 1' next to my name on the Board in Roomies")
         a.screenshot("board-roomies-went")
         a.openTab("Home")
         a.pickCrew(E2E.crewB)
