@@ -78,9 +78,7 @@ final class E2EScenarioTests: XCTestCase {
         b.typeCode("ZZZZZZ")
         b.see(b.reading("No Crew has that code"), timeout: 60, "that the code is wrong")
         b.screenshot("code-wrong")
-        let field = b.element("crews.joinCode")
-        b.tap(field, "the invite code field")
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
+        b.type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6), into: b.element("crews.joinCode"), "the invite code field")
 
         b.typeCode(code)
         b.arrive(at: b.element("crews.name"), after: b.element("crews.join"), "Who's sitting here")
@@ -179,9 +177,7 @@ final class E2EScenarioTests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 20), .completed, "My reaction didn't stay")
 
         b.tap(b.element("feed.comments"), "Comment on Ana's photo")
-        let field = b.element("comments.field")
-        b.tap(field, "the comment field")
-        field.typeText(E2E.comment)
+        b.type(E2E.comment, into: b.element("comments.field"), "the comment field")
         b.screenshot("comment-typing")
         b.tap(b.element("comments.send"), "Send")
         b.see(b.reading("You’ve commented"), "You've commented, instead of the field")

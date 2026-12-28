@@ -106,10 +106,23 @@ watch_app() {
   done
 }
 
+# Reads `log show`: leaves out what XCTest itself wrote, with all the lines of each message. Its lists of the whole
+# screen are thousands of lines, and pushed the app's own out.
+without_xctest() { awk '/^[0-9]+-[0-9]+-[0-9]+ [0-9]+:/ { keep = !/com\.apple\.dt\.xctest/ } keep'; }
+
+# focus_excused <keyboard log> <times>: iOS itself took the keyboard focus away at least that often. It says so when it
+# lost its keyboard (run 51938077207). Without that a tap gave a field no focus, as in run 52302234608: that can be the
+# app's fault, so it fails the test.
+focus_excused() {
+  local taken
+  taken=$(grep -c "handleKeyboardChange: resignFirstResponder" "$1" 2>/dev/null || true)
+  [ "${taken:-0}" -ge "$2" ]
+}
+
 # ui_test <name> <simulator> <Class/test> <.xctestrun> [VAR=value ...]: runs one UI test on a phone that is
 # on; its exit code is xcodebuild's.
 ui_test() {
-  local name=$1 sim=$2 test=$3 run=$4 status watcher cpu_watcher last
+  local name=$1 sim=$2 test=$3 run=$4 status watcher cpu_watcher last lost began=$SECONDS
   shift 4
   watch_app "$name" "$sim" &
   watcher=$!
@@ -133,13 +146,25 @@ ui_test() {
   done
   kill "$watcher" "$cpu_watcher" 2>/dev/null; wait "$watcher" "$cpu_watcher" 2>/dev/null
   grep -o "LOST TAP: .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
+  grep -o "LOST FOCUS: .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
+  lost=$(grep -c "LOST FOCUS: " "$OUT/logs/$name.log" || true)
+  if [ "$status" -ne 0 ] || [ "${lost:-0}" -gt 0 ]; then
+    # Of the whole test: each touch, and what the keyboard did.
+    xcrun simctl spawn "$sim" log show --last "$(((SECONDS - began) / 60 + 1))m" --style compact --predicate \
+      'process == "ClassTracker" AND (subsystem == "com.apple.KeyboardArbiter" OR category IN {"EventDispatch", "KeyboardSceneDelegate", "InputSessionChange"} OR eventMessage BEGINSWITH "send gesture actions" OR eventMessage BEGINSWITH "send control actions")' \
+      2>/dev/null | without_xctest > "$OUT/logs/$name-keyboard-log.txt" || true
+  fi
+  if [ "${lost:-0}" -gt 0 ] && ! focus_excused "$OUT/logs/$name-keyboard-log.txt" "$lost"; then
+    echo "::error::A tap gave a field no keyboard focus, and iOS's log doesn't say that iOS took it away. This can happen to a person too. See the focus-lost pictures, and $name-keyboard-log.txt in the logs artifact."
+    [ "$status" -ne 0 ] || status=1
+  fi
   if [ "$status" -ne 0 ]; then
     last=$(grep main_thread "$(app_log "$sim")" 2>/dev/null | tail -1)
     if [[ "$last" == *main_thread_stuck* ]]; then
       echo "::error::The app was still stuck when the test ended: $(still_stuck "$name" "$(jq -r .t <<<"$last")"). About as much CPU time as time: it was working all along, most likely a loop. Much less: it waited, or got few turns on a busy Mac, which doesn't rule out a loop. Where it was: $name-app-threads-…txt; the CPU time and the Mac's load: $name-app-cpu.txt (logs artifact)."
     fi
     xcrun simctl spawn "$sim" log show --last 5m --style compact --predicate 'process == "ClassTracker"' \
-      2>/dev/null | grep -v com.apple.dt.xctest | tail -20000 > "$OUT/logs/$name-system-log.txt" || true
+      2>/dev/null | without_xctest | tail -20000 > "$OUT/logs/$name-system-log.txt" || true
   fi
   return "$status"
 }
