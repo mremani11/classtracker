@@ -7,6 +7,7 @@ import ClassSync
 @MainActor
 enum MeCalendar {
     static func classes(in interval: DateInterval, now: Date) -> [CalendarClass] {
+        if FakePreview.home == .firstClasses { return [] }
         let model = AppDataModel.shared
         _ = model.lastLoaded   // `NotOnThisWeekStore` isn't observed; every change to it reloads the model
         let photos = PhotoStore.shared.library.photos.map {

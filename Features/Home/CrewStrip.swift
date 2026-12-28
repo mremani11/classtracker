@@ -150,7 +150,7 @@ struct CrewListSheet: View {
                         row(id: crew.id, title: crew.name,
                             note: (crew.snapshot == nil ? "Loading…" : crew.gapText)
                                 + (crew.unseen > 0 ? " · \(crew.unseen) new" : ""),
-                            rank: crew.standing?.rank, people: crew.memberIDs)
+                            rank: crew.standing?.place, people: crew.memberIDs)
                     }
                 }
                 .padding(.horizontal, 10)

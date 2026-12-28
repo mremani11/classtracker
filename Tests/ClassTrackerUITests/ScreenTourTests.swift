@@ -15,7 +15,9 @@ final class ScreenTourTests: XCTestCase {
         continueAfterFailure = true
         let t = TendanceApp(self, step: name)
 
-        open(t, home: "newPhoto")
+        // Test mode counts test classes, and Settings keeps the test screens in sight while they count. A normal
+        // person's don't, so not in this launch either. Fresh app: no test class is saved yet (`camera` adds one).
+        open(t, home: "newPhoto", settings: ["debug.countTestClasses": "<false/>"])
         t.skipSetup()
         t.closeNewBadgeIfShown(wait: 10)
         homeScreens(t)
@@ -51,8 +53,36 @@ final class ScreenTourTests: XCTestCase {
         t.see(t.reading("Your crews"), "the list of Crews")
         t.screenshot("home-ten-crews-list")
 
+        firstDay(t)
         camera(t)
         joining(t)
+    }
+
+    /// Home and Me with nothing in them yet: one next step each.
+    @MainActor
+    private func firstDay(_ t: TendanceApp) {
+        for (state, button) in [("firstClasses", "Add my classes"), ("firstInvite", "Invite friends to")] {
+            open(t, home: state)
+            t.see(t.element("home.empty"), "Home on the first day, \(state)")
+            t.see(t.reading(button, as: .button), button)
+            t.screenshot("first-day-\(state)")
+        }
+        open(t, home: "firstPhoto")
+        t.see(t.element("home.empty"), "Home on the first day, without a photo")
+        XCTAssertFalse(t.element("home.step").exists, "Nothing to tap until the class is on")
+        t.screenshot("first-day-firstPhoto")
+        open(t, home: "firstPhoto", settings: ["debug.fakeCrewCount": "<integer>10</integer>"])
+        t.see(t.element("home.empty"), "Home on the first day with ten Crews")
+        t.screenshot("first-day-ten-crews")
+
+        open(t, home: "firstClasses")
+        t.openTab("Me")
+        t.see(t.element("me.emptyWeek"), "Me on the first day")
+        XCTAssertFalse(t.element("me.badges").exists, "No badges on the first day")
+        t.screenshot("first-day-me")
+        t.tap(t.element("me.addClasses"), "Add my classes, on Me")
+        t.see(t.reading("Bring in your timetable"), "the ways to bring in a timetable, not Settings")
+        t.tapAway(t.button("Close"), "Close, on the timetable screens")
     }
 
     /// Welcome, invite and join, with a made-up server behind them. For one launch at a time setup isn't done.
@@ -85,6 +115,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("join-your-picture-typing")
         t.element("crews.name").typeText("\n")
         t.seeTakesSlowTaps(t.element("crews.name"), "the name field")
+        t.seeTakesTapsAround(t.element("crews.name"), "the name field")
         t.tapAway(t.element("join.sitDown"), "Sit down")
         t.see(t.element("join.youAreIn"), "You're in")
         Thread.sleep(forTimeInterval: 1)
@@ -334,6 +365,13 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("settings")
         t.scrollToEnd()
         t.screenshot("settings-end")
+        XCTAssertFalse(t.reading("Debug settings").exists, "The test screens should be out of the way")
+        t.see(t.element("settings.version"), "the version").press(forDuration: 3)
+        t.scrollToEnd()
+        t.see(t.reading("Debug settings", as: .button), "the test screens, after holding the version")
+        t.screenshot("settings-test-screens")
+        t.see(t.element("settings.version"), "the version").press(forDuration: 3)
+        t.seeGone(t.reading("Debug settings"), "the test screens, after holding the version again")
         t.scrollToTop()
         t.tap(t.reading("Timetable", as: .button), "Timetable")
         t.see(t.app.navigationBars["Timetable"], "the timetable")
