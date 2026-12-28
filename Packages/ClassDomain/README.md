@@ -50,6 +50,9 @@ builds and tests on Linux (`.github/workflows/domain.yml`).
 - **"Not on this week"** (`NotOnThisWeek`): one class, marked or undone until it ends. Excluded
   from every score, streak and badge like a cancellation, without a vote; no result, never Missed.
   `SessionSummary.notOnThisWeek` tells the Crew.
+- **Breaks** (`ClassBreaks`): every class on some days off at once, as "Not on this week" marks that know
+  their break. Never from before today, nor a class that has started; undone from now on only.
+- **Alerts** (`AlertPlan`): when each comes, and which get one of iOS's 64 places.
 - **Badges** (`BadgeKind`, `Badges`): Early bird = every class before 9:00 attended in a week with at
   least 2; Full month = every class of a calendar month, at least 8; Photo streak = a photo in 10
   attended classes in a row; Full house = a day on which at least 3 Crew members had class and

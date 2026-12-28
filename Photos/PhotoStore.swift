@@ -108,6 +108,9 @@ final class PhotoStore: ObservableObject {
 
     // MARK: Reading
 
+    /// False: there are photos, and the list of them can't be read yet.
+    var canReadList: Bool { !isIndexUnread }
+
     /// The private archive, newest first.
     var photos: [PhotoRecord] { library.photos.sorted { $0.takenAt > $1.takenAt } }
 

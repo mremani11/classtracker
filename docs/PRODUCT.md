@@ -69,6 +69,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - A class can have a **different time (and room) on some of its days**: 8:30 on Tuesdays, 9:30 on Fridays. It stays one class.
 - A class that gets **new times later in the term** stays one class too. After importing again, "Change mine" changes it from that day on; its streak, room, photos, results and "Not on this week" marks stay.
 - A single class can be marked **"Not on this week"**. Crews can see that you changed it.
+- **A break** ("No classes from … to …", up to 60 days) takes every class on those days off at once, for reading week or holidays. They count neither way, get no reminder and streaks wait; Crews see them as off. It can't start before today, and a class that has started stays. Undo puts back what isn't over yet; one class in it can be put back on by itself. Classes added or imported later are off on those days too.
 
 ## Crews
 
@@ -128,7 +129,14 @@ The recap is the moment people screenshot and share, and it gives the weekly wip
 
 ## Notifications
 
-A reminder when a class starts (on by default, since the photo is how a class counts), plus friend-driven ones: "Oscar just posted", "Vote needed", "Weekly results are in". Never guilt trips after a miss. _(Real push notifications need the $99 Apple Developer account; until then the app can only use local reminders.)_
+From the phone itself, on by default:
+
+- **A class starts:** it opens the camera, since the photo is how a class counts.
+- **"Were you in BIO 201?"** 15 minutes after a class without a photo or a result, once per class. Between 22:00 and 8:00 it waits until 9:00. It goes once it's answered or too late to answer. Not for classes that are off or cancelled.
+- **"Your recap is ready"** on Monday at 8:45, only when there is one that hasn't been watched.
+- **"Classes are back tomorrow"** at 18:00 on the evening before the first class after a break.
+
+They're planned up to 8 weeks ahead, nearest first, so some weeks away don't silence the app. Never guilt trips after a miss. Friend-driven ones ("Oscar just posted", "Vote needed") need real push notifications, so the $99 Apple Developer account.
 
 ## Tone
 

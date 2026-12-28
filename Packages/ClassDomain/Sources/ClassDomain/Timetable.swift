@@ -156,13 +156,17 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
         public var scheduledStart: Date
         public var scheduledEnd: Date
         public var markedAt: Date
+        /// The break that took it off (`ClassBreak`); nil: I marked it myself, and every mark from before breaks.
+        public var breakID: String?
 
-        public init(id: String, meetingID: String, scheduledStart: Date, scheduledEnd: Date, markedAt: Date) {
+        public init(id: String, meetingID: String, scheduledStart: Date, scheduledEnd: Date, markedAt: Date,
+                    breakID: String? = nil) {
             self.id = id
             self.meetingID = meetingID
             self.scheduledStart = scheduledStart
             self.scheduledEnd = scheduledEnd
             self.markedAt = markedAt
+            self.breakID = breakID
         }
 
         /// What my Crews get for a marked class with no result of its own: Unverified, 0 minutes,
@@ -197,12 +201,12 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
     public static func undoLeavesGap(scheduledStart: Date, undoneAt: Date) -> Bool { undoneAt > scheduledStart }
 
     /// Marks a class. Already marked: nothing changes.
-    public mutating func mark(_ occurrence: TimetableOccurrence, at now: Date) throws {
+    public mutating func mark(_ occurrence: TimetableOccurrence, at now: Date, breakID: String? = nil) throws {
         guard Self.canChange(occurrence.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
         guard !contains(occurrence.id) else { return }
         entries.append(Entry(id: occurrence.id, meetingID: occurrence.meetingID,
                              scheduledStart: occurrence.scheduledStart, scheduledEnd: occurrence.scheduledEnd,
-                             markedAt: now))
+                             markedAt: now, breakID: breakID))
         entries.sort { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
@@ -211,6 +215,14 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
         guard let e = entry(occurrenceID) else { return }
         guard Self.canChange(e.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
         entries.removeAll { $0.id == occurrenceID }
+    }
+
+    /// Undoes a break: its classes that haven't ended are on again. Returns them.
+    public mutating func undo(breakID: String, at now: Date) -> [Entry] {
+        let back = entries.filter { $0.breakID == breakID && Self.canChange($0.scheduledEnd, at: now) }
+        let ids = Set(back.map(\.id))
+        entries.removeAll { ids.contains($0.id) }
+        return back
     }
 }
 

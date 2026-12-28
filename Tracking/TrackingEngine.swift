@@ -53,6 +53,9 @@ final class TrackingEngine: NSObject {
             SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) ?? Schedule()
         }
         set {
+            var newValue = newValue
+            // A class added, moved or imported during a break is off too.
+            if let breaks = BreakStore.read() { newValue.applyBreaks(breaks, now: .now) }
             if let data = try? JSONEncoder().encode(newValue) { AppGroup.defaults.set(data, forKey: "schedule.v1") }
             // When each meeting was added, so the backfill never fills classes from before that.
             ResultBackfill.noteMeetings(newValue.meetings.map(\.id))
@@ -63,6 +66,9 @@ final class TrackingEngine: NSObject {
             if servicesStarted { evaluate(trigger: "schedule") }
         }
     }
+
+    /// There is a timetable, and it can't be read: it only looks empty.
+    var isScheduleUnreadable: Bool { SavedJSON.isUnreadable(Schedule.self, key: "schedule.v1", in: AppGroup.defaults) }
 
     // MARK: Launch
 
@@ -295,6 +301,7 @@ final class TrackingEngine: NSObject {
         stopTimer = Timer.scheduledTimer(withTimeInterval: max(60, end.timeIntervalSinceNow), repeats: false) { [weak self] _ in
             Task { @MainActor in
                 self?.reconcile()
+                ClassReminders.refresh()   // location settled it: no "Were you there?"
                 self?.evaluate(trigger: "stop-timer")
             }
         }

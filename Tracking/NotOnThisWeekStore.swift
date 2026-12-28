@@ -82,11 +82,12 @@ enum NotOnThisWeekStore {
         ClassReminders.clear(occurrenceID: occ.id)   // also one already on the Lock Screen
     }
 
-    /// "Undo". Throws `NotOnThisWeekError` when the class is over.
+    /// "Undo", also for one class of a break. Throws `NotOnThisWeekError` when the class is over.
     static func undo(_ occurrenceID: String, now: Date = .now) throws {
         var schedule = TrackingEngine.shared.schedule
         let entry = schedule.notOn?.entry(occurrenceID)
         try schedule.undoNotOn(occurrenceID, at: now)
+        if let entry { try BreakStore.putBackOn(entry) }
         if let entry, let record = recordAfterUndo(entry, undoneAt: now) { VisitStore.put(record) }
         save(schedule, occurrenceID: occurrenceID, event: "not_on.undo")
     }

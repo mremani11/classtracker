@@ -281,6 +281,8 @@ final class ScreenRenderTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
         }
+        try shoot("class-question") { ClassQuestionView(occurrenceID: "x", example: item(.unsure, hours: -2)) }
+        try shoot("break") { NavigationStack { BreakView() } }
         try shoot("cancel-sheet") {
             PostCancellationView(request: CancellationRequest(sessionID: "x", classID: "bio", classLabel: "BIO 201", scheduledStart: now.addingTimeInterval(72_000),
                                                               scheduledEnd: now.addingTimeInterval(75_000)))

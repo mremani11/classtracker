@@ -8,6 +8,7 @@ struct ClassTrackerApp: App {
         WindowGroup {
             RootView()
                 .cameraRouting()   // class-start reminder tap → camera for that class, full screen
+                .alertRouting()    // "Were you there?" tap → that class's question
                 .tendanceTheme()
         }
     }
@@ -42,14 +43,23 @@ struct RootView: View {
             TrackingEngine.shared.readSavedDataAgain(isOnScreen: true)   // first: the rest reads the timetable
             PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
             let filled = ResultBackfill.run()
-            ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
+            ClassReminders.reschedule()
             if SyncProvider.shared.readSavedAgain() || filled > 0 { AppDataModel.shared.reload() }
             SyncProvider.shared.settlePendingWrites()
             // During the welcome its own screens do this (`JoinFlowModel.goOn`), to go on from there.
             if first == .tabs { Task { await SyncProvider.shared.finishStartedCrew() } }
         }
+        // An answer, a cancelled class, a new week in the Crew, a recap I watched: the alerts follow.
+        .onChange(of: AppDataModel.shared.lastLoaded) { _, _ in updateAlerts() }
+        .onChange(of: SocialModel.shared.revision) { _, _ in updateAlerts() }
+        .onChange(of: RecapCenter.shared.turn.open == nil) { _, _ in updateAlerts() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { wasOnScreen = true }
         }
+    }
+
+    private func updateAlerts() {
+        ClassReminders.noteCrew()
+        ClassReminders.refresh()
     }
 }

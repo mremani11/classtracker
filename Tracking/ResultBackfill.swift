@@ -52,6 +52,8 @@ enum ResultBackfill {
     /// Fills every gap since the last run. Returns how many classes got a result.
     @discardableResult
     static func run(now: Date = .now, calendar: Calendar = .current) -> Int {
+        // It only looks empty: walking it now would skip these days for good.
+        guard !TrackingEngine.shared.isScheduleUnreadable else { return 0 }
         let locationOn = LocationSetting.isOn
         // The tracker decides first: its results (verified, missed, ...) are never overwritten.
         if locationOn { TrackingEngine.shared.reconcile(now: now) }
@@ -108,7 +110,7 @@ enum ResultBackfill {
         }
     }
 
-    private static func addedAt() -> [String: Date] {
+    static func addedAt() -> [String: Date] {
         let raw = AppGroup.defaults.dictionary(forKey: meetingsKey) as? [String: Double] ?? [:]
         return raw.mapValues(Date.init(timeIntervalSince1970:))
     }

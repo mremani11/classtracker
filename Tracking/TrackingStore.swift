@@ -34,6 +34,11 @@ enum SavedJSON {
         return nil
     }
 
+    /// Something is saved, and it makes no sense: not the same as nothing.
+    static func isUnreadable<T: Decodable>(_ type: T.Type, key: String, in defaults: UserDefaults) -> Bool {
+        defaults.data(forKey: key).map { (try? JSONDecoder().decode(type, from: $0)) == nil } ?? false
+    }
+
     /// Keeps a copy of what can't be read, once.
     static func setAside(_ data: Data, key: String, in defaults: UserDefaults) {
         let copies = key + ".unreadable"
@@ -176,7 +181,7 @@ struct VisitRecord: Codable, Hashable {
 
 /// Persists visit records and the app's own "I was alive" heartbeat so gaps can be detected.
 enum VisitStore {
-    private static let visitsKey = "visits.v1"
+    static let visitsKey = "visits.v1"
     private static let heartbeatKey = "heartbeat.v1"
 
     static func all() -> [String: VisitRecord] {

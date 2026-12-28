@@ -20,11 +20,12 @@ struct SessionResolution: Codable, Hashable {
 /// `AppDataModel.shared.reload()`.
 final class ResolutionStore {
     static let shared = ResolutionStore()
+    static let savedKey = "resolutions.v1"
 
     private let defaults: UserDefaults
     private let key: String
 
-    init(defaults: UserDefaults = AppGroup.defaults, key: String = "resolutions.v1") {
+    init(defaults: UserDefaults = AppGroup.defaults, key: String = ResolutionStore.savedKey) {
         self.defaults = defaults
         self.key = key
     }
