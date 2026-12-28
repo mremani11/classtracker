@@ -4,9 +4,21 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D51 | 2026-12-28 | First day: one next step per Crew on screen. Deleted classes don't count as an old term. Test screens stay visible while fake data or a test class is on. A badge shows up when you're half way to it | Details of D34 |
+| D50 | 2026-12-28 | Songs: after headphones come out or a call, silence until a tap or until Stories or the song sheet opens anew. Nothing starts by itself over any other app's sound, or when the timetable can't be read | Details of D23 and D25 |
+| D49 | 2026-12-28 | Not knowing is not missed. Results that aren't loaded, can't be read or were never finished show as "not counted". For 24 hours you can still say you were there; after that a Crew keeps what it had. A lost class earns no new badge for its period, and hours a Crew already has are never taken away | VP, from the reviews of #56 |
+| D48 | 2026-12-28 | Location says Missed only when it watched the whole class. A break never touches a class with a result, and undoing one leaves the classes another break covers. "Off" marks go out 14 days ahead. "I missed it" is remembered, and can be undone within 24 hours. Deleting a class on a day its photo counts keeps that day | VP, from the reviews. Details of D31, D33, D38 |
+| D47 | 2026-12-28 | No other extras until one real Crew has used the app for four weeks | The core has to prove itself first |
+| D46 | 2026-12-28 | The design tidy-up goes ahead (P1), and Stories you only swiped past stay unseen (P2) | |
+| D45 | 2026-12-28 | Only whoever made a Crew can remove someone from it | |
+| D44 | 2026-12-28 | Leaving a Crew lets you choose whether your things there are deleted | They used to stay without saying so |
+| D43 | 2026-12-28 | Shared photos are deleted from the database after the week's recap | They only disappeared from the screen |
+| D42 | 2026-12-28 | Someone whose app hasn't run for 35 days sits out of the bet | A lost phone would lose it forever |
+| D41 | 2026-12-28 | Phones share how many classes you have on each of the next 35 days: a number, no names or times. A class without a result then counts as missed after 24 hours | Makes D29 exact, replaces the wait in D37 |
+| D40 | 2026-12-28 | A class the app never finished tracking counts when location saw you there for at least half of it. Otherwise the normal rule goes: no photo or answer within 24 hours is missed, also for a past week | Skipping a class and staying off the app no longer hides the miss |
 | D39 | 2026-12-28 | At most two "Were you there?" alerts a day, none after three unanswered in a row, and none of the new alerts during a class | VP's choice, told to the owner. The question on Me stays for every class |
 | D38 | 2026-12-28 | A photo counts the class at once, for every Crew, also before class is over. Location can add minutes later, never take the class away | Friends saw the photo but not the result. Crews can now tell you're in class while it's on; told to the owner |
-| D37 | 2026-12-28 | No guessing which results are missing. D29 waits for exact counts, see the open questions | The review showed the guess blames and crowns the wrong people |
+| D37 | 2026-12-28 | No guessing which results are missing. D29 waits for exact counts: D41 | The review showed the guess blames and crowns the wrong people |
 | D36 | 2026-12-28 | Keep this log of decisions, features and plans, and work from it | So nothing depends on memory |
 | D35 | 2026-12-28 | No $99 Apple developer account for now | Friends install with a computer and refresh every 7 days. No push, no install link, no widgets |
 | D34 | 2026-12-28 | New users see things when they become useful: badges, yearbook, season. Developer screens are hidden from friends. An empty Home shows one next step | The app was a bit much at the start |
@@ -50,12 +62,6 @@ Before asking the owner again, check here. Ask first about: new Firestore rules,
 
 | Question | Recommended | Since |
 |---|---|---|
-| Should shared photos be deleted from the database after the week ends? Today they only disappear from the screen | Yes, after the recap | 2026-12-28 |
-| Should leaving a Crew delete your things, or let you choose? | Let people choose | 2026-12-28 |
-| May phones share how many classes you have on each of the next 35 days (a number, no names or times), so a class without a result counts as missed after 24 hours? Needs a Firestore rule | Yes: it makes D29 exact | 2026-12-28 |
-| Should someone whose app hasn't run for 35 days sit out? | Yes: a lost phone would lose the bet forever | 2026-12-28 |
-| Hold back other extras until one real Crew has used the app for four weeks? | Yes: the core has to prove itself first | 2026-12-28 |
-| Who may remove someone from a Crew? | Whoever made it | 2026-12-28 |
 | Should sick days be excused by the Crew? | Not until a real Crew asks | 2026-12-21 |
 | Can 1 of 1 beat 19 of 20? | Watch it during the four weeks | 2026-12-28 |
 | "50% behind" or "1 class behind" early in the week? D19 chose percentages | Keep D19, watch it | 2026-12-28 |
