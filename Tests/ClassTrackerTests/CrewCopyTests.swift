@@ -143,6 +143,8 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.week(went: 7, counted: 7, left: 4, showsLeft: true), "7 of 7, 4 left")
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 5, showsLeft: false), "5 classes this week")
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 0, showsLeft: false), "No classes this week")
+        XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 2, showsLeft: false, hasUnknown: true), "No classes counted yet")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May", hasUnknown: true), "No classes counted in May")
     }
 
     func testCoursesOnceEach() {

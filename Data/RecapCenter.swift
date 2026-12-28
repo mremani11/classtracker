@@ -50,6 +50,11 @@ final class RecapCenter {
 
     private func key(_ groupID: String) -> String { "recap.seenWeekStart.\(groupID)" }
 
+    /// Watched already, or a later one.
+    func hasWatched(_ weekStart: Date, crewID: String) -> Bool {
+        (defaults.object(forKey: key(crewID)) as? Date).map { $0 >= weekStart } ?? false
+    }
+
     /// Call when the circle's snapshot changes or the app comes to the foreground.
     func check(now: Date = .now) {
         YearbookCenter.shared.check(now: now)

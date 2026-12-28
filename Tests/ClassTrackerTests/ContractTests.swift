@@ -49,6 +49,15 @@ final class ContractLayoutTests: XCTestCase {
         XCTAssertEqual(ledger.undoneNotOn(mine: [summary(), plain]), [], "it has a result now: that is published over it")
     }
 
+    /// What is due (`CrewFanout.due`) is less than what I have: withdrawing goes by all of it.
+    func testAMarkThatIsntDueYetIsNotAnUndoneOne() {
+        var ledger = PublishLedger()
+        let mark = summary(notOn: true), long = mark.scheduledStart.addingTimeInterval(-30 * 86_400)
+        ledger.record([mark])   // sent by a version that sent everything at once
+        XCTAssertEqual(CrewFanout.due([mark], at: long), [])
+        XCTAssertEqual(ledger.undoneNotOn(mine: [mark]), [])
+    }
+
     // MARK: Selfie
 
     func testSelfieInThePhotoDoc() {

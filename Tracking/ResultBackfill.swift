@@ -1,6 +1,25 @@
 import Foundation
 import ClassDomain
 
+/// Up to when something is lost that says how a class went (`ClassDomain.LostResults`).
+@MainActor
+enum LostData {
+    /// Results, answers, photos and the marks in the timetable: for whatever reads a class without a result.
+    static func until(now: Date = .now) -> Date? {
+        if TrackingEngine.shared.isSavedDataUnread { return now }
+        let defaults = AppGroup.defaults
+        return [results(now: now), PhotoStore.shared.listLostUntil(now: now),
+                SavedJSON.lostUntil([String: SessionResolution].self, key: ResolutionStore.savedKey, in: defaults, now: now),
+                SavedJSON.lostUntil(Schedule.self, key: "schedule.v1", in: defaults, now: now)].compactMap { $0 }.max()
+    }
+
+    /// Only the results themselves: for whatever makes new ones. They must still be made while the photos can't be
+    /// read yet, or those classes would never get one.
+    static func results(now: Date = .now) -> Date? {
+        SavedJSON.lostUntil([String: VisitRecord].self, key: VisitStore.visitsKey, in: AppGroup.defaults, now: now)
+    }
+}
+
 /// Glue for `ClassDomain.Backfill`: a result for every past class, with or without location.
 ///
 /// Runs at launch and each time the app comes to the foreground. It walks the timetable from the
@@ -52,6 +71,8 @@ enum ResultBackfill {
     /// Fills every gap since the last run. Returns how many classes got a result.
     @discardableResult
     static func run(now: Date = .now, calendar: Calendar = .current) -> Int {
+        // It only looks empty: walking it now would skip these days for good.
+        guard !TrackingEngine.shared.isScheduleUnreadable else { return 0 }
         let locationOn = LocationSetting.isOn
         // The tracker decides first: its results (verified, missed, ...) are never overwritten.
         if locationOn { TrackingEngine.shared.reconcile(now: now) }
@@ -76,7 +97,7 @@ enum ResultBackfill {
         let hasResult = Set(records.values.filter { Self.hasResult($0, locationOn: locationOn) }.map(\.occurrenceID))
         let due = Backfill.occurrencesNeedingResult(occurrences(schedule, from: lastRun, to: now, calendar: calendar),
                                                     lastRun: lastRun, now: now, addedAt: added, hasResult: hasResult,
-                                                    notOn: schedule.notOnIDs)
+                                                    notOn: schedule.notOnIDs, lostUntil: LostData.results(now: now))
         guard !due.isEmpty else { return 0 }
 
         let results: [VisitRecord] = due.map { occ in
@@ -89,6 +110,17 @@ enum ResultBackfill {
         TrackingLog.write("backfill", ["unsure": results.count, "location": locationOn,
                                        "since": lastRun.timeIntervalSince1970])
         return results.count
+    }
+
+    /// I just answered for a class: it needs a result for the note to count, also when its own was lost. (`run`
+    /// makes none for those, so that nothing is said about them unasked.)
+    static func makeResult(forAnswered id: String, start: Date, end: Date) {
+        guard let colon = id.lastIndex(of: ":") else { return }
+        var record = VisitStore.get(id) ?? VisitRecord(occurrenceID: id, meetingID: String(id[..<colon]), scheduledStart: start, scheduledEnd: end)
+        // With location on, a record the tracker has begun is its to finish.
+        guard VisitStore.get(id) == nil || !hasResult(record, locationOn: LocationSetting.isOn) else { return }
+        record.status = .unverified
+        VisitStore.put(record)
     }
 
     /// With location on, a record still `watching` is the tracker's to finish, except one whose class was
@@ -108,7 +140,7 @@ enum ResultBackfill {
         }
     }
 
-    private static func addedAt() -> [String: Date] {
+    static func addedAt() -> [String: Date] {
         let raw = AppGroup.defaults.dictionary(forKey: meetingsKey) as? [String: Double] ?? [:]
         return raw.mapValues(Date.init(timeIntervalSince1970:))
     }

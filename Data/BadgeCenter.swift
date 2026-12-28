@@ -90,6 +90,9 @@ final class BadgeCenter {
     /// Real and fake badges are remembered apart.
     static func key(fake: Bool) -> String { fake ? "badges.seen.v1.fake" : "badges.seen.v1" }
 
+    /// The ids of the real badges that were on my shelf before.
+    static func had(in defaults: UserDefaults = .standard) -> Set<String> { Set(defaults.stringArray(forKey: key(fake: false)) ?? []) }
+
     /// When it last looked, by Crew ("": without one), and in which time zone.
     static func lookedKey(fake: Bool) -> String { key(fake: fake) + ".looked" }
     static func zoneKey(fake: Bool) -> String { key(fake: fake) + ".zone" }

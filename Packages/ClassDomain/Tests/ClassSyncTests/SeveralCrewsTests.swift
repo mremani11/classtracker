@@ -41,6 +41,20 @@ final class SeveralCrewsTests: XCTestCase {
 
     // MARK: - Fan-out
 
+    func testAClassThatIsOffIsSentTwoWeeksAhead() {
+        func off(_ days: Double) -> SessionSummary {
+            var s = plainClass()
+            s.id = "calc:\(days)"
+            s.scheduledStart = now.addingTimeInterval(days * 86_400)
+            s.scheduledEnd = s.scheduledStart.addingTimeInterval(50 * 60)
+            s.notOnThisWeek = true
+            return s
+        }
+        let mine = [plainClass()] + [-20, 1, 13.9, 14.1, 40].map(off)
+        XCTAssertEqual(CrewFanout.due(mine, at: now).map(\.id), mine.prefix(4).map(\.id), "what has been always stays")
+        XCTAssertEqual(CrewFanout.due(mine, at: now.addingTimeInterval(86_400)).count, 5, "a day later, one more")
+    }
+
     func testSummaryAsACrewSeesIt() {
         let s = photoClass()
         let shared = CrewFanout.summary(s, photoVisible: true)
@@ -125,6 +139,36 @@ final class SeveralCrewsTests: XCTestCase {
         without.photoID = nil
         XCTAssertFalse(stays(without, new, week: nextMonday), "it didn't count before")
         XCTAssertFalse(stays(old, without, week: nextMonday))
+    }
+
+    /// My phone lost the result, and I said I was there.
+    func testANoteDoesNotReplaceWhatLocationCounted() {
+        var noted = plainClass()
+        noted.status = .unverified
+        noted.minutesPresent = 0
+        noted.photoID = nil
+        noted.resolutionNote = "I was there"
+        var counted = noted
+        counted.status = .verified
+        counted.minutesPresent = 50
+        counted.resolutionNote = nil
+        func stays(_ written: SessionSummary, _ new: SessionSummary) -> Bool { CrewFanout.canStay(written, insteadOf: new, weekStart: .distantPast) }
+        XCTAssertTrue(stays(counted, noted))
+        // The same with the photo it was counted with; a photo the Crew doesn't know of is news.
+        var photographed = noted, both = counted
+        photographed.photoID = "me_1"
+        XCTAssertFalse(stays(counted, photographed))
+        both.photoID = "me_1"
+        XCTAssertTrue(stays(both, photographed))
+        photographed.photoID = "me_2"
+        XCTAssertFalse(stays(both, photographed))
+        var unsure = noted, missed = noted, cancelled = noted
+        unsure.resolutionNote = nil
+        XCTAssertFalse(stays(unsure, noted), "the answer goes to the Crew")
+        missed.status = .missed
+        XCTAssertFalse(stays(missed, noted))
+        cancelled.isCancelled = true
+        XCTAssertFalse(stays(counted, cancelled))
     }
 
     func testTwoCrewsAttendanceEverywhereAPhotoOnlyWherePicked() async throws {

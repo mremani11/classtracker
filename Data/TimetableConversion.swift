@@ -424,7 +424,7 @@ enum TimetableConversion {
                 .filter { classID(fromMeetingID: $0.meeting.id) == classID(fromMeetingID: e.meetingID) }
             guard let occ = sameClass.first(where: { $0.id == e.id }) ?? sameClass.first else { return nil }
             return NotOnThisWeek.Entry(id: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start,
-                                       scheduledEnd: occ.end, markedAt: e.markedAt)
+                                       scheduledEnd: occ.end, markedAt: e.markedAt, breakID: e.breakID)
         }
         return carried.isEmpty ? nil : NotOnThisWeek(entries: carried)
     }

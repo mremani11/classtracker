@@ -23,14 +23,20 @@ struct SessionDetailView: View {
             if let s = model.session(id: sessionID) {
                 content(s, now: .now)
             } else {
-                ContentUnavailableView("Class not found", systemImage: "calendar.badge.exclamationmark",
-                                       description: Text("It may have been removed when the data source changed."))
+                ContentUnavailableView(model.results.isLoaded ? "Class not found" : "Not loaded yet",
+                                       systemImage: "calendar.badge.exclamationmark", description: Text(whyNothing))
             }
         }
         .background(Theme.background)
         .navigationTitle("Class")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+    }
+
+    private var whyNothing: String {
+        guard model.results.isLoaded else { return "Your results are still being loaded. Try again in a moment." }
+        return model.results.lostUntil == nil ? "There’s no result saved for it, or it was removed."
+            : "Its saved result can’t be read, or it was removed."
     }
 
     @ViewBuilder
@@ -145,7 +151,11 @@ struct SessionDetailView: View {
             TextField("What happened? (e.g. phone died, I was there)", text: $note, axis: .vertical)
                 .lineLimit(2...5)
             Button(s.isResolved ? "Update note" : "I was there: save this note") {
-                ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+                guard ResolutionStore.shared.resolve(s.id, note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                     classEnd: s.scheduledEnd) else {
+                    savedMessage = "It’s too late to answer: that was possible until 24 h after class."
+                    return
+                }
                 TrackingLog.write("session.resolve", ["id": s.id])
                 model.reload()
                 savedMessage = "Saved. This class counts as attended."

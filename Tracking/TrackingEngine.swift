@@ -55,6 +55,9 @@ final class TrackingEngine: NSObject {
             SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) ?? Schedule()
         }
         set {
+            var newValue = newValue
+            // A class added, moved or imported during a break is off too.
+            if let breaks = BreakStore.read() { newValue.applyBreaks(breaks, withResult: NotOnThisWeekStore.withResult, now: .now) }
             if let data = try? JSONEncoder().encode(newValue) { AppGroup.defaults.set(data, forKey: "schedule.v1") }
             // When each meeting was added, so the backfill never fills classes from before that.
             ResultBackfill.noteMeetings(newValue.meetings.map(\.id))
@@ -65,6 +68,9 @@ final class TrackingEngine: NSObject {
             if servicesStarted { evaluate(trigger: "schedule") }
         }
     }
+
+    /// There is a timetable, and it can't be read: it only looks empty.
+    var isScheduleUnreadable: Bool { SavedJSON.isUnreadable(Schedule.self, key: "schedule.v1", in: AppGroup.defaults) }
 
     // MARK: Launch
 
@@ -341,6 +347,7 @@ final class TrackingEngine: NSObject {
         stopTimer = Timer.scheduledTimer(withTimeInterval: max(0, end.timeIntervalSinceNow) + 1, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 self?.reconcile()
+                ClassReminders.refresh()   // location settled it: no "Were you there?"
                 self?.evaluate(trigger: "stop-timer")
             }
         }
@@ -386,6 +393,8 @@ final class TrackingEngine: NSObject {
         let inside = sighting == .inside
         let t = location.timestamp
         let existing = VisitStore.get(occ.id)
+        // Its result can't be read: a new one would be made up from what is left.
+        if existing == nil, LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: LostData.results()) { return }
         let predates = existing == nil && ResultBackfill.predatesTimetable(occ)
         // Added to the timetable after it started, and I'm not there: no record, so no result (`reconcile`).
         if predates && !inside { return }
@@ -441,10 +450,13 @@ final class TrackingEngine: NSObject {
         guard LocationSetting.isOn else { return }
         foldPushReadings()
         let schedule = self.schedule
+        let lostUntil = LostData.results(now: now)
         for occ in schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3) where occ.watchEnd < now {
             let existing = VisitStore.get(occ.id)
             // Never a result for a class from before it was added to the timetable.
             if existing == nil, ResultBackfill.predatesTimetable(occ) { continue }
+            // Nor for one whose result can't be read.
+            if existing == nil, LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: lostUntil) { continue }
             var rec = existing ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
                                               scheduledStart: occ.start, scheduledEnd: occ.end)
             guard rec.status == .watching else { continue }

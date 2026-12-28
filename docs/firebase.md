@@ -382,8 +382,13 @@ others stay in Firestore, as only their authors may touch them, but no screen sh
 weekly page a friend's phone already saved keeps its photo of the week. No rule had to change.
 
 **"Not on this week".** The mark is kept on the phone, inside the tracker's schedule
-(`Schedule.notOn`). My summary for that class is published at once, flagged, to every Crew, also when
-the class is still ahead. Undoing it before the class ends deletes that summary from every Crew on the
+(`Schedule.notOn`). My summary for that class is published flagged to every Crew, also when the class is
+still ahead: at once if it's less than two weeks away, otherwise by the first reload that is
+(`CrewFanout.due`). The light listeners have no upper bound, so a break of two months sent in one go would be read again by
+everybody at every cold open. The app reloads each time it's opened. **A phone that stays closed during a long
+break** sends nothing more: for classes after those two weeks friends see no result at all, neither "Off" nor
+a miss, and they count for nothing. At the next open they are sent as off. Marks an older version sent
+further ahead stay. Undoing it before the class ends deletes that summary from every Crew on the
 next reload (`FirebaseSync.withdrawUndoneNotOn`: the publish ledger knows which ones were sent), unless
 the class has a result by then, which overwrites it. The timetable itself never leaves the phone.
 
@@ -577,6 +582,10 @@ set for the Crew on screen, the light set for each other Crew. Switching Crews s
 | signatures | all | none | who is in the bet (one small doc per signer) |
 | feed | `createdAt` ≥ last Monday 00:00 − 2 days | `createdAt` ≥ this Monday 00:00 − 2 days | the feed shows only this week; the weekly recap ranks last week's posts |
 | reactions, comments | as the feed | none; `createdAt` ≥ this Monday 00:00 − 2 days while its photos are looked at | nobody else sees them |
+
+"Not on this week" marks lie ahead of the light window, at most two weeks (`CrewFanout.due`): during a break
+of a whole Crew that is up to 24 docs more per member (12 classes a week) in each set, instead of ~100 for a
+break of 60 days.
 
 The two-day slack covers friends a time zone or two away. A listener started last week keeps its
 older start, which only means a few extra docs. If a social listener fails (rules not re-pasted), it

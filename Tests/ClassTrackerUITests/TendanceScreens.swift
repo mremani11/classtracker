@@ -230,8 +230,8 @@ final class TendanceApp {
 
     /// About a third of a screen, without momentum, on the part nothing covers (a drag that starts on the
     /// keyboard scrolls nothing). Along the left edge, so it never draws in the signing box of the bet.
-    func scroll(down: Bool) {
-        let low = min(coveredFrom - 16, app.frame.height * 0.66), high = max(130, low - app.frame.height * 0.32)
+    func scroll(down: Bool, by share: CGFloat = 0.32) {
+        let low = min(coveredFrom - 16, app.frame.height * 0.66), high = max(130, low - app.frame.height * share)
         let corner = app.coordinate(withNormalizedOffset: .zero)
         let from = corner.withOffset(CGVector(dx: 14, dy: down ? low : high)), to = corner.withOffset(CGVector(dx: 14, dy: down ? high : low))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
@@ -239,7 +239,29 @@ final class TendanceApp {
     }
 
     func scrollToEnd() { for _ in 0..<5 { app.swipeUp(velocity: .fast) } }
+    /// Not on a sheet that a swipe down closes: once the list is at its top, the next swipe closes it (`scrollUp`).
     func scrollToTop() { for _ in 0..<5 { app.swipeDown(velocity: .fast) } }
+
+    /// Back up to something higher in the list, on a sheet too: short, slow drags, which can't close it, and none
+    /// once a finger can reach it. A row that isn't there may only be too far up to have been made.
+    func scrollUp(to element: XCUIElement) {
+        for _ in 0..<25 {
+            if element.exists, element.frame.minY > app.frame.midY || (element.isHittable && isShowing(element)) { return }
+            scroll(down: false, by: 0.15)
+        }
+    }
+
+    /// The title bar's back button. Without one it fails here and the test goes on; a tap on nothing would end it.
+    func back(from what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.navigationBars.buttons.firstMatch
+        // The page before may still be sliding in or out.
+        for _ in 0..<10 where !(button.exists && button.isHittable) { Thread.sleep(forTimeInterval: 1) }
+        guard button.exists, button.isHittable else {
+            screenshot("FAILED-back-from-\(what)")
+            return XCTFail("No way back from \(what)", file: file, line: line)
+        }
+        button.tap()
+    }
 
     /// Taps the field and types (`focus`).
     func type(_ text: String, into field: XCUIElement, hold: TimeInterval? = nil, _ what: String,

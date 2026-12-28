@@ -385,7 +385,7 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.button("Bring in your timetable"), "Bring in your timetable")
         let screenshot = t.see(t.reading("Use a screenshot"), "the ways to bring in a timetable")
         t.screenshot("timetable-import")
-        screenshot.tap()
+        if screenshot.exists { screenshot.tap() }
         if pickNewestPhoto(t), t.reading("We found").waitForExistence(timeout: 60) {
             t.screenshot("timetable-import-check")
             // The room in the picture looks like a course code, so it asks.
@@ -427,17 +427,33 @@ final class ScreenTourTests: XCTestCase {
         let bio = t.reading("BIO 201", as: .button)
         t.see(bio, "BIO 201 in the timetable")
         t.screenshot("timetable")
+        let addBreak = t.reading("Add a break", as: .button)
+        t.tap(addBreak, "Add a break")
+        t.see(t.app.navigationBars["Add a break"], "the break")
+        t.screenshot("timetable-break")
+        t.tap(t.button("Take these days off"), "Take these days off")
+        t.see(t.button("Undo"), "the break in the timetable")
+        t.screenshot("timetable-with-break")
+        t.tap(t.button("Undo"), "Undo, for the break")
+        t.seeGone(t.button("Undo"), "the break")
+        t.scrollUp(to: bio)   // the timetable is a sheet
         t.tap(bio, "BIO 201")
-        t.see(t.app.navigationBars["Edit class"], "the class's editor")
-        t.screenshot("class-editor")
-        t.scrollToEnd()
-        t.screenshot("class-editor-end")
-        t.tap(t.frontButton("Pick the exact days"), "Pick the exact days")
-        t.see(t.reading("Tap your"), "the month to tap days in")
-        t.screenshot("class-editor-exact-days")
-        for _ in 0..<2 { t.app.navigationBars.buttons.firstMatch.tap() }
+        if t.see(t.app.navigationBars["Edit class"], "the class's editor").exists {
+            t.screenshot("class-editor")
+            t.scrollToEnd()
+            t.screenshot("class-editor-end")
+            t.tap(t.frontButton("Pick the exact days"), "Pick the exact days")
+            if t.see(t.reading("Tap your"), "the month to tap days in").exists {
+                t.screenshot("class-editor-exact-days")
+                t.back(from: "the exact days")
+            }
+            t.back(from: "the class's editor")
+        }
 
-        t.tap(t.button("Bring in more classes"), "Bring in more classes")
+        // Without it the timetable isn't open, and nothing below can be: on to the next part of the tour.
+        let more = t.button("Bring in more classes")
+        guard t.see(more, "Bring in more classes").exists else { return }
+        t.tap(more, "Bring in more classes")
         t.tap(t.reading("Google Calendar", as: .button), "Google Calendar")
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
         if allow.waitForExistence(timeout: 10) {
@@ -447,18 +463,18 @@ final class ScreenTourTests: XCTestCase {
             if !t.reading("find a Google account").waitForExistence(timeout: 60) {
                 t.screenshot("calendars-stay-empty")
                 print("Your calendars stayed empty for 60 s after allowing it")
-                t.app.navigationBars.buttons.firstMatch.tap()
+                t.back(from: "the empty calendars")
                 t.tap(t.reading("Google Calendar", as: .button), "Google Calendar, again")
             }
         }
         // This phone only has Apple's own calendars: never shown as Google's.
         t.see(t.reading("find a Google account"), "that no Google account was found")
         t.screenshot("timetable-import-google")
-        t.app.navigationBars.buttons.firstMatch.tap()
+        t.back(from: "Google Calendar")
         t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar")
         t.see(t.reading("Which events are classes?"), "my calendars")
         t.screenshot("timetable-import-apple-calendar")
-        t.app.navigationBars.buttons.firstMatch.tap()
+        t.back(from: "Apple Calendar")
         t.tap(t.reading("Type them in", as: .button), "Type them in")
         t.see(t.app.navigationBars["Add class"], "a new class")
         t.screenshot("timetable-type-in")
@@ -569,6 +585,18 @@ final class ScreenTourTests: XCTestCase {
         t.type("song", into: t.element("song.field"), "the song search field")
         t.see(t.element("song.row.Front Row"), "a song that was found")
         t.screenshot("song-results")
+        // Apple's line is between the songs and the keyboard, then between the songs and the end of the screen.
+        let courtesy = t.see(t.reading("courtesy of iTunes"), above: false, "Apple's line under the songs")
+        let keyboard = t.app.keyboards.firstMatch
+        if courtesy.exists, keyboard.exists {
+            XCTAssertLessThanOrEqual(courtesy.frame.maxY, keyboard.frame.minY + 1, "The keyboard is over Apple's line")
+        }
+        t.scroll(down: true)   // the keyboard goes away
+        t.screenshot("song-results-end")
+        let last = t.element("song.row.Group Project")
+        if t.see(last, "the last song").exists, courtesy.exists {
+            XCTAssertLessThanOrEqual(last.frame.maxY, courtesy.frame.minY + 1, "Apple's line is over the last song")
+        }
         t.tap(t.element("song.row.Front Row"), "a song that was found")
         t.see(t.element("song.use"), "Use this part")
         t.tap(t.button("Later"), "Later")

@@ -134,6 +134,12 @@ final class SongScreensTests: XCTestCase {
         try await shoot("song-search-results-large-text", light: false) {
             SongSheet(model: results) { _ in }.background(Theme.bar).environment(\.dynamicTypeSize, .accessibility3)
         }
+        // What the keyboard leaves of the screen: Apple's line stays under the songs, never on them.
+        let aboveKeyboard = CGSize(width: 402, height: 440)
+        try await shoot("song-search-results-low", size: aboveKeyboard) { SongSheet(model: results) { _ in }.background(Theme.bar) }
+        try await shoot("song-search-results-low-large-text", size: aboveKeyboard) {
+            SongSheet(model: results) { _ in }.background(Theme.bar).environment(\.dynamicTypeSize, .accessibility3)
+        }
     }
 
     func testChoosingThePart() async throws {
