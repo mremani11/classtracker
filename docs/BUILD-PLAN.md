@@ -1,6 +1,6 @@
 # Build plan: from today's code to the Tendance design
 
-_Written 21 Dec 2026 against `main` at 864d518._
+_Written 21 Dec 2026 against `main` at 864d518. Most stages are built. What's built, decided and still to do is kept in [the log](log/README.md)._
 
 The code on `main` works, but it was built for an older idea: location first, one group per person, standard iOS look. This file lists what has to change and the order to do it in.
 
