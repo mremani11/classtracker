@@ -13,7 +13,7 @@ public enum TimetableState: Sendable, Hashable {
 
     /// - Parameters:
     ///   - canBeRead: false when the timetable or its copy can't be opened.
-    ///   - lastDays: the last day of term of every class. A term that hasn't started yet counts like any other.
+    ///   - lastDays: the last day of term of every class I didn't delete. A term that hasn't started yet counts like any other.
     ///   - today: the start of today.
     public static func decide(canBeRead: Bool, lastDays: [Date], today: Date, next: PlannedClass?) -> TimetableState {
         guard canBeRead else { return .unknown }
@@ -30,9 +30,83 @@ public enum TimetableState: Sendable, Hashable {
     }
 }
 
-/// The one thing an empty Home asks for (docs/PRODUCT.md, "Home"): add your classes, then invite your Crew, then
-/// take the first photo. Never two at once.
+/// What this phone found where my timetable is kept, in both places: the timetable itself, and the tracker's copy
+/// of it, which all screens read.
+public struct TimetableReading: Sendable, Hashable {
+    /// The classes in the timetable itself. Deleted ones stay in it while they have a past.
+    public struct Saved: Sendable, Hashable {
+        public var live: Int
+        public var deleted: Int
+
+        public init(live: Int, deleted: Int) {
+            self.live = live
+            self.deleted = deleted
+        }
+    }
+
+    public struct Meeting: Sendable, Hashable {
+        public var lastDay: Date
+        /// Of a class I deleted: only its past is left.
+        public var isDeleted: Bool
+        public var isTest: Bool
+
+        public init(lastDay: Date, isDeleted: Bool = false, isTest: Bool = false) {
+            self.lastDay = lastDay
+            self.isDeleted = isDeleted
+            self.isTest = isTest
+        }
+    }
+
+    /// False until the phone was unlocked after a restart.
+    public var isUnlocked: Bool
+    /// False when days with a time of their own are there but can't be read.
+    public var hasDayTimes: Bool
+    /// Nil: can't be opened.
+    public var saved: Saved?
+    /// The tracker's copy. Nil: it's there but can't be read.
+    public var tracker: [Meeting]?
+
+    public init(isUnlocked: Bool, hasDayTimes: Bool, saved: Saved?, tracker: [Meeting]?) {
+        self.isUnlocked = isUnlocked
+        self.hasDayTimes = hasDayTimes
+        self.saved = saved
+        self.tracker = tracker
+    }
+
+    /// What gets a timetable that can't be read back.
+    public enum Fix: Sendable, Hashable {
+        /// It can be read.
+        case none
+        /// The Timetable screen says what is wrong and mends it.
+        case openTimetable
+        /// Write the tracker's copy again from the timetable.
+        case writeTracker
+        /// Nothing in the app can: try again later.
+        case wait
+    }
+
+    public var fix: Fix {
+        guard isUnlocked else { return .wait }
+        guard hasDayTimes, let saved else { return .openTimetable }
+        guard let tracker else { return saved.live + saved.deleted > 0 ? .writeTracker : .wait }
+        // The classes are there, but the tracker hasn't got them.
+        if saved.live > 0, !tracker.contains(where: { !$0.isTest && !$0.isDeleted }) { return .writeTracker }
+        return .none
+    }
+
+    /// - Parameter countsTests: test classes count like real ones (Debug settings).
+    public func state(today: Date, countsTests: Bool, next: PlannedClass?) -> TimetableState {
+        .decide(canBeRead: fix == .none,
+                lastDays: (tracker ?? []).filter { !$0.isDeleted && (countsTests || !$0.isTest) }.map(\.lastDay),
+                today: today, next: next)
+    }
+}
+
+/// The one thing an empty Home asks for (docs/PRODUCT.md, "Home"): join a Crew, add your classes, invite that
+/// Crew, then take the first photo. Never two at once.
 public enum FirstStep: Sendable, Hashable {
+    /// I'm in no Crew: the people on screen are examples.
+    case join
     /// A class is on and has no photo yet. The Snap button is there, so this asks for nothing else.
     case classIsOn(label: String)
     /// `newTerm`: there were classes, their term is over.
@@ -59,9 +133,11 @@ public enum FirstStep: Sendable, Hashable {
     }
 
     /// - Parameters:
+    ///   - isExample: the Crews on screen are made up, as I'm in none.
     ///   - classOn: the class the Snap button is up for.
-    ///   - crews: those on screen (all of mine, or the one picked), all loaded.
-    public static func decide(timetable: TimetableState, classOn: String?, crews: [Crew]) -> FirstStep {
+    ///   - crews: those on screen, all loaded: all of mine, or the one picked. Then the step is that Crew's.
+    public static func decide(isExample: Bool = false, timetable: TimetableState, classOn: String?, crews: [Crew]) -> FirstStep {
+        if isExample { return .join }
         if let classOn { return .classIsOn(label: classOn) }
         if timetable.needsClasses { return .addClasses(newTerm: timetable == .over) }
         // With a friend in any of them there is someone to see the photo. An invite that's on its way is up to them.
@@ -83,6 +159,21 @@ public enum Unlocks {
     /// My percentage and streaks: from my first class that counts, attended or missed.
     public static func numbers(memberID: String, sessions: [SessionSummary], at now: Date) -> Bool {
         sessions.contains { $0.memberID == memberID && $0.scoringState(at: now).isCounted }
+    }
+
+    /// "Season" in Settings: a season is a stretch of classes, so not before there are any. One that is set stays.
+    ///
+    /// - Parameter classCount: my classes; nil when the timetable can't be opened, as they could be there.
+    public static func season(classCount: Int?, hasSeason: Bool, hasResults: Bool) -> Bool {
+        classCount != 0 || hasSeason || hasResults
+    }
+
+    /// The test screens in Settings: asked for, or something in them is still on. That changes what the app shows,
+    /// so there has to be a way to turn it off.
+    ///
+    /// - Parameter isFakeByHand: fake data was chosen; not when it's only there because I'm in no Crew.
+    public static func testScreens(isAskedFor: Bool, isFakeByHand: Bool, countsTestClasses: Bool, hasTestClass: Bool) -> Bool {
+        isAskedFor || isFakeByHand || countsTestClasses || hasTestClass
     }
 
     public enum BadgeEntry: Sendable, Hashable {

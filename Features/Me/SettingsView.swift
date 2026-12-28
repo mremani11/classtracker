@@ -6,6 +6,7 @@ import ClassDomain
 
 /// Settings (`docs/design/screens/11-settings.jpg`): a plain list. Location is one line, off by default. The
 /// test and debug screens are out of the way: press the version at the bottom for two seconds (`TestScreens`).
+/// They are there by themselves while something in them is on.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -15,7 +16,8 @@ struct SettingsView: View {
     @State private var classCount: Int? = 0
     @State private var remindersOn: Bool?
     @State private var showTimetable = false
-    @AppStorage(TestScreens.key) private var showsTestScreens = false
+    @AppStorage(TestScreens.key) private var askedForTestScreens = false
+    @State private var showsTestScreens = false
 
     private var social: SocialModel { SocialModel.shared }
 
@@ -81,9 +83,17 @@ struct SettingsView: View {
                         NavigationLink { DebugView() } label: {
                             SettingsRow(title: "Debug settings", value: DataFlags.useFakeData ? "Fake data" : "")
                         }
+                        if !askedForTestScreens {
+                            Text("Here because fake data or a test class is on.")
+                                .font(.figtree(.footnote))
+                                .foregroundStyle(Theme.inkMute)
+                        }
                     }
                 }
-                VersionLine { showsTestScreens.toggle() }
+                VersionLine {
+                    askedForTestScreens.toggle()
+                    showsTestScreens = TestScreens.areShown()
+                }
                     .padding(.top, 22)
             }
             .buttonStyle(.pressable)
@@ -135,7 +145,9 @@ struct SettingsView: View {
     }
 
     /// A season is a stretch of classes: nothing to set before there are any. (The bet's page has it too.)
-    private var showsSeason: Bool { classCount != 0 || seasonName != nil || !AppDataModel.shared.mySessions.isEmpty }
+    private var showsSeason: Bool { 
+        Unlocks.season(classCount: classCount, hasSeason: seasonName != nil, hasResults: !AppDataModel.shared.mySessions.isEmpty)
+    }
 
     /// How many kinds I have; nothing while that's still being worked out.
     private var badgeCount: String {
@@ -157,6 +169,7 @@ struct SettingsView: View {
         TrackingEngine.shared.runHealthCheck()
         problems = HealthCheck.current
         locationOn = LocationSetting.isOn
+        showsTestScreens = TestScreens.areShown()
         TimetableStore.shared.retry()
         let classes = try? TimetableStore.container?.mainContext.fetch(FetchDescriptor<TimetableClass>())
         classCount = classes?.filter { $0.archivedAt == nil }.count
@@ -167,9 +180,18 @@ struct SettingsView: View {
     }
 }
 
-/// Whether Settings shows the test and debug screens. Kept, so the owner presses once.
+/// Whether Settings shows the test and debug screens.
 enum TestScreens {
+    /// Asked for by holding the version. Kept, so the owner presses once.
     static let key = "settings.showsTestScreens"
+
+    @MainActor
+    static func areShown() -> Bool {
+        Unlocks.testScreens(isAskedFor: UserDefaults.standard.bool(forKey: key),
+                            isFakeByHand: DataFlags.useFakeData && !DataFlags.showsExamples,
+                            countsTestClasses: DataFlags.countTestClasses,
+                            hasTestClass: TrackingEngine.shared.schedule.meetings.contains(where: \.isTest))
+    }
 }
 
 /// "Tendance 0.1.0 (1)" at the end of Settings. Held for two seconds it shows the test screens, or hides them again.

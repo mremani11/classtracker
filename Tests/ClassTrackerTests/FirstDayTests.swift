@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 import ClassDomain
 import ClassSync
 @testable import ClassTracker
@@ -26,7 +27,7 @@ final class FirstDayTests: XCTestCase {
     }
 
     func testOnlyStepsWithSomethingToDoHaveAButton() {
-        XCTAssertNotNil(FirstStepWords.noCrew.button)
+        XCTAssertEqual(words(.join).button, "Join or start a Crew")
         XCTAssertNotNil(words(.addClasses(newTerm: false)).button)
         XCTAssertNotNil(words(.addClasses(newTerm: true)).button)
         XCTAssertNil(words(.classIsOn(label: "BIO 201")).button, "the Snap button is there already")
@@ -66,7 +67,60 @@ final class FirstDayTests: XCTestCase {
         XCTAssertNil(week(.has(next: bio(at(14, 9)))).button)
         XCTAssertTrue(week(.has(next: bio(at(14, 9)))).text.contains("BIO 201"))
         XCTAssertTrue(week(.unknown).text.contains("can’t be opened"))
-        XCTAssertNotEqual(week(.unknown).button, "Add my classes")
+        XCTAssertEqual(week(.unknown).button, "Try again")
+        XCTAssertNotEqual(FirstStepWords.emptyWeek(.unknown, triedAgain: true, now: at(7, 12), calendar: calendar).text, week(.unknown).text)
+    }
+
+    func testReadingTheTimetable() throws {
+        let suite = "ct-reading-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let container = try ModelContainer(for: TimetableClass.self, TimetablePlace.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let store = TimetableStore(open: { container })
+        func reading() -> TimetableReading { FirstDay.reading(store: store, defaults: defaults) }
+        XCTAssertEqual(reading().tracker, [])
+        XCTAssertEqual(reading().saved, .init(live: 0, deleted: 0))
+
+        var entry = TimetableEntry(id: "first-day-bio", name: "BIO 201", weekdays: [2], startMinute: 540, endMinute: 590,
+                                   termStart: at(1, 0), termEnd: at(28, 0))
+        let saved = TimetableClass(entry: entry)
+        container.mainContext.insert(saved)
+        func track() throws {
+            let schedule = TimetableConversion.schedule(entries: [entry], places: [], preserving: Schedule(), calendar: calendar)
+            defaults.set(try JSONEncoder().encode(schedule), forKey: "schedule.v1")
+        }
+        try track()
+        XCTAssertEqual(reading().saved, .init(live: 1, deleted: 0))
+        XCTAssertEqual(reading().tracker?.map(\.isDeleted), [false])
+
+        entry = try XCTUnwrap(TimetableConversion.archive(entry, today: at(20, 0), calendar: calendar))
+        saved.update(from: entry)
+        try track()
+        XCTAssertEqual(reading().saved, .init(live: 0, deleted: 1))
+        XCTAssertEqual(reading().tracker?.map(\.isDeleted), [true])
+
+        defaults.set(Data("{ no schedule".utf8), forKey: "schedule.v1")
+        XCTAssertNil(reading().tracker, "there, but it can't be read")
+        XCTAssertNil(FirstDay.reading(store: TimetableStore(open: { throw CocoaError(.fileReadNoPermission) }), defaults: defaults).saved)
+    }
+
+    func testFakeDataThatNobodyChoseKeepsTheTestScreensAway() {
+        let d = UserDefaults.standard, keys = [DataFlags.useFakeDataKey, DataFlags.countTestClassesKey, TestScreens.key]
+        let before = keys.map { d.object(forKey: $0) }, schedule = TrackingEngine.shared.schedule
+        defer {
+            for (key, value) in zip(keys, before) { d.set(value, forKey: key) }
+            TrackingEngine.shared.schedule = schedule
+        }
+        keys.forEach { d.removeObject(forKey: $0) }
+        TrackingEngine.shared.schedule = Schedule()
+        XCTAssertFalse(TestScreens.areShown())
+        DataFlags.useFakeData = true
+        XCTAssertTrue(TestScreens.areShown())
+        DataFlags.useFakeData = false
+        XCTAssertFalse(TestScreens.areShown())
+        DataFlags.countTestClasses = true
+        XCTAssertTrue(TestScreens.areShown())
     }
 
     func testAnInviteIsRememberedOnThisPhone() throws {

@@ -7,6 +7,10 @@ import ClassSync
 /// vote on a small card.
 struct HomeTab: View {
     @Environment(\.isPageOnScreen) private var isOnScreen
+    /// Changes the moment the Snap button comes or goes.
+    @Environment(\.tabBarClearance) private var clearance
+    /// The class on the Snap button, so the card on top and the button change together.
+    @State private var snapClass: String?
     @State private var showCrewList = false
     @State private var joining = false
     @State private var addingClasses = false
@@ -45,6 +49,7 @@ struct HomeTab: View {
                 .ignoresSafeArea()
             }
         }
+        .onChange(of: clearance, initial: true) { _, _ in snapClass = CheckInStatus.current().occurrence?.meeting.className }
         .onChange(of: router.tab) { _, _ in answered = [] }
         // Out of the window it may not hear of the tab any more. Behind Stories it's still Home.
         .onDisappear { if router.tab != .home { answered = [] } }
@@ -65,7 +70,7 @@ struct HomeTab: View {
             VStack(spacing: 0) {
                 HomeHeader(top: top, crews: crews, picked: picked, now: now,
                            openRecap: { recaps.open($0) }, join: { joining = true },
-                           step: top.isQuiet ? FirstDay.step(crews: shown, now: now) : .wait, takeStep: take)
+                           step: top.isQuiet ? FirstDay.step(crews: shown, classOn: snapClass, now: now) : .wait, takeStep: take)
                     .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
                     .overlay(alignment: .top) {
                         if crews.count > 1 {
@@ -111,6 +116,7 @@ struct HomeTab: View {
 
     private func take(_ step: FirstStep) {
         switch step {
+        case .join: joining = true
         case .addClasses: addingClasses = true
         case .invite(let id): inviting = social.crewChoices.first { $0.groupID == id }
         case .classIsOn, .nextClass, .wait: break

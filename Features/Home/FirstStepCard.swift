@@ -15,6 +15,7 @@ struct FirstStepCard: View {
 
         init(_ step: FirstStep) {
             switch step {
+            case .join: self = .freeSeats
             case .addClasses: self = .week
             case .invite: self = .seats
             case .classIsOn(let label): self = .photo(ClassLabel.short(label))

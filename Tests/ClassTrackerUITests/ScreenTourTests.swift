@@ -113,6 +113,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("join-your-picture-typing")
         t.element("crews.name").typeText("\n")
         t.seeTakesSlowTaps(t.element("crews.name"), "the name field")
+        t.seeTakesTapsAround(t.element("crews.name"), "the name field")
         t.tapAway(t.element("join.sitDown"), "Sit down")
         t.see(t.element("join.youAreIn"), "You're in")
         Thread.sleep(forTimeInterval: 1)

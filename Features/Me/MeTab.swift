@@ -29,6 +29,10 @@ struct MeTab: View {
     @State private var day: MonthDay?
     @State private var yearbook: YearbookCenter.Entry?
     @State private var addingClasses = false
+    /// The Timetable screen, for a timetable that can't be opened: it says why and can mend it.
+    @State private var mendingTimetable = false
+    /// "Try again" didn't help.
+    @State private var triedAgain = false
     /// "The class is cancelled", open here and not in the class's card (`ClassCard.tellCrews`).
     @State private var cancelling: Cancelling?
 
@@ -68,6 +72,11 @@ struct MeTab: View {
         }
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .addsClasses(isPresented: $addingClasses)
+        .background {
+            Color.clear.sheet(isPresented: $mendingTimetable, onDismiss: { model.reload() }) {
+                TimetableTab().presentationDragIndicator(.visible)
+            }
+        }
         .background {
             Color.clear.sheet(item: $day) { DaySheet(day: $0) }
         }
@@ -232,7 +241,10 @@ struct MeTab: View {
         }
         .padding(.top, 16)
         if classes.isEmpty {
-            EmptyWeek(timetable: FirstDay.timetable(now: now), now: now, calendar: calendar) { addingClasses = true }
+            let timetable = FirstDay.timetable(now: now)
+            EmptyWeek(timetable: timetable, triedAgain: triedAgain, now: now, calendar: calendar) {
+                if timetable == .unknown { readTimetableAgain() } else { addingClasses = true }
+            }
                 .padding(.top, 16)
         }
         if let selected {
@@ -251,6 +263,13 @@ struct MeTab: View {
             badgeEntry(badges)
             YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
         }
+    }
+
+    private func readTimetableAgain() {
+        let fix = FirstDay.readTimetableAgain()
+        mendingTimetable = fix == .openTimetable
+        triedAgain = fix != .none
+        if fix == .none { Haptics.success() }
     }
 
     @ViewBuilder
@@ -405,16 +424,18 @@ struct MyAvatar: View {
     }
 }
 
-/// A week without a class: when the next one is, or that there's no timetable yet and the way to bring one in.
+/// A week without a class: when the next one is, that there's no timetable yet and the way to bring one in, or that
+/// it can't be opened.
 private struct EmptyWeek: View {
     var timetable: TimetableState
+    var triedAgain: Bool
     var now: Date
     var calendar: Calendar
-    /// The timetable screens; they also say when it can't be opened.
-    var open: () -> Void
+    /// What the button does.
+    var act: () -> Void
 
     var body: some View {
-        let words = FirstStepWords.emptyWeek(timetable, now: now, calendar: calendar)
+        let words = FirstStepWords.emptyWeek(timetable, triedAgain: triedAgain, now: now, calendar: calendar)
         VStack(alignment: .leading, spacing: 14) {
             Text(words.text)
                 .font(.figtree(.body))
@@ -422,7 +443,7 @@ private struct EmptyWeek: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("me.emptyWeek")
             if let button = words.button {
-                Button(button, action: open)
+                Button(button, action: act)
                     .buttonStyle(PrimaryButtonStyle(fullWidth: false))
                     .accessibilityIdentifier("me.addClasses")
             }

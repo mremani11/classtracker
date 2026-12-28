@@ -34,7 +34,70 @@ final class FirstStepsTests: XCTestCase {
         }
     }
 
+    // MARK: Reading it
+
+    private func reading(isUnlocked: Bool = true, hasDayTimes: Bool = true, live: Int = 0, deleted: Int = 0,
+                         _ tracker: [TimetableReading.Meeting]?) -> TimetableReading {
+        TimetableReading(isUnlocked: isUnlocked, hasDayTimes: hasDayTimes, saved: .init(live: live, deleted: deleted), tracker: tracker)
+    }
+
+    private func state(_ reading: TimetableReading, countsTests: Bool = false) -> TimetableState {
+        reading.state(today: today, countsTests: countsTests, next: nil)
+    }
+
+    func testWhatCantBeReadIsMendedAndNeverAsksForClasses() {
+        let bio = TimetableReading.Meeting(lastDay: at(2026, 12, 18))
+        let cases: [(TimetableReading, TimetableReading.Fix)] = [
+            (reading(isUnlocked: false, []), .wait),
+            (reading(hasDayTimes: false, live: 1, [bio]), .openTimetable),
+            (TimetableReading(isUnlocked: true, hasDayTimes: true, saved: nil, tracker: [bio]), .openTimetable),
+            (TimetableReading(isUnlocked: true, hasDayTimes: true, saved: nil, tracker: nil), .openTimetable),
+            (reading(live: 1, nil), .writeTracker),
+            (reading(deleted: 1, nil), .writeTracker),
+            (reading(live: 1, []), .writeTracker),
+            (reading(live: 1, [.init(lastDay: today, isTest: true)]), .writeTracker),
+            (reading(nil), .wait),
+        ]
+        for (reading, fix) in cases {
+            XCTAssertEqual(reading.fix, fix, "\(reading)")
+            XCTAssertEqual(state(reading), .unknown, "\(reading)")
+        }
+    }
+
+    func testAnEmptyTimetableCanBeRead() {
+        XCTAssertEqual(reading([]).fix, .none)
+        XCTAssertEqual(state(reading([])), .none)
+        XCTAssertEqual(state(reading(live: 1, [.init(lastDay: today)])), .has(next: nil))
+    }
+
+    func testDeletedClassesArentAnOldTerm() {
+        let gone = TimetableReading.Meeting(lastDay: at(2026, 9, 6), isDeleted: true)
+        XCTAssertEqual(state(reading(deleted: 1, [gone])), .none)
+        XCTAssertEqual(state(reading(live: 1, deleted: 1, [gone, .init(lastDay: at(2026, 5, 1))])), .over)
+        // Deleted today, after it was on: it isn't mine any more.
+        XCTAssertEqual(state(reading(deleted: 1, [.init(lastDay: today, isDeleted: true)])), .none)
+    }
+
+    func testATestClassOnlyCountsWhenAskedTo() {
+        let test = reading([.init(lastDay: today, isTest: true)])
+        XCTAssertEqual(state(test), .none)
+        XCTAssertEqual(state(test, countsTests: true), .has(next: nil))
+    }
+
     // MARK: The step
+
+    func testWithExamplePeopleItIsAlwaysACrew() {
+        for timetable in [TimetableState.none, .over, .unknown, .has(next: bio)] {
+            for classOn in [nil, "BIO 201"] {
+                XCTAssertEqual(FirstStep.decide(isExample: true, timetable: timetable, classOn: classOn, crews: [crew("a", 1), crew("b", 5)]), .join)
+            }
+        }
+    }
+
+    /// One Crew picked: only that one is on screen.
+    func testThePickedCrewsOwnStep() {
+        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 1)]), .invite(crewID: "a"))
+    }
 
     func testClassesThenInviteThenPhoto() {
         XCTAssertEqual(FirstStep.decide(timetable: .none, classOn: nil, crews: [crew("a", 1)]), .addClasses(newTerm: false))
@@ -94,6 +157,28 @@ final class FirstStepsTests: XCTestCase {
     }
 
     // MARK: What comes in later
+
+    func testSeasonComesWithTheFirstClass() {
+        func shows(_ count: Int?, season: Bool = false, results: Bool = false) -> Bool {
+            Unlocks.season(classCount: count, hasSeason: season, hasResults: results)
+        }
+        XCTAssertFalse(shows(0))
+        XCTAssertTrue(shows(1))
+        XCTAssertTrue(shows(nil), "can't be opened isn't none")
+        XCTAssertTrue(shows(0, season: true))
+        XCTAssertTrue(shows(0, results: true))
+    }
+
+    func testTestScreensStayWhileSomethingInThemIsOn() {
+        func shows(asked: Bool = false, fake: Bool = false, counts: Bool = false, saved: Bool = false) -> Bool {
+            Unlocks.testScreens(isAskedFor: asked, isFakeByHand: fake, countsTestClasses: counts, hasTestClass: saved)
+        }
+        XCTAssertFalse(shows())
+        XCTAssertTrue(shows(asked: true))
+        XCTAssertTrue(shows(fake: true))
+        XCTAssertTrue(shows(counts: true))
+        XCTAssertTrue(shows(saved: true))
+    }
 
     func testNumbersFromTheFirstClassThatCounts() {
         let start = at(2026, 9, 7, 9), now = at(2026, 9, 7, 12)

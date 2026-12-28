@@ -12,11 +12,7 @@ enum FirstDay {
     static func timetable(now: Date, lookingAhead: Bool = true) -> TimetableState {
         let next = lookingAhead ? nextClass(now: now) : nil
         if DataFlags.useFakeData { return FakePreview.home == .firstClasses ? .none : .has(next: next) }
-        let schedule = TrackingEngine.shared.schedule
-        let counts = DataFlags.countTestClasses
-        return .decide(canBeRead: canBeRead(schedule),
-                       lastDays: schedule.meetings.filter { counts || !$0.isTest }.map(\.termEnd),
-                       today: Calendar.current.startOfDay(for: now), next: next)
+        return reading().state(today: Calendar.current.startOfDay(for: now), countsTests: DataFlags.countTestClasses, next: next)
     }
 
     /// My next class that will be on, up to four months ahead: a timetable can be brought in long before the term.
@@ -32,22 +28,45 @@ enum FirstDay {
         return nil
     }
 
-    /// False as well when the classes are there but the tracker, whose copy all screens read, hasn't got them.
-    private static func canBeRead(_ schedule: Schedule) -> Bool {
-        let store = TimetableStore.shared
-        guard !TrackingEngine.shared.isSavedDataUnread, !store.cannotReadDayTimes, let container = store.container else { return false }
-        guard schedule.meetings.isEmpty else { return true }
-        // Empty, or there and not readable.
-        guard AppGroup.defaults.data(forKey: "schedule.v1") == nil
-                || SavedJSON.read(Schedule.self, key: "schedule.v1", from: AppGroup.defaults) != nil else { return false }
-        let saved = try? container.mainContext.fetchCount(FetchDescriptor<TimetableClass>(predicate: #Predicate { $0.archivedAt == nil }))
-        return saved == 0
+    /// What is in my timetable and in the tracker's copy of it.
+    static func reading(store: TimetableStore = .shared, defaults: UserDefaults = AppGroup.defaults) -> TimetableReading {
+        let classes = (store.container?.mainContext).flatMap { try? $0.fetch(FetchDescriptor<TimetableClass>()) }
+        let deleted = Set((classes ?? []).filter { $0.archivedAt != nil }.map(\.classID))
+        let schedule: Schedule? = defaults.data(forKey: "schedule.v1") == nil ? Schedule()
+            : SavedJSON.read(Schedule.self, key: "schedule.v1", from: defaults)
+        return TimetableReading(isUnlocked: !TrackingEngine.shared.isSavedDataUnread, hasDayTimes: !store.cannotReadDayTimes,
+                                saved: classes.map { .init(live: $0.count - deleted.count, deleted: deleted.count) },
+                                tracker: schedule?.meetings.map {
+                                    .init(lastDay: $0.termEnd, isDeleted: deleted.contains(TimetableConversion.classID(fromMeetingID: $0.id)),
+                                          isTest: $0.isTest)
+                                })
     }
 
-    /// The step for an empty Home. `crews`: those on screen, all loaded.
-    static func step(crews: [CrewLook], now: Date) -> FirstStep {
+    /// "Try again" for a timetable that can't be read. Returns what is still needed; `.none` when it's back.
+    static func readTimetableAgain() -> TimetableReading.Fix {
+        let engine = TrackingEngine.shared
+        if engine.readSavedDataAgain(isOnScreen: true) {
+            PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
+            ClassReminders.reschedule(schedule: engine.schedule)
+            ResultBackfill.run()
+        }
+        TimetableStore.shared.retry()
+        // The timetable is what counts. What the tracker had and can't be read is kept aside (`SavedJSON`).
+        if reading().fix == .writeTracker, let context = TimetableStore.container?.mainContext { TimetableSync.push(context) }
+        AppDataModel.shared.reload()
+        return reading().fix
+    }
+
+    /// The step for an empty Home.
+    ///
+    /// - Parameters:
+    ///   - crews: those on screen, all loaded.
+    ///   - classOn: the class on the Snap button.
+    static func step(crews: [CrewLook], classOn: String?, now: Date) -> FirstStep {
         let isFake = SocialModel.shared.isFake
-        return FirstStep.decide(timetable: timetable(now: now), classOn: CheckInStatus.current(now: now).occurrence?.meeting.className,
+        // A state picked in Debug settings is there to be looked at.
+        return FirstStep.decide(isExample: AppDataModel.shared.showsExamples && FakePreview.home == .automatic,
+                                timetable: timetable(now: now), classOn: classOn,
                                 crews: crews.map {
                                     FirstStep.Crew(id: $0.id, memberCount: $0.memberIDs.count,
                                                    isInviteSent: !isFake && InvitesSent.shared.crewIDs.contains($0.id))
@@ -113,6 +132,7 @@ struct FirstStepWords: Equatable {
     /// - Parameter crews: those on screen, by id.
     static func make(_ step: FirstStep, crews: [(id: String, name: String)], now: Date, calendar: Calendar) -> FirstStepWords {
         switch step {
+        case .join: return noCrew
         case .classIsOn(let label):
             return FirstStepWords(kicker: "Happening now", title: "\(label) is on", sub: "Nobody has posted yet this week. Be the first.")
         case .addClasses(newTerm: false):
@@ -149,11 +169,14 @@ struct FirstStepWords: Equatable {
     }
 
     /// Me, in a week without a class: what to say, and the button if there's something to do.
-    static func emptyWeek(_ timetable: TimetableState, now: Date, calendar: Calendar) -> (text: String, button: String?) {
+    /// - Parameter triedAgain: "Try again" didn't help.
+    static func emptyWeek(_ timetable: TimetableState, triedAgain: Bool = false, now: Date, calendar: Calendar) -> (text: String, button: String?) {
         switch timetable {
         case .none: return ("Your week goes here: a square for every class, with the photo you took in it.", "Add my classes")
         case .over: return ("Your old classes are over. Bring in the new ones and you’re back in it.", "Add my classes")
-        case .unknown: return ("Your timetable can’t be opened right now.", "Try again")
+        case .unknown:
+            return (triedAgain ? "It still can’t be opened. Restart your iPhone, then try again."
+                        : "Your timetable can’t be opened right now.", "Try again")
         case .has(let next?):
             return ("Nothing on this week. \(next.classLabel) is next, \(when(next.scheduledStart, now: now, calendar: calendar)).", nil)
         case .has(nil): return ("Nothing on this week. Enjoy it.", nil)
