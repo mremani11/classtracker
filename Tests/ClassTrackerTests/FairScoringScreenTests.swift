@@ -1,0 +1,94 @@
+import XCTest
+import ClassDomain
+@testable import ClassTracker
+
+/// What the Board and the recap say about ties, sitting out and perfect weeks.
+final class FairScoringScreenTests: XCTestCase {
+    private func row(_ attended: Int, _ counted: Int, notes: Int = 0, off: Int = 0, notInBet: Bool = false,
+                     photos: Int = 0, streak: Int = 0) -> String {
+        BoardWords.row(attended: attended, counted: counted, makeup: .init(notes: notes, off: off),
+                       notInBet: notInBet, photos: photos, streak: streak)
+    }
+
+    func testARowSaysHowTheScoreCameAbout() {
+        XCTAssertEqual(row(8, 9, notes: 2, off: 1, photos: 5, streak: 12), "8 of 9 · 2 notes · 1 off")
+        XCTAssertEqual(row(8, 9, notes: 1), "8 of 9 · 1 note")
+        XCTAssertEqual(row(3, 4, notInBet: true, streak: 12), "3 of 4 · not in bet")
+        XCTAssertEqual(row(8, 9, photos: 5, streak: 12), "8 of 9 · 12 streak")
+        XCTAssertEqual(row(8, 9, photos: 1), "8 of 9 · 1 photo")
+        XCTAssertEqual(row(8, 9), "8 of 9")
+        XCTAssertEqual(row(0, 0, streak: 12), "No classes yet")
+        XCTAssertEqual(row(0, 0, off: 2), "No classes yet · 2 off")
+    }
+
+    func testTheRecapCelebratesAPerfectWeek() {
+        var story = LabRats.story()
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: ["me", "jo"], onTheHook: [], isPerfect: true)
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "A perfect week for everyone in the bet")
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.detail, "Nobody’s on the hook")
+        story.recap.stake?.sittingOut = ["leo"]
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "A perfect week for everyone in the bet who had classes")
+    }
+
+    func testATieLeavesOutWhoSatOut() {
+        var story = LabRats.story()
+        let stake = Recap.Stake(text: "buys everyone coffee", inTheBet: ["me", "jo", "leo"], onTheHook: ["me", "jo"], sittingOut: ["leo"])
+        story.recap.stake = stake
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Everyone in the bet who had classes tied, so it’s on all of them")
+        XCTAssertFalse(ReelCopy.everyoneTied(stake))
+        // One left: nobody to compare with.
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: ["me", "leo"], onTheHook: [], sittingOut: ["leo"])
+        XCTAssertNil(ReelCopy.onTheHook(story))
+    }
+
+    // MARK: The card on Home
+
+    /// A week under the new rules (Mon 11 Jan 2027). What somebody did in their classes; nothing: no classes.
+    private func story(_ went: [String: [Bool]], bet: [String]) -> RecapStory {
+        let calendar = LabRats.calendar
+        let week = Scoring.weekInterval(containing: calendar.date(from: DateComponents(year: 2027, month: 1, day: 13))!, calendar: calendar)
+        let sessions = went.flatMap { who, list in
+            list.enumerated().map { i, went -> SessionSummary in
+                let start = calendar.date(byAdding: .hour, value: 24 * i + 10, to: week.start)!
+                return SessionSummary(id: "\(who)\(i)", memberID: who, classID: "bio", classLabel: "BIO 201", scheduledStart: start,
+                                      scheduledEnd: start.addingTimeInterval(3000), minutesPresent: went ? 50 : 0,
+                                      status: went ? .verified : .missed)
+            }
+        }
+        var story = LabRats.story()
+        story.recap = Recaps.build(period: .week, interval: week, memberIDs: ["me", "jo", "leo"], sessions: sessions,
+                                   agreementText: "buys everyone coffee", inTheBet: bet, calendar: calendar,
+                                   at: week.end.addingTimeInterval(3 * 86_400))
+        return story
+    }
+
+    /// The card, then the winner and the bet on the recap it opens.
+    private func words(_ story: RecapStory) -> [String?] {
+        [CrewCopy.recapTitle(story.recap, names: story.names, me: "me"), ReelCopy.winner(story), ReelCopy.onTheHook(story)?.headline]
+    }
+
+    func testTheCardOnHomeSaysWhatItsRecapSays() {
+        let all = ["me", "jo", "leo"]
+        // A perfect week, also when Leo had no classes.
+        XCTAssertEqual(words(story(["me": [true], "jo": [true, true], "leo": [true]], bet: all)),
+                       ["3 of you win. Nobody’s on the hook", "You, Jo and Leo win the week", "A perfect week for everyone in the bet"])
+        let leoOut = story(["me": [true], "jo": [true, true]], bet: all)
+        XCTAssertEqual(words(leoOut), ["You and Jo win. Nobody’s on the hook", "You and Jo win the week",
+                                       "A perfect week for everyone in the bet who had classes"])
+        XCTAssertEqual(CrewCopy.recapSub(leoOut.recap, me: "leo"), "Tap to watch last week", "Leo has no place")
+        // Leo sits out: the lowest of the others, and a tie between them.
+        XCTAssertEqual(words(story(["me": [true, false], "jo": [true]], bet: all)),
+                       ["Jo wins. You’re on the hook", "Jo wins the week", "You’re on the hook"])
+        XCTAssertEqual(words(story(["me": [true, false], "jo": [false, true]], bet: all)),
+                       ["You and Jo win. 2 on the hook", "You and Jo win the week",
+                        "Everyone in the bet who had classes tied, so it’s on all of them"])
+        // One left, and nobody at all: the bet isn't mentioned.
+        XCTAssertEqual(words(story(["jo": [true, false]], bet: all)), ["Jo wins.", "Jo wins the week", nil])
+        let empty = story([:], bet: all)
+        XCTAssertEqual(words(empty), ["Nobody wins the week", "Nobody wins the week", nil])
+        XCTAssertFalse(empty.recap.hasActivity, "so it never waits on Home")
+        // Nobody went: on all of them, and nobody wins.
+        XCTAssertEqual(words(story(["me": [false], "jo": [false], "leo": [false]], bet: all)),
+                       ["Everyone tied. You’re all on the hook", "Nobody wins the week", "Everyone tied, so you’re all on the hook"])
+    }
+}

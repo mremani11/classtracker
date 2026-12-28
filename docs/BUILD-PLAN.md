@@ -133,7 +133,7 @@ Build these, and list them in the PR so the owner can object.
 | Cancellation vote in a 2-person Crew | Leave as it is |
 | Monthly and season recaps | Keep the data, hide the screens until they're drawn |
 | Bet changes and other system posts | Small line in Stories' first card or on Home; no design yet, so ask before inventing a screen |
-| Hours and minutes in class | Keep for tiebreaks only when location is on; don't show them |
+| Hours and minutes in class | Keep the data, don't show them. They never break a tie (owner's decision, December 2026) |
 
 Ask the owner before: adding any paid service, changing how scoring works, deleting saved data, or sending anything new off the phone.
 

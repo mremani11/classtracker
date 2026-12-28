@@ -4,6 +4,9 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D39 | 2026-12-28 | At most two "Were you there?" alerts a day, none after three unanswered in a row, and none of the new alerts during a class | VP's choice, told to the owner. The question on Me stays for every class |
+| D38 | 2026-12-28 | A photo counts the class at once, for every Crew, also before class is over. Location can add minutes later, never take the class away | Friends saw the photo but not the result. Crews can now tell you're in class while it's on; told to the owner |
+| D37 | 2026-12-28 | No guessing which results are missing. D29 waits for exact counts, see the open questions | The review showed the guess blames and crowns the wrong people |
 | D36 | 2026-12-28 | Keep this log of decisions, features and plans, and work from it | So nothing depends on memory |
 | D35 | 2026-12-28 | No $99 Apple developer account for now | Friends install with a computer and refresh every 7 days. No push, no install link, no widgets |
 | D34 | 2026-12-28 | New users see things when they become useful: badges, yearbook, season. Developer screens are hidden from friends. An empty Home shows one next step | The app was a bit much at the start |
@@ -49,6 +52,8 @@ Before asking the owner again, check here. Ask first about: new Firestore rules,
 |---|---|---|
 | Should shared photos be deleted from the database after the week ends? Today they only disappear from the screen | Yes, after the recap | 2026-12-28 |
 | Should leaving a Crew delete your things, or let you choose? | Let people choose | 2026-12-28 |
+| May phones share how many classes you have on each of the next 35 days (a number, no names or times), so a class without a result counts as missed after 24 hours? Needs a Firestore rule | Yes: it makes D29 exact | 2026-12-28 |
+| Should someone whose app hasn't run for 35 days sit out? | Yes: a lost phone would lose the bet forever | 2026-12-28 |
 | Hold back other extras until one real Crew has used the app for four weeks? | Yes: the core has to prove itself first | 2026-12-28 |
 | Who may remove someone from a Crew? | Whoever made it | 2026-12-28 |
 | Should sick days be excused by the Crew? | Not until a real Crew asks | 2026-12-21 |

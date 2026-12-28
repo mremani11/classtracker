@@ -126,9 +126,17 @@ enum ReelCopy {
 
     /// Who the bet is on. `detail` is the bet's own words when they don't fit in the line. Never an icon,
     /// and never "pays": the bet can be anything. When everybody in the bet did equally well, all of them are
-    /// lowest, the winners too: it's on everyone then.
+    /// lowest, the winners too: it's on everyone then, unless it was a perfect week. Nil: no bet, or nobody to compare with.
     static func onTheHook(_ story: RecapStory) -> (headline: String, detail: String?)? {
-        guard let stake = story.recap.stake, !stake.onTheHook.isEmpty else { return nil }
+        guard let stake = story.recap.stake else { return nil }
+        if stake.isPerfect {
+            return (stake.sittingOut.isEmpty ? "A perfect week for everyone in the bet"
+                : "A perfect week for everyone in the bet who had classes", "Nobody’s on the hook")
+        }
+        guard !stake.onTheHook.isEmpty else { return nil }
+        if !everyoneTied(stake), everyoneWithClassesTied(stake) {
+            return ("Everyone in the bet who had classes tied, so it’s on all of them", stake.text)
+        }
         if everyoneTied(stake) {
             let wholeCrew = story.recap.leaderboard.allSatisfy { stake.inTheBet.contains($0.memberID) }
             return (wholeCrew ? "Everyone tied, so you’re all on the hook"
@@ -143,7 +151,12 @@ enum ReelCopy {
     }
 
     static func everyoneTied(_ stake: Recap.Stake) -> Bool {
-        stake.onTheHook.count > 1 && Set(stake.onTheHook) == Set(stake.inTheBet)
+        stake.sittingOut.isEmpty && everyoneWithClassesTied(stake)
+    }
+
+    /// The same, leaving out who sat out.
+    static func everyoneWithClassesTied(_ stake: Recap.Stake) -> Bool {
+        stake.onTheHook.count > 1 && Set(stake.onTheHook) == Set(stake.inTheBet).subtracting(stake.sittingOut)
     }
 
     static func someoneShowedUp(_ recap: Recap) -> Bool { !recap.crowned.isEmpty }

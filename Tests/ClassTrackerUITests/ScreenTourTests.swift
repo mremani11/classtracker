@@ -81,7 +81,7 @@ final class ScreenTourTests: XCTestCase {
         t.see(.person, atLeast: 0.02)
         Thread.sleep(forTimeInterval: 1)   // it drops in
         t.screenshot("join-your-picture-taken")
-        t.type("Ana", into: t.element("crews.name"), "the name field")
+        t.type("Ana", into: t.element("crews.name"), hold: TendanceApp.slowTap, "the name field")
         t.screenshot("join-your-picture-typing")
         t.element("crews.name").typeText("\n")
         t.seeTakesSlowTaps(t.element("crews.name"), "the name field")
@@ -251,7 +251,7 @@ final class ScreenTourTests: XCTestCase {
         t.scrollToEnd()
         t.screenshot("board-end")
         t.scrollToTop()
-        let friend = t.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND NOT label CONTAINS ', you,'")).firstMatch
+        let friend = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND NOT label CONTAINS ', you,'")).firstMatch
         t.tap(friend, "a friend on the Board")
         t.see(t.button("Back"), "a friend's page")
         t.screenshot("friend-page")
@@ -470,7 +470,7 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.button("See the board"), "See the board")
         t.seeGone(t.button("See the board"), "the recap, after See the board")
         XCTAssertTrue(t.element("tab.board").isSelected, "It should be on the Board")
-        let me = t.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you,'")).firstMatch
+        let me = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS ', you,'")).firstMatch
         t.see(me, "my row on the Board")
         t.screenshot("board-from-the-recap")
     }

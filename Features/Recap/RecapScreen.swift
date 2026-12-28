@@ -472,7 +472,7 @@ struct WinnerView: View {
     private func onTheHook(_ hook: (headline: String, detail: String?)) -> some View {
         var losers = Array((story.recap.stake?.onTheHook ?? []).prefix(3))
         // Everyone tied: it's on all of them, nobody to point at.
-        if let stake = story.recap.stake, ReelCopy.everyoneTied(stake) { losers = [] }
+        if let stake = story.recap.stake, ReelCopy.everyoneWithClassesTied(stake) { losers = [] }
         return HStack(spacing: 12) {
             if !losers.isEmpty {
                 HStack(spacing: -16) {

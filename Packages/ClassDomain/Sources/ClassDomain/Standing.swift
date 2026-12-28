@@ -4,7 +4,7 @@ import Foundation
 public enum ClassGap: Sendable, Hashable {
     case behind(Int)
     case ahead(Int)
-    /// The same attendance % (hours may still decide who is drawn first).
+    /// The same attendance %.
     case level
 }
 

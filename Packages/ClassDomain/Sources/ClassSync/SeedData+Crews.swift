@@ -101,7 +101,8 @@ extension SeedData {
             posts.append(FeedItem(id: FeedItem.photoID(photoID), memberID: id,
                                   createdAt: summaries[s].scheduledStart.addingTimeInterval(Double(8 + 9 * i) * 60),
                                   kind: .photo(photoID: photoID, sessionID: summaries[s].id,
-                                               caption: smallCrewCaptions[i % smallCrewCaptions.count])))
+                                               caption: smallCrewCaptions[i % smallCrewCaptions.count]),
+                                  song: i % 3 == 0 ? FakeSongSearch.seeded(i / 3) : nil))
             if i % 2 == 0 { selfies[photoID] = selfieJPEG }
         }
 
