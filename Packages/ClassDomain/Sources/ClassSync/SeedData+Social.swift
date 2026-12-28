@@ -98,7 +98,8 @@ extension SeedData {
                 FeedItem(id: FeedItem.photoID(s.photoID!), memberID: s.memberID,
                          createdAt: s.scheduledStart.addingTimeInterval(17 * 60),
                          kind: .photo(photoID: s.photoID!, sessionID: s.id,
-                                      caption: photoCaptions[n % photoCaptions.count]))
+                                      caption: photoCaptions[n % photoCaptions.count]),
+                         song: n % 2 == 0 ? FakeSongSearch.seeded(n / 2) : nil)
             }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
 
         // 4. Proposals: a season change everyone agreed (effective next Monday), and an open

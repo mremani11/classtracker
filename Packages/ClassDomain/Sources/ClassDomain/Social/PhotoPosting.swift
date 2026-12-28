@@ -40,6 +40,9 @@ public enum PhotoPosting {
         crews.count > 2 ? "Posted to \(crews.count) Crews" : "Posted to \(CancellationPosting.list(crews))"
     }
 
+    /// The server took the photo but refused its song (`SongNotices` in the app).
+    public static func doneWithoutSong(_ crews: [String]) -> String { done(crews) + ", without the song" }
+
     public static let tooLate = "This photo is from an earlier week, so it can’t be posted any more."
     /// Right after the camera is closed with a photo no Crew has.
     public static let hint = "Saved, not posted. You can still post it from Me."
