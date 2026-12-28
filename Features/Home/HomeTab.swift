@@ -9,6 +9,9 @@ struct HomeTab: View {
     @Environment(\.isPageOnScreen) private var isOnScreen
     @State private var showCrewList = false
     @State private var joining = false
+    @State private var addingClasses = false
+    /// The Crew I'm sending the invite of.
+    @State private var inviting: CrewMembership?
     /// Vote cards I answered since Home came up: they say so until I leave.
     @State private var answered: Set<String> = []
     /// Where the Crew names on the photo end (they grow with the text size).
@@ -31,6 +34,17 @@ struct HomeTab: View {
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
             .navigationDestination(isPresented: $joining) { CircleView() }
         }
+        .addsClasses(isPresented: $addingClasses)
+        .background {
+            Color.clear.sheet(item: $inviting) { crew in
+                ShareSheet(text: CrewInvite.text(from: SyncProvider.shared.displayName, crew: crew.groupName, code: crew.inviteCode)) { sent in
+                    inviting = nil
+                    if sent { InvitesSent.shared.mark(crew.groupID) }
+                }
+                .presentationDetents([.medium, .large])
+                .ignoresSafeArea()
+            }
+        }
         .onChange(of: router.tab) { _, _ in answered = [] }
         // Out of the window it may not hear of the tab any more. Behind Stories it's still Home.
         .onDisappear { if router.tab != .home { answered = [] } }
@@ -40,7 +54,7 @@ struct HomeTab: View {
     // MARK: Content
 
     private func content(now: Date) -> some View {
-        let crews = CrewScreens.crews(now: now)
+        let crews = FakePreview.firstDay(CrewScreens.crews(now: now))
         // With one Crew there is nothing to pick: its card is the wide one.
         let picked = crews.first { $0.id == router.homeCrewID } ?? (crews.count == 1 ? crews.first : nil)
         let shown = picked.map { [$0] } ?? crews
@@ -50,7 +64,8 @@ struct HomeTab: View {
         return ScrollView {
             VStack(spacing: 0) {
                 HomeHeader(top: top, crews: crews, picked: picked, now: now,
-                           openRecap: { recaps.open($0) }, join: { joining = true })
+                           openRecap: { recaps.open($0) }, join: { joining = true },
+                           step: top.isQuiet ? FirstDay.step(crews: shown, now: now) : .wait, takeStep: take)
                     .environment(\.crewNamesBottom, crews.count > 1 ? namesBottom : 0)
                     .overlay(alignment: .top) {
                         if crews.count > 1 {
@@ -62,7 +77,11 @@ struct HomeTab: View {
                     }
                     .tellsStatusBar($topPhoto)
                 VStack(spacing: 16) {
-                    if AppDataModel.shared.showsExamples { ExamplesLine { joining = true } }
+                    if AppDataModel.shared.showsExamples {
+                        HomeLine(text: "Example people, until you join or start a Crew", id: "home.examples") { joining = true }
+                    } else if top.isFilled, !social.isFake, FirstDay.timetable(now: now, lookingAhead: false).needsClasses {
+                        HomeLine(text: "Add your classes to get in the race", id: "home.addClasses") { addingClasses = true }
+                    }
                     if !HealthCheck.current.isEmpty {
                         HealthBanner(problems: HealthCheck.current)
                             .padding(20)
@@ -75,7 +94,8 @@ struct HomeTab: View {
                     FriendsRow(crews: shown, photos: photos, isPicked: picked != nil)
                     CrewCards(crews: shown, isPicked: picked != nil)
                     SystemPostLine(crews: shown, now: now)
-                    if social.isFake { FakeDataTag() }
+                    // The line above says it already to somebody who didn't choose it.
+                    if social.isFake, !AppDataModel.shared.showsExamples { FakeDataTag() }
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 16)
@@ -86,6 +106,14 @@ struct HomeTab: View {
         .refreshable { await PullToRefresh.run() }
         .sheet(isPresented: $showCrewList) {
             CrewListSheet(crews: crews, showsAll: true, selected: router.homeCrewID, pick: { router.pickOnHome($0) })
+        }
+    }
+
+    private func take(_ step: FirstStep) {
+        switch step {
+        case .addClasses: addingClasses = true
+        case .invite(let id): inviting = social.crewChoices.first { $0.groupID == id }
+        case .classIsOn, .nextClass, .wait: break
         }
     }
 
@@ -107,14 +135,29 @@ struct ShownRecap: Identifiable {
     var id: String { "\(recap.period.rawValue)|\(recap.interval.start.timeIntervalSince1970)" }
 }
 
-/// For someone who has never been in a Crew: nobody on Home is real yet. Opens the page to join or start one.
-struct ExamplesLine: View {
-    var join: () -> Void
+private extension HomeTop {
+    var isQuiet: Bool { if case .quiet = self { return true } else { return false } }
+
+    /// Something of the Crew's is on top, so nothing there says what to do next.
+    var isFilled: Bool {
+        switch self {
+        case .loading, .noCrew, .quiet: return false
+        default: return true
+        }
+    }
+}
+
+/// One small line under the top of Home that opens something: nobody here is real yet, or my classes are missing
+/// while my friends' photos are up.
+private struct HomeLine: View {
+    var text: String
+    var id: String
+    var open: () -> Void
 
     var body: some View {
-        Button(action: join) {
+        Button(action: open) {
             HStack(spacing: 6) {
-                Text("Example people, until you join or start a Crew")
+                Text(text)
                     .font(.figtree(.footnote, .semibold))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,7 +170,7 @@ struct ExamplesLine: View {
         }
         .buttonStyle(.pressable)
         .padding(.vertical, -8)
-        .accessibilityIdentifier("home.examples")
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -255,15 +298,68 @@ private struct CrewCards: View {
         let columns = isPicked || textSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach(crews) { crew in
-                CrewCard(crew: crew, isWide: isPicked)
+                if crew.isJustMe {
+                    LonelyCrewCard(crew: crew, isWide: isPicked)
+                } else {
+                    CrewCard(crew: crew, isWide: isPicked)
+                }
             }
         }
+    }
+}
+
+private extension CrewLook {
+    /// Nobody else in it, and no photo to show: known, not still loading.
+    var isJustMe: Bool { snapshot != nil && memberIDs.count == 1 && photos.isEmpty }
+}
+
+/// A Crew with nobody else yet: my seat and free ones, instead of photos that aren't there.
+private struct LonelyCrewCard: View {
+    var crew: CrewLook
+    var isWide: Bool
+
+    private var words: String {
+        guard let mine = crew.standing?.mine, mine.countedCount > 0 else { return "Just you so far" }
+        return "\(crew.percent(mine)), and just you so far"
+    }
+
+    var body: some View {
+        Button { TabRouter.shared.openBoard(crewID: crew.id) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: isWide ? 14 : 10) {
+                    Seat(bar: SeatLook.mine) { MyAvatar(size: $0) }.frame(width: isWide ? 48 : 42)
+                    ForEach(0..<(isWide ? 4 : 2), id: \.self) { _ in
+                        Seat(bar: SeatLook.free) { _ in FreeDot(color: SeatLook.freeRing) }.frame(width: isWide ? 48 : 42)
+                    }
+                }
+                Spacer(minLength: 10)
+                Text(crew.name)
+                    .titleFont(size: 18, relativeTo: .headline)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Text(words).font(.figtree(.caption)).foregroundStyle(Theme.inkMute).multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, minHeight: 160, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("\(crew.name), \(words)")
+        .accessibilityHint("Opens the board")
     }
 }
 
 private struct CrewCard: View {
     var crew: CrewLook
     var isWide: Bool
+
+    /// Nil before anyone's first class: no numbers to show then.
+    private var standing: CrewStanding? { crew.standing.flatMap { $0.gap == nil && $0.mine.countedCount == 0 ? nil : $0 } }
+    private var rank: Int? { crew.standing?.place }
 
     private var gap: String {
         guard crew.snapshot != nil else { return "Loading…" }
@@ -274,7 +370,7 @@ private struct CrewCard: View {
     }
 
     private var spoken: String {
-        var parts = [crew.name, crew.standing.map { "you’re number \($0.rank)" }, gap]
+        var parts = [crew.name, rank.map { "you’re number \($0)" }, gap]
         if let mine = crew.standing?.mine, mine.countedCount > 0 { parts.insert("you \(crew.percent(mine))", at: 2) }
         return parts.compactMap { $0 }.joined(separator: ", ")
     }
@@ -294,11 +390,11 @@ private struct CrewCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
-                    if let rank = crew.standing?.rank {
+                    if let rank {
                         Text("#\(rank)").titleFont(size: 22, relativeTo: .title3)
                     }
                 }
-                if let standing = crew.standing {
+                if let standing {
                     CrewFaces(standing: standing, others: crew.levelWith.isEmpty ? [standing.neighbor?.memberID].compactMap { $0 } : crew.levelWith,
                               name: crew.memberName, percent: crew.percent, isWide: isWide)
                         .padding(.vertical, 6)
@@ -330,22 +426,25 @@ private struct CrewCard: View {
         .accessibilityHint(crew.photos.isEmpty ? "Opens the board" : "Plays this week’s photos")
     }
 
-    /// Four tiles: this week's photos, then members' pictures.
+    /// Four tiles: this week's photos, then members' pictures. With nobody else in the Crew only as many as there
+    /// are photos, and one plain one while it loads: never empty tiles with lines through them.
     @ViewBuilder
     private var mosaic: some View {
-        if isWide {
-            HStack(spacing: 2) { ForEach(0..<4, id: \.self) { tile($0) } }
+        let count = people.isEmpty ? min(4, max(1, crew.photos.count)) : 4
+        if isWide || count < 3 {
+            HStack(spacing: 2) { ForEach(0..<count, id: \.self) { tile($0) } }
         } else {
             VStack(spacing: 2) {
                 HStack(spacing: 2) { tile(0); tile(1) }
-                HStack(spacing: 2) { tile(2); tile(3) }
+                HStack(spacing: 2) { ForEach(2..<count, id: \.self) { tile($0) } }
             }
         }
     }
 
+    private var people: [String] { crew.memberIDs.filter { $0 != CrewScreens.myID } }
+
     @ViewBuilder
     private func tile(_ i: Int) -> some View {
-        let people = crew.memberIDs.filter { $0 != CrewScreens.myID }
         if i < crew.photos.count {
             SharedPhotoView(photoID: crew.photos[i].photoID, label: CrewScreens.label(crew.photos[i]), crewID: crew.id,
                             crop: .tile)
@@ -358,7 +457,7 @@ private struct CrewCard: View {
 }
 
 /// Who the gap is about: my picture and %, and theirs. Level with several: their pictures over each other.
-/// Alone in the Crew: just me. Before anyone's first class: the pictures, and a line instead of a %.
+/// Alone in the Crew: just me. Nobody yet: a line instead of a %.
 private struct CrewFaces: View {
     var standing: CrewStanding
     /// The one next to me, or everyone level with me.

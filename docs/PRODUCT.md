@@ -167,6 +167,8 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Home.** The newest unseen photo fills the top. Crew names (All / Lab Rats / Roomies) run along the top as plain text to switch Crews; with many Crews they slide sideways and an arrow opens the full list. Below: friends' pictures, then two Crew cards with your rank, your % next to the picture and % of the person beside you, and the gap. Small cards appear here for a cancelled-class vote or a friend asking you to confirm them. On Sunday the recap takes over the top.
 
+An empty Home always has exactly one next step: join or start a Crew → add your classes (also when every term is over) → invite your Crew, while you're alone in all of them and haven't sent the invite → your next class and when it is. While a class is on, the Snap button is the step. Classes that start later count as a timetable. A Crew with only you in it shows your seat and free ones. You have no place ("#2") without a counted class this week, or with nobody else in the Crew. When friends' photos are up but your classes are missing, one small line asks for them. If the timetable can't be read, nothing asks for classes.
+
 **Stories.** Tap through one friend after another; a swipe goes to Home or the Board. Comment bar and two quick reactions at the bottom.
 
 **Comments.** The photo on top, reactions with the faces of who reacted, then the comments. The composer shows "6/10"; after you comment it becomes "You've commented · Edit".
@@ -179,7 +181,9 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Me.** A calendar of your week: a photo, the logo mark (went, no photo) or a grey ✕ (missed) for each class. The week opens first; the month is one tap away and only you can see it. Badges below. "Were you there?" appears here, on the class itself. Tapping an upcoming class offers "It's not on this week", "I'm missing it" and "Change the time".
 
-**Settings.** A plain list. Location is one line, off by default.
+Things come in when they're useful: percentage and streaks from the first class that counts (a miss too), badges once you have one or one is at least half way (and two classes in), the yearbook when a season is finished. A week without classes says when the next one is; only someone without a timetable is asked for one.
+
+**Settings.** A plain list. Location is one line, off by default. "Season" comes in with your first class (the bet's page always has it); "Badges" opens the shelf at any time. Hold the version at the bottom for two seconds to show or hide the test screens.
 
 **Outside the app.** Lock Screen card when a class starts, a widget with the latest photo, and widgets for who made it today and your rank.
 

@@ -73,6 +73,39 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// Nothing there yet (`docs/design/screens/17-first-day-*.jpg`).
+    func testTheFirstDay() async throws {
+        for state in [FakePreview.Home.firstClasses, .firstInvite, .firstPhoto] {
+            preview(state)
+            try shoot("first-day-\(state.rawValue)") { MainTabView() }
+        }
+        preview(.firstClasses)
+        try shoot("first-day-large", dark: true, light: false) { MainTabView().dynamicTypeSize(.accessibility3) }
+        router.select(.me)
+        try shoot("first-day-me") { MainTabView() }
+        router.select(.home)
+        try await load(crews: 10)
+        preview(.firstPhoto)
+        try shoot("first-day-ten") { MainTabView() }
+
+        // States the made-up Crews don't get to.
+        let now = Date(), crews = [(id: "a", name: "Lab Rats")]
+        func card(_ words: FirstStepWords, _ art: FirstStepCard.Art) -> some View {
+            FirstStepCard(words: words, art: art).frame(maxHeight: .infinity, alignment: .top).background(Theme.background).ignoresSafeArea()
+        }
+        try shoot("first-day-no-crew", dark: true, light: false) { card(.noCrew, .freeSeats) }
+        let steps: [(String, FirstStep)] = [("class-is-on", .classIsOn(label: "BIO 201")), ("new-term", .addClasses(newTerm: true)), ("wait", .wait)]
+        for (name, step) in steps {
+            try shoot("first-day-\(name)", dark: true, light: false) {
+                card(.make(step, crews: crews, now: now, calendar: .current), .init(step))
+            }
+        }
+        let close = BadgeShelf.Goal(kind: .perfectWeek, progress: .classes(done: 3, of: 4))
+        try shoot("badge-close") {
+            BadgeShelfEntry(entry: .close(close), badges: []) {}.padding(16).frame(maxHeight: .infinity).background(Theme.background)
+        }
+    }
+
     func testStoriesAndComments() throws {
         try shoot("stories", dark: true, light: false) { StoriesView(request: .init()) }
         let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)

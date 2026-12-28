@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>PickFirstDay</title>
+<!-- The first day: what Home and Me show while there is nothing in them yet. Runs by itself: open
+     PickFirstDay.html#classes or #classes,light. Every state is a line in STATES at the bottom. -->
+<style>
+@font-face{font-family:'Bricolage Grotesque';font-weight:600;src:url('../../../Features/Theme/Fonts/BricolageGrotesque-SemiBold.ttf')}
+@font-face{font-family:Figtree;font-weight:400;src:url('../../../Features/Theme/Fonts/Figtree-Regular.ttf')}
+@font-face{font-family:Figtree;font-weight:500;src:url('../../../Features/Theme/Fonts/Figtree-Medium.ttf')}
+@font-face{font-family:Figtree;font-weight:600;src:url('../../../Features/Theme/Fonts/Figtree-SemiBold.ttf')}
+@font-face{font-family:Figtree;font-weight:700;src:url('../../../Features/Theme/Fonts/Figtree-Bold.ttf')}
+:root{--accent:#F2A27A;--onAccent:#5A1D11;--accentLine:#F2A27A;--bg:#141110;--card:#1E1A17;--bar:#221D19;--raised:#2E2722;--line:#5A4E44;--ink:#F2ECE4;--inkSoft:#D9CFC3;--inkMute:#B3A99D;--inkFaint:#8F8070}
+.light{--accentLine:#A8321F;--bg:#FBF4E8;--card:#F3E9D8;--bar:#F1E6D3;--raised:#E6D8C1;--line:#B7A386;--ink:#2A1B14;--inkSoft:#4B382D;--inkMute:#6B5648;--inkFaint:#86725F}
+*{box-sizing:border-box}
+body{margin:0}
+#phone{--mine:#F2A27A;--free:#3A302A;--ring:#6B5648;width:402px;height:874px;position:relative;overflow:hidden;background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif}
+#phone.light{--mine:#5A1D11;--free:#E6D8C1;--ring:#B7A386}
+.bg{font-family:'Bricolage Grotesque',sans-serif;font-weight:600;letter-spacing:-.02em}
+.abs{position:absolute}.row{display:flex;align-items:center}
+.primary{display:flex;align-items:center;justify-content:center;height:52px;border-radius:26px;background:var(--accent);color:var(--onAccent);font-size:16px;font-weight:700}
+svg{flex:none;display:block}
+/* Brick in light and dark: the one top of Home without a photo. */
+.top{position:relative;min-height:452px;border-radius:0 0 34px 34px;overflow:hidden;background:#5A1D11;color:#fff;display:flex;flex-direction:column}
+.top .words{padding:0 20px 20px}
+.kick,.sub{font-size:14px;color:rgba(255,255,255,.88);line-height:1.35}
+.title{font-size:29px;line-height:1.12;margin:6px 0;text-wrap:balance}
+.art{flex:1;display:flex;align-items:center;justify-content:center;padding:108px 20px 18px}
+.big .kick,.big .sub{font-size:24px}.big .title{font-size:42px}.big .primary{font-size:26px;height:auto;padding:14px;border-radius:32px}
+</style>
+</head>
+<body>
+<div id="phone"></div>
+<script>
+const I = (d, s = 24, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ico = {
+  home: I('<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'), two: I('<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 11.500a3 3 0 0 0 0-6M18 14c2 .8 3 3 3 6"/>'),
+  bars: I('<path d="M4 20v-8h5v8M9 20V5h6v15M15 20v-6h5v6"/>'), me: I('<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c0-4.500 3-6.500 7.500-6.500s7.500 2 7.500 6.500"/>'),
+  gear: I('<circle cx="12" cy="12" r="3.200"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/>'),
+  cam: (s) => I('<path d="M4 7.500h3.500L9 5h6l1.500 2.500H20V19H4z"/><circle cx="12" cy="13" r="3.300"/>', s), right: I('<path d="M9 5l7 7-7 7"/>', 16, 2.2)
+};
+const face = (c, s, extra = '') => `<span style="flex:none;display:block;width:${s}px;height:${s}px;border-radius:50%;${extra};background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.32) 0 21%,transparent 22%),radial-gradient(ellipse 60% 46% at 50% 104%,rgba(255,255,255,.32) 0 98%,transparent 100%),${c}"></span>`;
+const BAR = 'M157 122V44a21 21 0 0 1 42 0V208a21 21 0 0 1-40.400 8.100A73 73 0 0 0 157 122Z';
+/* who: a colour, 'me', or nothing (free) */
+const seat = (who, w, c = {}) => `<svg width="${w}" height="${w * 207 / 157}" viewBox="42 23 157 207" aria-hidden="true"><path d="${BAR}" fill="${who ? (who === 'me' ? c.mine ?? 'var(--mine)' : c.other ?? '#8F5F48') : c.free ?? 'var(--free)'}"/>${who
+  ? `<clipPath id="d"><circle cx="102" cy="170" r="60"/></clipPath><g clip-path="url(#d)"><rect x="42" y="110" width="120" height="120" fill="${who === 'me' ? '#A8749F' : who}"/><circle cx="102" cy="158" r="22" fill="#fff" fill-opacity=".45"/><ellipse cx="102" cy="232" rx="44" ry="38" fill="#fff" fill-opacity=".45"/></g>`
+  : `<circle cx="102" cy="170" r="${60 - (c.w ?? 5) / 2}" fill="none" stroke="${c.ring ?? 'var(--ring)'}" stroke-width="${c.w ?? 5}" stroke-dasharray="13 11.500"/>`}</svg>`;
+const DARK = { mine: '#F2A27A', free: 'rgba(242,162,122,.2)', ring: 'rgba(242,162,122,.62)' };
+const tabs = (n) => `<div class="abs row" style="left:50px;right:50px;bottom:24px;height:60px;border-radius:30px;background:var(--bar);padding:7px 9px;color:var(--inkFaint)">${['home', 'two', 'bars', 'me'].map((k, i) => `<span class="row" style="flex:1;height:46px;border-radius:23px;justify-content:center;${i === n ? 'background:var(--raised);color:var(--ink)' : ''}">${ico[k]}</span>`).join('')}</div>`;
+
+/* The pictures on top, each from a shape the app already has. */
+const ART = {
+  /* The week on Me, empty but for one class. */
+  week: () => `<div style="width:300px"><div class="row" style="gap:8px;font-size:13px;color:rgba(255,255,255,.8);margin-bottom:8px">${['M', 'T', 'W', 'T', 'F'].map((d) => `<span style="flex:1;text-align:center">${d}</span>`).join('')}</div>${[0, 1].map((r) => `<div class="row" style="gap:8px;margin-bottom:8px">${[0, 1, 2, 3, 4].map((c) => r === 0 && c === 1 ? `<span class="row" style="flex:1;height:70px;border-radius:17px;background:#F2A27A;justify-content:center;transform:rotate(-5deg)"><svg width="25" height="33" viewBox="42 23 157 207" fill="#5A1D11"><path d="${BAR}"/><circle cx="102" cy="170" r="60"/></svg></span>` : `<span style="flex:1;height:70px;border-radius:17px;border:1.5px dashed rgba(242,162,122,.62)"></span>`).join('')}</div>`).join('')}</div>`,
+  seats: () => `<div class="row" style="gap:20px;align-items:flex-end">${seat('me', 112, DARK)}${seat(0, 78, DARK)}${seat(0, 78, DARK)}</div>`,
+  free: () => `<div class="row" style="gap:20px">${[0, 0, 0].map(() => seat(0, 84, DARK)).join('')}</div>`,
+  /* Where the photo will be, with its class on it. */
+  frame: (label) => `<div style="width:172px;height:206px;border-radius:28px;border:2px dashed rgba(242,162,122,.7);color:#F2A27A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;transform:rotate(-3deg)">${ico.cam(44)}${label ? `<span class="bg" style="font-size:19px">${label}</span>` : ''}</div>`
+};
+const strip = (names) => names.length < 2 ? '' : `<div class="abs row" style="left:0;right:0;top:48px;height:44px;justify-content:${names.length > 3 ? 'flex-start;padding-left:20px' : 'center'};gap:26px;font-size:17px;white-space:nowrap;z-index:2;color:#fff">${['All', ...names].map((n, i) => `<span style="position:relative;font-weight:${i ? 500 : 700};opacity:${i ? .85 : 1}">${n}${i ? '' : '<i class="abs" style="left:50%;margin-left:-10px;bottom:-9px;width:20px;height:3px;border-radius:2px;background:#fff"></i>'}</span>`).join('')}</div>`;
+const COLORS = ['#3D6B8A', '#B0633F', '#4B5190', '#5E7E48', '#35776B', '#94592F'];
+const who = (c, x = 20) => `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;background:${c}"><circle cx="50" cy="42" r="${x - 2}" fill="#fff" fill-opacity=".34"/><ellipse cx="50" cy="104" rx="36" ry="32" fill="#fff" fill-opacity=".34"/></svg>`;
+function crew(c, i, wide) {
+  if (c.alone) return `<div style="border-radius:24px;background:var(--card);height:160px;padding:16px 14px 12px;display:flex;flex-direction:column;justify-content:space-between"><div class="row" style="gap:${wide ? 14 : 10}px">${['me', 0, 0, ...(wide ? [0, 0] : [])].map((w) => seat(w, wide ? 48 : 42)).join('')}</div><div><div class="bg" style="font-size:18px">${c.name}</div><div style="font-size:13px;color:var(--inkMute);margin-top:3px">Just you so far</div></div></div>`;
+  return `<div style="position:relative;height:160px;border-radius:24px;overflow:hidden;color:#fff"><div class="abs" style="inset:0;display:grid;gap:2px;grid-template-columns:repeat(${wide ? 4 : 2},1fr)">${[0, 1, 2, 3].map((n) => `<div style="overflow:hidden">${who(COLORS[(n + i * 2) % 6])}</div>`).join('')}</div><div class="abs" style="inset:0;background:linear-gradient(180deg,transparent 10%,rgba(0,0,0,.6) 50%,rgba(0,0,0,.78))"></div><div class="abs" style="left:14px;right:14px;bottom:12px"><div class="bg" style="font-size:18px">${c.name}</div><div style="font-size:13px;margin-top:3px;opacity:.9">No classes yet</div></div></div>`;
+}
+const friends = (n) => n ? `<div style="display:flex;justify-content:space-between;padding:0 8px;margin-bottom:16px">${['Jo', 'Priya', 'Oscar', 'Ria', 'Dev', 'Sam'].slice(0, n).map((x, i) => `<div style="text-align:center;font-size:13px;color:var(--inkMute)"><span style="display:block;padding:2px;border-radius:50%;border:2px solid var(--line);margin-bottom:4px">${face(COLORS[i], 42)}</span>${x}</div>`).join('')}</div>` : '';
+const line = (t) => `<div class="row" style="min-height:44px;padding:0 8px;margin:-8px 0 8px;font-size:14px;font-weight:600;color:var(--accentLine)"><span style="flex:1">${t}</span>${ico.right}</div>`;
+
+function home(o) {
+  const crews = o.crews ?? [];
+  return `<div class="top ${o.big ? 'big' : ''}">${strip(crews.map((c) => c.name))}<div class="art" ${o.big ? 'style="padding-bottom:10px;zoom:.8"' : ''}>${o.art}</div><div class="words">${o.kick ? `<div class="kick">${o.kick}</div>` : ''}<div class="bg title">${o.title}</div><div class="sub">${o.sub}</div>${o.button ? `<div class="primary" style="margin-top:16px">${o.button}</div>` : ''}</div></div>
+<div style="padding:16px 12px 0">${o.line ? line(o.line) : ''}${friends(o.friends)}<div style="display:grid;gap:10px;grid-template-columns:${crews.length === 1 ? '1fr' : '1fr 1fr'}">${crews.map((c, i) => crew(c, i, crews.length === 1)).join('')}</div></div>
+${o.snap ? `<div class="abs row" style="left:115px;right:115px;bottom:98px;height:52px;border-radius:26px;background:var(--accent);color:var(--onAccent);justify-content:center;gap:10px;font-size:16px;font-weight:700">${ico.cam(19)}Snap BIO 201</div>` : ''}${tabs(0)}`;
+}
+
+function me(o) {
+  const days = ['M', 'T', 'W', 'T', 'F'];
+  return `<div style="padding:62px 16px 0"><div class="row" style="gap:18px;padding-left:6px">${face('#A8749F', 64)}<div class="bg" style="flex:1;font-size:22px">Maya</div><span class="row" style="width:44px;height:44px;border-radius:50%;background:var(--raised);justify-content:center">${ico.gear}</span></div>
+<div class="row" style="padding-left:4px;margin-top:18px;height:52px"><div class="bg" style="flex:1;font-size:25px">No classes this week</div></div>
+<div class="row" style="gap:8px;margin-top:26px;font-size:14px;color:var(--inkMute)">${days.map((d) => `<span style="flex:1;text-align:center">${d}</span>`).join('')}</div>
+<div style="padding:30px 4px 0"><div style="font-size:17px;line-height:1.4;color:var(--inkSoft)">${o.text}</div>${o.button ? `<div class="primary" style="display:inline-flex;padding:0 24px;margin-top:14px">${o.button}</div>` : ''}</div></div>${tabs(3)}`;
+}
+
+const solo = [{ name: 'Lab Rats', alone: 1 }], two = [{ name: 'Lab Rats' }, { name: 'Roomies' }];
+const ten = ['Lab Rats', 'Roomies', 'Calc Club', 'Row Four', 'Night Owls', 'Bio Bunch', 'Library Six', 'The Commute', 'Team Tuesday', 'Quiet Floor'].map((name) => ({ name }));
+const next = { kick: 'Next up', title: 'BIO 201, tomorrow at 9:00', sub: 'The first photo of the week goes right here. Make it yours.', art: ART.frame('BIO 201') };
+const classes = { kick: 'First things first', title: 'When are you in class?', sub: 'So Lab Rats knows when to look for you.', button: 'Add my classes', art: ART.week() };
+const STATES = {
+  'no-crew': () => home({ title: 'You’re not in a Crew yet', sub: 'Your friends’ photos and the board live there.', button: 'Join or start a Crew', art: ART.free() }),
+  'classes': () => home({ ...classes, crews: solo }),
+  'classes-large-text': () => home({ ...classes, crews: solo, big: 1 }),
+  'new-term': () => home({ kick: 'New term', title: 'Your old classes are over', sub: 'Bring in the new ones and you’re back in it.', button: 'Add my classes', art: ART.week(), crews: two, friends: 6 }),
+  'invite': () => home({ kick: 'Just you in Lab Rats', title: 'It’s quiet in here', sub: 'A race needs two. Save your friends a seat.', button: 'Invite friends to Lab Rats', art: ART.seats(), crews: solo }),
+  'next-class': () => home({ ...next, crews: two, friends: 6 }),
+  'next-class-alone': () => home({ ...next, crews: solo }),
+  'next-class-ten-crews': () => home({ ...next, crews: ten, friends: 6 }),
+  'class-is-on': () => home({ kick: 'Happening now', title: 'BIO 201 is on', sub: 'Nobody has posted yet this week. Be the first.', art: ART.frame('BIO 201'), crews: [{ name: 'Lab Rats' }, { name: 'Roomies', alone: 1 }], friends: 5, snap: 1 }),
+  'nothing-coming': () => home({ kick: 'This week', title: 'No photos yet this week', sub: 'The first one from class shows up here.', art: ART.frame(), crews: two, friends: 6 }),
+  'me': () => me({ text: 'Your week goes here: a square for every class, with the photo you took in it.', button: 'Add my classes' }),
+  'me-starts-later': () => me({ text: 'Nothing on this week. BIO 201 is next, on Monday at 9:00.' })
+};
+const [state, ...opts] = (location.hash.slice(1) || 'classes').split(',');
+const phone = document.getElementById('phone');
+if (opts.includes('light')) phone.className = 'light';
+phone.innerHTML = STATES[state]();
+addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>

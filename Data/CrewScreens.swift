@@ -225,6 +225,8 @@ enum FakePreview {
 
     enum Home: String, CaseIterable, Identifiable {
         case automatic, newPhoto, caughtUp, passed, recap
+        /// The first day (`FirstDay`): alone without classes, alone with classes, and with friends but no photo.
+        case firstClasses, firstInvite, firstPhoto
 
         var id: String { rawValue }
         var title: String {
@@ -234,6 +236,9 @@ enum FakePreview {
             case .caughtUp: return "All caught up"
             case .passed: return "Someone passes you"
             case .recap: return "Sunday recap"
+            case .firstClasses: return "First day: no classes"
+            case .firstInvite: return "First day: nobody else"
+            case .firstPhoto: return "First day: no photos"
             }
         }
     }

@@ -169,6 +169,8 @@ struct SaveSeatsPage: View {
     var model: JoinFlowModel
     /// To the timetable, or done.
     var goOn: () -> Void
+    /// Into the app, without the timetable.
+    var later: () -> Void
 
     @State private var members: [Member] = []
     @State private var seats: [String] = []
@@ -211,7 +213,7 @@ struct SaveSeatsPage: View {
                 sharing = false
                 guard sent else { return }
                 copied = false
-                model.inviteSent()
+                markSent()
             }
             .presentationDetents([.medium, .large])
             .ignoresSafeArea()
@@ -221,7 +223,13 @@ struct SaveSeatsPage: View {
 
     /// Nobody has to invite somebody right now; the code stays in Settings.
     private var skip: JoinSkip? {
-        model.flow.isInviteSent ? nil : JoinSkip(title: "Not now", id: "join.skipInvite", action: goOn)
+        guard model.flow.isInviteSent else { return JoinSkip(title: "Not now", id: "join.skipInvite", action: goOn) }
+        return model.hasClasses ? nil : JoinSkip(title: "Not now", id: "join.skipClasses", action: later)
+    }
+
+    private func markSent() {
+        model.inviteSent()
+        if let crew { InvitesSent.shared.mark(crew.groupID) }   // Home needn't ask for it
     }
 
     private var invite: String {
@@ -235,7 +243,7 @@ struct SaveSeatsPage: View {
         return Button {
             UIPasteboard.general.string = code
             copied = true
-            model.inviteSent()
+            markSent()
             Haptics.success()
         } label: {
             (Text("or share the code ") + shown)
@@ -266,7 +274,7 @@ struct SaveSeatsPage: View {
 }
 
 /// iOS's share sheet, which says whether something was sent (`ShareLink` doesn't).
-private struct ShareSheet: UIViewControllerRepresentable {
+struct ShareSheet: UIViewControllerRepresentable {
     var text: String
     var onDone: (Bool) -> Void
 
@@ -284,6 +292,8 @@ private struct ShareSheet: UIViewControllerRepresentable {
 struct YouAreInPage: View {
     var model: JoinFlowModel
     var goOn: () -> Void
+    /// Into the app, without the timetable.
+    var later: () -> Void
 
     private var image: UIImage? {
         model.largePicture ?? ProfilePictureCache.shared.mine
@@ -292,7 +302,7 @@ struct YouAreInPage: View {
     private var crewName: String { model.flow.crew?.groupName ?? "your crew" }
 
     var body: some View {
-        JoinPage(problem: model.problem) {
+        JoinPage(skip: model.hasClasses ? nil : JoinSkip(title: "Not now", id: "join.skipClasses", action: later), problem: model.problem) {
             MySeat(picture: image, drop: 1, width: 227, isIn: !model.flow.wasIn)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 37)
