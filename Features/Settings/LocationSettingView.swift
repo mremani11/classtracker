@@ -152,7 +152,7 @@ enum LocationTimeline {
         Tendance checks where you are from \(before) minutes before class until \(after) minutes after, and when you tap a button \
         that asks for it. The rest of the day, your iPhone only tells it when you reach or leave a place in your timetable.
 
-        Where you were isn’t saved. Friends see whether you went, never where.
+        It keeps when it checked and when you were in class, not where you were. Friends see whether you went, never where.
         """
     }
 

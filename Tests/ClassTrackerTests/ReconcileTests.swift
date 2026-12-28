@@ -63,6 +63,30 @@ final class ReconcileTests: XCTestCase {
         XCTAssertEqual(imported.effectiveStatus(at: imported.scheduledEnd.addingTimeInterval(25 * 3600)), .missed)
     }
 
+    /// Seen leaving, then nothing: I may have come back.
+    func testSeenLeavingAndThenNothingIsUnsure() throws {
+        let away: [(String, inside: [Double], outside: [Double])] = [
+            ("before class", [-9, -5], [-4, 0, 3]), ("just after the start", [-5, 0, 4], [5, 9]),
+        ]
+        for (when, inside, outside) in away {
+            let occ = try lateClass(locationOn: true, addedLate: false).occ
+            func reading(_ minute: Double, lat: Double) -> [String: Any] {
+                ["occurrenceID": occ.id, "t": occ.start.addingTimeInterval(minute * 60).timeIntervalSince1970, "lat": lat, "lon": -71.0, "acc": 10.0]
+            }
+            let readings = inside.map { reading($0, lat: 42) } + outside.map { reading($0, lat: 43) }
+            AppGroup.defaults.set(readings, forKey: "pushReadings.v1")
+            TrackingEngine.shared.reconcile()
+            let record = try XCTUnwrap(VisitStore.get(occ.id))
+            XCTAssertNotNil(record.leftAt, when)
+            XCTAssertEqual(record.status, .unverified, when)
+            // Watched until the end, it is a miss.
+            VisitStore.put(VisitRecord(occurrenceID: occ.id, meetingID: "late", scheduledStart: occ.start, scheduledEnd: occ.end))
+            AppGroup.defaults.set(readings + stride(from: 10.0, through: 50, by: 10).map { reading($0, lat: 43) }, forKey: "pushReadings.v1")
+            TrackingEngine.shared.reconcile()
+            XCTAssertEqual(VisitStore.get(occ.id)?.status, .missed, when)
+        }
+    }
+
     // MARK: Added to the timetable after it started
 
     private struct Late { var schedule: Schedule; var occ: ClassOccurrence; var entry: NotOnThisWeek.Entry }

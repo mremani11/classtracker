@@ -26,10 +26,23 @@ public struct ReadingCoverage: Codable, Sendable, Hashable {
 }
 
 /// The result a finished class gets while location is on (the app's `TrackingEngine.reconcile`).
-/// Missed is only for a class the phone could have seen from start to end. When it couldn't, the class
-/// ends Unsure (`.unverified`) and follows the photo path: a photo or a note counts it, and left alone
-/// it is Missed 24 h later.
+/// Missed is only for a class the phone really watched from start to end, whatever else it saw: somebody seen
+/// leaving may have come back. When it didn't, the class ends Unsure (`.unverified`) and follows the photo path:
+/// a photo or a note counts it, and left alone it is Missed 24 h later.
 public enum LocationVerdict {
+    /// What one reading says about being at a place.
+    public enum Sighting: Sendable, Hashable { case inside, outside, unclear }
+
+    /// How far outside the place a reading may be and still count as there.
+    static let largestAllowance = 100.0
+
+    /// Outside only when the whole circle the reading may be off by is: one that still touches the place is no
+    /// proof of having been away. All in metres.
+    public static func sighting(distance: Double, radius: Double, accuracy: Double) -> Sighting {
+        if distance <= radius + min(accuracy, largestAllowance) { return .inside }
+        return distance <= radius + accuracy ? .unclear : .outside
+    }
+
     /// - Parameters:
     ///   - hasPlace: the class has a place to compare with. Without one it can't be tracked at all.
     ///   - partUnwatched: the class started while it was marked "Not on this week" and the mark was
@@ -38,17 +51,16 @@ public enum LocationVerdict {
     ///   - checkedInLate: the old backup reminder was tapped (saved records only).
     ///   - leaveUnseen: arrival seen, leave never seen, and the app stopped hearing from the phone.
     ///   - sawArrival: at least one reading inside the place.
-    ///   - sawLeave: after that, seen leaving and not coming back.
     ///   - attended: the measured minutes meet the half rule.
     ///   - watchedThrough: readings came in during the whole class (`ReadingCoverage.covers`). An app that
     ///     was awake but got none has seen nothing.
     public static func status(hasPlace: Bool, partUnwatched: Bool, checkedInLate: Bool, leaveUnseen: Bool,
-                              sawArrival: Bool, sawLeave: Bool, attended: Bool, watchedThrough: Bool) -> SessionStatus {
+                              sawArrival: Bool, attended: Bool, watchedThrough: Bool) -> SessionStatus {
         guard hasPlace else { return .unverified }
         if partUnwatched && !attended { return .unverified }
         if leaveUnseen { return .estimated }
         if checkedInLate { return .lateCheckIn }
         if sawArrival && attended { return .verified }
-        return watchedThrough || (sawArrival && sawLeave) ? .missed : .unverified
+        return watchedThrough ? .missed : .unverified
     }
 }

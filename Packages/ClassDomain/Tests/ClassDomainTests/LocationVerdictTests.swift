@@ -4,9 +4,9 @@ import XCTest
 /// What a finished class becomes with location on: never Missed when the phone couldn't have seen it.
 final class LocationVerdictTests: XCTestCase {
     private func verdict(place: Bool = true, gap: Bool = false, late: Bool = false, noLeave: Bool = false,
-                         arrived: Bool = false, left: Bool = false, attended: Bool = false, watching: Bool = true) -> SessionStatus {
+                         arrived: Bool = false, attended: Bool = false, watching: Bool = true) -> SessionStatus {
         LocationVerdict.status(hasPlace: place, partUnwatched: gap, checkedInLate: late, leaveUnseen: noLeave,
-                               sawArrival: arrived, sawLeave: left, attended: attended, watchedThrough: watching)
+                               sawArrival: arrived, attended: attended, watchedThrough: watching)
     }
 
     func testAsBeforeForAClassWithAPlace() {
@@ -21,8 +21,19 @@ final class LocationVerdictTests: XCTestCase {
 
     func testMissedOnlyWhenItWasReallySeen() {
         XCTAssertEqual(verdict(arrived: true, watching: false), .unverified, "seen arriving, then no more readings")
-        XCTAssertEqual(verdict(arrived: true, left: true, watching: false), .missed, "seen leaving")
         XCTAssertEqual(verdict(arrived: true, attended: true, watching: false), .verified)
+    }
+
+    func testAnInaccurateReadingIsNoProofOfBeingAway() {
+        func sighting(_ distance: Double, _ accuracy: Double) -> LocationVerdict.Sighting {
+            LocationVerdict.sighting(distance: distance, radius: 150, accuracy: accuracy)
+        }
+        XCTAssertEqual(sighting(160, 10), .inside)
+        XCTAssertEqual(sighting(161, 10), .outside)
+        XCTAssertEqual(sighting(250, 200), .inside)
+        XCTAssertEqual(sighting(251, 200), .unclear, "its circle still touches the place")
+        XCTAssertEqual(sighting(350, 200), .unclear)
+        XCTAssertEqual(sighting(351, 200), .outside)
     }
 
     private let start = Date(timeIntervalSince1970: 1_800_000_000)

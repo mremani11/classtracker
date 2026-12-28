@@ -33,6 +33,8 @@ final class LocationTruthTests: XCTestCase {
          ["event": "arrival", "class": "BIO 201", "dist": 40],
          ["event": "clmonitor.add", "id": "ab:sci", "radius": 150],
          ["event": "push_reading", "class": "BIO 201", "acc": 10],
+         ["event": "location.fail", "code": 0],
+         ["event": "will_terminate", "tracking": true],
          ["event": "somethingElse", "latitude": 42.36012],
          ["event": "photo.saved", "class": "BIO 201"]]
         return lines.reduce(Data()) { $0 + line($1) }
@@ -41,9 +43,9 @@ final class LocationTruthTests: XCTestCase {
     func testNothingFromLocationStaysInAnOldLog() throws {
         let log = oldLog + Data("{\"event\":\"reading\",\"lat\":42.36".utf8)   // cut off halfway
         let kept = LogPrivacy.withoutLocation(log)
-        XCTAssertEqual(events(kept), ["launch", "camera.open", "camera.saved", "photo.saved"])
+        XCTAssertEqual(events(kept), ["launch", "camera.open", "camera.saved", "will_terminate", "photo.saved"])
         let text = String(decoding: kept, as: UTF8.self)
-        for secret in ["42.36", "-71.09", "sci", "homeRing", "location", "confirmed", "arrivalNotLogged", "lastHeartbeat"] { XCTAssertFalse(text.contains(secret), secret) }
+        for secret in ["42.36", "-71.09", "sci", "homeRing", "location", "confirmed", "arrivalNotLogged", "lastHeartbeat", "tracking"] { XCTAssertFalse(text.contains(secret), secret) }
         XCTAssertEqual(LogPrivacy.withoutLocation(kept), kept, "nothing left to remove")
         XCTAssertEqual(LogPrivacy.withoutLocation(Data()), Data())
     }
@@ -55,7 +57,7 @@ final class LocationTruthTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         try oldLog.write(to: url)
         XCTAssertTrue(TrackingLog.removeLocation(at: url))
-        XCTAssertEqual(events(try Data(contentsOf: url)), ["launch", "camera.open", "camera.saved", "photo.saved"])
+        XCTAssertEqual(events(try Data(contentsOf: url)), ["launch", "camera.open", "camera.saved", "will_terminate", "photo.saved"])
     }
 
     /// A folder can't be read as a log: like one that is still locked. It must be tried again.
