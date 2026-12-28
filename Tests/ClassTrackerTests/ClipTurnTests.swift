@@ -7,7 +7,7 @@ import ClassDomain
 final class ClipTurnTests: XCTestCase {
     private let quiet = ClipSurroundings()
     private let inTheWay: [String: ClipSurroundings] = [
-        "own music": .init(ownMusic: true), "a class": .init(classIsOn: true), "VoiceOver": .init(voiceOver: true),
+        "own music": .init(ownMusic: true), "sound that mixes": .init(otherSound: true), "a class": .init(classIsOn: true), "VoiceOver": .init(voiceOver: true),
         "headphones out, or back from the background": .init(isHalted: true),
     ]
 
@@ -85,6 +85,7 @@ final class ClipTurnTests: XCTestCase {
 
     func testASongITappedGoesOnInClassButNeverOverMyMusic() {
         let cases: [(ClipSurroundings, Bool)] = [(.init(classIsOn: true), true), (.init(voiceOver: true), true),
+                                                 (.init(otherSound: true), true),
                                                  (.init(ownMusic: true), false), (.init(isHalted: true), false)]
         for (around, goesOn) in cases {
             var song = turn(.byHand)
@@ -111,6 +112,19 @@ final class ClipTurnTests: XCTestCase {
     func testATimetableThatCannotBeReadMayHaveAClassOn() {
         XCTAssertTrue(SongPlayer.mayBeInClass(schedule: nil, now: .now, calendar: .current))
         XCTAssertFalse(SongPlayer.mayBeInClass(schedule: Schedule(), now: .now, calendar: .current), "no classes at all")
+    }
+
+    func testABrokenSavedTimetableMayHaveAClassOn() throws {
+        let suite = "ct-tests-\(UUID().uuidString)"
+        let saved = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        XCTAssertEqual(SongPlayer.savedSchedule(in: saved)?.meetings.count, 0, "nothing saved: no classes")
+        for broken in [Data("{ broken".utf8) as Any, "not even data"] {
+            saved.set(broken, forKey: "schedule.v1")
+            let schedule = SongPlayer.savedSchedule(in: saved)
+            XCTAssertNil(schedule)
+            XCTAssertTrue(SongPlayer.mayBeInClass(schedule: schedule, now: .now, calendar: .current))
+        }
     }
 
     func testOneThatCannotPlayWaitsForATap() {

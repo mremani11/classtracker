@@ -40,7 +40,8 @@ final class SongPlayer {
     /// Links in old posts stop working. Each song is looked up again once while the app runs.
     @ObservationIgnored private var newLinks: [Int: URL] = [:]
     @ObservationIgnored private var lookedUp: Set<Int> = []
-    @ObservationIgnored private var hadHeadphones = false
+    /// The last time anyone looked. Nil: not since `forgetHalt`.
+    @ObservationIgnored private var hadHeadphones: Bool?
 
     @ObservationIgnored private let audio: any ClipAudio
     @ObservationIgnored private let search: @MainActor () -> any SongSearching
@@ -62,13 +63,14 @@ final class SongPlayer {
     }
 
     static func isInClass() -> Bool {
-        let saved = AppGroup.defaults
-        // Missing is a phone without classes; there but unreadable isn't.
-        let schedule = saved.object(forKey: "schedule.v1") == nil ? Schedule()
-            : SavedJSON.read(Schedule.self, key: "schedule.v1", from: saved)
         let store = TimetableStore.shared
         let isUnread = TrackingEngine.shared.isSavedDataUnread || store.container == nil || store.cannotReadDayTimes
-        return mayBeInClass(schedule: isUnread ? nil : schedule, now: .now, calendar: .current)
+        return mayBeInClass(schedule: isUnread ? nil : savedSchedule(in: AppGroup.defaults), now: .now, calendar: .current)
+    }
+
+    /// Missing is a phone without classes; there but unreadable (nil) isn't.
+    static func savedSchedule(in saved: UserDefaults) -> Schedule? {
+        saved.object(forKey: "schedule.v1") == nil ? Schedule() : SavedJSON.read(Schedule.self, key: "schedule.v1", from: saved)
     }
 
     /// The camera's window: 5 minutes before one of my classes to 5 minutes after it. `schedule` nil: it can't be read,
@@ -81,19 +83,29 @@ final class SongPlayer {
     // MARK: Around it
 
     func lookAround() async {
-        let sound = await audio.look()
-        var now = ClipSurroundings(ownMusic: sound.hasOtherAudio, classIsOn: classIsOn(), voiceOver: isVoiceOverOn(),
-                                   isHalted: surroundings.isHalted)
+        note(await audio.look())
+        var now = surroundings
+        now.classIsOn = classIsOn()
+        now.voiceOver = isVoiceOverOn()
+        if now != surroundings { surroundings = now }
+    }
+
+    private func note(_ sound: AudioLook) {
+        var now = surroundings
+        now.ownMusic = sound.hasOtherAudio
+        now.otherSound = sound.hasMixedAudio == true
         // While only another app was playing, nobody tells this one that the headphones went.
-        if hadHeadphones, !sound.hasHeadphones { now.isHalted = true }
+        if hadHeadphones == true, !sound.hasHeadphones { now.isHalted = true }
         hadHeadphones = sound.hasHeadphones
         if now != surroundings { surroundings = now }
     }
 
     /// I tapped play, or opened Stories again: what was halted may start.
     func forgetHalt() {
-        hadHeadphones = false   // taken off long ago, maybe
+        hadHeadphones = nil   // taken off long ago, maybe
         if surroundings.isHalted { surroundings.isHalted = false }
+        // Are they in now? Then it's noticed when they go, also before anything has played.
+        Task { note(await audio.look()) }
     }
 
     /// The app went to the background.
@@ -108,7 +120,7 @@ final class SongPlayer {
             end(.halted, atOnce: true)
         case .interrupted, .headphonesGone:
             surroundings.isHalted = true
-            if event == .headphonesGone { hadHeadphones = false }
+            if event == .headphonesGone { hadHeadphones = nil }
             end(.halted, atOnce: true)
         }
     }
@@ -116,12 +128,13 @@ final class SongPlayer {
     // MARK: Playing
 
     /// Stops whatever plays and starts this. `onEnd` is called once, unless `stop` ends it.
-    func play(_ clip: Clip, at position: TimeInterval? = nil, onEnd: @escaping (Ending) -> Void) -> UUID {
+    /// - Parameter byItself: nobody tapped, so it makes room for any other app's sound.
+    func play(_ clip: Clip, at position: TimeInterval? = nil, byItself: Bool = false, onEnd: @escaping (Ending) -> Void) -> UUID {
         end(.replaced)
         let new = Playing(onEnd: onEnd), id = new.id
         playing = new
         playing?.work = [
-            Task { await run(clip, at: position, id: id) },
+            Task { await run(clip, at: position, byItself: byItself, id: id) },
             Task {
                 try? await Task.sleep(for: patience)
                 if !Task.isCancelled, playing?.id == id, playing?.isHeard == false { end(.cannotPlay) }
@@ -147,13 +160,15 @@ final class SongPlayer {
     /// The same, when it's open already.
     func knownLength(of clip: Clip) -> TimeInterval? { kept.flatMap { $0.preview == clip.preview ? $0.file.length : nil } }
 
-    private func run(_ clip: Clip, at position: TimeInterval?, id: UUID) async {
-        guard await isQuiet(id) else { return }
+    private func run(_ clip: Clip, at position: TimeInterval?, byItself: Bool, id: UUID) async {
+        guard await isQuiet(id, byItself: byItself) else { return }
         do {
             let file = try await file(for: clip)
             // It can have taken a while.
-            guard await isQuiet(id) else { return }
-            let isHeard = await audio.play(file, clip.range(previewLength: file.length), at: position, repeats: !clip.isWhole)
+            guard await isQuiet(id, byItself: byItself) else { return }
+            // Asked once more just before it's heard. By then its own clip is there, so sound that mixes can't be told.
+            let isHeard = await audio.play(file, clip.range(previewLength: file.length), at: position, repeats: !clip.isWhole,
+                                           isAllowed: { await self.isQuiet(id, byItself: false) })
             guard playing?.id == id else { return }
             playing?.isHeard = isHeard
             if !isHeard { end(.cannotPlay) }
@@ -162,13 +177,27 @@ final class SongPlayer {
         }
     }
 
-    /// Still wanted, and nothing of mine plays.
-    private func isQuiet(_ id: UUID) async -> Bool {
-        let hasOther = await audio.look().hasOtherAudio
+    /// Still wanted, nothing of mine plays, and the headphones are where they were.
+    private func isQuiet(_ id: UUID, byItself: Bool) async -> Bool {
+        var sound = await audio.look()
+        note(sound)
+        // The clip before it fades out first. If that never ends, it stays silent.
+        for _ in 0..<20 {
+            guard byItself, sound.hasMixedAudio == nil, playing?.id == id else { break }
+            try? await Task.sleep(for: .milliseconds(50))
+            sound = await audio.look()
+            note(sound)
+        }
         guard playing?.id == id else { return false }
-        if surroundings.ownMusic != hasOther { surroundings.ownMusic = hasOther }
-        if hasOther { end(.ownMusic) }
-        return !hasOther
+        if sound.hasOtherAudio || (byItself && sound.hasMixedAudio != false) {
+            end(.ownMusic)
+            return false
+        }
+        if surroundings.isHalted {
+            end(.halted)
+            return false
+        }
+        return true
     }
 
     private func end(_ ending: Ending, atOnce: Bool = false) {

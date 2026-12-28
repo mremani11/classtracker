@@ -1,4 +1,6 @@
 import XCTest
+import SwiftUI
+import UIKit
 import ClassDomain
 import ClassSync
 @testable import ClassTracker
@@ -224,6 +226,94 @@ final class SongPlayerTests: XCTestCase {
         await until("a tap plays it") { audio.isPlaying }
     }
 
+    /// From here on nobody tells that the headphones went: the app finds out for itself.
+    func testHeadphonesPulledOutWhileATappedSongLoads() async throws {
+        isInClass = true
+        for looksMeanwhile in [false, true] {
+            audio.now.hasHeadphones = true
+            audio.isHeld = true
+            let home = control(), count = audio.loaded.count
+            home.show(Clip(try song(looksMeanwhile ? 1 : 2)), .byHand)
+            home.tap()
+            await until("it loads") { audio.loaded.count == count + 1 }
+            audio.now.hasHeadphones = false
+            if looksMeanwhile { await player.lookAround() }
+            audio.isHeld = false
+            await until("it waits for a tap") { home.turn?.button == .play }
+            await aMoment()
+            XCTAssertEqual(audio.played.count, 0, "not out loud")
+            home.end()
+        }
+        XCTAssertEqual(said, [], "I know that I pulled them out")
+    }
+
+    func testHeadphonesPulledOutJustBeforeItIsHeard() async throws {
+        audio.now.hasHeadphones = true
+        audio.beforeSound = { [unowned self] in audio.now.hasHeadphones = false }
+        let home = control()
+        home.show(Clip(try song(1)), .byHand)
+        home.tap()
+        await until("it waits for a tap") { home.turn?.button == .play }
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(said, [])
+        home.tap()
+        await until("a tap plays it out loud") { audio.isPlaying }
+    }
+
+    func testHeadphonesPulledOutBeforeAnythingHasPlayed() async throws {
+        audio.now.hasHeadphones = true
+        let stories = control()
+        await stories.inStories(isUp: true, photo: "a", song: nil)
+        await until("it looks when they open") { audio.looks > 0 }
+        await aMoment()
+        audio.now.hasHeadphones = false
+        let next = try song(1)
+        let task = Task { await stories.inStories(isUp: true, photo: "b", song: next, after: .milliseconds(10)) }
+        defer { task.cancel() }
+        await until("the next photo") { stories.owner == "b" }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(stories.turn?.button, .play)
+    }
+
+    // MARK: Another app's sound that mixes
+
+    func testItNeverStartsByItselfOverSoundThatMixesButATapDoes() async throws {
+        audio.now.hasMixedAudio = true
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("the button is there") { stories.turn != nil }
+        await aMoment()
+        XCTAssertEqual(audio.loaded, [])
+        XCTAssertEqual(stories.turn?.button, .play)
+        stories.tap()
+        await until("a tap plays it") { audio.isPlaying }
+        XCTAssertEqual(said, [])
+    }
+
+    func testSoundThatMixesStartsWhileItLoads() async throws {
+        audio.onLoad = { [unowned self] in audio.now.hasMixedAudio = true }
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("it waits for a tap") { stories.turn?.button == .play }
+        XCTAssertEqual(audio.loaded.count, 1)
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(said, [], "nobody asked")
+    }
+
+    /// The clip of the photo before still fades out.
+    func testItWaitsUntilItCanTellWhoseSoundItIs() async throws {
+        audio.now.hasMixedAudio = nil
+        let stories = control()
+        _ = bringUp(stories, try song(1), on: "a")
+        await until("the button is there") { stories.turn != nil }
+        await aMoment()
+        XCTAssertEqual(audio.played.count, 0)
+        XCTAssertEqual(stories.turn?.button, .soundOn, "it's on its way")
+        audio.now.hasMixedAudio = false
+        await until("then it starts") { audio.isPlaying }
+    }
+
     /// The sheet keeps one control for "Choose the part", however often that opens.
     func testHeadphonesPulledOutWhileChoosingAPart() async throws {
         audio.onEvent?(.headphonesGone)
@@ -393,6 +483,54 @@ final class SongPlayerTests: XCTestCase {
         XCTAssertFalse(audio.isPlaying, "paused, it stays silent")
         XCTAssertEqual(audio.loaded.count, 1)
     }
+
+    /// One finger on the strip, another on Back, then the next song.
+    func testLeavingThePartWithAFingerOnTheStrip() async throws {
+        let first = FakeSongSearch.catalogue[0], second = FakeSongSearch.catalogue[1]
+        let part = control()
+        let page = Task { await part.begin(Clip(first, from: 0), .choosing, on: "part 1", after: .milliseconds(10)) }
+        await until("it plays") { audio.isPlaying }
+        part.hold(.sliding, true)
+        part.end()
+        page.cancel()
+        let next = Task { await part.begin(Clip(second, from: 0), .choosing, on: "part 2", after: .milliseconds(10)) }
+        defer { next.cancel() }
+        await until("the next part plays") { audio.isPlaying }
+        XCTAssertEqual(part.turn?.button, .pause)
+        part.move(to: Clip(first, from: 5))
+        XCTAssertEqual(part.clip, Clip(second, from: 0), "the finger is on the first song's strip")
+        XCTAssertTrue(audio.isPlaying)
+        XCTAssertEqual(audio.played.count, 2)
+    }
+
+    // MARK: The sheet
+
+    func testANewSearchStopsThePreview() async throws {
+        DataFlags.useFakeData = true   // no covers from the network
+        defer { UserDefaults.standard.removeObject(forKey: DataFlags.useFakeDataKey) }
+        let model = SongSearchModel(needsPreview: true, pause: .zero, search: { FakeSongSearch() })
+        let preview = control()
+        let sheet = SongSheet(model: model, previewClip: preview) { _ in }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: sheet.tendanceTheme().environment(\.scenePhase, .active))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await Task.sleep(for: .milliseconds(300))   // it's up
+        preview.show(Clip(wholePreviewOf: FakeSongSearch.catalogue[0]), .byHand)
+        preview.tap()
+        await until("the preview plays") { audio.isPlaying }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(audio.isPlaying, "nothing else stops it")
+        model.text = "another"
+        model.searchNow()
+        await until("the new search stops it") { !audio.isPlaying }
+        XCTAssertNil(preview.turn)
+    }
 }
 
 @MainActor
@@ -414,6 +552,8 @@ private final class FakeAudio: ClipAudio {
     var isLookHeld = false
     private(set) var looks = 0
     var onLoad: () -> Void = {}
+    /// It plays, but without a sound yet.
+    var beforeSound: () -> Void = {}
     private(set) var loaded: [String] = []
     private(set) var played: [Played] = []
     private(set) var isPlaying = false
@@ -438,7 +578,10 @@ private final class FakeAudio: ClipAudio {
         return ClipFile(length: 30)
     }
 
-    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool) async -> Bool {
+    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool,
+              isAllowed: @MainActor () async -> Bool) async -> Bool {
+        beforeSound()
+        guard await isAllowed(), !Task.isCancelled else { return false }
         played.append(Played(range: range, position: position, repeats: repeats))
         isPlaying = true
         return true

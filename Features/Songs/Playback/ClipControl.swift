@@ -125,9 +125,10 @@ final class ClipControl {
         change { if let isOn = $0.tap() { sound.isOn = isOn } }
     }
 
-    /// Another part of the same song: from its beginning, if it was playing.
+    /// Another part of the same song: from its beginning, if it was playing. A finger can still be on the strip of the
+    /// song before.
     func move(to clip: Clip) {
-        guard turn != nil else { return }
+        guard turn != nil, self.clip?.songID == clip.songID else { return }
         self.clip = clip
         goesOnAt = nil
         silence()
@@ -163,6 +164,7 @@ final class ClipControl {
         owner = nil
         turn = nil
         goesOnAt = nil
+        holds.remove(.sliding)   // the strip goes with it, maybe with the finger still on it
     }
 
     private func change(_ edit: (inout ClipTurn) -> Void) {
@@ -177,7 +179,7 @@ final class ClipControl {
         guard turn?.wantsSound == true, holds.isEmpty, let clip else { return silence() }
         guard playing == nil else { return }
         var id: UUID?
-        id = player.play(clip, at: goesOnAt) { [weak self] ending in self?.ended(id, ending) }
+        id = player.play(clip, at: goesOnAt, byItself: !wasTapped) { [weak self] ending in self?.ended(id, ending) }
         playing = id
         goesOnAt = nil
     }

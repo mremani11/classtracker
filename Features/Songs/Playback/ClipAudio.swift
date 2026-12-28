@@ -11,6 +11,9 @@ struct ClipFile: @unchecked Sendable {
 struct AudioLook: Equatable {
     /// Another app plays music or a podcast.
     var hasOtherAudio = false
+    /// Any other app makes sound, also one that lets others sound with it. Nil: can't be told now, because a clip of
+    /// this app is still there.
+    var hasMixedAudio: Bool? = false
     var hasHeadphones = false
 }
 
@@ -35,7 +38,9 @@ protocol ClipAudio: AnyObject {
     /// Reads what is needed to start, away from the main thread.
     func load(_ url: URL) async throws -> ClipFile
     /// True once it's heard; false: it can't be, or something else took its place.
-    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool) async -> Bool
+    /// - Parameter isAllowed: asked at the last moment, when it plays but still without a sound.
+    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool,
+              isAllowed: @MainActor () async -> Bool) async -> Bool
     /// `atOnce`: without fading out.
     func stop(atOnce: Bool)
 }
@@ -67,13 +72,23 @@ final class SystemClipAudio: ClipAudio {
     // MARK: The session
 
     func look() async -> AudioLook {
+        // Only while no clip of this app is there, also not one fading out: it must never pass for another app's sound.
+        let wasIdle = isIdle
+        var look = await Self.readSession()
+        if !wasIdle || !isIdle { look.hasMixedAudio = nil }
+        return look
+    }
+
+    private var isIdle: Bool { item == nil && player?.currentItem == nil }
+
+    private static func readSession() async -> AudioLook {
         await withCheckedContinuation { done in
-            Self.queue.async {
+            queue.async {
                 let session = AVAudioSession.sharedInstance()
                 let headphones: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio]
-                // Not `isOtherAudioPlaying`: it counts any other sound, and Apple advises this one.
+                // Apple advises the hint; `isOtherAudioPlaying` counts any other sound.
                 done.resume(returning: AudioLook(
-                    hasOtherAudio: session.secondaryAudioShouldBeSilencedHint,
+                    hasOtherAudio: session.secondaryAudioShouldBeSilencedHint, hasMixedAudio: session.isOtherAudioPlaying,
                     hasHeadphones: session.currentRoute.outputs.contains { headphones.contains($0.portType) }))
             }
         }
@@ -137,7 +152,8 @@ final class SystemClipAudio: ClipAudio {
         return ClipFile(length: duration.isNumeric ? duration.seconds : SongPart.fullPreview, asset: asset, track: track)
     }
 
-    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool) async -> Bool {
+    func play(_ file: ClipFile, _ range: ClosedRange<TimeInterval>, at position: TimeInterval?, repeats: Bool,
+              isAllowed: @MainActor () async -> Bool) async -> Bool {
         guard let asset = file.asset, await Self.openSession(), !Task.isCancelled else { return false }
         clear()
         let item = AVPlayerItem(asset: asset)
@@ -157,6 +173,7 @@ final class SystemClipAudio: ClipAudio {
         guard self.item === item, !Task.isCancelled else { return false }
         player.play()
         guard await wait(for: item, until: { player.timeControlStatus == .playing }) else { return false }
+        guard await isAllowed(), self.item === item, !Task.isCancelled else { return false }
         fading = Task { await Self.turn(player, to: 1) }
         return true
     }

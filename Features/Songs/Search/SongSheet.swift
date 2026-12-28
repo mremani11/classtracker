@@ -13,22 +13,26 @@ struct SongSheet: View {
     @State private var picked: ChosenSong?
     /// Of "Choose the part". Kept here, so that what is halted stays so when that opens again.
     @State private var partClip = ClipControl()
+    /// Of the search.
+    @State private var previewClip: ClipControl
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let courtesy = "Previews provided courtesy of iTunes"
 
     /// - Parameter chosen: the song the photo has now; it opens with its part.
-    init(chosen: ChosenSong? = nil, model: SongSearchModel? = nil, choose: @escaping (ChosenSong) -> Void) {
+    init(chosen: ChosenSong? = nil, model: SongSearchModel? = nil, previewClip: ClipControl? = nil,
+         choose: @escaping (ChosenSong) -> Void) {
         self.choose = choose
         let model = model ?? SongSearchModel()
         _model = State(initialValue: model)
+        _previewClip = State(initialValue: previewClip ?? ClipControl())
         _picked = State(initialValue: model.needsPreview ? chosen : nil)
     }
 
     var body: some View {
         ZStack {
-            SongSearchPage(model: model, isUp: picked == nil, pick: pick, close: { dismiss() })
+            SongSearchPage(model: model, clip: previewClip, isUp: picked == nil, pick: pick, close: { dismiss() })
                 .accessibilityHidden(picked != nil)
             if let picked {
                 SongPartPage(chosen: picked, clip: partClip, back: { turn(to: nil) }, close: { dismiss() }, use: finish)
@@ -109,12 +113,12 @@ struct WhilePlaying<Content: View>: View {
 
 private struct SongSearchPage: View {
     @Bindable var model: SongSearchModel
+    var clip: ClipControl
     /// "Choose the part" isn't over it.
     var isUp: Bool
     var pick: (Song) -> Void
     var close: () -> Void
 
-    @State private var clip = ClipControl()
     @FocusState private var typing: Bool
 
     var body: some View {

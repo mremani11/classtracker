@@ -4,6 +4,8 @@ import Foundation
 struct ClipSurroundings: Equatable {
     /// My own music, a podcast or a call. Never interrupted and never played over.
     var ownMusic = false
+    /// Another app makes sound that lets others sound with it. Nothing starts by itself over it; a tap does.
+    var otherSound = false
     /// One of my classes is on (the camera's window), or may be: the timetable can't be read.
     var classIsOn = false
     /// It would talk over the reading.
@@ -12,7 +14,7 @@ struct ClipSurroundings: Equatable {
     /// Stories (or the song sheet) anew.
     var isHalted = false
 
-    var letSongsStart: Bool { !ownMusic && !classIsOn && !voiceOver && !isHalted }
+    var letSongsStart: Bool { !ownMusic && !otherSound && !classIsOn && !voiceOver && !isHalted }
 }
 
 /// One song's time on the screen: does it play, and what does its button show. Pure, so every rule in
@@ -61,7 +63,7 @@ struct ClipTurn: Equatable {
     /// pause would be followed by a song I didn't ask for.
     mutating func changed(_ now: ClipSurroundings) {
         guard !now.letSongsStart else { return }
-        // Started with a tap it goes on in class and with VoiceOver: I asked for it.
+        // Started with a tap it goes on in class, with VoiceOver and over sound that mixes: I asked for it.
         if now.ownMusic || now.isHalted || !isByHand { stop() }
     }
 
