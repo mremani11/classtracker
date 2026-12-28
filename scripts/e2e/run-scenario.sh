@@ -121,7 +121,8 @@ SIM_B=$(xcrun simctl clone "$SIM_A" "E2E Phone B") || { echo "::error::Couldn't 
 echo "Two phones ready at $((SECONDS / 60)) min"
 
 use_afternoon
-phase 1-A "$SIM_A" test1_A_setupAndCreateCrews
+# It types in fields: also shows that iOS's keyboard log can be read, for the day a field loses its focus.
+CHECK_KEYBOARD_LOG=1 phase 1-A "$SIM_A" test1_A_setupAndCreateCrews
 
 CODE=""
 for _ in $(seq 1 15); do

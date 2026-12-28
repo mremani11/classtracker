@@ -81,7 +81,7 @@ final class ScreenTourTests: XCTestCase {
         t.see(.person, atLeast: 0.02)
         Thread.sleep(forTimeInterval: 1)   // it drops in
         t.screenshot("join-your-picture-taken")
-        t.type("Ana", into: t.element("crews.name"), "the name field")
+        t.type("Ana", into: t.element("crews.name"), hold: TendanceApp.slowTap, "the name field")
         t.screenshot("join-your-picture-typing")
         t.element("crews.name").typeText("\n")
         t.seeTakesSlowTaps(t.element("crews.name"), "the name field")
