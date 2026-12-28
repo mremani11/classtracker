@@ -4,7 +4,9 @@ import ClassDomain
 /// `SongSearching` on Apple's iTunes Search API: no key, no account. What is sent is the search text (or a song's
 /// id) and the phone's region, nothing else; the app's `fetch` adds no cookies.
 public actor AppleSongSearch: SongSearching {
-    public typealias Fetch = @Sendable (URL) async throws -> (data: Data, status: Int)
+    /// Gets a URL, at most so many bytes: it stops loading and throws `SongSearchError.unavailable` when there are
+    /// more. Throws `CancellationError` when it was cancelled, anything else when there is no answer at all.
+    public typealias Fetch = @Sendable (_ url: URL, _ maxBytes: Int) async throws -> (data: Data, status: Int)
 
     public static let maxResults = 25
     static let defaultRegion = "US"
@@ -17,15 +19,17 @@ public actor AppleSongSearch: SongSearching {
     private var budget = RequestBudget()
     /// Recent searches, so typing back and forth asks once.
     private var kept: [String: (at: Date, songs: [Song])] = [:]
-    static let maxKeptCovers = 60
-    /// Covers already loaded, while the app runs. The oldest goes first.
+    /// The longest answer taken. 25 songs are about 50 KB, a large cover at most about 200 KB.
+    static let maxAnswerBytes = 1_000_000
+    static let maxKeptCoverBytes = 5_000_000
+    /// Covers already loaded, while the app runs: at most `maxKeptCoverBytes` together, the oldest goes first.
     private var covers: [(link: URL, data: Data)] = []
     /// Regions Apple has no store for.
     private var refusedRegions: Set<String> = []
 
     /// - Parameters:
     ///   - region: the phone's region, like "CA".
-    ///   - fetch: gets a URL; throws when there is no answer at all.
+    ///   - fetch: gets a URL, see `Fetch`.
     public init(region: @escaping @Sendable () -> String?, now: @escaping @Sendable () -> Date = { Date() },
                 fetch: @escaping Fetch) {
         self.region = region
@@ -59,12 +63,15 @@ public actor AppleSongSearch: SongSearching {
 
     /// Doesn't count as a search: covers come from other servers of Apple's, which have no such limit.
     public func coverData(for artwork: URL) async throws -> Data {
-        guard let link = AppleLinks.artwork(artwork.absoluteString) else { throw SongSearchError.unavailable }
+        // Only the sizes the app uses: a huge picture can be a small file.
+        guard let link = [Song.coverPixels, Song.largeCoverPixels].lazy
+            .compactMap({ AppleLinks.artwork(artwork.absoluteString, pixels: $0) })
+            .first(where: { $0 == artwork }) else { throw SongSearchError.unavailable }
         if let cover = covers.first(where: { $0.link == link }) { return cover.data }
         let answer = try await get(link)
         guard answer.status == 200, !answer.data.isEmpty else { throw SongSearchError.unavailable }
         if !covers.contains(where: { $0.link == link }) { covers.append((link, answer.data)) }
-        if covers.count > Self.maxKeptCovers { covers.removeFirst() }
+        while covers.reduce(0, { $0 + $1.data.count }) > Self.maxKeptCoverBytes { covers.removeFirst() }
         return answer.data
     }
 
@@ -72,10 +79,12 @@ public actor AppleSongSearch: SongSearching {
 
     private func get(_ url: URL) async throws -> (data: Data, status: Int) {
         do {
-            return try await fetch(url)
+            let answer = try await fetch(url, Self.maxAnswerBytes)
+            guard answer.data.count <= Self.maxAnswerBytes else { throw SongSearchError.unavailable }
+            return answer
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
-            throw SongSearchError.offline
+            throw (error as? SongSearchError) ?? SongSearchError.offline
         }
     }
 

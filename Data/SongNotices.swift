@@ -47,9 +47,7 @@ final class SongNotices {
     }
 
     func add(_ notice: Notice) {
-        // Read again: the app can start before the phone is first unlocked, when nothing saved can be read.
-        let saved = Self.saved(in: defaults)
-        waiting = saved + waiting.filter { !saved.contains($0) }
+        readAgain()
         guard !waiting.contains(where: { $0.photoID == notice.photoID }) else { return }
         waiting.append(notice)
         save()
@@ -59,6 +57,22 @@ final class SongNotices {
     func said(_ post: Post) {
         waiting.removeAll { $0.takenAt == post.takenAt && post.crewIDs.contains($0.crewID) }
         save()
+    }
+
+    /// The photo was deleted from the Crew, or (no `photoID`) I left the Crew: nothing to say any more.
+    func forget(photoID: String? = nil, crewID: String) {
+        readAgain()
+        let left = waiting.filter { $0.crewID != crewID || (photoID != nil && $0.photoID != photoID) }
+        guard left.count < waiting.count else { return }
+        waiting = left
+        save()
+    }
+
+    /// The app can start before the phone is first unlocked, when nothing saved can be read.
+    private func readAgain() {
+        let saved = Self.saved(in: defaults)
+        let all = saved + waiting.filter { !saved.contains($0) }
+        if all != waiting { waiting = all }
     }
 
     private func save() {

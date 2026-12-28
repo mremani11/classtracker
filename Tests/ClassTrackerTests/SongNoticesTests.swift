@@ -29,6 +29,22 @@ final class SongNoticesTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: SongNotices.key))
     }
 
+    func testADeletedPhotoAndACrewILeftAreNotSaid() throws {
+        let suite = "ct-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let notices = SongNotices(defaults: defaults), day = Date(timeIntervalSince1970: 1_797_523_200)
+        for (photo, crew) in [("a", "lab"), ("b", "lab"), ("c", "room")] {
+            notices.add(.init(photoID: photo, crewID: crew, takenAt: day))
+        }
+        notices.forget(photoID: "a", crewID: "lab")
+        XCTAssertEqual(SongNotices(defaults: defaults).waiting.map(\.photoID), ["b", "c"])
+        notices.forget(crewID: "lab")
+        XCTAssertEqual(SongNotices(defaults: defaults).waiting.map(\.photoID), ["c"])
+        notices.forget(photoID: "c", crewID: "room")
+        XCTAssertNil(defaults.data(forKey: SongNotices.key))
+    }
+
     func testFakeDataNeverAsksApple() {
         let was = UserDefaults.standard.object(forKey: DataFlags.useFakeDataKey)
         defer { UserDefaults.standard.set(was, forKey: DataFlags.useFakeDataKey) }

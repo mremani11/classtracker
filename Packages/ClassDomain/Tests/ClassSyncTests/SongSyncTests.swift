@@ -25,7 +25,7 @@ final class SongSyncTests: XCTestCase {
     }
 
     private func client(_ apple: Apple, region: String? = "CA") -> AppleSongSearch {
-        AppleSongSearch(region: { region }, now: { apple.time }, fetch: { url in
+        AppleSongSearch(region: { region }, now: { apple.time }, fetch: { url, _ in
             let (data, status) = try apple.ask(url)
             return (data: data, status: status)
         })
@@ -166,6 +166,7 @@ final class SongSyncTests: XCTestCase {
     func testACoverIsLoadedOnceAndOnlyFromApple() async throws {
         let apple = Apple(now) { url in
             if url.host == "itunes.apple.com" { return (Self.answer([Self.row(1)]), 200) }
+            if url.path.contains("long") { return (Data(count: AppleSongSearch.maxAnswerBytes + 1), 200) }
             return url.path.contains("gone") ? (Data(), 404) : (Data([1, 2]), 200)
         }
         let service = client(apple)
@@ -175,16 +176,40 @@ final class SongSyncTests: XCTestCase {
             XCTAssertEqual(data, Data([1, 2]))
         }
         XCTAssertEqual(apple.asked, [cover])
-        for bad in ["https://evil.com/a.jpg", "https://is1-ssl.mzstatic.com/gone.jpg"] {
+        for bad in ["https://evil.com/a/150x150bb.jpg", "https://is1-ssl.mzstatic.com/a.jpg",
+                    "https://is1-ssl.mzstatic.com/a/9999x9999bb.jpg", "https://is1-ssl.mzstatic.com/gone/150x150bb.jpg",
+                    "https://is1-ssl.mzstatic.com/long/150x150bb.jpg"] {
             let link = try XCTUnwrap(URL(string: bad))
             await assertThrows(.unavailable) { _ = try await service.coverData(for: link) }
         }
-        XCTAssertFalse(apple.asked.contains { $0.host == "evil.com" })
+        XCTAssertEqual(apple.asked.dropFirst().map(\.path), ["/gone/150x150bb.jpg", "/long/150x150bb.jpg"], "the others aren't even asked for")
         for n in 0..<RequestBudget.limit + 5 {
-            _ = try await service.coverData(for: try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/\(n).jpg")))
+            _ = try await service.coverData(for: try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/\(n)/450x450bb.jpg")))
         }
         let song = try await service.song(id: 1)
         XCTAssertNotNil(song, "covers don't use up the searches")
+    }
+
+    func testKeptCoversAreBoundedByTheirSize() async throws {
+        let size = AppleSongSearch.maxAnswerBytes, fit = AppleSongSearch.maxKeptCoverBytes / size
+        let apple = Apple(now) { _ in (Data(count: size), 200) }
+        let service = client(apple)
+        func load(_ n: Int) async throws {
+            _ = try await service.coverData(for: try XCTUnwrap(URL(string: "https://is1-ssl.mzstatic.com/\(n)/150x150bb.jpg")))
+        }
+        for n in 0...fit { try await load(n) }   // one too many
+        for n in 1...fit { try await load(n) }
+        XCTAssertEqual(apple.asked.count, fit + 1, "the newest are kept")
+        try await load(0)
+        XCTAssertEqual(apple.asked.count, fit + 2, "the oldest went")
+    }
+
+    func testTheWordsWhenASearchFails() {
+        XCTAssertEqual(SongSearchError.offline.message, "You’re offline, so songs can’t be searched.")
+        for error in [SongSearchError.unavailable, .tooManyRequests(retryIn: 5)] {
+            XCTAssertEqual(error.message, "Songs can’t be searched right now.")
+            XCTAssertEqual(error.hint, "You can post the photo without one.")
+        }
     }
 
     // MARK: Made up
@@ -245,7 +270,7 @@ final class SongSyncTests: XCTestCase {
     /// First without the song, then without the selfie too, then once more.
     func testARefusedSongIsLeftOutFirst() throws {
         XCTAssertNil(waiting().songLeftOut)
-        XCTAssertFalse(waiting().keepsSelfie)
+        XCTAssertTrue(waiting().keepsSelfie)
         var write = waiting(), tries: [PendingWrite] = []
         while case .resend(let next) = write.next(after: .missing) {
             tries.append(next)
@@ -260,6 +285,24 @@ final class SongSyncTests: XCTestCase {
             XCTAssertEqual(next.songLeftOut, "Front Row")
         }
         XCTAssertEqual(write.next(after: .missing), .giveUp)
+    }
+
+    /// Not there at launch, and nobody heard a refusal: whole once more, and only then as if it was refused.
+    func testASongNobodyRefusedIsSentOnceMore() throws {
+        guard case .resend(let whole) = waiting().next(after: .missing, refused: false) else { return XCTFail("send again") }
+        XCTAssertEqual(whole.payload, waiting().payload)
+        XCTAssertEqual(whole.id, "a_1")
+        XCTAssertEqual(whole.tries, 1)
+        XCTAssertNil(whole.songLeftOut)
+        XCTAssertTrue(whole.keepsSelfie)
+        let relaunched = try JSONDecoder().decode(PendingWrite.self, from: JSONEncoder().encode(whole))
+        XCTAssertEqual(relaunched, whole)
+        for refused in [true, false] {
+            guard case .resend(let next) = relaunched.next(after: .missing, refused: refused) else { return XCTFail("send again") }
+            XCTAssertEqual(next.songLeftOut, "Front Row", "bounded")
+        }
+        guard case .resend(let bare) = waiting(hasPost: false).next(after: .missing, refused: false) else { return XCTFail("send again") }
+        XCTAssertEqual(bare.tries, 2, "without a song nothing changed")
     }
 
     func testOtherAnswersDontCostTheSong() {

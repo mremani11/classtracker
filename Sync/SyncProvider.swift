@@ -371,6 +371,7 @@ final class SyncProvider {
             } else {
                 store.clearLedger(groupID: id, memberID: uid)
                 store.savePending(PendingWrites(), groupID: id, memberID: uid)
+                SongNotices.shared.forget(crewID: id)
             }
         }
         var list = crews

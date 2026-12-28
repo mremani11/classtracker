@@ -44,11 +44,13 @@ public enum SongSearchError: Error, Sendable, Hashable {
     /// Apple answered with something else than songs.
     case unavailable
 
+    /// What the screen says, with `hint` under it and a "Try again" button (docs/design/songs.md, section 2).
     public var message: String {
         switch self {
-        case .offline: return "No connection. Try again when you’re online."
-        case .tooManyRequests: return "Too many searches. Wait a moment and try again."
-        case .unavailable: return "Song search isn’t working right now. Try again later."
+        case .offline: return "You’re offline, so songs can’t be searched."
+        case .tooManyRequests, .unavailable: return "Songs can’t be searched right now."
         }
     }
+
+    public var hint: String { "You can post the photo without one." }
 }
