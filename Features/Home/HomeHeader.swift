@@ -14,10 +14,67 @@ struct HomeHeader: View {
 
     /// Which unseen photo is up (swiping goes through them).
     @State private var index = 0
+    /// The song of the photo on top. It only plays when I tap it.
+    @State private var clip = ClipControl()
+    @ObservedObject private var camera = PhotoRouter.shared
 
     private var router: TabRouter { TabRouter.shared }
 
     var body: some View {
+        card
+            // Another photo, another tab, Stories, or the camera over it.
+            .onChange(of: SongPlace(photo: topPhoto?.id, isUp: router.shown == .home && camera.cameraRequest == nil)) { _, _ in clip.end() }
+            .background {
+                // Scrolled away, up to the song's own row.
+                if clip.isOn {
+                    GeometryReader { geo in
+                        Color.clear.onChange(of: geo.frame(in: .global).maxY < 60, initial: true) { _, isGone in
+                            if isGone { clip.end() }
+                        }
+                    }
+                }
+            }
+            .task(id: clip.isOn) { if clip.isOn { await clip.keepUp() } }
+            .stopsSong(clip)
+            .onDisappear { clip.end() }
+    }
+
+    private struct SongPlace: Equatable {
+        var photo: String?
+        var isUp: Bool
+    }
+
+    private var topPhoto: StoryPhoto? {
+        switch top {
+        case .unseen(let photos): return photos.isEmpty ? nil : photos[min(index, photos.count - 1)]
+        case .caughtUp(let photo, _): return photo
+        case .loading, .noCrew, .recap, .passed, .quiet: return nil
+        }
+    }
+
+    private func playOrStop(_ photo: StoryPhoto) {
+        guard let song = photo.item.song else { return }
+        if clip.owner != photo.id { clip.show(Clip(song), .byHand, on: photo.id) }
+        clip.tap()
+    }
+
+    private func songRow(_ photo: StoryPhoto) -> SongRow? {
+        photo.item.song.map { song in
+            SongRow(song: song, button: clip.button(for: Clip(song), .byHand, on: photo.id), tapSound: { playOrStop(photo) })
+        }
+    }
+
+    /// The photo is one element for VoiceOver, so what its song's buttons do is among its actions.
+    @ViewBuilder
+    private func songActions(_ photo: StoryPhoto) -> some View {
+        if let row = songRow(photo) {
+            if let button = row.button { Button(button.label) { playOrStop(photo) } }
+            Button("Open in Apple Music") { SongRow.open(row.song) }
+        }
+    }
+
+    @ViewBuilder
+    private var card: some View {
         switch top {
         case .loading:
             HomeTopCard(kicker: "", title: "Getting your Crews…", sub: "") { plain }
@@ -63,7 +120,7 @@ struct HomeHeader: View {
         let photo = photos[i]
         let text = unseenText(photo, position: i, count: photos.count)
         let position = photos.count > 1 ? "photo \(i + 1) of \(photos.count) you haven’t seen" : "new photo"
-        return PhotoTop(photo: photo, kicker: text.kicker, trailing: text.trailing, title: text.title, sub: text.sub)
+        return PhotoTop(photo: photo, kicker: text.kicker, trailing: text.trailing, title: text.title, sub: text.sub, song: songRow(photo))
             .id(photo.id)
             .transition(.opacity)
             .onTapGesture { watch(photo) }
@@ -72,6 +129,7 @@ struct HomeHeader: View {
             .accessibilityHint("Opens Stories")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { watch(photo) }
+            .accessibilityActions { songActions(photo) }
             .accessibilityAdjustableAction { direction in
                 step(direction == .increment ? 1 : -1, count: photos.count)
             }
@@ -109,6 +167,7 @@ struct HomeHeader: View {
         parts.append(CrewCopy.ago(photo.createdAt, now: now, style: .long))
         if CrewScreens.isVerified(photo) { parts.append("verified") }
         if let badge = photo.item.badge { parts.append("with the \(BadgeWords.title(badge)) badge") }
+        if let song = photo.item.song { parts.append("with the song \(song.spoken)") }
         parts.append(extra)
         return parts.joined(separator: ", ")
     }
@@ -125,13 +184,15 @@ struct HomeHeader: View {
         }
         parts.append("from \(CrewScreens.crewName(photo.crewID))")
         let sub = parts.joined(separator: " · ")
-        return PhotoTop(photo: photo, kicker: kicker, trailing: nil, title: photo.caption.map(CrewCopy.quoted) ?? place, sub: sub)
+        return PhotoTop(photo: photo, kicker: kicker, trailing: nil, title: photo.caption.map(CrewCopy.quoted) ?? place, sub: sub,
+                        song: songRow(photo))
             .onTapGesture { watch(photo) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("All caught up. " + spoken(photo, extra: sub))
             .accessibilityHint("Opens Stories")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { watch(photo) }
+            .accessibilityActions { songActions(photo) }
     }
 
     // MARK: Someone passes you
@@ -189,6 +250,7 @@ private struct PhotoTop: View {
     var trailing: String?
     var title: String
     var sub: String
+    var song: SongRow?
 
     @State private var hasSelfie = false
     @Environment(\.dynamicTypeSize) private var textSize
@@ -199,7 +261,7 @@ private struct PhotoTop: View {
 
     var body: some View {
         let showsSelfie = !textSize.isAccessibilitySize   // the words need the room; Stories shows it
-        HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub) {
+        HomeTopCard(kicker: kicker, trailing: trailing, title: title, sub: sub, song: song) {
             // On the photo, so under the film and the words.
             SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: photo.crewID, crop: .home,
                             badge: SharedPhotoView.Sticker(photo.item, size: 72, selfie: hasSelfie && showsSelfie ? Self.selfie : nil,

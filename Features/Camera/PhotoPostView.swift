@@ -28,6 +28,9 @@ struct PhotoPostView: View {
     @State private var posting = false
     @State private var failure: String?
     @State private var showsList = false
+    /// Its song, if I add one. It stays when posting fails.
+    @State private var song: ChosenSong?
+    @State private var picksSong = false
     @FocusState private var typing: Bool
 
     init(record: PhotoRecord, photo: UIImage?, selfie: UIImage?, alreadyIn: Set<String> = [], retake: (() -> Void)? = nil,
@@ -70,6 +73,9 @@ struct PhotoPostView: View {
         .sheet(isPresented: $showsList) {
             CrewChoiceList(audience: audience) { id in change { $0.toggle(id) } }
         }
+        .sheet(isPresented: $picksSong) {
+            SongSheet(chosen: song) { song = $0 }
+        }
     }
 
     // MARK: The photo and its caption
@@ -85,7 +91,17 @@ struct PhotoPostView: View {
         } selfie: {
             if let selfie { SelfieInset(selfie).accessibilityHidden(true) }
         } bottom: {
-            if hasCrews { captionField }
+            if hasCrews {
+                VStack(alignment: .leading, spacing: 8) {
+                    // While typing there is only room for the words.
+                    if !typing {
+                        PostSongPill(song: song, open: { picksSong = true }, remove: { song = nil })
+                            .disabled(posting)
+                            .padding(.horizontal, 20)
+                    }
+                    captionField
+                }
+            }
         }
         .frame(minHeight: 340, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -261,7 +277,7 @@ struct PhotoPostView: View {
         PostLater.sending.insert(record.id)
         Task {
             var result = SocialModel.PhotoPostResult()
-            if !crewIDs.isEmpty { result = await social.publishPhoto(record, caption: caption.caption, to: crewIDs) }
+            if !crewIDs.isEmpty { result = await social.publishPhoto(record, caption: caption.caption, song: song?.post, to: crewIDs) }
             PostLater.sending.remove(record.id)
             posting = false
             var next = audience

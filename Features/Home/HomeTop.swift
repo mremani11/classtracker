@@ -77,9 +77,12 @@ struct HomeTopCard<Art: View>: View {
     var sub: String
     /// Me and someone else, over their pictures.
     var duel: HomeDuel?
+    /// The photo's song, under the words.
+    var song: SongRow?
     @ViewBuilder var art: Art
 
     @Environment(\.crewNamesBottom) private var namesBottom
+    @Environment(\.dynamicTypeSize) private var textSize
 
     static var height: CGFloat { 452 }
 
@@ -105,11 +108,14 @@ struct HomeTopCard<Art: View>: View {
                 Text(sub)
                     .font(.figtree(.footnote))
                     .foregroundStyle(PhotoText.soft)
+                if let song {
+                    song.padding(EdgeInsets(top: textSize.isAccessibilitySize ? 6 : 0, leading: -6, bottom: 0, trailing: -10))
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 20)
             .padding(.top, 8)
-            .padding(.bottom, 18)
+            .padding(.bottom, song == nil ? 18 : 14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .photoScrim(.bottom, fade: 110)
         }
