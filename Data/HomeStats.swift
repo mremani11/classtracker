@@ -78,10 +78,12 @@ struct HomeStats {
 
     /// - Parameters:
     ///   - inTheBet: who is in the bet now (marked on the boards).
+    ///   - lost: my classes whose result was lost, and `hadBadges`: the badges I had (`Badges.afterLoss`).
     ///   - classesLeft: my classes this week that haven't ended (for the gap line).
     static func compute(me: Member, members: [Member], summaries: [SessionSummary], terms: [TermRange],
                         season: Season? = nil, seasonIsSample: Bool = false,
-                        inTheBet: Set<String> = [], classesLeft: Int? = nil,
+                        inTheBet: Set<String> = [], lost: [SessionSummary] = [], hadBadges: Set<String> = [],
+                        classesLeft: Int? = nil,
                         now: Date, calendar: Calendar, recentLimit: Int = 20) -> HomeStats {
         let names = Dictionary(members.map { ($0.id, $0.displayName) }, uniquingKeysWith: { a, _ in a })
         let ids = members.map(\.id)
@@ -109,6 +111,10 @@ struct HomeStats {
             .map { ClassStreakRow(classID: $0.key, label: labels[$0.key] ?? $0.key, streak: $0.value) }
             .sorted { ($0.streak.current, $0.label) > ($1.streak.current, $1.label) }
 
+        let badges = Badges.afterLoss(Badges.earned(by: me.id, sessions: summaries, terms: terms, calendar: calendar, at: now,
+                                                    crew: ids, joined: Badges.joined(members)),
+                                      lost: lost, had: hadBadges, terms: terms, calendar: calendar, at: now)
+
         func rows(_ entries: [LeaderboardEntry]) -> [Row] {
             entries.map { e in
                 Row(memberID: e.memberID, name: names[e.memberID] ?? e.memberID, rank: e.rank,
@@ -123,8 +129,7 @@ struct HomeStats {
             week: Scoring.score(for: me.id, sessions: summaries, in: weekInterval, at: now),
             classStreaks: streaks,
             dayStreak: Streaks.dayStreak(for: me.id, sessions: summaries, calendar: calendar, at: now),
-            badges: Array(Badges.earned(by: me.id, sessions: summaries, terms: terms, calendar: calendar, at: now,
-                                        crew: ids, joined: Badges.joined(members)).reversed()),
+            badges: Array(badges.reversed()),
             weekly: rows(weekly), myWeeklyRank: myWeekly?.rank,
             aboveName: aboveName, gapToAbove: myWeekly?.gapToAbove,
             classesBehind: Motivation.classesBehindAbove(me.id, in: weekly), classesLeft: classesLeft,

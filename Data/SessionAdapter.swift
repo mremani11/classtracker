@@ -98,6 +98,35 @@ enum SessionAdapter {
             .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
+    /// My classes whose result is lost (`LostResults`): over by `lostUntil`, counting, and not in `mine`. Ones the
+    /// tracker never finished aren't lost.
+    static func lost(mine: Set<String>, records: [VisitRecord], schedule: Schedule, addedAt: [String: Date], memberID: String,
+                     lostUntil: Date?, countTestClasses: Bool, calendar: Calendar) -> [SessionSummary] {
+        guard let lostUntil else { return [] }
+        let known = Dictionary(records.map { ($0.occurrenceID, $0) }, uniquingKeysWith: { a, _ in a })
+        var planned: [ClassOccurrence] = []
+        // From before it was in my timetable a class has no result to lose.
+        if let first = addedAt.values.min(), first < lostUntil {
+            let days = (calendar.dateComponents([.day], from: calendar.startOfDay(for: first), to: lostUntil).day ?? 0) + 1
+            planned = schedule.occurrences(from: first, days: days, calendar: calendar).filter { occ in
+                occ.end <= lostUntil && !mine.contains(occ.id) && known[occ.id] == nil
+                    && (countTestClasses || !occ.meeting.isTest) && addedAt[occ.meeting.id].map { occ.start >= $0 } == true
+            }
+        }
+        func summary(_ id: String, _ meetingID: String, _ label: String, _ start: Date, _ end: Date) -> SessionSummary {
+            SessionSummary(id: id, memberID: memberID, classID: TimetableConversion.classID(fromMeetingID: meetingID), classLabel: label,
+                           scheduledStart: start, scheduledEnd: end, minutesPresent: 0, status: .unverified)
+        }
+        // Left out by `LostResults.known`: there is a record, and nothing that proves it.
+        let unproven = records.filter { r in
+            r.status != .watching && r.scheduledEnd <= lostUntil && !mine.contains(r.occurrenceID)
+                && (countTestClasses || TimetableConversion.isTimetableMeeting(r.meetingID))
+        }
+        let labels = Dictionary(schedule.meetings.map { ($0.id, $0.className) }, uniquingKeysWith: { a, _ in a })
+        return planned.map { summary($0.id, $0.meeting.id, $0.meeting.className, $0.start, $0.end) }
+            + unproven.map { summary($0.occurrenceID, $0.meetingID, labels[$0.meetingID] ?? "Class", $0.scheduledStart, $0.scheduledEnd) }
+    }
+
     /// Applies a local resolution: note and photo. Minutes are never touched: a resolved
     /// Unverified session counts as attended (see `SessionSummary.scoringState`) and its minutes
     /// stay what the tracker measured, so hours only ever come from location. A legacy

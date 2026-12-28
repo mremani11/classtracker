@@ -135,7 +135,7 @@ struct MeTab: View {
 
     private func titleWords(_ classes: [CalendarClass], in interval: DateInterval, now: Date) -> String {
         let score = ClassCalendar.score(classes)
-        let hasUnknown = classes.contains { $0.missing != nil }
+        let hasUnknown = classes.contains { $0.mark == .noResult && $0.missing != nil }
         switch span {
         case .week:
             return CrewCopy.week(went: score.went, counted: score.counted, left: ClassCalendar.left(classes),

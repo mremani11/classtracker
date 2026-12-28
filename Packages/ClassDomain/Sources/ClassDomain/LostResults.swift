@@ -13,7 +13,8 @@ public enum LostResults {
     }
 
     /// My summaries without the ones that would say, now or once their 24 hours are over, that I wasn't there,
-    /// while what proves otherwise may be lost.
+    /// while what proves otherwise may be lost. They aren't sent either: Crews keep what they have, which may be
+    /// better, or an Unsure that becomes Missed there unless I answer.
     public static func known(_ mine: [SessionSummary], lostUntil: Date?, at now: Date) -> [SessionSummary] {
         mine.filter { s in
             guard isUnknown(scheduledEnd: s.scheduledEnd, lostUntil: lostUntil) else { return true }
@@ -58,7 +59,7 @@ public struct ResultsState: Sendable, Hashable {
     public var isLoaded: Bool { loadedAt > .distantPast }
 
     /// Why this class, over and without a result, isn't Missed. Nil: the ordinary rule goes, "Were you there?"
-    /// for 24 hours and Missed after that.
+    /// for 24 hours and Missed after that. Also a lost one can be answered for 24 hours: Crews may have it as Unsure.
     public func missing(_ id: String, scheduledEnd: Date, at now: Date) -> MissingResult? {
         if LostResults.isUnknown(scheduledEnd: scheduledEnd, lostUntil: lostUntil) { return .unreadable }
         if Attendance.canAnswer(scheduledEnd: scheduledEnd, at: now) { return nil }

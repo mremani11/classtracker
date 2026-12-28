@@ -162,6 +162,63 @@ public enum Badges {
         return badges.sorted { ($0.earnedAt, $0.kind.rawValue, $0.classID) < ($1.earnedAt, $1.kind.rawValue, $1.classID) }
     }
 
+    /// My badges when results were lost. What is left of a period can look perfect, or better than the one before,
+    /// so nothing is newly earned for a period with a lost class in it. What I had already stays, also when what
+    /// earned it is lost. (Runs of ten aren't about a period: a class without a result never ended one.)
+    ///
+    /// - Parameters:
+    ///   - badges: from what is left (`earned`).
+    ///   - lost: my classes whose result is lost. Cancelled ones and tests don't matter.
+    ///   - had: the ids of the badges I had (`BadgeShelf.newOnes(seen:)`).
+    public static func afterLoss(_ badges: [Badge], lost: [SessionSummary], had: Set<String>, terms: [TermRange],
+                                 calendar: Calendar, at now: Date) -> [Badge] {
+        let lost = lost.filter {
+            switch $0.scoringState(at: now) {
+            case .pending, .counted: return true
+            case .cancelled, .test: return false
+            }
+        }
+        guard !lost.isEmpty else { return badges }
+
+        func hasLostClass(_ badge: Badge) -> Bool {
+            var start = badge.periodStart
+            switch badge.kind {
+            case .tenStreak, .photoStreak, .sleepInSpecialist: return false
+            case .comeback, .gettingBetter:
+                start = previousWeek(DateInterval(start: start, end: max(start, badge.earnedAt)), calendar: calendar).start
+            case .perfectWeek, .fullTerm, .eightAMWarrior, .earlyBird, .fullMonth, .fullHouse: break
+            }
+            let onlyEarly = badge.kind == .earlyBird || badge.kind == .eightAMWarrior
+            return lost.contains { s in
+                start <= s.scheduledStart && s.scheduledStart < badge.earnedAt
+                    && (!badge.kind.isPerClass || s.classID == badge.classID)
+                    && (!onlyEarly || isEarlyClass(s, calendar: calendar))
+            }
+        }
+        var out = badges.filter { !hasLostClass($0) || BadgeShelf.isSeen($0, in: had) }
+
+        // The ones that can't be worked out any more.
+        var gone = Set<Badge>()
+        for s in lost {
+            let week = Scoring.weekInterval(containing: s.scheduledStart, calendar: calendar)
+            let next = Scoring.weekInterval(containing: week.end, calendar: calendar)
+            let month = Scoring.monthInterval(containing: s.scheduledStart, calendar: calendar)
+            let periods: [(BadgeKind, DateInterval)] = [(.perfectWeek, week), (.earlyBird, week), (.comeback, week), (.comeback, next),
+                                                        (.fullMonth, month), (.eightAMWarrior, month)]
+            for (kind, period) in periods {
+                gone.insert(Badge(kind: kind, classID: "", classLabel: "", earnedAt: period.end, periodStart: period.start))
+            }
+            for term in terms where (term.classID == nil || term.classID == s.classID) && term.contains(s.scheduledStart) {
+                gone.insert(Badge(kind: .fullTerm, classID: s.classID, classLabel: s.classLabel, earnedAt: term.end,
+                                  periodStart: term.start, termID: term.id))
+            }
+        }
+        for badge in gone where badge.earnedAt <= now && BadgeShelf.isSeen(badge, in: had) {
+            if !out.contains(where: { BadgeShelf.isSeen(badge, in: [$0.id]) }) { out.append(badge) }
+        }
+        return out.sorted { ($0.earnedAt, $0.kind.rawValue, $0.classID) < ($1.earnedAt, $1.kind.rawValue, $1.classID) }
+    }
+
     /// Each kind in `badges` with how often it's there, the latest earned first.
     public static func tallies(_ badges: [Badge]) -> [BadgeTally] {
         Dictionary(grouping: badges, by: \.kind)

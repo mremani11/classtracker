@@ -202,7 +202,7 @@ private struct QuietNote: View {
 
     private var explanation: String {
         switch item.missing {
-        case .unreadable: return "Its saved result can’t be read, so it doesn’t count for or against you."
+        case .unreadable: return "Its saved result can’t be read, so it isn’t counted here. The board keeps what it already had."
         case .notLoaded: return "Its result isn’t loaded yet. Until then it doesn’t count for or against you."
         case .unfinished: return "The app stopped before it knew how it went, so it doesn’t count for or against you."
         case nil: break
@@ -282,8 +282,14 @@ private struct UnsureCard: View {
         }
     }
 
+    /// It had a result, and that can't be read any more.
+    private var isLost: Bool { item.missing == .unreadable }
+
     private var explanation: String {
         switch step {
+        case .ask where isLost: return "Its saved result can’t be read. If you went, say so by \(deadline). After that the board keeps what it already had."
+        case .missed where isLost: return "Nothing is posted. The board keeps what it already had."
+        case .late where isLost: return "That was possible until \(deadline). The board keeps what it already had."
         case .ask: return "There’s no photo from \(CrewCopy.weekday(item.start))’s class. Without an answer by \(deadline), it counts as missed."
         case .note:
             let crews = SocialModel.shared.crewChoices.count
@@ -359,7 +365,10 @@ private struct UnsureCard: View {
             return
         }
         // Just over, and its result isn't made yet: the note needs one to settle.
-        if AppDataModel.shared.session(id: item.id) == nil { ResultBackfill.run() }
+        if AppDataModel.shared.session(id: item.id) == nil {
+            ResultBackfill.run()
+            if !DataFlags.useFakeData { ResultBackfill.makeResult(forAnswered: item.id, start: item.start, end: item.end) }
+        }
         TrackingLog.write("session.resolve", ["id": item.id])
         AppDataModel.shared.reload()
         Feedback.shared.done("\(item.shortLabel) counts")

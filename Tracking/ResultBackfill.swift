@@ -112,6 +112,17 @@ enum ResultBackfill {
         return results.count
     }
 
+    /// I just answered for a class: it needs a result for the note to count, also when its own was lost. (`run`
+    /// makes none for those, so that nothing is said about them unasked.)
+    static func makeResult(forAnswered id: String, start: Date, end: Date) {
+        guard let colon = id.lastIndex(of: ":") else { return }
+        var record = VisitStore.get(id) ?? VisitRecord(occurrenceID: id, meetingID: String(id[..<colon]), scheduledStart: start, scheduledEnd: end)
+        // With location on, a record the tracker has begun is its to finish.
+        guard VisitStore.get(id) == nil || !hasResult(record, locationOn: LocationSetting.isOn) else { return }
+        record.status = .unverified
+        VisitStore.put(record)
+    }
+
     /// With location on, a record still `watching` is the tracker's to finish, except one whose class was
     /// put back on after it started: if the tracker didn't get to it (it looks back two days), Unsure is
     /// all it can be.

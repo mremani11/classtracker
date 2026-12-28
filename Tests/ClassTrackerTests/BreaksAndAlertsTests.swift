@@ -265,6 +265,52 @@ final class BreaksAndAlertsTests: XCTestCase {
         }
     }
 
+    func testALostClassCanStillBeAnswered() throws {
+        try withSavedTimetable {
+            let defaults = AppGroup.defaults, extra = [VisitStore.visitsKey + ".unreadable", VisitStore.visitsKey + ".lostUntil", ResultBackfill.lastRunKey]
+            let saved = extra.map { ($0, defaults.object(forKey: $0)) }
+            defer { for (key, value) in saved { defaults.set(value, forKey: key) } }
+            for key in extra { defaults.removeObject(forKey: key) }
+            let engine = TrackingEngine.shared, now = Date.now
+            let occ = try XCTUnwrap(engine.schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3).last { $0.watchEnd < now })
+            defaults.set(Data("nonsense".utf8), forKey: VisitStore.visitsKey)
+            let lostUntil = try XCTUnwrap(LostData.results(now: now))
+            func mine() -> [SessionSummary] {
+                SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: engine.schedule, memberID: "me",
+                                         resolutions: ResolutionStore.shared.all(), countTestClasses: false, lostUntil: lostUntil, now: now)
+            }
+            XCTAssertEqual(mine(), [])
+            // A minute before it's too late.
+            XCTAssertTrue(ResolutionStore.shared.resolve(occ.id, note: "I was there", classEnd: occ.end, at: occ.end.addingTimeInterval(86_340)))
+            ResultBackfill.run(now: now)
+            XCTAssertEqual(mine(), [], "nothing is made up")
+            ResultBackfill.makeResult(forAnswered: occ.id, start: occ.start, end: occ.end)
+            XCTAssertEqual(mine().map(\.id), [occ.id])
+            XCTAssertEqual(mine().first?.scoringState(at: now), .counted(attended: true))
+        }
+    }
+
+    func testWhichClassesAreLost() throws {
+        let schedule = Schedule(places: [], meetings: meetings()), all = schedule.occurrences(from: date(2, 1), days: 12, calendar: calendar)
+        XCTAssertEqual(all.count, 6)
+        func record(_ occ: ClassOccurrence, _ status: VisitRecord.Status) -> VisitRecord {
+            var record = VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start, scheduledEnd: occ.end)
+            record.status = status
+            return record
+        }
+        // Mon 1: known. Wed 3: no proof left. Fri 5: nothing left. Mon 8: never finished. Wed 10: after the loss.
+        let records = [record(all[0], .verified), record(all[1], .unverified), record(all[3], .watching)]
+        func lost(addedAt: Date, until: Date?) -> [Date] {
+            SessionAdapter.lost(mine: [all[0].id], records: records, schedule: schedule,
+                                addedAt: Dictionary(uniqueKeysWithValues: schedule.meetings.map { ($0.id, addedAt) }), memberID: "me",
+                                lostUntil: until, countTestClasses: false, calendar: calendar).map(\.scheduledStart).sorted()
+        }
+        XCTAssertEqual(lost(addedAt: date(2, 1), until: date(2, 9)), [date(2, 3, 9), date(2, 5, 9)])
+        XCTAssertEqual(lost(addedAt: date(2, 4), until: date(2, 9)), [date(2, 3, 9), date(2, 5, 9)], "a record says it counted")
+        XCTAssertEqual(lost(addedAt: date(2, 6), until: date(2, 9)), [date(2, 3, 9)])
+        XCTAssertEqual(lost(addedAt: date(2, 1), until: nil), [])
+    }
+
     func testNothingIsKnownBeforeTheFirstLoad() {
         XCTAssertEqual(AppDataModel().results, .notLoaded)
     }

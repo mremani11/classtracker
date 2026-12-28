@@ -145,10 +145,12 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertEqual(classes(now).map(\.mark), [.noResult, .photo, .noResult], "still unreadable")
         XCTAssertEqual(ClassCalendar.score(classes(now)).counted, 1, "only the photo")
         XCTAssertEqual(classes(nil).map(\.mark), [.missed, .photo, .missed], "readable: the 24-hour rule")
-        // Also within the 24 hours: nobody knows whether it was answered.
+        // Within the 24 hours I can still say: Crews may have it as Unsure.
         let today = ClassCalendar.classes(sessions: [], planned: [planned("a", at(2026, 1, 15, 9)), planned("b", at(2026, 1, 15, 11, 30))],
                                           results: ResultsState(loadedAt: now, lostUntil: now), in: week, at: now)
-        XCTAssertEqual(today.map(\.mark), [.noResult, .upcoming])
+        XCTAssertEqual(today.map(\.mark), [.unsure, .upcoming])
+        XCTAssertEqual(today.map(\.missing), [.unreadable, nil])
+        XCTAssertEqual(ClassCalendar.score(today).counted, 0)
     }
 
     func testNothingIsMissedBeforeMyResultsAreLoaded() {
@@ -188,6 +190,49 @@ final class Stage4FixTests: XCTestCase {
         let known = LostResults.known(mine, lostUntil: now, at: now)
         XCTAssertEqual(Scoring.score(for: "me", sessions: known, in: week, at: now).attendancePercent, 100)
         XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: known, at: now).current, 3)
+    }
+
+    /// 12 to 16 January: bio every day, all attended but one that is lost.
+    func testALostClassEarnsNoBadgeForItsPeriod() {
+        let later = at(2026, 2, 3)
+        let went: [SessionSummary] = [5, 6, 7, 8, 9, 12, 13, 15, 16, 19, 20].map { session(at(2026, 1, $0, 8)) }
+        let lost = [session(at(2026, 1, 14, 8), present: 0, status: .unverified)]
+        let terms = [TermRange(id: "t", name: "Term", start: at(2026, 1, 1), end: at(2026, 2, 1), classID: "bio")]
+        let left = Badges.earned(by: "me", sessions: went, terms: terms, calendar: newYork, at: later)
+        func badges(_ lost: [SessionSummary], had: Set<String> = [], from badges: [Badge]? = nil) -> [Badge] {
+            Badges.afterLoss(badges ?? left, lost: lost, had: had, terms: terms, calendar: newYork, at: later)
+        }
+        func weeks(_ badges: [Badge]) -> [Date] { badges.filter { $0.kind == .perfectWeek }.map(\.periodStart) }
+
+        XCTAssertEqual(badges([]), left)
+        XCTAssertEqual(weeks(left).count, 3)
+        XCTAssertEqual(weeks(badges(lost)), [at(2026, 1, 5), at(2026, 1, 19)], "only its own week")
+        let forPeriods: Set<BadgeKind> = [.fullMonth, .fullTerm, .eightAMWarrior]
+        XCTAssertTrue(forPeriods.isSubset(of: Set(left.map(\.kind))))
+        XCTAssertTrue(forPeriods.isDisjoint(with: Set(badges(lost).map(\.kind))))
+        XCTAssertEqual(badges(lost).filter { $0.kind == .tenStreak }, left.filter { $0.kind == .tenStreak })
+
+        // Cancelled: it never counted.
+        var off = lost
+        off[0].isCancelled = true
+        XCTAssertEqual(badges(off), left)
+        // What I had stays, also when nothing is left of what earned it.
+        XCTAssertEqual(badges(lost, had: Set(left.map(\.id))), left)
+        let kept = badges(lost, had: Set(left.map(\.id)), from: [])
+        XCTAssertEqual(weeks(kept), [at(2026, 1, 12)])
+        XCTAssertEqual(kept.first { $0.kind == .fullTerm }, left.first { $0.kind == .fullTerm })
+    }
+
+    func testNoComebackAfterAWeekWithALostClass() {
+        let before = [session(at(2026, 1, 5, 9), present: 0, status: .missed), session(at(2026, 1, 6, 9), present: 0, status: .missed)]
+        let sessions = before + [session(at(2026, 1, 12, 9)), session(at(2026, 1, 13, 9))]
+        let left = Badges.earned(by: "me", sessions: sessions, terms: [], calendar: newYork, at: now.adding(hours: 240))
+        XCTAssertTrue(left.contains { $0.kind == .comeback })
+        for day in [7, 14] {
+            let lost = [session(at(2026, 1, day, 9), present: 0, status: .unverified)]
+            let badges = Badges.afterLoss(left, lost: lost, had: [], terms: [], calendar: newYork, at: now.adding(hours: 240))
+            XCTAssertFalse(badges.contains { $0.kind == .comeback }, "lost on the \(day)th")
+        }
     }
 
     func testNoResultIsMadeForAClassWhoseResultIsLost() {

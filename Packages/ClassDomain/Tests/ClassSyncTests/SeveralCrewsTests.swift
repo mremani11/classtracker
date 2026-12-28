@@ -141,6 +141,28 @@ final class SeveralCrewsTests: XCTestCase {
         XCTAssertFalse(stays(old, without, week: nextMonday))
     }
 
+    /// My phone lost the result, and I said I was there.
+    func testANoteDoesNotReplaceWhatLocationCounted() {
+        var noted = plainClass()
+        noted.status = .unverified
+        noted.minutesPresent = 0
+        noted.photoID = nil
+        noted.resolutionNote = "I was there"
+        var counted = noted
+        counted.status = .verified
+        counted.minutesPresent = 50
+        counted.resolutionNote = nil
+        func stays(_ written: SessionSummary, _ new: SessionSummary) -> Bool { CrewFanout.canStay(written, insteadOf: new, weekStart: .distantPast) }
+        XCTAssertTrue(stays(counted, noted))
+        var unsure = noted, missed = noted, cancelled = noted
+        unsure.resolutionNote = nil
+        XCTAssertFalse(stays(unsure, noted), "the answer goes to the Crew")
+        missed.status = .missed
+        XCTAssertFalse(stays(missed, noted))
+        cancelled.isCancelled = true
+        XCTAssertFalse(stays(counted, cancelled))
+    }
+
     func testTwoCrewsAttendanceEverywhereAPhotoOnlyWherePicked() async throws {
         let crewA = crew("crew-a", friend: "ria")
         let crewB = crew("crew-b", friend: "sam")

@@ -114,11 +114,12 @@ final class BreakTests: XCTestCase {
     }
 
     func testStreaksWaitForABreak() {
-        let sessions = aroundReadingWeek, after = at(2027, 3, 2)
+        let sessions = aroundReadingWeek, after = at(2027, 3, 2), during = at(2027, 2, 20)
         XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions, at: after).current, 9)
         XCTAssertEqual(Streaks.dayStreak(for: "me", sessions: sessions, calendar: newYork, at: after).current, 9)
         XCTAssertEqual(Standings.weekStreak(for: "me", sessions: sessions, calendar: newYork, at: at(2027, 2, 28)), 3)
-        XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions, at: at(2027, 2, 20)).current, 6, "during the break too")
+        XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions.filter { $0.scheduledStart < during }, at: during).current, 6,
+                       "during the break too")
         let missed: [SessionSummary] = [15, 17, 19].map { session(at(2027, 2, $0, 9), present: 0, status: .missed) }
         XCTAssertEqual(Streaks.classStreak(for: "me", classID: "bio", sessions: sessions.filter { !$0.notOnThisWeek } + missed, at: after).current, 3,
                        "without the break")

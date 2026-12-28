@@ -32,7 +32,7 @@ public struct CalendarClass: Sendable, Hashable, Identifiable {
     public var photoIDs: [String]
     /// Off because it was cancelled, not because its owner marked it "Not on this week".
     public var isCancelled: Bool
-    /// Why nobody knows how it went (with `noResult`).
+    /// Why nobody knows how it went (with `noResult`). With `unsure`: its result is lost, and I can still say.
     public var missing: MissingResult?
     /// The note that settled it ("Phone died, I was there").
     public var note: String?
@@ -127,12 +127,12 @@ public enum ClassCalendar {
             let isCancelled = cancelled.contains(p.id) && !p.notOnThisWeek
             let isOpen = now <= Attendance.photoWindow(scheduledStart: p.scheduledStart, scheduledEnd: p.scheduledEnd).end
             let missing = isOpen || predating.contains(p.id) ? nil : results.missing(p.id, scheduledEnd: p.scheduledEnd, at: now)
-            let open: ClassMark = isOpen ? .upcoming : predating.contains(p.id) || missing != nil ? .noResult
-                : Attendance.canAnswer(scheduledEnd: p.scheduledEnd, at: now) ? .unsure : .missed
+            let open: ClassMark = isOpen ? .upcoming : predating.contains(p.id) ? .noResult
+                : Attendance.canAnswer(scheduledEnd: p.scheduledEnd, at: now) ? .unsure : missing != nil ? .noResult : .missed
             byID[p.id] = CalendarClass(id: p.id, classID: p.classID, label: p.classLabel, start: p.scheduledStart,
                                        end: p.scheduledEnd, mark: p.notOnThisWeek || isCancelled ? .off : open,
                                        isCancelled: isCancelled)
-            if byID[p.id]?.mark == .noResult { byID[p.id]?.missing = missing }
+            if open == byID[p.id]?.mark { byID[p.id]?.missing = missing }
         }
         for s in sessions where inside(s.scheduledStart) {
             guard let mark = mark(for: s, at: now) else { continue }

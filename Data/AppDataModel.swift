@@ -250,9 +250,14 @@ final class AppDataModel {
                                               saved: savedSeason, sample: sampleSeason)
         let left = classesLeft ?? Self.classesLeftThisWeek(schedule: TrackingEngine.shared.schedule,
                                                            now: now, calendar: calendar)
+        let schedule = TrackingEngine.shared.schedule
+        let lost = results.lostUntil == nil ? [] : SessionAdapter.lost(
+            mine: Set(mySessions.keys), records: Array(VisitStore.all().values), schedule: schedule, addedAt: ResultBackfill.addedAt(),
+            memberID: me.id, lostUntil: results.lostUntil, countTestClasses: DataFlags.countTestClasses, calendar: calendar)
         stats = HomeStats.compute(me: me, members: members, summaries: summaries, terms: terms,
                                   season: season.season, seasonIsSample: season.isSample,
-                                  inTheBet: overlay?.inTheBet ?? [], classesLeft: left,
+                                  inTheBet: overlay?.inTheBet ?? [], lost: overlay?.summaries(lost) ?? lost,
+                                  hadBadges: lost.isEmpty ? [] : BadgeCenter.had(), classesLeft: left,
                                   now: now, calendar: calendar)
         lastLoaded = now
     }
