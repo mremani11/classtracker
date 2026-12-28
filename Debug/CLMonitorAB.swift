@@ -17,10 +17,12 @@ final class CLMonitorAB {
 
     private var monitor: CLMonitor?
     private var eventsTask: Task<Void, Never>?
+    /// Taking back what was watched, by this launch or an earlier one. Two monitors with one name may not exist at a time.
+    private var cleanup: Task<Void, Never>?
 
-    /// On by default in the test build.
+    /// Off until it's asked for: it watches a place all day and no class needs it.
     var isEnabled: Bool {
-        get { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? false }
         set {
             UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
             if newValue { start() } else { stop() }
@@ -32,7 +34,7 @@ final class CLMonitorAB {
     /// app's lifetime and re-created only after `stop()`.
     func start() {
         guard isEnabled else {
-            TrackingLog.write("clmonitor.disabled")
+            removeLeftovers()   // it used to be on by default, and iOS goes on watching until told otherwise
             return
         }
         // Location work only while Settings → Location is on.
@@ -50,16 +52,16 @@ final class CLMonitorAB {
             return
         }
         eventsTask = Task { @MainActor [weak self] in
+            await self?.cleanup?.value
+            guard !Task.isCancelled else { return }
             let m = await CLMonitor(Self.monitorName)
             guard let self, !Task.isCancelled else { return }
             self.monitor = m
             await self.applyCondition(to: m)
-            let ids = await m.identifiers
-            TrackingLog.write("clmonitor.start", ["identifiers": ids])
+            TrackingLog.write("clmonitor.start")
             do {
                 for try await event in await m.events {
                     TrackingLog.write("clmonitor.event", [
-                        "id": event.identifier,
                         "state": Self.name(of: event.state),
                         "date": event.date.timeIntervalSince1970,
                     ])
@@ -82,9 +84,10 @@ final class CLMonitorAB {
     /// remove them (its events are never read), then let it go.
     func removeLeftovers() {
         guard monitor == nil, eventsTask == nil else { stop(); return }
+        guard cleanup == nil else { return }   // once per launch
         let status = TrackingEngine.shared.authorizationStatus
         guard status == .authorizedAlways || status == .authorizedWhenInUse else { return }
-        Task { @MainActor in
+        cleanup = Task { @MainActor in
             let m = await CLMonitor(Self.monitorName)
             let ids = await m.identifiers
             for id in ids { await m.remove(id) }
@@ -96,7 +99,7 @@ final class CLMonitorAB {
         eventsTask?.cancel()
         eventsTask = nil
         if let m = monitor {
-            Task {
+            cleanup = Task {
                 for id in await m.identifiers { await m.remove(id) }
             }
         }
@@ -118,12 +121,11 @@ final class CLMonitorAB {
         let wanted = place.map { Self.identifierPrefix + $0.id }
         for id in await m.identifiers where id != wanted {
             await m.remove(id)
-            TrackingLog.write("clmonitor.remove", ["id": id])
         }
         guard let place, let wanted else { return }
         let condition = CLMonitor.CircularGeographicCondition(center: place.center, radius: place.radius)
         await m.add(condition, identifier: wanted, assuming: .unsatisfied)
-        TrackingLog.write("clmonitor.add", ["id": wanted, "radius": place.radius])
+        TrackingLog.write("clmonitor.add")
     }
 
     private static func name(of state: CLMonitor.Event.State) -> String {

@@ -50,7 +50,9 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - **Off by default, and the average user never sees it.** It isn't part of setup.
 - It can be turned on in Settings. Then classes count without a photo.
-- It's only checked around class times and **never leaves the phone.** Friends only ever see a status, never a map, place or coordinates.
+- The app reads it only around class: from 45 minutes before (so that it's awake when class starts) until 5 minutes after. What it reads before the last 10 minutes is dropped unread. The rest of the day iOS itself watches the places in the timetable and only tells the app "reached" or "left"; without that nothing would wake the app before a class. The Location screen says exactly this.
+- It keeps when you were in class, never where you were: no coordinate or place is saved or written in the diagnostics log. Turning location off also clears what the log had from it. The places you set stay.
+- It **never leaves the phone.** Friends only ever see a status, never a map, place or coordinates.
 
 ## Field trips
 

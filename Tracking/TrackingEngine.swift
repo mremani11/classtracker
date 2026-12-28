@@ -5,24 +5,28 @@ import ClassDomain
 
 /// The layered tracker from the spec's "Automatic tracking" section.
 ///
-/// Wake-ups (any one is enough):  home ring exit · significant-change (~500 m) · campus ring entry ·
-/// building zone entry · visit delivery · (phase 2) location push.
-/// On any wake within 45 minutes of a class, or during one, it runs low-power continuous
-/// updates so arrival, minutes present and leaving come from real readings.
+/// Outside class times the app reads no location. iOS itself watches the places of the timetable and wakes
+/// the app when I reach or leave one, without saying where I am: home ring exit · campus ring entry ·
+/// building zone entry. That can't go: nothing else wakes the app before a class, and only while it's awake
+/// can it see a class. (Significant-change and visit monitoring, which reported coordinates all day, are gone.)
+/// On any wake within 45 minutes of a class, or during one, it runs low-power continuous updates so that it is
+/// still awake when the class starts. What they say before the class's own window (`watchStart`) is dropped
+/// unread; inside it they give arrival, minutes present and leaving. Only those times are kept, never a
+/// coordinate, and none of it is in the log (`LogPrivacy`). The Location screen says the same.
 ///
 /// Call `TrackingEngine.shared.bootstrap()` as the FIRST line of
 /// `application(_:didFinishLaunchingWithOptions:)`, before any other work.
 ///
 /// **Location is optional** (Settings → Location, `LocationSetting`, off by default). Every piece of
-/// location work here (the service session, significant-change and visit monitoring, regions,
-/// approach mode, reconcile, health alerts, the swipe-away warning) runs only while it is on.
+/// location work here (the service session, regions, approach mode, reconcile, health alerts, the
+/// swipe-away warning) runs only while it is on.
 /// The schedule, class-start reminders and the record store work either way.
 @MainActor
 final class TrackingEngine: NSObject {
     static let shared = TrackingEngine()
 
     // Tunables (from the spec; adjust after the tests).
-    static let approachWindow: TimeInterval = 45 * 60
+    nonisolated static let approachWindow: TimeInterval = 45 * 60
     static let worstUsableAccuracy: CLLocationAccuracy = 200
     static let leaveConfirmation: TimeInterval = 3 * 60
     static let sampleInterval: TimeInterval = 5 * 60
@@ -32,6 +36,7 @@ final class TrackingEngine: NSObject {
     private var serviceSession: AnyObject?          // CLServiceSession on iOS 18+
     private var sampleTimer: Timer?
     private var stopTimer: Timer?
+    private var windowTimer: Timer?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var servicesStarted = false
     private(set) var isTrackingContinuously = false
@@ -63,6 +68,8 @@ final class TrackingEngine: NSObject {
 
     /// Must run within a few seconds of every launch (Apple DTS), so it does the minimum first.
     func bootstrap(launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
+        TrackingLog.removeOldPlaces()
+
         // 0. Location is a setting. Decided once for phones that already had location working
         //    (finished the old setup with location allowed); everyone else starts with it off.
         let setting = readSetting(isOnScreen: false)
@@ -72,6 +79,7 @@ final class TrackingEngine: NSObject {
 
         // 2. Configure the manager and resume every service iOS may relaunch us for.
         manager.delegate = self
+        stopAllDayReports()
         manager.allowsBackgroundLocationUpdates = true
         manager.pausesLocationUpdatesAutomatically = false
         manager.showsBackgroundLocationIndicator = false
@@ -128,8 +136,6 @@ final class TrackingEngine: NSObject {
         guard LocationSetting.isOn else { return }
         takeServiceSession()
         if !servicesStarted {
-            manager.startMonitoringSignificantLocationChanges()
-            manager.startMonitoringVisits()
             servicesStarted = true
             TrackingLog.write("services.start", ["trigger": trigger])
         }
@@ -143,6 +149,13 @@ final class TrackingEngine: NSObject {
         reconcile()
     }
 
+    /// Earlier versions had iOS report where I was all day. It keeps such a request until it's taken back, also
+    /// across launches and updates.
+    private func stopAllDayReports() {
+        manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
+    }
+
     private func takeServiceSession() {
         guard serviceSession == nil else { return }
         if #available(iOS 18.0, *) {
@@ -154,7 +167,7 @@ final class TrackingEngine: NSObject {
 
     /// Settings → Location. Turning it on asks for permission at that moment (While Using first;
     /// the Location screen then offers Always) and starts tracking once allowed. Turning it off
-    /// stops every location service and clears the location health problems.
+    /// stops every location service and clears the location health problems and what the log has from it.
     func setLocationEnabled(_ on: Bool) {
         isSavedDataUnread = false   // decided now, by the user
         if on {
@@ -176,6 +189,8 @@ final class TrackingEngine: NSObject {
             LocationSetting.set(false)
             TrackingLog.write("location.setting", ["on": false])
             stopAllLocationWork(trigger: "setting")
+            AppGroup.defaults.removeObject(forKey: Self.pushReadingsKey)
+            TrackingLog.removeLocation()
         }
         NotificationCenter.default.post(name: Self.authorizationChanged, object: nil)
     }
@@ -190,8 +205,7 @@ final class TrackingEngine: NSObject {
     private func stopAllLocationWork(trigger: String) {
         if isTrackingContinuously { stopContinuous(reason: "setting-off") }
         manager.stopUpdatingLocation()
-        manager.stopMonitoringSignificantLocationChanges()
-        manager.stopMonitoringVisits()
+        stopAllDayReports()
         let regions = manager.monitoredRegions
         for region in regions { manager.stopMonitoring(for: region) }
         servicesStarted = false
@@ -238,11 +252,28 @@ final class TrackingEngine: NSObject {
         // Classes without a place are left to the photo path.
         if let current = sched.currentOccurrence(at: now, trackable: true) {
             startContinuous(until: current.watchEnd, reason: "in-class:\(trigger)")
-            if let loc = location ?? manager.location { handle(location: loc, for: current) }
+            if let loc = location ?? manager.location, Self.isUsable(loc.timestamp, for: current) {
+                handle(location: loc, for: current)
+            } else if location == nil {
+                manager.requestLocation()   // the last one is from before this class
+            }
         } else if let next = sched.upcomingOccurrence(within: Self.approachWindow, at: now, trackable: true) {
+            // Only to stay awake: what comes in before `watchStart` isn't looked at.
             startContinuous(until: next.watchEnd, reason: "approach:\(trigger)")
+            wake(at: next.watchStart)
         } else if isTrackingContinuously {
             stopContinuous(reason: "no-class:\(trigger)")
+        }
+    }
+
+    /// A reading says something about a class only when it's from its own window.
+    nonisolated static func isUsable(_ time: Date, for occ: ClassOccurrence) -> Bool { occ.watchStart <= time && time <= occ.watchEnd }
+
+    /// The class's window opens: from now on readings count.
+    private func wake(at date: Date) {
+        windowTimer?.invalidate()
+        windowTimer = Timer.scheduledTimer(withTimeInterval: max(1, date.timeIntervalSinceNow + 1), repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.evaluate(trigger: "window") }
         }
     }
 
@@ -273,6 +304,7 @@ final class TrackingEngine: NSObject {
         manager.stopUpdatingLocation()
         sampleTimer?.invalidate(); sampleTimer = nil
         stopTimer?.invalidate(); stopTimer = nil
+        windowTimer?.invalidate(); windowTimer = nil
         isTrackingContinuously = false
         TrackingLog.write("continuous.stop", ["reason": reason])
     }
@@ -281,7 +313,8 @@ final class TrackingEngine: NSObject {
     private func sample() {
         VisitStore.heartbeat()
         guard let current = schedule.currentOccurrence(trackable: true) else { evaluate(trigger: "sample"); return }
-        if let loc = manager.location, loc.timestamp.timeIntervalSinceNow > -Self.sampleInterval * 2 {
+        if let loc = manager.location, loc.timestamp.timeIntervalSinceNow > -Self.sampleInterval * 2,
+           Self.isUsable(loc.timestamp, for: current) {
             handle(location: loc, for: current)
         } else {
             manager.requestLocation()
@@ -292,7 +325,7 @@ final class TrackingEngine: NSObject {
 
     private func handle(location: CLLocation, for occ: ClassOccurrence) {
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= Self.worstUsableAccuracy else {
-            TrackingLog.write("reading.ignored", ["acc": location.horizontalAccuracy])
+            TrackingLog.write("reading.ignored")
             return
         }
         guard let place = schedule.place(id: occ.meeting.placeID) else { return }
@@ -310,13 +343,12 @@ final class TrackingEngine: NSObject {
         if predates { rec.partUnwatched = true }
         let simulated = location.sourceInformation?.isSimulatedBySoftware == true
         if simulated { rec.usedSimulatedLocation = true }
-        TrackingLog.write("presence", ["class": occ.meeting.className, "dist": Int(distance), "inside": inside,
-                                       "acc": Int(location.horizontalAccuracy), "simulated": simulated])
+        TrackingLog.write("presence", ["class": occ.meeting.className, "inside": inside, "simulated": simulated])
 
         if inside {
             if rec.arrival == nil {
                 rec.arrival = t
-                TrackingLog.write("arrival", ["class": occ.meeting.className, "dist": Int(distance)])
+                TrackingLog.write("arrival", ["class": occ.meeting.className])
             }
             if let last = rec.lastInside, rec.leftAt == nil, t.timeIntervalSince(last) <= 15 * 60 {
                 extendLastInterval(&rec, to: t, from: last)
@@ -384,22 +416,25 @@ final class TrackingEngine: NSObject {
         }
     }
 
+    private static let pushReadingsKey = "pushReadings.v1"
+
     /// Phase 2: readings the location push extension stored while the app wasn't running.
     private func foldPushReadings() {
-        let key = "pushReadings.v1"
+        let key = Self.pushReadingsKey
         guard let readings = AppGroup.defaults.array(forKey: key) as? [[String: Any]], !readings.isEmpty else { return }
         AppGroup.defaults.removeObject(forKey: key)
         let occs = schedule.occurrences(from: Date().addingTimeInterval(-2 * 86_400), days: 3)
         for r in readings {
             guard let id = r["occurrenceID"] as? String, let occ = occs.first(where: { $0.id == id }),
                   let t = r["t"] as? Double, let lat = r["lat"] as? Double, let lon = r["lon"] as? Double,
-                  let acc = r["acc"] as? Double else { continue }
+                  let acc = r["acc"] as? Double,
+                  Self.isUsable(Date(timeIntervalSince1970: t), for: occ) else { continue }
             let loc = CLLocation(coordinate: .init(latitude: lat, longitude: lon), altitude: 0,
                                  horizontalAccuracy: acc, verticalAccuracy: -1,
                                  timestamp: Date(timeIntervalSince1970: t))
             VisitStore.heartbeat(loc.timestamp)   // the system was watching at that moment
             handle(location: loc, for: occ)
-            TrackingLog.write("push_reading", ["class": occ.meeting.className, "acc": acc])
+            TrackingLog.write("push_reading", ["class": occ.meeting.className])
         }
     }
 
@@ -410,8 +445,9 @@ final class TrackingEngine: NSObject {
         let sched = schedule
         let today = Date()
         let soon = Set(sched.occurrences(from: today, days: 2).map(\.meeting.placeID))
-        let rings = sched.places.filter { $0.kind != .building }
-        let buildings = sched.places.filter { $0.kind == .building }
+        let places = sched.placesToWatch(now: today)
+        let rings = places.filter { $0.kind != .building }
+        let buildings = places.filter { $0.kind == .building }
         let budget = max(0, Self.maxRegions - rings.count)   // prefix() traps on a negative count
         let chosen = rings + (buildings.count <= budget ? buildings : buildings.filter { soon.contains($0.id) }.prefix(budget).map { $0 })
 
@@ -428,7 +464,7 @@ final class TrackingEngine: NSObject {
             r.notifyOnExit = true
             manager.startMonitoring(for: r)
         }
-        TrackingLog.write("regions", ["count": chosen.count, "ids": chosen.map(\.regionIdentifier)])
+        TrackingLog.write("regions", ["count": chosen.count])
     }
 
     // MARK: Swipe-away warning
@@ -471,18 +507,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
             // still holds it for that screen.
             guard LocationSetting.isOn else { return }
             VisitStore.heartbeat()
-            for loc in locations {
-                // Every reading is logged with the simulated-location flag (GeoPort/pymobiledevice3 tests).
-                TrackingLog.write("reading", [
-                    "lat": (loc.coordinate.latitude * 100_000).rounded() / 100_000,
-                    "lon": (loc.coordinate.longitude * 100_000).rounded() / 100_000,
-                    "acc": Int(loc.horizontalAccuracy),
-                    "age": Int(-loc.timestamp.timeIntervalSinceNow),
-                    "simulated": loc.sourceInformation?.isSimulatedBySoftware == true,
-                    "continuous": self.isTrackingContinuously,
-                ])
-                self.evaluate(trigger: "reading", location: loc)
-            }
+            for loc in locations { self.evaluate(trigger: "reading", location: loc) }
         }
     }
 
@@ -490,10 +515,10 @@ extension TrackingEngine: CLLocationManagerDelegate {
         Task { @MainActor in
             self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
-            TrackingLog.write("region.enter", ["id": region.identifier])
+            TrackingLog.write("region.enter")
             self.beginBackgroundWindow()
-            self.manager.requestLocation()
-            self.evaluate(trigger: "enter:\(region.identifier)")
+            self.evaluate(trigger: "enter")
+            self.refreshRegions()   // which 20 are watched depends on the day
         }
     }
 
@@ -501,42 +526,25 @@ extension TrackingEngine: CLLocationManagerDelegate {
         Task { @MainActor in
             self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
-            TrackingLog.write("region.exit", ["id": region.identifier])
+            TrackingLog.write("region.exit")
             self.beginBackgroundWindow()
-            self.evaluate(trigger: "exit:\(region.identifier)")
+            self.evaluate(trigger: "exit")
+            self.refreshRegions()
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
         Task { @MainActor in
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
-            TrackingLog.write("region.state", ["id": region.identifier, "state": state.rawValue])
-        }
-    }
-
-    nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
-        Task { @MainActor in
-            self.readSavedDataAgain(isOnScreen: false)
-            guard LocationSetting.isOn else {
-                if LocationSetting.stored() == false { self.manager.stopMonitoringVisits() }
-                return
-            }
-            TrackingLog.write("visit", [
-                "lat": visit.coordinate.latitude, "lon": visit.coordinate.longitude,
-                "arr": visit.arrivalDate == .distantPast ? 0 : visit.arrivalDate.timeIntervalSince1970,
-                "dep": visit.departureDate == .distantFuture ? 0 : visit.departureDate.timeIntervalSince1970,
-                "acc": visit.horizontalAccuracy,
-            ])
-            self.evaluate(trigger: "visit")
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
-        Task { @MainActor in TrackingLog.write("region.fail", ["id": region?.identifier ?? "-", "err": "\(error)"]) }
+        Task { @MainActor in TrackingLog.write("region.fail", ["code": (error as NSError).code]) }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in TrackingLog.write("location.fail", ["err": "\(error)"]) }
+        Task { @MainActor in TrackingLog.write("location.fail", ["code": (error as NSError).code]) }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
