@@ -15,7 +15,9 @@ final class ScreenTourTests: XCTestCase {
         continueAfterFailure = true
         let t = TendanceApp(self, step: name)
 
-        open(t, home: "newPhoto")
+        // Test mode counts test classes, and Settings keeps the test screens in sight while they count. A normal
+        // person's don't, so not in this launch either. Fresh app: no test class is saved yet (`camera` adds one).
+        open(t, home: "newPhoto", settings: ["debug.countTestClasses": "<false/>"])
         t.skipSetup()
         t.closeNewBadgeIfShown(wait: 10)
         homeScreens(t)
