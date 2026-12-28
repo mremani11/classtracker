@@ -59,7 +59,8 @@ final class PhotoFirstTests: XCTestCase {
     func testReminderPlanSkipsPastAndPhotographedClasses() {
         let now = date(2026, 12, 14, 9, 30)   // Monday's class is on
         var facts = ClassReminders.Facts()
-        facts.photographed = ["bio#r0#d4:20261216"]
+        // The day in an id is the phone's, not this calendar's.
+        facts.photographed = ["bio#r0#d4:" + ClassOccurrence.dayKey.string(from: date(2026, 12, 16, 9))]
         let plan = ClassReminders.plan(bioSchedule(), facts: facts, now: now, calendar: calendar)
         let starts = plan.alerts.filter { $0.kind == .classStart }.map(\.fireAt)
         XCTAssertEqual(Array(starts.prefix(2)), [date(2026, 12, 18, 9), date(2026, 12, 21, 9)], "soonest first")

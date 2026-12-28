@@ -9,6 +9,9 @@ final class SessionAdapterTests: XCTestCase {
         Date(timeIntervalSince1970: 1_768_298_400 + minutes * 60)
     }
 
+    /// The day in an id: the phone's, which far from UTC isn't the 13th.
+    private static let day = ClassOccurrence.dayKey.string(from: Date(timeIntervalSince1970: 1_768_298_400))
+
     private let realMeeting = ClassMeeting(id: "bio#r0#d3", className: "Bio 101", placeID: "sci", weekday: 3,
                                            startMinute: 600, endMinute: 650, termStart: .distantPast, termEnd: .distantFuture)
     private let testMeeting = ClassMeeting(id: "T-1", className: "Home test", placeID: "home", weekday: 3,
@@ -19,7 +22,7 @@ final class SessionAdapterTests: XCTestCase {
     /// A 10:00 to 10:50 record.
     private func record(_ status: VisitRecord.Status, meeting: String = "bio#r0#d3",
                         intervals: [(Double, Double)] = [(5, 50)]) -> VisitRecord {
-        var rec = VisitRecord(occurrenceID: "\(meeting):20260113", meetingID: meeting,
+        var rec = VisitRecord(occurrenceID: "\(meeting):\(SessionAdapterTests.day)", meetingID: meeting,
                               scheduledStart: t(0), scheduledEnd: t(50))
         rec.intervals = intervals.map { ClassTracker.PresenceInterval(start: t($0.0), end: t($0.1)) }
         rec.status = status
@@ -50,7 +53,7 @@ final class SessionAdapterTests: XCTestCase {
 
     func testFieldsFromMeetingAndAttendance() {
         let s = adapt([record(.verified)])[0]
-        XCTAssertEqual(s.id, "bio#r0#d3:20260113")
+        XCTAssertEqual(s.id, "bio#r0#d3:\(SessionAdapterTests.day)")
         XCTAssertEqual(s.memberID, "me")
         XCTAssertEqual(s.classID, "bio", "class id is the timetable class, not the meeting")
         XCTAssertEqual(s.classLabel, "Bio 101")
@@ -98,7 +101,7 @@ final class SessionAdapterTests: XCTestCase {
 
         // One that was marked "Not on", without a result.
         var marked = schedule
-        marked.notOn = NotOnThisWeek(entries: [.init(id: "\(id):20260113", meetingID: id, scheduledStart: t(0), scheduledEnd: t(50), markedAt: t(-60))])
+        marked.notOn = NotOnThisWeek(entries: [.init(id: "\(id):\(SessionAdapterTests.day)", meetingID: id, scheduledStart: t(0), scheduledEnd: t(50), markedAt: t(-60))])
         let off = SessionAdapter.summaries(records: [], schedule: marked, memberID: "me", resolutions: [:], countTestClasses: false)
         XCTAssertEqual(off.map(\.isTest), [true])
     }
@@ -162,7 +165,7 @@ final class SessionAdapterTests: XCTestCase {
         return c
     }
 
-    private func photo(_ id: String, at minutes: Double, occurrence: String = "bio#r0#d3:20260113") -> PhotoRecord {
+    private func photo(_ id: String, at minutes: Double, occurrence: String = "bio#r0#d3:\(SessionAdapterTests.day)") -> PhotoRecord {
         PhotoRecord(id: id, occurrenceID: occurrence, classID: "bio#r0#d3", className: "Bio 101", takenAt: t(minutes),
                     archiveBytes: 1, shareBytes: 1)
     }
@@ -193,7 +196,7 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(adapt([record(.missed, intervals: [])], photos: [photo("edge", at: -5)])[0].photoID, "edge")
         XCTAssertEqual(adapt([record(.missed, intervals: [])], photos: [photo("end", at: 55)])[0].photoID, "end")
         // Someone else's session (another occurrence) is untouched; the first in-window photo wins.
-        XCTAssertNil(adapt([record(.missed, intervals: [])], photos: [photo("x", at: 20, occurrence: "chem:20260113")])[0].photoID)
+        XCTAssertNil(adapt([record(.missed, intervals: [])], photos: [photo("x", at: 20, occurrence: "chem:\(SessionAdapterTests.day)")])[0].photoID)
         XCTAssertEqual(adapt([record(.missed, intervals: [])], photos: [photo("b", at: 30), photo("a", at: 10)])[0].photoID, "a")
     }
 
@@ -210,7 +213,7 @@ final class SessionAdapterTests: XCTestCase {
         // Location was never set up: no visit record at all, just the photo.
         let s = adapt([], photos: [photo("p1", at: 20)], now: 20)
         XCTAssertEqual(s.count, 1)
-        XCTAssertEqual(s[0].id, "bio#r0#d3:20260113")
+        XCTAssertEqual(s[0].id, "bio#r0#d3:\(SessionAdapterTests.day)")
         XCTAssertEqual(s[0].classID, "bio")
         XCTAssertEqual(s[0].classLabel, "Bio 101")
         XCTAssertEqual(s[0].status, .unverified)
@@ -265,7 +268,7 @@ final class SessionAdapterTests: XCTestCase {
     /// from a Crew takes the picture away, not the class.
     func testEveryCrewCountsItPostedOrNot() {
         let mine = adapt([], photos: [photo("p1", at: 20)], now: 20)
-        let posted = CrewPhoto(archiveID: "p1", sessionID: "bio#r0#d3:20260113", takenAt: t(20), sharedID: "me_1")
+        let posted = CrewPhoto(archiveID: "p1", sessionID: "bio#r0#d3:\(SessionAdapterTests.day)", takenAt: t(20), sharedID: "me_1")
         for (photos, id) in [([posted], "me_1"), ([], nil)] as [([CrewPhoto], String?)] {
             let there = CrewFanout.summaries(mine, photos: photos)
             XCTAssertEqual(there.map(\.photoID), [id])
@@ -303,7 +306,7 @@ final class SessionAdapterTests: XCTestCase {
             AppDataModel.classesLeftThisWeek(schedule: Schedule(places: [], meetings: [realMeeting]), counted: counted, now: t(20), calendar: utc)
         }
         XCTAssertEqual(left([]), 1)
-        XCTAssertEqual(left(["bio#r0#d3:20260113"]), 0)
+        XCTAssertEqual(left(["bio#r0#d3:\(SessionAdapterTests.day)"]), 0)
     }
 
     func testResolutionStoreRoundTrip() {

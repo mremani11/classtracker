@@ -371,8 +371,10 @@ final class TimetableConversionTests: XCTestCase {
 
     /// My Crews have the class since its photo, so my own phone keeps it too, whenever that day it's deleted.
     func testDeletingAClassKeepsTheOneAPhotoCountsToday() throws {
+        // The day in an id is the phone's, not this calendar's.
+        let id = "bio#r0#d3:" + ClassOccurrence.dayKey.string(from: date(2026, 2, 10, 10))
         func photo(_ at: Date) -> PhotoRecord {
-            PhotoRecord(id: "p1", occurrenceID: "bio#r0#d3:20260210", classID: "bio#r0#d3", className: "Bio 101", takenAt: at, archiveBytes: 1, shareBytes: 1)
+            PhotoRecord(id: "p1", occurrenceID: id, classID: "bio#r0#d3", className: "Bio 101", takenAt: at, archiveBytes: 1, shareBytes: 1)
         }
         func schedule(_ entry: TimetableEntry) -> Schedule {
             TimetableConversion.schedule(entries: [entry], places: [science], preserving: Schedule(), calendar: calendar)
@@ -383,7 +385,7 @@ final class TimetableConversionTests: XCTestCase {
         }
         var firstDay = bio()
         firstDay.termStart = date(2026, 2, 10)
-        let watching = VisitRecord(occurrenceID: "bio#r0#d3:20260210", meetingID: "bio#r0#d3",
+        let watching = VisitRecord(occurrenceID: id, meetingID: "bio#r0#d3",
                                    scheduledStart: date(2026, 2, 10, 10), scheduledEnd: date(2026, 2, 10, 10, 50))
         // Just before the start, during class, and that afternoon.
         for (taken, now) in [(date(2026, 2, 10, 9, 56), date(2026, 2, 10, 9, 58)), (date(2026, 2, 10, 10, 5), date(2026, 2, 10, 10, 20)),

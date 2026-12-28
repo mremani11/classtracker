@@ -7,11 +7,8 @@ import ClassDomain
 /// the package.)
 @MainActor
 final class BreaksAndAlertsTests: XCTestCase {
-    private var calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "America/New_York")!
-        return c
-    }()
+    /// In the phone's own time zone, as in the app: the day in a class's id is the phone's.
+    private let calendar = Calendar(identifier: .gregorian)
 
     private func date(_ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
         calendar.date(from: DateComponents(year: 2027, month: m, day: d, hour: h, minute: min))!
@@ -424,7 +421,7 @@ final class BreaksAndAlertsTests: XCTestCase {
         XCTAssertTrue(times(plan, .classStart).contains(date(2, 22, 9)))
     }
 
-    func testOneQuestionPerClassAndNoneThatIsSettled() {
+    func testOneQuestionPerClassAndNoneThatIsSettled() throws {
         let schedule = Schedule(places: [], meetings: meetings())
         let now = date(2, 10, 9, 55)   // BIO 201 just ended
         let id = "bio#r0#d4:20270210"
@@ -446,7 +443,9 @@ final class BreaksAndAlertsTests: XCTestCase {
         XCTAssertTrue(plan(schedule, asked, now: now).openQuestions.contains(id), "the one that came stays until it's answered")
         XCTAssertFalse(plan(schedule, now: date(2, 11, 10)).openQuestions.contains(id), "a day later it's too late")
         var off = schedule
-        XCTAssertNoThrow(try off.markNotOn(XCTUnwrap(schedule.occurrence(id: id, calendar: calendar)), at: date(2, 10, 8)))
+        let occ = try XCTUnwrap(schedule.occurrences(on: date(2, 10), calendar: calendar).first)
+        XCTAssertEqual(occ.id, id)
+        try off.markNotOn(occ, at: date(2, 10, 8))
         XCTAssertFalse(plan(off, now: now).openQuestions.contains(id))
     }
 
