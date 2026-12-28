@@ -83,8 +83,11 @@ final class SongTests: XCTestCase {
         let link = "https://is1-ssl.mzstatic.com/image/thumb/a/100x100bb.jpg"
         XCTAssertEqual(AppleLinks.artwork(link, pixels: 150)?.absoluteString, "https://is1-ssl.mzstatic.com/image/thumb/a/150x150bb.jpg")
         XCTAssertEqual(AppleLinks.artwork(link)?.absoluteString, link)
-        let other = "https://is1-ssl.mzstatic.com/100x100bb.jpg/cover.png"
-        XCTAssertEqual(AppleLinks.artwork(other, pixels: 150)?.absoluteString, other, "no size at the end")
+        for other in ["100x100bb.jpg/cover.png", "a.jpg", "a/9999x9999bb.png?x=/100x100bb.jpg", "a/9999x9999bb.png#/100x100bb.jpg"] {
+            for pixels in [nil, 150] {
+                XCTAssertNil(AppleLinks.artwork("https://is1-ssl.mzstatic.com/\(other)", pixels: pixels), "no size at the end: \(other)")
+            }
+        }
         for bad in ["https://.mzstatic.com/a", "https://a.b.mzstatic.com/a", "https://mzstatic.com/a", "https://evilmzstatic.com/a"] {
             XCTAssertNil(AppleLinks.artwork(bad, pixels: 150), bad)
         }
@@ -101,7 +104,10 @@ final class SongTests: XCTestCase {
         let data = try JSONEncoder().encode(song)
         XCTAssertEqual(try JSONDecoder().decode(PostSong.self, from: data), song)
         var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        for bad in ["https://evil.com/a.jpg", "", 5] as [Any] {
+        fields["artwork"] = "https://is1-ssl.mzstatic.com/a/20000x20000bb.png"
+        let huge = try JSONDecoder().decode(PostSong.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(huge.artwork?.absoluteString, "https://is1-ssl.mzstatic.com/a/150x150bb.png", "a changed post can't choose the size")
+        for bad in ["https://evil.com/a.jpg", "https://is1-ssl.mzstatic.com/a.jpg", "", 5] as [Any] {
             fields["artwork"] = bad
             let read = try JSONDecoder().decode(PostSong.self, from: JSONSerialization.data(withJSONObject: fields))
             XCTAssertNil(read.artwork)

@@ -52,7 +52,8 @@ final class PendingWriteTests: XCTestCase {
         (try? await ref(path).getDocument(source: .cache))?.data().map(FirebaseSync.plain)
     }
 
-    private actor Lost { var photos: [String] = []; func add(_ p: String) { photos.append(p) } }
+    private actor Lost { var photos: [String] = []; func add(_ p: String) { photos.append(p) }
+        func drop(_ p: String?) { photos.removeAll { p == nil || $0 == p } } }
 
     /// `server`: the fields it has for any doc asked about (empty: it refused it; nil: can't tell).
     private func launch(server: [String: Bool]? = nil, lost: Lost? = nil, songs: Lost? = nil) -> FirebaseSync {
@@ -65,7 +66,8 @@ final class PendingWriteTests: XCTestCase {
         return FirebaseSync(groupID: groupID, fallbackDisplayName: "Alex", db: db, store: store, calendar: calendar,
                             photoCache: cache,
                             archive: SharedPhotoArchive(jpeg: { _ in nil }, notShared: { photo, _ in await lost?.add(photo) },
-                                                        songLeftOut: { photo, _, _ in await songs?.add(photo) }),
+                                                        songLeftOut: { photo, _, _ in await songs?.add(photo) },
+                                                        forgetSongNotice: { photo, _ in await songs?.drop(photo) }),
                             identity: { me },
                             server: ServerLookup(waitForQueue: { _ in }, fields: { _ in try await lookup() }), now: { now })
     }
@@ -260,6 +262,12 @@ final class PendingWriteTests: XCTestCase {
         let sent = await read("feed/\(id)")
         XCTAssertEqual(FirestoreLayout.post(id: id, fields: sent ?? [:])?.song, song)
 
+        // It isn't there, but nobody heard a refusal: maybe it never left the phone.
+        _ = await launch(server: [:], lost: lost, songs: songs).settlePending()
+        let whole = await read("feed/\(id)"), wholePhoto = await read("photos/\(id)")
+        XCTAssertEqual(FirestoreLayout.post(id: id, fields: whole ?? [:])?.song, song)
+        XCTAssertEqual(wholePhoto?["selfie"] as? Data, selfie)
+
         _ = await launch(server: [:], lost: lost, songs: songs).settlePending()
         let post = await read("feed/\(id)"), photo = await read("photos/\(id)")
         XCTAssertNil(post?["song"])
@@ -281,7 +289,7 @@ final class PendingWriteTests: XCTestCase {
     func testTheAnswerToAPostWithoutItsSongTellsMeOnce() async throws {
         let songs = Lost(), sync = launch(server: nil, songs: songs)
         let id = try await sync.publishPhoto(jpeg, selfie: nil, metadata: PhotoMetadata(takenAt: now, song: song))
-        _ = await launch(server: [:], songs: songs).settlePending()
+        for _ in 0..<2 { _ = await launch(server: [:], songs: songs).settlePending() }
         let resent = try XCTUnwrap(pending.entry(id))
         for _ in 0..<2 { sync.answer(to: resent, uid: me)(nil) }
         for _ in 0..<100 {
@@ -291,6 +299,62 @@ final class PendingWriteTests: XCTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         let told = await songs.photos
         XCTAssertEqual(told, [id])
+    }
+
+    /// Refused while the app is open, by rules from before songs and selfies: first without the song, then without
+    /// the selfie too, always the same post.
+    func testASongAndThenItsSelfieAreRefused() async throws {
+        let songs = Lost(), lost = Lost(), sync = launch(server: [:], lost: lost, songs: songs)
+        let id = try await sync.publishPhoto(jpeg, selfie: selfie, metadata: PhotoMetadata(takenAt: now, caption: "hi", song: song))
+        sync.answer(to: try XCTUnwrap(pending.entry(id)), uid: me)(Self.denied)
+        try await until("without the song") { await read("feed/\(id)")?["song"] == nil }
+        var photo = await read("photos/\(id)")
+        XCTAssertEqual(photo?["selfie"] as? Data, selfie)
+
+        sync.answer(to: try XCTUnwrap(pending.entry(id)), uid: me)(Self.denied)
+        try await until("without the selfie") { await read("photos/\(id)")?["selfie"] == nil }
+        photo = await read("photos/\(id)")
+        XCTAssertEqual(photo?["jpeg"] as? Data, jpeg)
+        let post = await read("feed/\(id)")
+        XCTAssertEqual(post?["caption"] as? String, "hi")
+        XCTAssertEqual(pending.entries.map(\.id), [id])
+        var told = await songs.photos
+        XCTAssertEqual(told, [])
+
+        sync.answer(to: try XCTUnwrap(pending.entry(id)), uid: me)(nil)
+        try await until("told") { await !songs.photos.isEmpty }
+        told = await songs.photos
+        let gone = await lost.photos
+        XCTAssertEqual(told, [id])
+        XCTAssertEqual(gone, [])
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    /// "Posted to Lab Rats, without the song" is not said about a photo or a Crew that's gone.
+    func testDeletingThePhotoOrLeavingTakesItsNoticeAway() async throws {
+        for leaves in [false, true] {
+            let songs = Lost(), sync = launch(server: [:], songs: songs)
+            let id = try await sync.publishPhoto(jpeg, selfie: nil, metadata: PhotoMetadata(takenAt: now, song: song))
+            let resent = try XCTUnwrap(pending.entry(id)).retried
+            sync.answer(to: resent, uid: me)(nil)
+            try await until("told") { await !songs.photos.isEmpty }
+            if leaves {
+                sync.markLeft()
+                await sync.clearSaved(uid: me)
+            } else {
+                try await sync.deletePhoto(id)
+            }
+            let told = await songs.photos
+            XCTAssertEqual(told, [])
+        }
+    }
+
+    private func until(_ what: String, _ isTrue: () async -> Bool) async throws {
+        for _ in 0..<100 {
+            if await isTrue() { return }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTFail("not within 5 s: \(what)")
     }
 
     func testASongTheServerTookIsNotReportedAndNotAllowedToLookKeepsIt() async throws {

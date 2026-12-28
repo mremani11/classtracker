@@ -43,8 +43,15 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     /// that's what to tell the author. Optional, like `denials`.
     public private(set) var songLeftOut: String?
 
-    /// This try leaves out the song only: send the selfie along.
-    public var keepsSelfie: Bool { songLeftOut != nil && tries == 2 }
+    /// The full write went out a second time, because nobody heard the server refuse the first. Optional, like
+    /// `denials`.
+    public private(set) var sentWholeAgain: Bool?
+
+    /// This try still has its song, or leaves out the song only: send the selfie along.
+    public var keepsSelfie: Bool {
+        if case .photo(let metadata, _) = payload, metadata.song != nil { return true }
+        return songLeftOut != nil && tries == 2
+    }
 
     private var triesAllowed: Int { Self.maxTries + (songLeftOut == nil ? 0 : 1) }
 
@@ -109,7 +116,7 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     /// `stored` means the photo is gone, `missing` that it's still there.
     public enum Answer: Sendable, Hashable {
         case stored
-        /// Not there: it was refused.
+        /// Not there: it was refused, or never arrived.
         case missing
         /// Can't tell yet (offline, or still queued).
         case unknown
@@ -120,7 +127,7 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
     public enum Step: Sendable, Hashable {
         /// The server has it (or, for a deletion, hasn't any more): forget it.
         case done
-        /// Send this one, without the optional part, under the same ids (so never a second post).
+        /// Send this one under the same ids (so never a second post): without the optional part, or once more whole.
         case resend(PendingWrite)
         /// Forget it was ever sent, so the next publish sends the summary again. Never given up:
         /// it goes through once the new rules are pasted.
@@ -137,7 +144,10 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
         case drop
     }
 
-    public func next(after answer: Answer) -> Step {
+    /// `refused`: the server was heard refusing it. False at launch, when all that's known is that it isn't there:
+    /// it was refused while the app was closed, or it never left the phone. A photo with a song then goes out whole
+    /// once more, so a song isn't lost (and reported as refused) for nothing.
+    public func next(after answer: Answer, refused: Bool = true) -> Step {
         switch answer {
         case .stored: return .done
         case .unknown: return .wait
@@ -153,6 +163,12 @@ public struct PendingWrite: Codable, Sendable, Hashable, Identifiable {
                 later.tries = 0
                 later.denials = nil
                 return .askAgain(later)
+            }
+            if !refused, sentWholeAgain == nil, case .photo(let metadata, _) = payload, metadata.song != nil {
+                var whole = self
+                whole.sentWholeAgain = true
+                whole.denials = nil
+                return .resend(whole)
             }
             return tries < triesAllowed ? .resend(retried) : .giveUp
         }

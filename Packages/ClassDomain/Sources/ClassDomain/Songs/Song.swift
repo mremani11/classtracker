@@ -87,7 +87,7 @@ public struct PostSong: Sendable, Hashable, Identifiable {
         self.artist = artist
         self.link = page
         self.previewLink = previewLink
-        self.artwork = AppleLinks.artwork(artwork)
+        self.artwork = AppleLinks.artwork(artwork, pixels: Song.coverPixels)   // whatever size the post says
         self.start = start
         self.isExplicit = isExplicit
     }

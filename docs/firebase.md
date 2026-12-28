@@ -279,6 +279,18 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trips (sessions, photos, social), run by the unit tests |
 | `Features/Circle/CircleView.swift` | Settings → Your Crews: code, members, leaving, and the way into another Crew |
 | `firebase/firestore.rules` | Security rules (pasted by hand, Part A step 5) |
+| `firebase/tests/` | Tests of the rules for songs, on the Firestore emulator |
+
+**Testing the rules.** `rules.yml` runs `firebase/tests` on GitHub when something in `firebase/` changes. Here it
+needs Node 22 and Java 21 or later, and ports 8787, 4477 and 4577 free:
+
+```
+cd firebase/tests
+npx -y firebase-tools@14.27.0 emulators:exec --project demo-tendance --only firestore "node songs.test.mjs"
+```
+
+It uses a made-up project and never touches the real one. The warning about a missing rules file is expected: the
+test loads `firestore.rules` itself.
 
 Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
 Firestore's local cache at once and are sent when online; the methods don't wait for the server. `PublishLedger` remembers what was
@@ -351,7 +363,9 @@ foreground (`SyncProvider.settlePendingWrites`: wait for Firestore's queue, then
 other reloads. When the rules don't let me read the answer, the entry is forgotten after 5 such looks. Leaving
 a Crew forgets its entries for good, also one being checked at that moment (`FirebaseSync.markLeft`). A
 photo, signature or bet that isn't there is sent again under the same ids without its selfie or strokes,
-at most twice; a flag is forgotten by the publish ledger, so the next reload sends it again. If a photo is
+at most twice (a photo with a song: first without the song only, so once more). A photo with a song that isn't
+there at launch, without a refusal heard, may never have left the phone, so it first goes out whole once
+more. A flag is forgotten by the publish ledger, so the next reload sends it again. If a photo is
 still refused, it stops counting as posted to that Crew, and my summary there points at another photo of the
 class the Crew has, or says `hasClassPhoto`. The JPEG comes from the phone's archive.
 
@@ -739,12 +753,12 @@ message to show. They work the same with real and with fake data.
 
 | Call | For |
 | --- | --- |
-| `SongSearch.current` | The search to use, `search(_:)`: Apple's, or made-up songs with fake data and in UI tests. Wait 0.4 s after typing; cancel the last search; show nothing for `CancellationError` and `message` for a `SongSearchError` |
+| `SongSearch.current` | The search to use, `search(_:)`: Apple's, or made-up songs with fake data and in UI tests. Wait 0.4 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
 | `PostSong(_:start:previewLength:)`, `SongClip.latestStart(previewLength:)` | The picked song and part. Pass the length the player measured |
 | `FeedItem.song`, `PostSong.clip(previewLength:)` | The label, the link (`link`) and what plays |
 | `SongSearch.current.audioURL(for:)`, `.freshAudioURL(for:)` | What the player opens for a post's song; nil = only the label. If it won't play, ask the second once |
 | `SongSearch.current.coverData(for:)` | The picture for `Song.artwork`, `.largeArtwork` and `PostSong.artwork`. Not `AsyncImage`: with fake data nothing may contact Apple |
-| `SongNotices.shared.posts`, `.said(_:)` | Photos that arrived without their song, one entry per photo with its Crew ids. Say it with `PhotoPosting.doneWithoutSong(_:)` ("Posted to Lab Rats, without the song"), then call `said` |
+| `SongNotices.shared.posts`, `.said(_:)` | Photos that arrived without their song, one entry per photo with its Crew ids. Say it with `PhotoPosting.doneWithoutSong(_:)` ("Posted to Lab Rats, without the song"), then call `said`. Deleting the photo or leaving the Crew removes its entry |
 
 **Stage 7 (timetable)**
 
