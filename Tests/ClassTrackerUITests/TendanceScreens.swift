@@ -410,6 +410,16 @@ final class TendanceApp {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS %@", ", \(name)")).firstMatch
     }
 
+    /// Their row on the Board, once it says they went to their one class.
+    @discardableResult
+    func seeCounted(_ name: String) -> XCUIElement {
+        let row = boardRow(name)
+        see(row, "\(name)'s row on the Board")
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 of 1'"), object: row)
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Board doesn't say \(name) went (\(row.label))")
+        return row
+    }
+
     // MARK: Me → Settings → Your Crews
 
     func openYourCrews() {

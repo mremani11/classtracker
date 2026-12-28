@@ -369,6 +369,45 @@ final class TimetableConversionTests: XCTestCase {
         XCTAssertNil(TimetableConversion.archive(bio(), today: date(2026, 1, 1), calendar: calendar))
     }
 
+    /// My Crews have the class since its photo, so my own phone keeps it too, whenever that day it's deleted.
+    func testDeletingAClassKeepsTheOneAPhotoCountsToday() throws {
+        func photo(_ at: Date) -> PhotoRecord {
+            PhotoRecord(id: "p1", occurrenceID: "bio#r0#d3:20260210", classID: "bio#r0#d3", className: "Bio 101", takenAt: at, archiveBytes: 1, shareBytes: 1)
+        }
+        func schedule(_ entry: TimetableEntry) -> Schedule {
+            TimetableConversion.schedule(entries: [entry], places: [science], preserving: Schedule(), calendar: calendar)
+        }
+        func mine(_ schedule: Schedule, _ photo: PhotoRecord, _ records: [VisitRecord], _ now: Date) -> [SessionSummary] {
+            SessionAdapter.summaries(records: records, schedule: schedule, memberID: "me", resolutions: [:], countTestClasses: false,
+                                     classPhotos: [photo], now: now, calendar: calendar)
+        }
+        var firstDay = bio()
+        firstDay.termStart = date(2026, 2, 10)
+        let watching = VisitRecord(occurrenceID: "bio#r0#d3:20260210", meetingID: "bio#r0#d3",
+                                   scheduledStart: date(2026, 2, 10, 10), scheduledEnd: date(2026, 2, 10, 10, 50))
+        // Just before the start, during class, and that afternoon.
+        for (taken, now) in [(date(2026, 2, 10, 9, 56), date(2026, 2, 10, 9, 58)), (date(2026, 2, 10, 10, 5), date(2026, 2, 10, 10, 20)),
+                             (date(2026, 2, 10, 10, 5), date(2026, 2, 10, 14))] {
+            for entry in [bio(), firstDay] {
+                let gone = try XCTUnwrap(TimetableConversion.archive(entry, today: now, calendar: calendar, photos: [photo(taken)]))
+                XCTAssertEqual(gone.archivedAt, now)
+                XCTAssertEqual(starts(gone, [10, 12, 17]), [date(2026, 2, 10, 10)], "today's, and nothing after it")
+                for records in [[], [watching]] {
+                    let before = mine(schedule(entry), photo(taken), records, now)
+                    XCTAssertEqual(before.map { $0.scoringState(at: now) }, [.counted(attended: true)])
+                    XCTAssertEqual(mine(schedule(gone), photo(taken), records, now), before, "what my Crews have")
+                }
+            }
+        }
+        // Without a photo that counts, it goes as before: today's class can't become a miss.
+        let now = date(2026, 2, 10, 10, 20)
+        for photos in [[], [photo(date(2026, 2, 10, 9, 54))]] {
+            XCTAssertEqual(starts(try XCTUnwrap(TimetableConversion.archive(bio(), today: now, calendar: calendar, photos: photos)), [10, 12]), [])
+            XCTAssertNil(TimetableConversion.archive(firstDay, today: now, calendar: calendar, photos: photos))
+        }
+        XCTAssertTrue(DeleteText.message(firstDay, today: now, calendar: calendar, photos: [photo(now)]).contains("today’s class"))
+    }
+
     func testScheduleSurvivesEncoding() throws {
         // The tracker persists the schedule as JSON: a converted timetable must round-trip.
         let (testMeeting, testPlace) = testClass()

@@ -141,8 +141,7 @@ final class BadgeCenter {
         againWasSeen = false
         openLook = (fake, crewID, now, zone.identifier, isFresh)
         // What gets a moment is remembered only once it has been seen (`finish`, `againCameUp`).
-        let coming = Set(new.first.map(\.id) + new.again.map(\.id))
-        remember(badges.filter { !coming.contains($0.id) })
+        remember(BadgeShelf.seenWithoutAMoment(badges, new: new, at: now))
         closeLook()
     }
 

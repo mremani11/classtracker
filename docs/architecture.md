@@ -8,7 +8,7 @@ The thick line is how a class you photographed reaches your friends' boards.
 
 1. The camera saves the photo to `PhotoStore`. From here the class counts, even offline and before it's over.
 2. `SessionAdapter` combines the timetable, class results and photos into your sessions.
-3. `AppDataModel` updates your stats and publishes changed results to every Crew. A class with a photo goes out right away, so friends see it even if you never open the app after class.
+3. `AppDataModel` updates your stats and publishes changed results to every Crew. A class with a photo goes out right away, so friends see it even if you never open the app after class. Deleting the class from your timetable that same day doesn't take it back.
 4. If you tap **Post photo**, `SocialModel` sends a small copy only to the Crews you ticked. A Crew that hasn't loaded yet gets it too: the phone keeps the post until the server has it, also after a restart, and that Crew then counts as having it.
 5. Firebase checks the security rules, stores it and updates every open phone in the Crew.
 6. Each friend's phone works out scores, badges and recaps with the same `ClassDomain` rules.

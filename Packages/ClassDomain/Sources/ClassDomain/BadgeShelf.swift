@@ -217,6 +217,13 @@ public struct BadgeShelf: Sendable, Hashable {
         return NewOnes(first: Array(first.prefix(seen == nil ? 1 : mostAtOnce)), again: again)
     }
 
+    /// What counts as seen straight after a look: everything except what gets a moment now, and a badge dated later
+    /// than now. A photo puts "10 in a row" on the shelf during class, dated at its end: its moment comes after that.
+    public static func seenWithoutAMoment(_ earned: [Badge], new: NewOnes, at now: Date) -> [Badge] {
+        let coming = Set(new.first.map(\.id) + new.again.map(\.id))
+        return earned.filter { $0.earnedAt <= now && !coming.contains($0.id) }
+    }
+
     /// Weeks, months, terms and days start at another moment in another time zone: the same week seen at
     /// home is still seen after a flight. Days are a day apart, so they get less room.
     static func isSeen(_ badge: Badge, in seen: Set<String>) -> Bool {

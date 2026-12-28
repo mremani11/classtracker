@@ -20,6 +20,8 @@ enum SessionAdapter {
     ///   on, the backfill hasn't run since, or the class predates its timetable entry) the summary is
     ///   Unverified with 0 minutes, resolved by the photo. The record that follows has the same id: it
     ///   can add minutes, and never takes the class away. Hours never come from photos.
+    ///   Each Crew gets one write when the photo is taken, a second if it's posted there (the photo's id),
+    ///   and another only if location then adds something. All of them are the same document.
     /// - **"Not on this week"** (`schedule.notOn`, stage 7): a marked session's summary is flagged
     ///   `notOnThisWeek` (scored like a cancellation, never Missed). A marked session with no result
     ///   gets a flagged summary at once (Unverified, 0 minutes), so my Crews see it, even ahead of
@@ -61,7 +63,8 @@ enum SessionAdapter {
         }
 
         let fromRecords = records.compactMap { rec -> SessionSummary? in
-            // Still being watched, but a photo says it: no minutes until the tracker is done, so this goes out once.
+            // Still being watched, but a photo says it: no minutes until the tracker is done, or every reload during
+            // class would write again.
             let isPhotoFirst = rec.status == .watching
                 && firstClassPhoto(rec.occurrenceID, start: rec.scheduledStart, end: rec.scheduledEnd) != nil
             guard let status = isPhotoFirst ? SessionStatus.unverified : SessionStatus(rawValue: rec.status.rawValue) else { return nil }

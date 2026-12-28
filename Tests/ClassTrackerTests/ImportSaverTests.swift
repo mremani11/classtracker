@@ -108,6 +108,23 @@ final class ImportSaverTests: XCTestCase {
         XCTAssertEqual(try saved(context), [])
     }
 
+    func testAClassAnImportRemovesKeepsTheDayAPhotoCounts() throws {
+        let now = Calendar.current.date(bySettingHour: 9, minute: 10, second: 0, of: .now)!
+        let bio = entry("saver-bio", "BIO 201", .exactDates([day(0), day(3)]))
+        func starts(_ entry: TimetableEntry) -> [ClassOccurrence] {
+            Schedule(places: [], meetings: TimetableConversion.allMeetings(entry, calendar: .current)).occurrences(from: now, days: 7)
+        }
+        let today = try XCTUnwrap(starts(bio).first)
+        let photo = PhotoRecord(id: "p1", occurrenceID: today.id, classID: today.meeting.id, className: "BIO 201", takenAt: now, archiveBytes: 1, shareBytes: 1)
+        for photos in [[photo], []] {
+            let context = try context()
+            context.insert(TimetableClass(entry: bio))
+            try context.save()
+            _ = try ImportSaver.save(ImportReview.Plan(removals: ["saver-bio"]), in: context, now: now, photos: photos, push: { _ in })
+            XCTAssertEqual(try saved(context).flatMap(starts).map(\.id), photos.isEmpty ? [] : [today.id])
+        }
+    }
+
     func testADayThatIsTakenBackGoesAndItsUsualDayIsOnAgain() throws {
         TrackingEngine.shared.schedule = Schedule()
         let context = try context()

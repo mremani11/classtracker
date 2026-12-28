@@ -116,6 +116,26 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertEqual(again((1...3).map { weekly(.sleepInSpecialist, weeksAgo: Double($0)) }, seen: []), [])
     }
 
+    /// A photo finishes a streak during class; the badge is dated at the end of it.
+    func testABadgeDatedLaterIsNotSeenYet() {
+        let end = now.adding(hours: 0.5), after = now.adding(hours: 1)
+        for kind in [BadgeKind.tenStreak, .photoStreak] {
+            let old = Badge(kind: kind, classID: "bio", classLabel: "BIO", earnedAt: monday, periodStart: monday.adding(hours: -900))
+            let new = Badge(kind: kind, classID: "bio", classLabel: "BIO", earnedAt: end, periodStart: monday.adding(hours: -900), round: 2)
+            // The first one, and another round of one I have.
+            for earned in [[new], [old, new]] {
+                let before = Set(earned.filter { $0 == old }.map(\.id))
+                let during = BadgeShelf.newOnes(earned, seen: before, last: yesterday, at: now)
+                XCTAssertEqual(during, .init(), "not before the class is over")
+                let seen = before.union(BadgeShelf.seenWithoutAMoment(earned, new: during, at: now).map(\.id))
+                XCTAssertEqual(seen, before)
+                let later = BadgeShelf.newOnes(earned, seen: seen, last: .init(inThisCrew: now, anywhere: now), at: after)
+                XCTAssertEqual(later.first + later.again.map(\.badge), [new], "\(kind), \(earned.count)")
+                XCTAssertFalse(BadgeShelf.seenWithoutAMoment(earned, new: later, at: after).contains(new), "until it has been on screen")
+            }
+        }
+    }
+
     func testOldRepeatsAreNeverReplayed() {
         let fifteen = (1...15).map { weekly(.perfectWeek, weeksAgo: Double($0)) }
         // A new phone.
