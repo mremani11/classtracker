@@ -384,9 +384,10 @@ final class TendanceApp {
         seePicked(shown, "\(name) should now be the Crew shown", file: file, line: line)
     }
 
-    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo".
+    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo", or
+    /// "No place yet, Ana, No classes yet".
     func boardRow(_ name: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS %@", ", \(name)")).firstMatch
+        app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS %@", ", \(name)")).firstMatch
     }
 
     // MARK: Me → Settings → Your Crews

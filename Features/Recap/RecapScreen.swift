@@ -441,6 +441,12 @@ struct WinnerView: View {
                 .font(.figtree(.body))
                 .foregroundStyle(Printed.dark(.inkSoft))
                 .padding(.top, 10)
+            if let note = ReelCopy.notAllIn(story) {
+                Text(note)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Printed.dark(.inkMute))
+                    .padding(.top, 6)
+            }
             if !story.recap.isFinal {
                 Text("It isn’t over yet.")
                     .font(.figtree(.subheadline))
@@ -472,7 +478,7 @@ struct WinnerView: View {
     private func onTheHook(_ hook: (headline: String, detail: String?)) -> some View {
         var losers = Array((story.recap.stake?.onTheHook ?? []).prefix(3))
         // Everyone tied: it's on all of them, nobody to point at.
-        if let stake = story.recap.stake, ReelCopy.everyoneTied(stake) { losers = [] }
+        if let stake = story.recap.stake, ReelCopy.everyoneWithClassesTied(stake) { losers = [] }
         return HStack(spacing: 12) {
             if !losers.isEmpty {
                 HStack(spacing: -16) {

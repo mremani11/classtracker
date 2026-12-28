@@ -178,7 +178,7 @@ private struct BoardPage: View {
         let inTheBet = Set(crew.snapshot?.inTheBet(at: now) ?? [])
         let percents = crew.percents
         return crew.board.map { entry in
-            BoardRow.Look(memberID: entry.memberID, rank: entry.rank, name: crew.memberName(entry.memberID),
+            BoardRow.Look(memberID: entry.memberID, rank: entry.sitsOut ? nil : entry.rank, name: crew.memberName(entry.memberID),
                           isMe: entry.memberID == CrewScreens.myID, percent: entry.score.attendancePercent ?? 0,
                           shown: percents[entry.memberID] ?? CrewCopy.percent(entry.score), sub: sub(entry, in: crew, inTheBet: inTheBet))
         }
@@ -187,7 +187,8 @@ private struct BoardPage: View {
     private func sub(_ entry: LeaderboardEntry, in crew: CrewLook, inTheBet: Set<String>) -> String {
         let id = entry.memberID
         let more = Self.extras.value("\(crew.id)|\(id)", key: crew.sessions, now: now, until: {
-            Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
+            // Whether results are missing also changes by the clock.
+            min(Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar), now.addingTimeInterval(900))
         }) {
             let week = Scoring.weekInterval(containing: now, calendar: social.calendar)
             let photos = crew.sessions.filter {
@@ -195,16 +196,24 @@ private struct BoardPage: View {
                     && $0.hasClassPhoto && $0.scoringState(at: now).isAttended
             }.count
             let streak = Streaks.classStreaks(for: id, sessions: crew.sessions, at: now).values.map(\.current).max() ?? 0
-            return Extras(photos: photos, streak: streak)
+            // Mine are on this phone, so they are in.
+            let missing = id == CrewScreens.myID ? [:] : ResultsIn.missing(
+                memberIDs: [id], sessions: crew.sessions, lastSigns: crew.snapshot?.lastSigns ?? [:], in: week,
+                calendar: social.calendar, at: now, patience: ResultsIn.patience)
+            return Extras(photos: photos, streak: streak, makeup: ScoreMakeup(of: id, sessions: crew.sessions, in: week, at: now),
+                          notAllIn: missing[id] != nil)
         }
-        return CrewCopy.boardRow(attended: entry.score.attendedCount, counted: entry.score.countedCount, photos: more.photos,
-                                 streak: more.streak, notInBet: !inTheBet.isEmpty && !inTheBet.contains(id))
+        return BoardWords.row(attended: entry.score.attendedCount, counted: entry.score.countedCount, makeup: more.makeup,
+                              notAllIn: more.notAllIn, notInBet: !inTheBet.isEmpty && !inTheBet.contains(id),
+                              photos: more.photos, streak: more.streak)
     }
 
     /// The second half of a row, from someone's whole history.
     private struct Extras {
         var photos: Int
         var streak: Int
+        var makeup: ScoreMakeup
+        var notAllIn: Bool
     }
 
     private static let extras = Memo<[SessionSummary], Extras>()
@@ -224,11 +233,12 @@ private struct BoardNames: View {
     }
 }
 
-/// One place on the board: rank, picture, "8 of 9, 5 photos", a small bar and their %.
+/// One place on the board: rank, picture, "8 of 9 · 2 notes · 1 off", a small bar and their %.
 private struct BoardRow: View {
     struct Look: Equatable {
         var memberID: String
-        var rank: Int
+        /// Nil: no classes counted, so they sit out and have no place.
+        var rank: Int?
         var name: String
         var isMe: Bool
         var percent: Double
@@ -236,7 +246,11 @@ private struct BoardRow: View {
         var shown: String
         var sub: String
 
-        var spoken: String { "Number \(rank), \(name)\(isMe ? ", you" : ""), \(shown), \(sub)" }
+        var place: String { rank.map { "\($0)" } ?? "–" }
+        var spoken: String {
+            let who = name + (isMe ? ", you" : ""), words = sub.replacingOccurrences(of: " · ", with: ", ")
+            return rank.map { "Number \($0), \(who), \(shown), \(words)" } ?? "No place yet, \(who), \(words)"
+        }
         var words: [String] { [name, sub] }
         var person: [String] { [memberID, name] }
     }
@@ -248,10 +262,10 @@ private struct BoardRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            PassingOver(pair: pair, value: { look($0)?.rank ?? 0 }) { rank in
-                Text("\(rank)")
+            PassingOver(pair: pair, value: { look($0)?.place ?? "–" }) { place in
+                Text(place)
                     .titleFont(size: 17, relativeTo: .headline)
-                    .foregroundStyle(rank == 1 ? Theme.accentLine : Theme.inkMute)
+                    .foregroundStyle(place == "1" ? Theme.accentLine : Theme.inkMute)
             }
             .frame(minWidth: 20)
             PassingOver(pair: pair, style: .picture, value: { look($0)?.person ?? ["", ""] }) { person in

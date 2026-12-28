@@ -13,14 +13,23 @@ public struct Recap: Sendable, Hashable {
         public var text: String
         /// Who was in the bet at the end of the period.
         public var inTheBet: [String]
-        /// The lowest-ranked people in the bet (ties share it). Empty when fewer than two people
-        /// were in the bet or none of them had a class counted.
+        /// The lowest-ranked people in the bet (ties share it). See `Recaps.settle` for when it's empty.
         public var onTheHook: [String]
+        /// In the bet, but without a class that counted: neither on the hook nor part of a tie.
+        public var sittingOut: [String]
+        /// Everyone in the bet with classes went to all of them, so nobody is on the hook.
+        public var isPerfect: Bool
+        /// Their missing results decide who it is, so nobody is on the hook yet.
+        public var waitingFor: [String]
 
-        public init(text: String, inTheBet: [String], onTheHook: [String]) {
+        public init(text: String, inTheBet: [String], onTheHook: [String], sittingOut: [String] = [],
+                    isPerfect: Bool = false, waitingFor: [String] = []) {
             self.text = text
             self.inTheBet = inTheBet
             self.onTheHook = onTheHook
+            self.sittingOut = sittingOut
+            self.isPerfect = isPerfect
+            self.waitingFor = waitingFor
         }
     }
 
@@ -102,9 +111,10 @@ public struct Recap: Sendable, Hashable {
     public var interval: DateInterval
     /// For a season recap.
     public var seasonName: String?
-    /// The period's leaderboard (same scoring and tiebreaks as everywhere).
+    /// The period's leaderboard (same scoring as everywhere; in a finished week whoever is in `notAllIn` comes
+    /// after those whose results are).
     public var leaderboard: [LeaderboardEntry]
-    /// Rank 1 with at least one counted class (ties share the crown).
+    /// Rank 1 with at least one counted class (ties share the crown). Never someone in `notAllIn`.
     public var winners: [String]
     /// Nil when the Crew had no Agreement in force at the end of the period.
     public var stake: Stake?
@@ -121,12 +131,14 @@ public struct Recap: Sendable, Hashable {
     public var weeksWon: [WeeksWon]
     /// True when the period is over at the time the recap was built.
     public var isFinal: Bool
+    /// A finished week: whose results aren't all in (`ResultsIn`). What the recap says can still change; say so.
+    public var notAllIn: [String]
 
     public init(period: RecapPeriod, interval: DateInterval, seasonName: String? = nil,
                 leaderboard: [LeaderboardEntry], winners: [String], stake: Stake? = nil,
                 topPosts: [TopPost] = [], biggestComeback: Comeback? = nil,
                 longestStreak: StreakHighlight? = nil, newBadges: [MemberBadge] = [],
-                mostImproved: Improvement? = nil, weeksWon: [WeeksWon] = [], isFinal: Bool) {
+                mostImproved: Improvement? = nil, weeksWon: [WeeksWon] = [], isFinal: Bool, notAllIn: [String] = []) {
         self.period = period
         self.interval = interval
         self.seasonName = seasonName
@@ -140,6 +152,7 @@ public struct Recap: Sendable, Hashable {
         self.mostImproved = mostImproved
         self.weeksWon = weeksWon
         self.isFinal = isFinal
+        self.notAllIn = notAllIn
     }
 
     /// True when anyone had a class counted (an empty week makes no recap worth showing).
@@ -188,27 +201,37 @@ public enum Recaps {
     ///   - improvement: the two periods "most improved" compares (nil: none). A week or month
     ///     compares itself with the one before; a season its second half with its first.
     ///   - joined: when members joined (`Badges.joined`), so that the recap names whoever has the badge.
+    ///   - lastSigns: when each member's app was last known to run (`ResultsIn`).
     public static func build(period: RecapPeriod, interval: DateInterval, seasonName: String? = nil,
                              memberIDs: [String], sessions: [SessionSummary],
                              posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                              agreementText: String = "", inTheBet: [String] = [],
                              improvement: (from: DateInterval, to: DateInterval)? = nil, terms: [TermRange] = [],
-                             joined: [String: Date] = [:], calendar: Calendar, at now: Date) -> Recap {
-        let board = Scoring.leaderboard(memberIDs: memberIDs, sessions: sessions, in: interval, at: now)
+                             joined: [String: Date] = [:], lastSigns: [String: Date] = [:], calendar: Calendar,
+                             at now: Date) -> Recap {
+        let rules = ScoringRules.rules(for: interval)
+        var open: [String: Int] = [:]
+        if rules == .fair, period == .week, interval.end <= now {
+            open = ResultsIn.open(memberIDs: memberIDs, sessions: sessions, lastSigns: lastSigns, in: interval,
+                                  calendar: calendar, at: now)
+        }
+        let board = Scoring.rank(memberIDs.map { Scoring.score(for: $0, sessions: sessions, in: interval, at: now) },
+                                 rules: rules, notAllIn: Set(open.keys))
         let ranks = Dictionary(board.map { ($0.memberID, $0.rank) }, uniquingKeysWith: { a, _ in a })
 
         var stake: Recap.Stake?
         if !agreementText.isEmpty {
             let bettors = inTheBet.filter(memberIDs.contains)
             let lines = board.filter { bettors.contains($0.memberID) }.map(\.score)
-            let betBoard = Scoring.rank(lines)
-            let hook: [String]
-            if bettors.count >= 2, let worst = betBoard.last, betBoard.contains(where: { $0.score.countedCount > 0 }) {
-                hook = betBoard.filter { $0.rank == worst.rank }.map(\.memberID)
-            } else {
-                hook = []
+            switch rules {
+            case .fair:
+                stake = settle(agreementText, inTheBet: bettors, lines: lines, open: open)
+            case .hoursBreakTies:
+                let betBoard = Scoring.rank(lines, rules: rules)
+                let isPlayed = bettors.count >= 2 && betBoard.contains { $0.score.countedCount > 0 }
+                stake = .init(text: agreementText, inTheBet: bettors,
+                              onTheHook: isPlayed ? betBoard.filter { $0.rank == betBoard.last?.rank }.map(\.memberID) : [])
             }
-            stake = .init(text: agreementText, inTheBet: bettors, onTheHook: hook)
         }
 
         let badges = memberIDs.flatMap { id in
@@ -220,7 +243,7 @@ public enum Recaps {
 
         return Recap(
             period: period, interval: interval, seasonName: seasonName, leaderboard: board,
-            winners: Scoring.titleHolders(board), stake: stake,
+            winners: Scoring.titleHolders(board).filter { open[$0] == nil }, stake: stake,
             topPosts: period == .week ? topPosts(posts: posts, reactions: reactions, comments: comments, in: interval) : [],
             biggestComeback: biggestComeback(memberIDs: memberIDs, sessions: sessions, in: interval, ranks: ranks, at: now),
             longestStreak: longestStreak(memberIDs: memberIDs, sessions: sessions, before: interval.end, at: now),
@@ -233,7 +256,48 @@ public enum Recaps {
             },
             weeksWon: period == .week ? [] : weeksWon(memberIDs: memberIDs, sessions: sessions, in: interval,
                                                        calendar: calendar, at: now),
-            isFinal: interval.end <= now)
+            isFinal: interval.end <= now, notAllIn: memberIDs.filter { open[$0] != nil })
+    }
+
+    /// Who the bet is on, by the fair rules.
+    ///
+    /// 1. Whoever had no class that counted sits out.
+    /// 2. With fewer than two people left there is nobody to compare with: nobody is on the hook.
+    /// 3. Everyone left went to every class: nobody is on the hook (`isPerfect`).
+    /// 4. Otherwise it's on the lowest %, all of them when tied, also when that is everyone left.
+    /// 5. Results that are still to come (`open`) are taken at their best and at their worst. Only when both
+    ///    say the same is somebody named; else the bet waits for the people it depends on.
+    ///
+    /// - Parameter lines: the scores of the people in the bet.
+    static func settle(_ text: String, inTheBet: [String], lines: [ScoreLine], open: [String: Int]) -> Recap.Stake {
+        let players = lines.filter { $0.countedCount > 0 || open[$0.memberID] != nil }
+        let playing = Set(players.map(\.memberID))
+        var stake = Recap.Stake(text: text, inTheBet: inTheBet, onTheHook: [], sittingOut: inTheBet.filter { !playing.contains($0) })
+        guard inTheBet.count >= 2, players.count >= 2 else { return stake }
+
+        let certain = Scoring.rank(players.filter { open[$0.memberID] == nil })
+        let lowest = certain.last
+        let waiting = players.compactMap { line -> (id: String, worst: ScoreLine, best: ScoreLine)? in
+            guard let n = open[line.memberID] else { return nil }
+            var worst = line, best = line
+            worst.countedCount += n
+            best.countedCount += n
+            best.attendedCount += n
+            return (line.memberID, worst, best)
+        }
+        let decisive = waiting.filter { w in lowest.map { Scoring.compare(w.worst, $0.score) >= 0 } ?? true }
+        if decisive.isEmpty {
+            if waiting.isEmpty, players.allSatisfy({ $0.attendedCount == $0.countedCount }) {
+                stake.isPerfect = true
+            } else {
+                stake.onTheHook = certain.filter { $0.rank == lowest?.rank }.map(\.memberID)
+            }
+        } else if decisive.count == 1, let lowest, Scoring.compare(decisive[0].best, lowest.score) > 0 {
+            stake.onTheHook = [decisive[0].id]   // lowest even if they went to everything that's missing
+        } else {
+            stake.waitingFor = decisive.map(\.id)
+        }
+        return stake
     }
 
     // MARK: - Pieces (public for tests and screens)

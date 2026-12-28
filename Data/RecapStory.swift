@@ -106,7 +106,7 @@ enum ReelCopy {
         case .month: what = "the month"
         case .season: what = recap.isFinal ? "the season" : "the season so far"
         }
-        guard someoneShowedUp(recap) else { return "Nobody wins \(what)" }
+        guard someoneShowedUp(recap) else { return recap.notAllIn.isEmpty ? "Nobody wins \(what)" : "No winner yet" }
         let ids = meFirst(recap.crowned, story)
         let one = ids.count == 1 && ids[0] != story.me
         return "\(people(ids, in: story)) \(one ? "wins" : "win") \(what)"
@@ -114,21 +114,46 @@ enum ReelCopy {
 
     /// "Never missed a class. You were one behind."
     static func winnerLine(_ story: RecapStory) -> String {
-        guard someoneShowedUp(story.recap), let top = story.recap.leaderboard.first?.score else { return "A fresh week starts now." }
+        guard someoneShowedUp(story.recap), let top = story.recap.leaderboard.first?.score else {
+            return story.recap.notAllIn.isEmpty ? "A fresh week starts now." : "A few results still have to come in."
+        }
         let perfect = top.attendedCount == top.countedCount
+        // My own aren't all in: where I came would be a guess.
+        let mineAreIn = !story.recap.notAllIn.contains(story.me ?? "")
         let first = perfect ? "Never missed a class." : "Made it to \(top.attendedCount) of \(top.countedCount) classes."
-        switch WeekReel.standing(of: story.me, in: story.recap.leaderboard) {
+        switch mineAreIn ? WeekReel.standing(of: story.me, in: story.recap.leaderboard) : .noClasses {
         case .won, .noClasses: return first
         case .behind(let n): return "\(first) You were \(word(n)) behind."
         case .place(let n): return "\(first) You came \(place(n))."
         }
     }
 
+    /// Under the winner while somebody's results aren't all in: the week can still turn out differently.
+    static func notAllIn(_ story: RecapStory) -> String? {
+        let ids = meFirst(story.recap.notAllIn, story)
+        guard let first = ids.first else { return nil }
+        let missing = ids.count > 1 ? "Not all results are in yet: \(people(ids, in: story))."
+            : (first == story.me ? "Not all of your results are in yet." : "Not all of \(name(first, in: story))’s results are in yet.")
+        return "\(missing) This can still change."
+    }
+
     /// Who the bet is on. `detail` is the bet's own words when they don't fit in the line. Never an icon,
     /// and never "pays": the bet can be anything. When everybody in the bet did equally well, all of them are
-    /// lowest, the winners too: it's on everyone then.
+    /// lowest, the winners too: it's on everyone then, unless it was a perfect week. Nobody is named while the
+    /// bet waits for results. Nil: no bet, or nobody to compare with.
     static func onTheHook(_ story: RecapStory) -> (headline: String, detail: String?)? {
-        guard let stake = story.recap.stake, !stake.onTheHook.isEmpty else { return nil }
+        guard let stake = story.recap.stake else { return nil }
+        if stake.isPerfect {
+            return (stake.sittingOut.isEmpty ? "A perfect week for everyone in the bet"
+                : "A perfect week for everyone in the bet who had classes", "Nobody’s on the hook")
+        }
+        if !stake.waitingFor.isEmpty {
+            return ("The bet is waiting for results", "Nobody’s on the hook until they’re in")
+        }
+        guard !stake.onTheHook.isEmpty else { return nil }
+        if !everyoneTied(stake), everyoneWithClassesTied(stake) {
+            return ("Everyone in the bet who had classes tied, so it’s on all of them", stake.text)
+        }
         if everyoneTied(stake) {
             let wholeCrew = story.recap.leaderboard.allSatisfy { stake.inTheBet.contains($0.memberID) }
             return (wholeCrew ? "Everyone tied, so you’re all on the hook"
@@ -143,7 +168,12 @@ enum ReelCopy {
     }
 
     static func everyoneTied(_ stake: Recap.Stake) -> Bool {
-        stake.onTheHook.count > 1 && Set(stake.onTheHook) == Set(stake.inTheBet)
+        stake.sittingOut.isEmpty && everyoneWithClassesTied(stake)
+    }
+
+    /// The same, leaving out who sat out.
+    static func everyoneWithClassesTied(_ stake: Recap.Stake) -> Bool {
+        stake.onTheHook.count > 1 && Set(stake.onTheHook) == Set(stake.inTheBet).subtracting(stake.sittingOut)
     }
 
     static func someoneShowedUp(_ recap: Recap) -> Bool { !recap.crowned.isEmpty }
@@ -156,6 +186,12 @@ enum ReelCopy {
         let who = list(page.winners.map(\.name))
         let same = page.winners.allSatisfy { $0.attended == first.attended && $0.counted == first.counted }
         return same ? "\(who) won, \(first.attended) of \(first.counted)" : "\(who) won"
+    }
+
+    /// Small, at the bottom of a page made before everyone's results were in: "Made without all the results of Sam".
+    static func pageNote(_ page: WeekPage) -> String? {
+        guard let people = page.notAllIn, !people.isEmpty else { return nil }
+        return "Made without all the results of \(list(people.map(\.name)))"
     }
 
     static func award(_ award: WeekAward) -> String {

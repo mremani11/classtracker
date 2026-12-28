@@ -109,6 +109,9 @@ struct WeekPageSheet: View {
             }
             .padding(.top, 20)
             awards.padding(.top, 22)
+            if let note = ReelCopy.pageNote(page) {
+                Text(note).font(.figtree(.footnote)).padding(.top, 12)
+            }
         }
         .padding(.horizontal, 28)
         .foregroundStyle(Printed.pageInk)

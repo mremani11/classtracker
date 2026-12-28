@@ -5,7 +5,7 @@ public enum Motivation {
     /// The fewest extra classes `mine` must attend (each adds one to attended and to counted)
     /// to draw level with or pass `above` on attendance %, with `above` unchanged.
     ///
-    /// - 0: already level or ahead on % (hours decide the order).
+    /// - 0: already level or ahead on %.
     /// - nil: no number of classes is enough, because `above` hasn't missed one (100 %) and
     ///   `mine` has.
     /// - Nothing counted yet: one class (any attended class puts you at 100 %), or 0 when

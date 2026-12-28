@@ -91,7 +91,18 @@ extension GroupSnapshot {
                             memberIDs: group.memberIDs, sessions: summaries, posts: posts,
                             reactions: reactions, comments: comments, agreementText: stakeText,
                             inTheBet: inTheBet(at: stakeTime), improvement: improvement, terms: terms,
-                            joined: Badges.joined(members), calendar: calendar, at: now)
+                            joined: Badges.joined(members), lastSigns: lastSigns, calendar: calendar, at: now)
+    }
+
+    /// When each member last did something here, so their app ran (`ResultsIn`). Their class results count too,
+    /// but `ResultsIn` sees those itself.
+    public var lastSigns: [String: Date] {
+        var out: [String: Date] = [:]
+        func saw(_ id: String, _ at: Date) { out[id] = max(out[id] ?? at, at) }
+        for p in posts { saw(p.memberID, p.createdAt) }
+        for r in reactions { saw(r.memberID, r.createdAt) }
+        for c in comments { saw(c.authorID, c.createdAt) }
+        return out
     }
 
     /// The classes a member marked "Not on this week" (occurrence ids).
