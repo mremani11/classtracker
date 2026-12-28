@@ -143,7 +143,7 @@ private struct SongSearchPage: View {
             ScrollView { list }
                 .scrollIndicators(.hidden)
                 .scrollDismissesKeyboard(.immediately)
-                .overlay(alignment: .bottom) { if showsCourtesy { courtesy } }
+            if showsCourtesy { courtesy }
         }
         .task {
             guard isUp, model.text.isEmpty else { return }
@@ -209,21 +209,17 @@ private struct SongSearchPage: View {
         return false
     }
 
+    /// A row of its own under the list, not over it: the songs end above it, also with the keyboard up.
     private var courtesy: some View {
         Text(SongSheet.courtesy)
             .font(.figtree(.caption))
             .foregroundStyle(Theme.inkMute)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 20)
-            .padding(.top, 26)
-            .padding(.bottom, 8)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background {
-                LinearGradient(stops: [.init(color: Theme.bar.opacity(0), location: 0), .init(color: Theme.bar, location: 0.4)],
-                               startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-            }
-            .allowsHitTesting(false)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     @ViewBuilder
@@ -242,7 +238,7 @@ private struct SongSearchPage: View {
             .opacity(areOld ? 0.5 : 1)
             .padding(.horizontal, 16)
             .padding(.top, 10)
-            .padding(.bottom, 60)
+            .padding(.bottom, 10)
         } else if let words = model.state.words(clipsAreOn: model.needsPreview) {
             VStack(spacing: 0) {
                 VStack(spacing: 6) {
