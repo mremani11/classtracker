@@ -152,13 +152,8 @@ phase 3-A "$SIM_A" test3_A_postPhotoToLabRatsOnly
 check_time_zone
 expect_doc "groups/$LAB/feed" "$CAPTION" "Ana's photo post in Lab Rats"
 expect_signature 1
-phase 4-B "$SIM_B" test4_B_reactCommentAndSign
-expect_doc "groups/$LAB/comments" "$COMMENT" "Ben's comment in Lab Rats"
-expect_doc "groups/$LAB/reactions" "$REACTION" "Ben's reaction in Lab Rats"
-expect_signature 2
-phase 5-A "$SIM_A" test5_A_seesCommentAndRoomiesAttendance
-
-# What each Crew's copy of Ana's class summary says (CrewFanout, docs/firebase.md).
+# What each Crew's copy of Ana's class summary says (CrewFanout, docs/firebase.md),
+# before her app is opened again: the photo alone sends it.
 echo "::group::Firestore check: the class summary in each Crew"
 summary() {
   fs_get "groups/$1/summaries?pageSize=100" \
@@ -189,6 +184,12 @@ if [ "$(jq -r '.photoId.stringValue // empty' <<<"$ROOM_SUMMARY")" != "" ] \
   exit 1
 fi
 echo "Firestore check passed: Lab Rats has the photo, Roomies only knows Ana took one."
+
+phase 4-B "$SIM_B" test4_B_reactCommentAndSign
+expect_doc "groups/$LAB/comments" "$COMMENT" "Ben's comment in Lab Rats"
+expect_doc "groups/$LAB/reactions" "$REACTION" "Ben's reaction in Lab Rats"
+expect_signature 2
+phase 5-A "$SIM_A" test5_A_seesCommentAndRoomiesAttendance
 
 phase 6-B "$SIM_B" test6_B_opensAnaPage
 

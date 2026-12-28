@@ -173,7 +173,8 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "Everyone tied. You’re all on the hook")
         var nobody = recap(["jo"], hook: ["jo"], mine: 0)
         nobody.leaderboard = Scoring.rank([line("me", 0, 9), line("jo", 0, 9)])
-        XCTAssertEqual(CrewCopy.recapTitle(nobody, names: names, me: "me"), "Nobody wins the week")
+        XCTAssertEqual(CrewCopy.recapTitle(nobody, names: names, me: "me"), "Nobody wins the week. Jo’s on the hook")
+        XCTAssertEqual(CrewCopy.recapSub(nobody, me: "me"), "A fresh week starts now", "no 1st place at 0%")
         XCTAssertEqual(CrewCopy.recapSub(recap(["jo"], hook: [], mine: 8), me: "me"), "You came 2nd · 89%")
         XCTAssertEqual([1, 2, 3, 4, 11, 12, 21, 22].map(CrewCopy.ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "21st", "22nd"])
     }

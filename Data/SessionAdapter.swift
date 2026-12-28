@@ -4,7 +4,7 @@ import ClassDomain
 /// Turns the tracker's `VisitRecord`s into the `SessionSummary`s that scoring, Home and sync use.
 /// Pure: no clock, no storage.
 enum SessionAdapter {
-    /// - Skips records still `watching` (not finished yet).
+    /// - Skips records still `watching` (not finished yet), unless a photo already counts the class.
     /// - Status by raw value (the tracker and the domain share them).
     /// - Class label from the meeting (falls back to "Class"); class id = the timetable class, so
     ///   streaks run across edits and across a class's weekdays.
@@ -15,9 +15,13 @@ enum SessionAdapter {
     /// - Local resolutions applied (note, photo).
     /// - **In-class photos applied**: the first archive photo taken for the session inside its photo
     ///   window (5 min before start to 5 min after end) becomes its `photoID`, which counts the class
-    ///   as attended and earns the Verified seal. A photo whose class has no record yet (the
-    ///   backfill hasn't run since, or the class predates its timetable entry) still yields a summary
-    ///   once the window is over: Unverified, 0 minutes, resolved by the photo. Hours never come from photos.
+    ///   as attended and earns the Verified seal. It does so **from the moment it's taken**, so my Crews
+    ///   hear of it even if this app never runs again after class. With no finished record yet (the class is
+    ///   on, the backfill hasn't run since, or the class predates its timetable entry) the summary is
+    ///   Unverified with 0 minutes, resolved by the photo. The record that follows has the same id: it
+    ///   can add minutes, and never takes the class away. Hours never come from photos.
+    ///   Each Crew gets one write when the photo is taken, a second if it's posted there (the photo's id),
+    ///   and another only if location then adds something. All of them are the same document.
     /// - **"Not on this week"** (`schedule.notOn`, stage 7): a marked session's summary is flagged
     ///   `notOnThisWeek` (scored like a cancellation, never Missed). A marked session with no result
     ///   gets a flagged summary at once (Unverified, 0 minutes), so my Crews see it, even ahead of
@@ -49,7 +53,6 @@ enum SessionAdapter {
             guard !recorded.contains(id), let first = photosBySession[id]?.first,
                   let occ = schedule.occurrences(on: first.takenAt, calendar: calendar, includingNotOn: true)
                       .first(where: { $0.id == id }),
-                  now > Attendance.photoWindow(scheduledStart: occ.start, scheduledEnd: occ.end).end,
                   let photo = firstClassPhoto(id, start: occ.start, end: occ.end) else { return nil }
             let summary = SessionSummary(
                 id: id, memberID: memberID, classID: TimetableConversion.classID(fromMeetingID: occ.meeting.id),
@@ -60,9 +63,13 @@ enum SessionAdapter {
         }
 
         let fromRecords = records.compactMap { rec -> SessionSummary? in
-            guard rec.status != .watching, let status = SessionStatus(rawValue: rec.status.rawValue) else { return nil }
+            // Still being watched, but a photo says it: no minutes until the tracker is done, or every reload during
+            // class would write again.
+            let isPhotoFirst = rec.status == .watching
+                && firstClassPhoto(rec.occurrenceID, start: rec.scheduledStart, end: rec.scheduledEnd) != nil
+            guard let status = isPhotoFirst ? SessionStatus.unverified : SessionStatus(rawValue: rec.status.rawValue) else { return nil }
             let meeting = meetings[rec.meetingID]
-            let minutes = Attendance.minutesPresent(
+            let minutes = isPhotoFirst ? 0 : Attendance.minutesPresent(
                 intervals: rec.intervals.map { ClassDomain.PresenceInterval(start: $0.start, end: $0.end) },
                 openSince: nil, scheduledStart: rec.scheduledStart, scheduledEnd: rec.scheduledEnd)
             let summary = SessionSummary(
@@ -81,7 +88,7 @@ enum SessionAdapter {
             s.notOnThisWeek = marked.contains(s.id)
             return s
         }
-        // A record still `watching` (marked while the class was on) made no summary above either.
+        // A record still `watching` without a photo (marked while the class was on) made no summary above either.
         let made = Set(out.map(\.id))
         out += marks.entries.filter { !made.contains($0.id) }.map { e -> SessionSummary in
             let meeting = meetings[e.meetingID]

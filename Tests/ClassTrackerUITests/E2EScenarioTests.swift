@@ -9,9 +9,10 @@ import XCTest
 ///    he's in Lab Rats.
 /// 3. A: a class is on (test hook) → Snap → photo with a selfie → caption → posts to Lab Rats only.
 ///    Then writes the Crew's first bet and signs it with a finger.
-/// 4. B: sees A's photo on Home and in Stories, reacts and comments; sees A's signature and signs.
-/// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, and once the class's
-///    photo window has closed, the Board there says she went.
+/// 4. B: sees A's photo on Home and in Stories, reacts and comments; sees on the Board that A went, though A's app
+///    hasn't been open since step 3; sees A's signature and signs.
+/// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, but the Board
+///    there says she went.
 /// 6. B: opens A's page from the Board and sees the class's photo there.
 /// 7. A: deletes the photo in Stories; her class still has it on Me. The script then checks Firestore.
 /// 8. B: the photo is gone, and the Board still says A went.
@@ -185,8 +186,10 @@ final class E2EScenarioTests: XCTestCase {
         b.tap(b.element("comments.done"), "the comments' close button")
         b.tap(b.element("stories.close"), "Stories' close button")
 
+        // Ana's app hasn't been open since step 3, during her class: the photo alone counts it.
         b.openTab("Board")
-        b.screenshot("board")
+        b.seeCounted(E2E.studentA)
+        b.screenshot("board-ana-went")
         b.openBet(E2E.bet)
         b.see(b.reading(E2E.bet), "the bet's words")
         b.see(b.reading("Signed by \(E2E.studentA)"), "Ana's signature")
@@ -225,18 +228,11 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("bet-both-signed")
         a.tap(a.button("Back"), "Back to the Board")
 
-        // A class counts once its photo window (until 5 min after the end) has closed. Open the app again
-        // until the Board in Roomies says so.
+        // The photo counts the class at once, also in Roomies, which didn't get it.
         a.pickCrew(E2E.crewB)
         let went = a.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you' AND label CONTAINS '1 of 1'"))
             .firstMatch
-        let deadline = Date().addingTimeInterval(8 * 60)
-        while !went.waitForExistence(timeout: 20), Date() < deadline {
-            a.launch()
-            a.closeNewBadgeIfShown()
-            a.openTab("Board")
-        }
-        a.see(went, "'1 of 1' next to my name on the Board in Roomies")
+        a.see(went, timeout: 60, "'1 of 1' next to my name on the Board in Roomies")
         a.screenshot("board-roomies-went")
         a.openTab("Home")
         a.pickCrew(E2E.crewB)
@@ -259,10 +255,7 @@ final class E2EScenarioTests: XCTestCase {
         let b = TendanceApp(self, step: "6-B")
         b.launch()
         b.openTab("Board")
-        let ana = b.boardRow(E2E.studentA)
-        b.see(ana, "Ana's row on the Board")
-        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 of 1'"), object: ana)
-        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Board doesn't say Ana went (\(ana.label))")
+        let ana = b.seeCounted(E2E.studentA)
         b.screenshot("board-ana-went")
         b.tap(ana, "Ana's row on the Board")
         let square = b.see(b.reading(E2E.className, "went, with a photo"), "the class on Ana's page")

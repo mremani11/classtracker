@@ -9,9 +9,11 @@ import ClassDomain
 /// marks follow. When saving fails, everything is as it was and the check screen says so.
 @MainActor
 enum ImportSaver {
+    /// - Parameter photos: my class photos (nil: the phone's).
     /// - Returns: the days that couldn't be marked "Not on" or put back on, to tell the user.
     /// - Throws: the timetable couldn't be saved. Nothing has changed.
     static func save(_ plan: ImportReview.Plan, in context: ModelContext, now: Date = .now, calendar: Calendar = .current,
+                     photos: [PhotoRecord]? = nil,
                      commit: @MainActor (ModelContext) throws -> Void = { try $0.save() },
                      push: @MainActor (ModelContext) -> Void = { TimetableSync.push($0) }) throws -> [ImportReview.Plan.Mark] {
         // What others changed goes first, so undoing ours can't undo theirs.
@@ -45,7 +47,7 @@ enum ImportSaver {
                 guard let old = classes.first(where: { $0.classID == id && $0.archivedAt == nil }) else { throw Problem.classIsGone }
                 let before = old.entry
                 // With classes that have been, it only stops.
-                if let archived = TimetableConversion.archive(before, today: now, calendar: calendar) {
+                if let archived = TimetableConversion.archive(before, today: now, calendar: calendar, photos: photos ?? PhotoStore.shared.photos) {
                     changed.append((old, before))
                     old.update(from: archived)
                 } else {
