@@ -441,12 +441,6 @@ struct WinnerView: View {
                 .font(.figtree(.body))
                 .foregroundStyle(Printed.dark(.inkSoft))
                 .padding(.top, 10)
-            if let note = ReelCopy.notAllIn(story) {
-                Text(note)
-                    .font(.figtree(.subheadline))
-                    .foregroundStyle(Printed.dark(.inkMute))
-                    .padding(.top, 6)
-            }
             if !story.recap.isFinal {
                 Text("It isn’t over yet.")
                     .font(.figtree(.subheadline))

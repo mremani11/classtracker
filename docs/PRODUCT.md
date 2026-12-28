@@ -79,10 +79,9 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - A Crew **can** have a bet. It's optional; a Crew without one is just for fun.
 - It can be **anything you type** (coffee, dishes, karaoke), so the design never depends on a fixed icon. The text shows up in handwriting on a sheet of paper, and everyone who's in signs it with a finger.
-- **Whoever goes to class least is on the hook**, by percentage. If the lowest are tied, it's on all of them; if everyone in the bet ties, it's on everyone. Three exceptions (owner's decisions, December 2026):
+- **Whoever goes to class least is on the hook**, by percentage. If the lowest are tied, it's on all of them; if everyone in the bet ties, it's on everyone. Two exceptions (owner's decisions, December 2026):
   - **A perfect week** for everyone in the bet: nobody is on the hook, and the recap celebrates it.
   - **No class that counted that week: you sit out.** You're not on the hook, can't win, and aren't part of a tie. With fewer than two people left, nobody is on the hook.
-  - **Results that aren't in yet:** the recap only names somebody when those results can't change it. Otherwise the bet waits, and the recap says so.
 - The app never says "pays" itself: the bet may have nothing to do with money.
 - **Members who sign it are "in the bet"**. Non-signers still appear on the board, just not in the bet.
 - Changes need everyone in the bet to agree and take effect the following Monday.
@@ -115,7 +114,7 @@ Owner's decision, December 2026. When posting a photo you may add a real song an
 
 The recap is the moment people screenshot and share, and it gives the weekly wipe a send-off.
 
-- **Weekly reel (Sunday night):** full screen, tap through the best photo from Monday to Friday, ending on the winner and who the bet is on. Someone whose results aren't all in can't win yet, and the recap says whose are missing. Photos are picked by reactions and comments, which is the only place engagement ranking exists; nobody sees "most engaged" labels.
+- **Weekly reel (Sunday night):** full screen, tap through the best photo from Monday to Friday, ending on the winner and who the bet is on. Photos are picked by reactions and comments, which is the only place engagement ranking exists; nobody sees "most engaged" labels.
 - **Weekly yearbook page:** every Sunday adds one page with the photo of the week, the winner and a few awards.
 - **The yearbook (end of semester):** all of it together. A cover, class awards for everyone, your own page with your numbers, every class you went to or missed, field trips, and notes from friends. This matters for keeping people over the summer break.
 - **Monthly recap:** the same idea as the weekly one, bigger. In the earlier plan; not drawn yet.
@@ -177,7 +176,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Camera.** One full view with a small selfie in the corner. **No countdown, no "late" label, no retake counter.** The caption is typed on the photo. Below it: All crews, or one button per Crew; with three or more Crews it becomes "All crews" and "Choose crews" with a tick list.
 
-**Board.** You against the person next to you as two photos, then the full list and the bet. The same percentage is the same place; minutes in class never break a tie. A row says how the score came about: "8 of 9 · 2 notes · 1 off" (classes counted by a note, classes marked "Not on this week"). "not all in yet" means their phone hasn't sent the result of a class they had in each of two earlier weeks. Without a class that counted there's a dash instead of a place.
+**Board.** You against the person next to you as two photos, then the full list and the bet. The same percentage is the same place; minutes in class never break a tie. A row says how the score came about: "8 of 9 · 2 notes · 1 off" (classes counted by a note, classes marked "Not on this week"). Without a class that counted there's a dash instead of a place.
 
 **The bet.** A sheet of paper: type it, then everyone signs.
 

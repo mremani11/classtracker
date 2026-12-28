@@ -170,27 +170,27 @@ enum CrewCopy {
     static func recapTitle(_ recap: Recap, names: [String: String], me: String?) -> String {
         func name(_ id: String) -> String { id == me ? "You" : (names[id] ?? "Someone") }
         let winners: String
-        let crowned = recap.crowned
+        let crowned = recap.crowned.filter { $0 == me } + recap.crowned.filter { $0 != me }
         let stake = recap.stake
         if let stake, ReelCopy.everyoneTied(stake), recap.leaderboard.allSatisfy({ stake.inTheBet.contains($0.memberID) }) {
             return "Everyone tied. You’re all on the hook"
         }
         switch crowned.count {
-        case 0: return recap.notAllIn.isEmpty ? "Nobody wins the week" : "No winner yet"
+        case 0: return "Nobody wins the week"
         case 1: winners = crowned[0] == me ? "You win." : "\(name(crowned[0])) wins."
         case 2: winners = "\(name(crowned[0])) and \(name(crowned[1])) win."
         default: winners = "\(crowned.count) of you win."
         }
+        if stake?.isPerfect == true { return "\(winners) Nobody’s on the hook" }
         guard let stake, !stake.onTheHook.isEmpty else { return winners }
         let hook = stake.onTheHook
         if hook.count > 1 { return "\(winners) \(hook.count) on the hook" }
         return hook[0] == me ? "\(winners) You’re on the hook" : "\(winners) \(name(hook[0]))’s on the hook"
     }
 
-    /// "You came 2nd · 89%". Not while my own results aren't all in: my place would be a guess.
+    /// "You came 2nd · 89%"
     static func recapSub(_ recap: Recap, me: String?) -> String {
-        guard let mine = recap.leaderboard.first(where: { $0.memberID == me }), mine.score.countedCount > 0,
-              !recap.notAllIn.contains(mine.memberID)
+        guard let mine = recap.leaderboard.first(where: { $0.memberID == me }), mine.score.countedCount > 0
         else { return "Tap to watch last week" }
         return "You came \(ordinal(mine.rank)) · \(percent(mine.score))"
     }

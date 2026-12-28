@@ -185,24 +185,15 @@ public enum Scoring {
     }
 
     /// Orders and ranks score lines. Exposed for callers that build lines themselves.
-    ///
-    /// - Parameter notAllIn: whose results aren't all in (`ResultsIn`). They come after everyone whose are: a
-    ///   class nobody has heard about must not put anyone on top.
-    public static func rank(_ lines: [ScoreLine], rules: ScoringRules = .fair, notAllIn: Set<String> = []) -> [LeaderboardEntry] {
-        func compare(_ a: ScoreLine, _ b: ScoreLine) -> Int {
-            if a.countedCount > 0, b.countedCount > 0, notAllIn.contains(a.memberID) != notAllIn.contains(b.memberID) {
-                return notAllIn.contains(a.memberID) ? 1 : -1
-            }
-            return Self.compare(a, b, rules: rules)
-        }
+    public static func rank(_ lines: [ScoreLine], rules: ScoringRules = .fair) -> [LeaderboardEntry] {
         let sorted = lines.sorted { a, b in
-            let c = compare(a, b)
+            let c = compare(a, b, rules: rules)
             return c != 0 ? c < 0 : a.memberID < b.memberID
         }
         var entries: [LeaderboardEntry] = []
         var groupStart = 0 // index of the first entry of the current rank group
         for (i, line) in sorted.enumerated() {
-            if i > 0 && compare(sorted[i - 1], line) != 0 { groupStart = i }
+            if i > 0 && compare(sorted[i - 1], line, rules: rules) != 0 { groupStart = i }
             let gap: LeaderboardEntry.Gap? = groupStart == 0 ? nil : {
                 let above = sorted[groupStart - 1]
                 let points = (above.attendancePercent ?? 0) - (line.attendancePercent ?? 0)

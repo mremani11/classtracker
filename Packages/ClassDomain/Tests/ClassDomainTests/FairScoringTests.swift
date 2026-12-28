@@ -1,9 +1,9 @@
 import XCTest
 @testable import ClassDomain
 
-/// The owner's rules of 28 December 2026 (`ScoringRules.fair`, `Recaps.settle`, `ResultsIn`).
+/// The owner's rules of 28 December 2026 (`ScoringRules.fair`, `Recaps.settle`).
 final class FairScoringTests: XCTestCase {
-    /// Mon 11 Jan 2027, New York, with two weeks of classes before it.
+    /// Mon 11 Jan 2027, New York.
     let monday = at(2027, 1, 11)
     var week: DateInterval { Scoring.weekInterval(containing: monday, calendar: newYork) }
     /// The Monday after, 9:00: when the recap is watched.
@@ -21,14 +21,13 @@ final class FairScoringTests: XCTestCase {
         }
     }
 
-    private func recap(_ sessions: [SessionSummary], crew: [String], bet: [String]? = nil, lastSigns: [String: Date] = [:],
-                       now: Date? = nil) -> Recap {
+    private func recap(_ sessions: [SessionSummary], crew: [String], bet: [String]? = nil) -> Recap {
         Recaps.build(period: .week, interval: week, memberIDs: crew, sessions: sessions, agreementText: "buys coffee",
-                     inTheBet: bet ?? crew, lastSigns: lastSigns, calendar: newYork, at: now ?? after)
+                     inTheBet: bet ?? crew, calendar: newYork, at: after)
     }
 
-    private func settle(_ lines: [ScoreLine], open: [String: Int] = [:]) -> Recap.Stake {
-        Recaps.settle("buys coffee", inTheBet: lines.map(\.memberID), lines: lines, open: open)
+    private func settle(_ lines: [ScoreLine]) -> Recap.Stake {
+        Recaps.settle("buys coffee", inTheBet: lines.map(\.memberID), lines: lines)
     }
 
     // MARK: The same % is the same rank
@@ -60,7 +59,6 @@ final class FairScoringTests: XCTestCase {
         let r = build([cls("jo", 50), cls("sam", 40)])
         XCTAssertEqual(r.winners, ["jo"], "hours decided")
         XCTAssertEqual(r.stake?.onTheHook, ["leo"], "no classes was last")
-        XCTAssertEqual(r.notAllIn, [])
         XCTAssertEqual(build([cls("jo", 50), cls("sam", 50), cls("leo", 50)]).stake?.onTheHook.count, 3, "a perfect tie was on everyone")
         // December was still running, so it's scored fairly.
         XCTAssertEqual(ScoringRules.rules(for: DateInterval(start: at(2026, 12, 1), end: at(2027, 1, 1))), .fair)
@@ -110,114 +108,6 @@ final class FairScoringTests: XCTestCase {
         XCTAssertEqual(withLeo.sittingOut, ["leo"])
     }
 
-    // MARK: Results that aren't in
-
-    func testTheBetNamesOnlyWhatCantChange() {
-        // Sam can still drop below me: wait.
-        let sam = settle([line("sam", 4, 4), line("me", 4, 5), line("jo", 5, 5)], open: ["sam": 2])
-        XCTAssertEqual(sam.waitingFor, ["sam"])
-        XCTAssertEqual(sam.onTheHook, [])
-        // Even if they missed it Sam stays above me: it's me.
-        let me = settle([line("sam", 4, 4), line("me", 1, 5), line("jo", 5, 5)], open: ["sam": 1])
-        XCTAssertEqual(me.onTheHook, ["me"])
-        XCTAssertEqual(me.waitingFor, [])
-        // Even if they went Sam stays below everyone: it's Sam.
-        XCTAssertEqual(settle([line("sam", 0, 4), line("me", 4, 5)], open: ["sam": 1]).onTheHook, ["sam"])
-        // They could end level: that would be on both, so it waits.
-        XCTAssertEqual(settle([line("sam", 1, 3), line("me", 2, 4)], open: ["sam": 1]).waitingFor, ["sam"])
-        // Not perfect while something is missing.
-        let almost = settle([line("sam", 4, 4), line("me", 5, 5)], open: ["sam": 1])
-        XCTAssertFalse(almost.isPerfect)
-        XCTAssertEqual(almost.waitingFor, ["sam"])
-        // Nothing from Sam at all isn't sitting out.
-        let silent = settle([line("sam", 0, 0), line("me", 5, 5)], open: ["sam": 3])
-        XCTAssertEqual(silent.waitingFor, ["sam"])
-        XCTAssertEqual(silent.sittingOut, [])
-    }
-
-    func testNotOpeningTheAppCrownsNobody() {
-        // Sam had three classes in both weeks before. This week only Monday's came in: 100% so far.
-        let before = days("sam", weeks: -2, [true, true, true]) + days("sam", weeks: -1, [true, true, true])
-        let sessions = before + days("sam", [true]) + days("jo", [true, true, false])
-        let r = recap(sessions, crew: ["jo", "sam"])
-        XCTAssertEqual(r.notAllIn, ["sam"])
-        XCTAssertEqual(r.leaderboard.map(\.memberID), ["jo", "sam"])
-        XCTAssertEqual(r.winners, ["jo"])
-        XCTAssertEqual(r.stake?.waitingFor, ["sam"])
-        // Their app runs: the skipped classes arrive.
-        let all = recap(before + days("sam", [true, false, false]) + days("jo", [true, true, false]), crew: ["jo", "sam"])
-        XCTAssertEqual(all.notAllIn, [])
-        XCTAssertEqual(all.stake?.onTheHook, ["sam"])
-        // Only Sam had classes: no winner yet.
-        XCTAssertEqual(recap(before + days("sam", [true]), crew: ["jo", "sam"]).winners, [])
-        // Sam commented on Friday, so the app ran and there was nothing more to come.
-        let comment = recap(sessions, crew: ["jo", "sam"], lastSigns: ["sam": at(2027, 1, 15, 12)])
-        XCTAssertEqual(comment.notAllIn, [])
-        XCTAssertEqual(comment.winners, ["sam"])
-    }
-
-    func testAnUnsureClassIsStillOpen() {
-        let unsure = session(at(2027, 1, 17, 20), present: 0, status: .unverified, member: "sam")
-        let sessions = days("sam", [true, true]) + [unsure] + days("jo", [true, false])
-        XCTAssertEqual(recap(sessions, crew: ["jo", "sam"]).notAllIn, ["sam"])
-        let dayLater = recap(sessions, crew: ["jo", "sam"], now: at(2027, 1, 19, 9))
-        XCTAssertEqual(dayLater.notAllIn, [], "a miss by then")
-        XCTAssertEqual(dayLater.winners, ["sam"])
-    }
-
-    private func missing(_ sessions: [SessionSummary], signs: [String: Date] = [:], at now: Date? = nil, patience: TimeInterval = 0) -> Int {
-        ResultsIn.missing(memberIDs: ["sam"], sessions: sessions, lastSigns: signs, in: week, calendar: newYork, at: now ?? after,
-                          patience: patience)["sam"] ?? 0
-    }
-
-    func testWhatIsExpected() {
-        let two = days("sam", weeks: -2, [true, true]) + days("sam", weeks: -1, [true, true])
-        XCTAssertEqual(missing(two), 2)
-        XCTAssertEqual(missing(days("sam", weeks: -1, [true, true])), 0, "one week says nothing yet")
-        XCTAssertEqual(missing([]), 0)
-        // Every two weeks: never in two weeks in a row.
-        XCTAssertEqual(missing(days("sam", weeks: -2, [true], classID: "lab")), 0)
-        // A silent week in between: the two before it say what to expect.
-        XCTAssertEqual(missing(days("sam", weeks: -3, [true, true]) + days("sam", weeks: -2, [true, true])), 2)
-        // After two silent weeks (a break) nothing is expected.
-        XCTAssertEqual(missing(days("sam", weeks: -3, [true, true])), 0)
-        // Test classes and other people's don't count.
-        XCTAssertEqual(missing(two.map { var s = $0; s.isTest = true; return s }), 0)
-        XCTAssertEqual(missing(two.map { var s = $0; s.memberID = "jo"; return s }), 0)
-    }
-
-    func testWhatIsHere() {
-        let two = days("sam", weeks: -2, [true, true]) + days("sam", weeks: -1, [true, true])
-        // Marked off counts as an answer, but says nothing about the other class.
-        var off = days("sam", [false, false])[1]
-        off.notOnThisWeek = true
-        XCTAssertEqual(missing(two + [off]), 1)
-        // Moved to another day: the same class, so it's here.
-        let moved = session(at(2027, 1, 14, 15), member: "sam", classID: "bio")
-        XCTAssertEqual(missing(two + [moved] + days("sam", [true])), 0)
-        // A later result means the app ran: a class that isn't there wasn't on the timetable any more.
-        XCTAssertEqual(missing(two + [session(at(2027, 1, 15, 9), member: "sam", classID: "chem")]), 0)
-    }
-
-    func testOnTheBoardALateResultGetsADay() {
-        let two = days("sam", weeks: -2, [true, true]) + days("sam", weeks: -1, [true, true])
-        let evening = at(2027, 1, 11, 20)
-        XCTAssertEqual(missing(two, at: evening), 1, "Monday's; Tuesday's hasn't been")
-        XCTAssertEqual(missing(two, at: evening, patience: ResultsIn.patience), 0)
-        XCTAssertEqual(missing(two, at: at(2027, 1, 12, 20), patience: ResultsIn.patience), 1)
-    }
-
-    func testTheHourAClassIsDueFollowsTheClock() {
-        // Summer time starts on Sunday 14 March 2027.
-        let week = Scoring.weekInterval(containing: at(2027, 3, 17), calendar: newYork)
-        let sessions = [at(2027, 3, 1, 10), at(2027, 3, 8, 10)].map { session($0, member: "sam") }
-        func missing(_ now: Date) -> Int {
-            ResultsIn.missing(memberIDs: ["sam"], sessions: sessions, in: week, calendar: newYork, at: now)["sam"] ?? 0
-        }
-        XCTAssertEqual(missing(at(2027, 3, 15, 10, 54)), 0)
-        XCTAssertEqual(missing(at(2027, 3, 15, 10, 56)), 1)
-    }
-
     // MARK: How a score came about
 
     func testNotesAndClassesThatWereOff() {
@@ -245,18 +135,15 @@ final class FairScoringTests: XCTestCase {
         XCTAssertEqual(named.stake?.losers.map(\.memberID), ["me"])
         XCTAssertEqual(perfect.stake?.losers, [])
         XCTAssertTrue(WeekPages.mayReplace(named, with: perfect, memberIDs: crew, hasPosts: true))
-        XCTAssertNil(perfect.notAllIn)
         XCTAssertEqual(try JSONDecoder().decode(WeekPage.self, from: JSONEncoder().encode(perfect)), perfect)
 
-        // A page saved before this version has neither of the new parts.
+        // A page saved before this version doesn't have the new part.
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(named)) as? [String: Any])
         var stake = try XCTUnwrap(json["stake"] as? [String: Any])
         stake["people"] = nil
         json["stake"] = stake
-        json["notAllIn"] = nil
         let old = try JSONDecoder().decode(WeekPage.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(old.stake?.losers.map(\.memberID), ["me"])
         XCTAssertNil(old.stake?.people)
-        XCTAssertNil(old.notAllIn)
     }
 }

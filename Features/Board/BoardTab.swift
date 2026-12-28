@@ -187,8 +187,7 @@ private struct BoardPage: View {
     private func sub(_ entry: LeaderboardEntry, in crew: CrewLook, inTheBet: Set<String>) -> String {
         let id = entry.memberID
         let more = Self.extras.value("\(crew.id)|\(id)", key: crew.sessions, now: now, until: {
-            // Whether results are missing also changes by the clock.
-            min(Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar), now.addingTimeInterval(900))
+            Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
         }) {
             let week = Scoring.weekInterval(containing: now, calendar: social.calendar)
             let photos = crew.sessions.filter {
@@ -196,15 +195,10 @@ private struct BoardPage: View {
                     && $0.hasClassPhoto && $0.scoringState(at: now).isAttended
             }.count
             let streak = Streaks.classStreaks(for: id, sessions: crew.sessions, at: now).values.map(\.current).max() ?? 0
-            // Mine are on this phone, so they are in.
-            let missing = id == CrewScreens.myID ? [:] : ResultsIn.missing(
-                memberIDs: [id], sessions: crew.sessions, lastSigns: crew.snapshot?.lastSigns ?? [:], in: week,
-                calendar: social.calendar, at: now, patience: ResultsIn.patience)
-            return Extras(photos: photos, streak: streak, makeup: ScoreMakeup(of: id, sessions: crew.sessions, in: week, at: now),
-                          notAllIn: missing[id] != nil)
+            return Extras(photos: photos, streak: streak, makeup: ScoreMakeup(of: id, sessions: crew.sessions, in: week, at: now))
         }
         return BoardWords.row(attended: entry.score.attendedCount, counted: entry.score.countedCount, makeup: more.makeup,
-                              notAllIn: more.notAllIn, notInBet: !inTheBet.isEmpty && !inTheBet.contains(id),
+                              notInBet: !inTheBet.isEmpty && !inTheBet.contains(id),
                               photos: more.photos, streak: more.streak)
     }
 
@@ -213,7 +207,6 @@ private struct BoardPage: View {
         var photos: Int
         var streak: Int
         var makeup: ScoreMakeup
-        var notAllIn: Bool
     }
 
     private static let extras = Memo<[SessionSummary], Extras>()

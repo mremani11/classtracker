@@ -129,12 +129,9 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
     public var photo: Photo?
     /// Nil: the Crew had no bet that week.
     public var stake: Stake?
-    /// Whose results weren't all in when the page was made (`Recap.notAllIn`). Nil: everyone's were, or it's an
-    /// older page.
-    public var notAllIn: [Person]?
 
     public init(crewID: String, crewName: String, weekID: String, weekStart: Date, weekEnd: Date, weekNumber: Int,
-                winners: [Person], awards: [WeekAward], photo: Photo?, stake: Stake?, notAllIn: [Person]? = nil) {
+                winners: [Person], awards: [WeekAward], photo: Photo?, stake: Stake?) {
         format = Self.currentFormat
         self.crewID = crewID
         self.crewName = crewName
@@ -146,7 +143,6 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
         self.awards = awards
         self.photo = photo
         self.stake = stake
-        self.notAllIn = notAllIn
     }
 
     public var id: String { "\(crewID)|\(weekID)" }
@@ -154,7 +150,6 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
     /// Everybody named on it.
     public var memberIDs: Set<String> {
         Set(winners.map(\.memberID) + awards.map(\.memberID) + (stake?.losers.map(\.memberID) ?? []) + [photo?.memberID].compactMap { $0 })
-            .union((notAllIn ?? []).map(\.memberID))
     }
 
     /// Tolerant: awards this build doesn't know (written by a newer one) are skipped, not the page.
@@ -171,7 +166,6 @@ public struct WeekPage: Codable, Sendable, Hashable, Identifiable {
         awards = try c.decode([KnownAward].self, forKey: .awards).compactMap(\.award)
         photo = try c.decodeIfPresent(Photo.self, forKey: .photo)
         stake = try c.decodeIfPresent(Stake.self, forKey: .stake)
-        notAllIn = try c.decodeIfPresent([Person].self, forKey: .notAllIn)
     }
 
     private struct KnownAward: Decodable {
@@ -231,8 +225,7 @@ public enum WeekPages {
                         stake: recap.stake.map {
                             .init(text: $0.text, losers: $0.onTheHook.map(person),
                                   people: ScoringRules.rules(for: recap.interval) == .fair ? $0.inTheBet.count : nil)
-                        },
-                        notAllIn: recap.notAllIn.isEmpty ? nil : recap.notAllIn.map(person))
+                        })
     }
 
     /// May a page that was just made take the place of the `saved` one of the same week? Not when it would
