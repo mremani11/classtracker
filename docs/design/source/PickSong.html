@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>PickSong</title>
+<!-- Songs on photos. Unlike the other mockups this one runs by itself: open PickSong.html#results or #results,light.
+     Every state is a line in STATES at the bottom. Songs, artists and covers are invented. The "Apple Music ↗" words
+     stand where Apple's own small badge goes. -->
+<style>
+@font-face{font-family:'Bricolage Grotesque';font-weight:600;src:url('../../../Features/Theme/Fonts/BricolageGrotesque-SemiBold.ttf')}
+@font-face{font-family:Figtree;font-weight:400;src:url('../../../Features/Theme/Fonts/Figtree-Regular.ttf')}
+@font-face{font-family:Figtree;font-weight:500;src:url('../../../Features/Theme/Fonts/Figtree-Medium.ttf')}
+@font-face{font-family:Figtree;font-weight:600;src:url('../../../Features/Theme/Fonts/Figtree-SemiBold.ttf')}
+@font-face{font-family:Figtree;font-weight:700;src:url('../../../Features/Theme/Fonts/Figtree-Bold.ttf')}
+:root{--accent:#F2A27A;--onAccent:#5A1D11;--accentLine:#F2A27A;--bg:#141110;--card:#1E1A17;--bar:#221D19;--raised:#2E2722;--line:#5A4E44;--ink:#F2ECE4;--inkSoft:#D9CFC3;--inkMute:#B3A99D;--inkFaint:#8F8070}
+.light{--accentLine:#A8321F;--bg:#FBF4E8;--card:#F3E9D8;--bar:#F1E6D3;--raised:#E6D8C1;--line:#B7A386;--ink:#2A1B14;--inkSoft:#4B382D;--inkMute:#6B5648;--inkFaint:#86725F}
+*{box-sizing:border-box}
+body{margin:0}
+#phone{width:var(--w,402px);height:var(--h,874px);position:relative;overflow:hidden;background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif}
+.bg{font-family:'Bricolage Grotesque',sans-serif;font-weight:600;letter-spacing:-.02em}
+.abs{position:absolute}.row{display:flex;align-items:center}.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;text-align:left}
+.c44{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.primary{height:54px;border-radius:27px;width:100%;background:var(--accent);color:var(--onAccent);font-size:16px;font-weight:700;text-align:center}
+svg{flex:none;display:block}
+
+/* The song on a photo: the same row in Stories, on Home and (with an ✕) while posting. Always on a dark film. */
+.song{display:flex;align-items:center;gap:4px;color:#fff}
+.song .pill{height:36px;border-radius:18px;background:rgba(255,255,255,.18);display:flex;align-items:center;gap:8px;padding:0 13px 0 6px;min-width:0;font-size:14px}
+.song .names{min-width:0;font-weight:500}.song .names b{font-weight:700}
+.song .link{flex:none;font-weight:700;display:flex;align-items:center;gap:3px;padding-left:9px;border-left:1px solid rgba(255,255,255,.35)}
+/* On a posted photo: title over artist, so a normal name is never cut. */
+.song.two{min-height:44px}.song.two .pill{height:44px;border-radius:22px;padding-left:6px;gap:9px;line-height:1.2}
+.song.two .names b,.song.two .names span{display:block;font-size:14px}.song.two .names span{font-size:13px;opacity:.9}
+.song.big{align-items:flex-start}
+.song.big .pill{height:auto;border-radius:20px;padding:10px 16px 10px 10px;align-items:flex-start;gap:12px;font-size:26px;line-height:1.2}
+.song.big .names{white-space:normal}.song.big .names b,.song.big .names span{display:block}
+.song.big .link{border:0;padding:4px 0 0}
+</style>
+</head>
+<body>
+<div id="phone"></div>
+<script>
+const I = (d, s = 20, w = 2.2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const F = (d, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ico = {
+  note: (s = 18) => I('<path d="M9 18V5.500l10-2V16"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>', s),
+  x: (s = 20, w = 2.2) => I('<path d="M6 6l12 12M18 6L6 18"/>', s, w),
+  back: (s = 22) => I('<path d="M15 5l-7 7 7 7"/>', s, 2.4),
+  check: (s = 16) => I('<path d="M5 12.500l4.500 4.500L19 7.500"/>', s, 3),
+  search: () => I('<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>', 19),
+  play: (s) => F('<path d="M8 5.500v13l10.500-6.500z"/>', s),
+  pause: (s) => F('<path d="M7.500 5.500h2.500v13H7.500zM14 5.500h2.500v13H14z"/>', s),
+  sound: (s = 22) => I('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/>', s, 2),
+  mute: (s = 22) => I('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M16 9.500l5 5M21 9.500l-5 5"/>', s, 2),
+  out: (s = 14) => I('<path d="M7.500 16.500l9-9M9 7.500h7.500V15"/>', s, 2.6),
+  trash: () => I('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5"/>', 21, 2),
+  home: () => I('<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', 24, 2), two: () => I('<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 11.500a3 3 0 0 0 0-6M18 14c2 .8 3 3 3 6"/>', 24, 2),
+  bars: () => I('<path d="M4 20v-8h5v8M9 20V5h6v15M15 20v-6h5v6"/>', 24, 2), me: () => I('<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c0-4.500 3-6.500 7.500-6.500s7.500 2 7.500 6.500"/>', 24, 2),
+  cam: () => I('<path d="M4 7.500h3.500L9 5h6l1.500 2.500H20V19H4z"/><circle cx="12" cy="13" r="3.300"/>', 20)
+};
+const E = '<span aria-label="Explicit" style="flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:4px;border:1.5px solid currentColor;font-size:10px;font-weight:700;opacity:.85">E</span>';
+
+// Invented songs. A cover is two colours and a shape.
+const SONGS = [
+  { t: 'Paper Lanterns', a: 'The Night Porters', c: ['#C4573A', '#F0C27A', 0] },
+  { t: 'Paper Lanterns (Rooftop Version)', a: 'The Night Porters', c: ['#2F5D62', '#A7C4A0', 1] },
+  { t: 'Paper Moon Motel', a: 'Odette Vale', c: ['#4B3F72', '#E8A0BF', 2], e: 1 },
+  { t: 'Lantern Season', a: 'Harbour Kids', c: ['#1F3A5F', '#E3B567', 1] },
+  { t: 'Papercut Summer', a: 'Mild Weather', c: ['#7A8B4F', '#F3EBDD', 0], e: 1 },
+  { t: 'Lanterns on the 47 Bus', a: 'Juno & the Transfers', c: ['#94592F', '#F3D3B0', 2] }
+];
+const LONG = { t: 'Everything We Said on the Last Train Home (Live From the Laundromat)', a: 'The Extremely Quiet Neighbours feat. Odette Vale', c: ['#4B3F72', '#E8A0BF', 2], e: 1 };
+const cover = (s, size, r) => `<svg width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" style="border-radius:${r}px"><rect width="48" height="48" fill="${s.c[0]}"/>${['<circle cx="24" cy="24" r="13" fill="X"/>', '<path d="M0 48L24 14l24 34z" fill="X"/>', '<path d="M0 30c12-12 18 8 48-8v26H0z" fill="X"/><circle cx="34" cy="13" r="5" fill="X"/>'][s.c[2]].replaceAll('X', s.c[1])}</svg>`;
+
+const room = (vb) => `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" class="abs" style="inset:0;width:100%;height:100%"><path d="M-60-300h522v560H-60z" fill="#fff" fill-opacity=".06"/><rect x="52" y="104" width="236" height="132" rx="8" fill="#fff" fill-opacity=".34"/><path d="M76 136h112M76 160h150M76 184h84" stroke="#fff" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/>${[[.28, 17, 56, 24, [[20, 292], [94, 298], [168, 292], [242, 298], [316, 292], [390, 298]], 25], [.42, 28, 92, 39, [[-4, 372], [100, 378], [204, 372], [308, 378], [412, 372]], 36]].map(([o, r, w, rx, at, d]) => `<g fill="#0A0C12" fill-opacity="${o}">${at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}"/><rect x="${x - w / 2}" y="${y + d}" width="${w}" height="400" rx="${rx}"/>`).join('')}</g>`).join('')}</svg>`;
+const selfie = (top, w, h, r) => `<div class="abs" style="right:16px;top:${top}px;width:${w}px;height:${h}px;border-radius:${r}px;border:2px solid #fff;overflow:hidden;background:#9A7F6E"><svg viewBox="0 0 66 88" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%"><path d="M8 92c0-24 10-34 25-34s25 10 25 34z" fill="#2B2320"/><circle cx="33" cy="38" r="15" fill="#E7C3A4"/><path d="M17 37c-1-15 7-21 16-21s18 6 16 21c-4-8-10-11-17-11s-12 4-15 11z" fill="#3A2922"/></svg></div>`;
+const face = (c, s, extra = '') => `<span style="flex:none;display:block;width:${s}px;height:${s}px;border-radius:50%;${extra};background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.32) 0 21%,transparent 22%),radial-gradient(ellipse 60% 46% at 50% 104%,rgba(255,255,255,.32) 0 98%,transparent 100%),${c}"></span>`;
+const film = (g) => `<div class="abs" style="inset:0;background:linear-gradient(180deg,${g})"></div>`;
+const message = (text, top, problem) => `<div class="abs row" style="left:20px;right:20px;top:${top}px;justify-content:center;z-index:5"><div class="row" style="gap:8px;padding:9px 16px 9px 10px;border-radius:22px;background:var(--ink);color:var(--bg);font-size:15px;font-weight:600"><span style="flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;background:${problem ? 'var(--bg)' : 'var(--accent)'};color:${problem ? 'var(--ink)' : 'var(--onAccent)'}">${problem ? '!' : ico.check(14)}</span>${text}</div></div>`;
+
+/* button: sound | mute | play | pause | none */
+function songRow(s, o = {}) {
+  const b = o.button ?? 'sound';
+  return `<div class="song${o.big ? ' big' : ' two'}">
+<div class="pill">${cover(s, o.big ? 44 : 32, o.big ? 10 : 16)}
+${o.big ? `<div class="names"><b>${s.t}</b><span>${s.a}</span><div class="link">Apple Music ${ico.out(22)}</div></div>` : `<div class="names"><b class="cut">${s.t}</b><span class="cut">${s.a}</span></div><div class="link" style="font-size:14px;line-height:26px">Apple Music ${ico.out()}</div>`}</div>
+${b === 'none' ? '' : `<span class="c44">${ico[b](b === 'sound' || b === 'mute' ? 22 : 20)}</span>`}</div>`;
+}
+
+function post(o) {
+  const s = o.song;
+  const chip = (n, on) => `<span class="row" style="flex:1;height:44px;border-radius:22px;border:1.5px solid ${on ? 'var(--ink)' : 'var(--line)'};background:${on ? 'var(--ink)' : 'none'};color:${on ? 'var(--bg)' : 'var(--inkSoft)'};justify-content:center;gap:6px;font-size:15px;font-weight:600">${on ? ico.check() : ''}${n}</span>`;
+  return `<div class="abs" style="left:0;right:0;top:0;bottom:210px;border-radius:0 0 34px 34px;overflow:hidden;background:#3D6B8A;color:#fff">${room('0 -110 402 704')}${selfie(112, 82, 108, 22)}${film('rgba(0,0,0,.6) 0%,transparent 28%,transparent 48%,rgba(0,0,0,.82) 100%')}
+<div class="abs" style="left:60px;right:60px;top:48px;text-align:center"><div class="bg" style="font-size:20px">BIO 201</div><div class="row" style="justify-content:center;gap:5px;font-size:14px;margin-top:2px">${ico.check()}This counts as going</div></div>
+<span class="abs c44" style="left:10px;top:48px">${ico.back()}</span>
+<div class="abs" style="left:20px;right:20px;bottom:32px">
+<div class="song" style="height:44px;margin-bottom:8px">${s
+    ? `<div class="pill">${cover(s, 24, 7)}<div class="names cut"><b>${s.t}</b> · ${s.a}</div></div><span class="c44">${ico.x(18, 2.4)}</span>`
+    : `<div class="pill" style="padding-left:12px;font-weight:600;gap:7px">${ico.note(17)}Add a song</div>`}</div>
+<div style="font-size:14px;color:rgba(255,255,255,.88)">Caption, 10 words max</div><div class="bg" style="font-size:24px;height:46px;display:flex;align-items:center;border-bottom:2px solid rgba(255,255,255,.7);${o.empty ? 'color:rgba(255,255,255,.7)' : ''}">${o.empty ? 'Add a caption' : 'Prof brought a real skull today'}</div></div></div>
+<div class="abs row" style="left:16px;right:16px;bottom:140px;gap:6px">${chip('All crews', 1)}${chip('Lab Rats')}${chip('Roomies')}</div>
+<div class="abs" style="left:20px;right:20px;bottom:113px;text-align:center;font-size:14px;color:var(--inkMute)">Everyone in your crews sees it</div>
+<div class="abs" style="left:20px;right:20px;bottom:34px"><button class="primary">Post photo</button></div>`;
+}
+
+const sheet = (inner) => `${post({ empty: 1 })}<div class="abs" style="inset:0;background:rgba(0,0,0,.55)"></div><div class="abs" style="left:0;right:0;top:62px;bottom:0;border-radius:34px 34px 0 0;background:var(--bar);overflow:hidden">${inner}</div>`;
+const courtesy = 'Previews provided courtesy of iTunes';
+
+function search(o) {
+  const list = (o.big ? SONGS.slice(0, 3) : SONGS).map((s, i) => {
+    const on = o.playing === i;
+    const mark = s.e ? E : '';
+    const ring = on ? `<svg class="abs" style="inset:0" width="44" height="44" viewBox="0 0 44 44" fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M22 3a19 19 0 1 1-18.100 13.200" stroke="var(--accentLine)"/></svg>` : '';
+    return `<div class="row" style="min-height:64px;gap:12px;${o.big ? 'padding:10px 0' : ''}">${cover(s, 48, 10)}<div style="flex:1;min-width:0"><div class="row" style="gap:6px;font-size:${o.big ? 28 : 16}px;font-weight:600"><span class="${o.big ? '' : 'cut'}">${s.t}</span>${o.big ? '' : mark}</div><div class="${o.big ? '' : 'cut'}" style="font-size:${o.big ? 24 : 14}px;color:var(--inkMute);margin-top:1px">${o.big && mark ? `<span style="display:inline-block;transform:scale(1.5);margin:0 12px 0 4px">${mark}</span>` : ''}${s.a}</div></div>${o.labelOnly ? '' : `<span class="c44" style="position:relative;background:var(--raised)">${ring}${on ? ico.pause(18) : ico.play(18)}</span>`}</div>`;
+  }).join('');
+  const say = (title, sub, button) => `<div style="padding:56px 30px 0;text-align:center"><div style="font-size:16px;line-height:1.4;color:var(--inkSoft)">${title}</div>${sub ? `<div style="font-size:14px;line-height:1.4;color:var(--inkMute);margin-top:6px">${sub}</div>` : ''}${button ? `<span class="row" style="display:inline-flex;height:44px;padding:0 22px;border-radius:22px;background:var(--raised);font-size:15px;font-weight:600;margin-top:20px">${button}</span>` : ''}</div>`;
+  const body = {
+    empty: say('The part you choose plays on your photo.'),
+    searching: `<div class="row" style="justify-content:center;gap:10px;padding-top:56px;font-size:16px;color:var(--inkSoft)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round">${[...Array(8)].map((_, i) => `<path opacity="${1 - i * .11}" transform="rotate(${-i * 45} 12 12)" d="M12 3v4.500"/>`).join('')}</svg>Searching…</div>`,
+    none: say('No songs found for “papr lantrens”.', 'Check the spelling, or try the artist.'),
+    offline: say('You’re offline, so songs can’t be searched.', 'You can post the photo without one.', 'Try again'),
+    results: `<div style="padding:10px 16px 60px">${list}</div>`
+  }[o.state];
+  return sheet(`<div class="row" style="padding:16px 10px 0 22px"><div class="bg" style="flex:1;font-size:22px">Add a song</div><span class="c44">${ico.x()}</span></div>
+<div class="row" style="margin:8px 16px 0;height:48px;border-radius:24px;background:var(--raised);padding:0 4px 0 16px;gap:10px;font-size:16px;color:${o.q ? 'var(--ink)' : 'var(--inkMute)'}">${ico.search()}<span style="flex:1">${o.q ?? 'Title or artist'}</span>${o.q ? `<span class="c44" style="color:var(--inkMute)">${ico.x(16, 2.6)}</span>` : ''}</div>
+${body}
+${o.state === 'results' && !o.labelOnly ? `<div class="abs" style="left:0;right:0;bottom:0;padding:26px 20px 34px;text-align:center;font-size:13px;color:var(--inkMute);background:linear-gradient(180deg,transparent,var(--bar) 40%)">${courtesy}</div>` : ''}`);
+}
+
+function part(o) {
+  const s = o.song ?? SONGS[0], from = o.from ?? 8, big = o.big;
+  const t = (n) => `0:${String(n).padStart(2, '0')}`;
+  const ticks = [...Array(30)].map((_, i) => `<span style="flex:1;display:flex;justify-content:center"><i style="width:4px;height:22px;border-radius:2px;background:${i >= from && i < from + 15 ? 'var(--ink)' : 'var(--inkFaint)'};opacity:${i >= from && i < from + 15 ? 1 : .55}"></i></span>`).join('');
+  const side = (w, off) => `<span class="row" style="flex:1;height:44px;border-radius:22px;border:1.5px solid var(--line);justify-content:center;font-size:${big ? 24 : 15}px;font-weight:600;color:var(--inkSoft);opacity:${off ? .4 : 1};${big ? 'height:60px;border-radius:30px;' : ''}">${w}</span>`;
+  const play = `<span class="row" style="flex:none;width:60px;height:60px;border-radius:50%;background:var(--raised);justify-content:center">${o.paused ? ico.play(26) : ico.pause(26)}</span>`;
+  const small = big ? 24 : 14, low = tiny && !big;
+  return sheet(`<div class="row" style="padding:16px 10px 0 8px"><span class="c44">${ico.back()}</span><div class="bg" style="flex:1;font-size:${big ? 32 : 22}px">Choose the part</div><span class="c44">${ico.x()}</span></div>
+<div style="padding:${big ? 14 : low ? 12 : 34}px 20px 0;text-align:center">${big ? '' : `<div style="display:flex;justify-content:center">${cover(s, low ? 72 : 150, low ? 16 : 28)}</div>`}
+<div class="row bg" style="justify-content:center;gap:8px;font-size:${big ? 32 : 24}px;margin-top:${low ? 12 : 20}px">${s.t}${s.e ? E : ''}</div><div style="font-size:${big ? 26 : 16}px;color:var(--inkMute);margin-top:4px">${s.a}</div>
+<div class="row" style="position:relative;height:72px;border-radius:20px;background:var(--card);margin-top:${big || low ? 20 : 36}px">
+<div class="abs" style="left:calc(${from / 30 * 100}% - 3px);width:calc(50% + 6px);top:0;bottom:0;border-radius:18px;border:3px solid var(--ink);background:var(--raised)"></div>
+<div class="row" style="position:relative;width:100%">${ticks}</div>
+${o.paused ? '' : `<div class="abs" style="left:${(from + 4.5) / 30 * 100}%;top:10px;bottom:10px;width:3px;margin-left:-1.500px;border-radius:2px;background:var(--accentLine);box-shadow:0 0 0 2px var(--raised)"></div>`}</div>
+<div style="font-size:${big ? 24 : 15}px;font-weight:600;margin-top:12px;font-variant-numeric:tabular-nums">${t(from)} to ${t(from + 15)}</div>
+<div style="font-size:${small}px;color:var(--inkMute);margin-top:4px">Slide to the 15 seconds you want.</div>
+${big ? `<div style="display:flex;justify-content:center;margin-top:16px">${play}</div><div class="row" style="gap:10px;margin-top:14px">${side('Earlier')}${side('Later', from >= 15)}</div>` : `<div class="row" style="gap:14px;margin-top:${low ? 12 : 22}px">${side('Earlier')}${play}${side('Later', from >= 15)}</div>`}
+</div>
+<div class="abs" style="left:20px;right:20px;bottom:34px;text-align:center">${o.note || !big ? `<div style="font-size:14px;color:var(--${o.note ? 'ink' : 'inkMute'});font-weight:${o.note ? 600 : 400};margin-bottom:14px">${o.note ?? courtesy}</div>` : ''}<button class="primary" ${big ? 'style="font-size:26px;height:64px;border-radius:32px"' : ''}>Use this part</button></div>`);
+}
+
+function stories(o) {
+  const mine = o.mine, big = o.big;
+  const bars = [[2, 2, '#3D6B8A', 1], [1, 0, '#4B5190', .55], [2, 0, '#5E7E48', .55], [1, 0, '#94592F', .55]];
+  const badge = `<div class="abs row" style="left:${o.badgeAt?.[0]}px;top:${o.badgeAt?.[1]}px;width:128px;height:128px;border-radius:44px;border:6px solid #fff;background:#A9BAC2;transform:rotate(9deg);justify-content:center;color:#17212A">${I('<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 5v3M5.500 9l1.800 1.800M18.500 9l-1.800 1.800"/>', 58, 2.2)}</div>`;
+  const head = big ? 118 : 0;
+  return `<div style="position:absolute;inset:0;background:#141110;color:#fff" class="dark"><div class="abs" style="left:0;right:0;top:0;bottom:104px;border-radius:0 0 34px 34px;overflow:hidden;background:#3D6B8A">${room('0 -90 402 780')}${o.badgeAt ? badge : ''}
+${film(`rgba(0,0,0,.66) 0%,rgba(0,0,0,.58) ${big ? 320 : 180}px,transparent ${big ? 400 : 255}px,transparent 55%,rgba(0,0,0,.8) 100%`)}
+<div class="abs" style="left:14px;right:14px;top:52px"><div style="display:flex;gap:6px">${bars.map(([n, d, c, op]) => `<div style="flex:${n}"><div style="display:flex;gap:3px;margin-bottom:6px">${[...Array(n)].map((_, i) => `<i style="flex:1;height:4px;border-radius:2px;background:${i < d ? '#fff' : 'rgba(255,255,255,.35)'}"></i>`).join('')}</div>${face(c, 22, `border:1.5px solid rgba(255,255,255,.8);opacity:${op}`)}</div>`).join('')}</div>
+<div class="row" style="gap:10px;margin-top:8px">${face(mine ? '#A8749F' : '#3D6B8A', 38, 'border:2px solid #fff')}<div style="flex:1"><div class="bg" style="font-size:${big ? 30 : 17}px">${mine ? 'Maya' : 'Jo'}</div><div style="font-size:${big ? 24 : 13}px;color:rgba(255,255,255,.9)">BIO 201 at 10:04 · Lab Rats</div></div>${mine ? `<span class="c44">${ico.trash()}</span>` : ''}<span class="c44">${ico.x()}</span></div>
+<div style="margin-top:${big ? 10 : 2}px">${songRow(o.song ?? SONGS[0], o)}</div></div>
+${big ? '' : selfie(192, 80, 107, 21)}
+<div class="abs" style="left:18px;right:18px;bottom:22px"><div class="bg" style="font-size:${big ? 40 : 26}px;line-height:1.15">${mine ? 'first one here, again' : 'front row for once, don’t get used to it'}</div><div style="font-size:${big ? 24 : 14}px;color:rgba(255,255,255,.9);margin-top:8px">9 of 9 this week · #1 · 🔥 Sam, Ria · 3 comments</div></div></div>
+${o.message ? message(o.message, 192, 1) : ''}
+<div class="abs row" style="left:14px;right:14px;bottom:34px;gap:8px"><span class="row cut" style="flex:1;height:52px;border-radius:26px;padding:0 18px;background:#221D19;color:#D9CFC3;font-size:15px">${mine ? 'See the comments' : 'Comment on Jo’s photo'}</span>${['🔥', '😂'].map((e) => `<span class="row" style="width:52px;height:52px;border-radius:50%;background:#221D19;justify-content:center;font-size:21px">${e}</span>`).join('')}</div></div>`;
+}
+
+function home(o) {
+  const big = o.big, small = big ? 24 : 14;
+  const crew = (name, rank, gap, me, them, c, tones) => `<div style="position:relative;flex:1;height:160px;border-radius:24px;overflow:hidden;color:#fff"><div class="abs" style="inset:0;display:grid;grid-template-columns:1fr 1fr;gap:2px">${tones.map((x) => `<div style="position:relative;overflow:hidden;background:${x}">${room('20 60 360 400')}</div>`).join('')}</div>${film('transparent 10%,rgba(0,0,0,.58) 45%,rgba(0,0,0,.78) 100%')}<div class="abs" style="left:14px;right:14px;bottom:12px"><div class="row bg" style="justify-content:space-between;font-size:18px">${name}<span style="font-size:22px">${rank}</span></div><div class="row bg" style="gap:5px;font-size:17px;margin:6px 0"><span style="display:contents;color:#F2A27A">${face('#A8749F', 28, 'border:1.5px solid #F2A27A')}<span style="color:#F2A27A">${me}</span></span>${face(c, 28, 'border:1.5px solid #fff;margin-left:6px')}${them}</div><div style="font-size:13px;opacity:.9">${gap}</div></div></div>`;
+  return `<div class="abs" style="left:0;right:0;top:0;height:${big ? 640 : 452}px;border-radius:0 0 34px 34px;overflow:hidden;background:#3D6B8A;color:#fff">${room('0 0 402 452')}${film(`rgba(0,0,0,.6) 0%,transparent 28%,transparent ${big ? 20 : 34}%,rgba(0,0,0,.62) ${big ? 42 : 66}%,rgba(0,0,0,.8) 100%`)}${big ? '' : selfie(108, 70, 93, 19)}
+<div class="abs row" style="left:0;right:0;top:48px;height:44px;justify-content:center;gap:26px;font-size:17px">${[['All', 1], ['Lab Rats'], ['Roomies']].map(([n, on]) => `<span style="position:relative;font-weight:${on ? 700 : 500};opacity:${on ? 1 : .85}">${n}${on ? '<i class="abs" style="left:50%;margin-left:-10px;bottom:-9px;width:20px;height:3px;border-radius:2px;background:#fff"></i>' : '<i class="abs" style="right:-9px;top:-1px;width:7px;height:7px;border-radius:50%;background:#F2A27A"></i>'}</span>`).join('')}</div>
+<div class="abs" style="left:20px;right:20px;bottom:14px"><div class="row" style="justify-content:space-between;font-size:${small}px;opacity:.9"><span>Jo in BIO 201</span><span>1 of 4</span></div><div class="bg" style="font-size:${big ? 44 : 29}px;line-height:1.12;margin-top:6px;text-wrap:balance">“front row for once, don’t get used to it”</div><div style="font-size:${small}px;opacity:.9;margin:6px 0 ${big ? 12 : 6}px">4 minutes ago, verified ✓</div><div style="margin:0 -10px 0 -6px">${songRow(o.song ?? SONGS[0], { button: 'play', ...o })}</div></div></div>
+<div class="abs" style="left:12px;right:12px;top:${big ? 656 : 468}px"><div style="display:flex;justify-content:space-between;padding:0 8px">${[['Jo', '#3D6B8A', 1], ['Priya', '#B0633F', 1], ['Oscar', '#4B5190', 1], ['Ria', '#5E7E48', 1], ['Dev', '#35776B'], ['Sam', '#94592F']].map(([n, c, on]) => `<div style="text-align:center;font-size:13px;color:var(${on ? '--ink' : '--inkMute'})"><span style="display:block;padding:2px;border-radius:50%;border:2px solid var(${on ? '--accentLine' : '--line'});margin-bottom:4px">${face(c, 42)}</span>${n}</div>`).join('')}</div>
+<div style="display:flex;gap:10px;margin-top:16px">${crew('Lab Rats', '#2', '11% behind Jo', '89%', '100%', '#3D6B8A', ['#3D6B8A', '#4B5190', '#5E7E48', '#94592F'])}${crew('Roomies', '#1', '20% ahead of Dev', '89%', '69%', '#35776B', ['#B0633F', '#35776B', '#80567A', '#94592F'])}</div></div>
+${o.message ? message(o.message, 700, o.problem) : ''}
+<div class="abs row" style="left:50px;right:50px;bottom:24px;height:60px;border-radius:30px;background:var(--bar);padding:7px 9px;color:var(--inkFaint)">${['home', 'two', 'bars', 'me'].map((k, i) => `<span class="row" style="flex:1;height:46px;border-radius:23px;justify-content:center;${i ? '' : 'background:var(--raised);color:var(--ink)'}">${ico[k]()}</span>`).join('')}</div>`;
+}
+
+const tiny = location.hash.includes('small');
+const Q = 'paper lantern';
+const STATES = {
+  'post': () => post({ empty: 1 }),
+  'post-chosen': () => post({ song: SONGS[0] }),
+  'post-chosen-long': () => post({ song: LONG }),
+  'search': () => search({ state: 'empty' }),
+  'searching': () => search({ state: 'searching', q: Q }),
+  'results': () => search({ state: 'results', q: Q, playing: 0 }),
+  'results-large-text': () => search({ state: 'results', q: Q, big: 1 }),
+  'nothing-found': () => search({ state: 'none', q: 'papr lantrens' }),
+  'offline': () => search({ state: 'offline', q: Q }),
+  'part': () => part({}),
+  'part-own-music': () => part({ paused: 1, note: 'Your own music is on. Pause it to hear this.' }),
+  'part-large-text': () => part({ big: 1 }),
+  'stories': () => stories({}),
+  'stories-sound-off': () => stories({ button: 'mute' }),
+  'stories-in-class': () => stories({ button: 'play' }),
+  'stories-long-title': () => stories({ song: LONG }),
+  'stories-badge': () => stories({ mine: 1, badgeAt: [34, 236] }),
+  'stories-large-text': () => stories({ big: 1 }),
+  'stories-cant-play': () => stories({ button: 'play', message: 'This song can’t be played right now' }),
+  'label-only': () => stories({ button: 'none' }),
+  'home': () => home({}),
+  'home-playing': () => home({ button: 'pause' }),
+  'home-large-text': () => home({ big: 1 }),
+  'posted-without': () => home({ message: 'Posted to Lab Rats, without the song', problem: 1 })
+};
+const [state, ...opts] = (location.hash.slice(1) || 'stories').split(',');
+const phone = document.getElementById('phone');
+if (opts.includes('light')) phone.className = 'light';
+if (opts.includes('small')) { phone.style.setProperty('--w', '375px'); phone.style.setProperty('--h', '667px'); }
+phone.innerHTML = STATES[state]();
+addEventListener('hashchange', () => location.reload());
+</script>
+</body>
+</html>

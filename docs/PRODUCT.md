@@ -92,7 +92,20 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - **Posts:** in-class photos with a one-line caption (max 10 words), plus a few system posts (streak milestones, cancellations, bet changes, new member). **Missed classes are not posted.**
 - **Reactions:** quick emoji, and teasing ones like 😂 are fine. You chose to be in the Crew.
 - **Comments: one per person per post, max 10 words** (emoji don't count, no links). The post's author can reply once to each comment. It looks like a regular comment section. This is a selling point: make every word count.
+- **A song on a photo** (optional; see below).
 - You can delete your own photo, hide comments on your posts, and report anything.
+
+### Songs on photos
+
+Owner's decision, December 2026. When posting a photo you may add a real song and choose which part plays. The Crew hears that part while looking at the photo. The screens and exact words are in `docs/design/songs.md`.
+
+- **Always optional.** A post without a song takes exactly as many taps as before.
+- Search, covers and 30-second previews come from Apple. The part is 15 seconds of the preview (all of it when the preview is shorter).
+- **Stories:** the part starts by itself with its photo and repeats. It stops on the next photo, on leaving and in the background. **Home:** silent until tapped.
+- **It never gets in the way of real life:** the silent switch is respected, music you're already playing is never interrupted, turning the sound off is remembered, and nothing starts by itself while one of your classes is on.
+- The label on the photo opens the song in Apple Music.
+- If the song can't go along, the photo is still posted, and the app says so.
+- Clips can be switched off. Then the label stays, without sound.
 
 ## Recaps and the yearbook (the hero feature)
 
