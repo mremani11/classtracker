@@ -106,7 +106,7 @@ public enum Standings {
     public static func goodUntil(_ sessions: [SessionSummary], at now: Date, calendar: Calendar) -> Date {
         let weekEnd = Scoring.weekInterval(containing: now, calendar: calendar).end
         return sessions.reduce(weekEnd) {
-            if $1.isUnreported, now < $1.scheduledEnd { return min($0, $1.scheduledEnd) }   // then it's pending
+            if $1.isUnreported, now < $1.scheduledStart { return min($0, $1.scheduledStart) }   // then it's pending
             return $1.isPending(at: now) ? min($0, $1.unverifiedDeadline) : $0
         }
     }

@@ -60,6 +60,13 @@ extension GroupSnapshot {
     /// True when the Crew has an Agreement to sign at `now` (in force or coming Monday).
     public func hasAgreement(at now: Date) -> Bool { Bet.hasAgreement(settings(at: now)) }
 
+    /// Whose app hadn't run for 35 days at `date`: they sit out of the bet. Nobody when this phone hasn't heard from the
+    /// server since: their app may have run.
+    public func away(at date: Date) -> Set<String> {
+        if let heardUntil, heardUntil < date { return [] }
+        return Set(members.filter { $0.due?.isAway(at: date) == true }.map(\.id))
+    }
+
     // MARK: Recaps
 
     /// The weekly, monthly or season recap for the period containing `date` (a season recap
@@ -87,12 +94,10 @@ extension GroupSnapshot {
         // The stakes as they stood at the end of the period (or now, if it isn't over).
         let stakeTime = min(now, interval.end.addingTimeInterval(-1))
         let stakeText = settings(at: stakeTime).agreement.text
-        let heardIt = heardUntil.map { stakeTime <= $0 } ?? true
-        let away = Set(members.filter { heardIt && $0.due?.isAway(at: stakeTime) == true }.map(\.id))
         return Recaps.build(period: period, interval: interval, seasonName: seasonName,
                             memberIDs: group.memberIDs, sessions: summaries, posts: posts,
                             reactions: reactions, comments: comments, agreementText: stakeText,
-                            inTheBet: inTheBet(at: stakeTime), away: away, improvement: improvement, terms: terms,
+                            inTheBet: inTheBet(at: stakeTime), away: away(at: stakeTime), improvement: improvement, terms: terms,
                             joined: Badges.joined(members), calendar: calendar, at: now)
     }
 

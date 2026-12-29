@@ -14,6 +14,9 @@ public struct DueClasses: Codable, Sendable, Hashable {
     public static let daysAhead = 35
     /// Most absences kept. The oldest go first.
     public static let maxAbsences = 12
+    /// A phone whose clock is further off than this shares nothing: what it says about days would be wrong, and
+    /// a clock set ahead and back would look like an absence.
+    static let maxClockError: TimeInterval = 12 * 3600
     /// More classes than this on one day are shared as this many: one digit per day.
     static let maxPerDay = 9
 
@@ -45,14 +48,30 @@ public struct DueClasses: Codable, Sendable, Hashable {
         self.absences = Array(absences.suffix(Self.maxAbsences))
     }
 
-    /// What to share now, given what was shared before: an absence that has just ended is written down.
-    public func following(_ previous: DueClasses?) -> DueClasses {
+    /// What to share now, given what was shared before: an absence that has just ended is written down. One that ends
+    /// after `from` comes from a wrong clock and goes.
+    /// - Parameter neededSince: absences that were over by then go too (`neededSince(_:terms:calendar:)`).
+    public func following(_ previous: DueClasses?, neededSince: CalendarDay? = nil) -> DueClasses {
         guard let previous else { return self }
-        var absences = previous.absences
+        var absences = previous.absences.filter { $0.back <= from }
         let first = previous.from.adding(days: Self.daysAhead)
         if first < from { absences.append(Absence(first: first, back: from)) }
+        if let neededSince { absences.removeAll { $0.back <= neededSince } }
         return DueClasses(from: from, zone: zone, days: days, absences: absences)
     }
+
+    /// Absences that were over by this day matter to no screen any more. Needed are those of my running semester and,
+    /// for the recap and the weekly page, of last week: in every time zone, and for the week that a page or yearbook
+    /// still follows changes.
+    public static func neededSince(_ now: Date, terms: [TermRange], calendar: Calendar) -> CalendarDay {
+        let then = now.addingTimeInterval(-Yearbooks.settles - PhotoCleanup.zoneSlack)
+        let week = Scoring.weekInterval(containing: then, calendar: calendar).start
+        let semester = terms.filter { $0.start <= now && then < $0.end }.map(\.start).min()
+        return CalendarDay(min(week, semester ?? week), calendar: calendar)
+    }
+
+    /// Whether this phone's clock is right enough to share anything about days.
+    public static func canTrust(_ phone: Date, server: Date) -> Bool { abs(phone.timeIntervalSince(server)) <= maxClockError }
 
     /// Whether the app hadn't run for 35 days at `date`, so that its owner sits out of the bet.
     public func isAway(at date: Date) -> Bool {
@@ -68,8 +87,8 @@ public struct DueClasses: Codable, Sendable, Hashable {
     }
 
     /// The classes shared by number that the Crew has no result for. Each is a class without a name in the middle
-    /// of its day that "ends" with the day. So by the ordinary rules it's pending for the 24 hours after that, then
-    /// missed (`SessionSummary.isUnreported`).
+    /// of its day that "ends" with the day. It's pending from then until 24 hours after the day, then missed
+    /// (`SessionSummary.isUnreported`).
     ///
     /// - Parameters:
     ///   - summaries, cancellations: the Crew's, of everybody.
@@ -115,7 +134,8 @@ extension SessionSummary {
     static let unreportedPrefix = "unreported-"
 
     /// Not a summary anybody sent: a class known only by number (`DueClasses`). It has no name, and its times are
-    /// not the real ones. Until its day is over it counts for nothing.
+    /// not the real ones. Until the middle of its day it counts for nothing, then it's pending: also for a friend further
+    /// east whose week is over while this day still runs.
     public var isUnreported: Bool { id.hasPrefix(Self.unreportedPrefix) }
 }
 

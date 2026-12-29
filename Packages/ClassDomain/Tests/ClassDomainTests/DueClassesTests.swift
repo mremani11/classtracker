@@ -46,12 +46,13 @@ final class DueClassesTests: XCTestCase {
 
     // MARK: When it counts
 
-    func testPendingWhenTheDayIsOverAndMissedADayLater() throws {
+    func testPendingFromTheMiddleOfItsDayAndMissedADayAfterIt() throws {
         let s = try XCTUnwrap(unreported(due([1])).first)
         XCTAssertTrue(s.isUnreported)
         XCTAssertEqual(s.scheduledEnd, at(2027, 1, 12))
-        XCTAssertEqual(s.scoringState(at: at(2027, 1, 11, 23, 59)), .test, "the day isn't over: it says nothing")
-        XCTAssertFalse(s.isPending(at: at(2027, 1, 11, 23, 59)))
+        XCTAssertEqual(s.scoringState(at: at(2027, 1, 11, 11, 59)), .test, "it says nothing yet")
+        XCTAssertFalse(s.isPending(at: at(2027, 1, 11, 11, 59)))
+        XCTAssertEqual(s.scoringState(at: at(2027, 1, 11, 12)), .pending)
         XCTAssertEqual(s.scoringState(at: at(2027, 1, 12)), .pending)
         XCTAssertEqual(s.scoringState(at: at(2027, 1, 12, 23, 59)), .pending)
         XCTAssertEqual(s.scoringState(at: at(2027, 1, 13)), .counted(attended: false))
@@ -63,6 +64,22 @@ final class DueClassesTests: XCTestCase {
         XCTAssertEqual(s.scheduledEnd, at(2027, 1, 12, 0, 0, amsterdam))
         XCTAssertEqual(s.scheduledStart, at(2027, 1, 11, 12, 0, amsterdam))
         XCTAssertTrue(unreported(due([1], zone: "nowhere")).isEmpty, "a zone this phone doesn't know")
+    }
+
+    func testAClassInAWeekThatIsOverIsNeverNothing() throws {
+        // Sunday 17 January, somewhere west of whoever looks. Their week is over: the class is pending, or it's in the next week.
+        let sunday = CalendarDay(year: 2027, month: 1, day: 17)
+        for (theirs, mine) in [("America/Los_Angeles", amsterdam), ("Pacific/Honolulu", makeCalendar("Pacific/Auckland")), ("America/New_York", newYork)] {
+            let s = try XCTUnwrap(unreported(due([1], from: sunday, zone: theirs)).first)
+            let week = Scoring.weekInterval(containing: at(2027, 1, 13, 12, 0, mine), calendar: mine)
+            let line = Scoring.score(for: "sam", sessions: [s], in: week, at: week.end)
+            XCTAssertEqual(line.pendingCount, s.scheduledStart < week.end ? 1 : 0, theirs)
+            XCTAssertEqual(line.countedCount, 0, theirs)
+        }
+        // The board made before that is made again.
+        let s = try XCTUnwrap(unreported(due([1])).first)
+        XCTAssertEqual(Standings.goodUntil([s], at: at(2027, 1, 11, 9), calendar: newYork), at(2027, 1, 11, 12))
+        XCTAssertEqual(Standings.goodUntil([s], at: at(2027, 1, 11, 13), calendar: newYork), at(2027, 1, 13))
     }
 
     func testTheDayTheClocksChange() throws {
@@ -168,6 +185,41 @@ final class DueClassesTests: XCTestCase {
         XCTAssertEqual(due([1]).following(nil), due([1]))
     }
 
+    func testAClockSetAheadAndBackLeavesNothing() {
+        let before = due([1, 1])
+        let ahead = due([], from: monday.adding(days: 60)).following(before)
+        XCTAssertEqual(ahead.absences.count, 1)
+        let right = due([1, 2], from: monday.adding(days: 1)).following(ahead)
+        XCTAssertEqual(right, due([1, 2], from: monday.adding(days: 1)), "neither the absence, nor the day or the classes")
+        XCTAssertFalse(right.isAway(at: at(2027, 1, 12, 9)))
+        // A real one from before stays.
+        let real = DueClasses.Absence(first: monday.adding(days: -20), back: monday.adding(days: -5))
+        let again = due([1], from: monday.adding(days: 1)).following(due([], from: monday.adding(days: 60)).following(due([1], absences: [real])))
+        XCTAssertEqual(again.absences, [real])
+    }
+
+    func testAPhoneWithAWrongClockIsNotTrusted() {
+        let server = at(2027, 1, 11, 12)
+        for hours in [0.0, 11, -11] { XCTAssertTrue(DueClasses.canTrust(server.adding(hours: hours), server: server)) }
+        for hours in [13.0, -13, 24 * 40, -24 * 40] { XCTAssertFalse(DueClasses.canTrust(server.adding(hours: hours), server: server)) }
+    }
+
+    func testOnlyAbsencesThatAreStillNeededAreShared() {
+        let term = TermRange(id: "t", name: "Bio", start: at(2027, 1, 4), end: at(2027, 5, 1))
+        let old = TermRange(id: "o", name: "Art", start: at(2026, 9, 1), end: at(2026, 12, 12))
+        let next = TermRange(id: "n", name: "Chem", start: at(2027, 9, 1), end: at(2027, 12, 12))
+        func since(_ now: Date, _ terms: [TermRange]) -> CalendarDay { DueClasses.neededSince(now, terms: terms, calendar: newYork) }
+        XCTAssertEqual(since(at(2027, 3, 10), [term, old, next]), CalendarDay(year: 2027, month: 1, day: 4), "this semester")
+        XCTAssertEqual(since(at(2027, 3, 10), []), CalendarDay(year: 2027, month: 3, day: 1), "last week, for its recap")
+        XCTAssertEqual(since(at(2027, 3, 8, 9), []), CalendarDay(year: 2027, month: 2, day: 22), "Monday morning: elsewhere that is still going on")
+        XCTAssertEqual(since(at(2027, 5, 9), [term]), CalendarDay(year: 2027, month: 1, day: 4), "its yearbook still follows changes")
+        XCTAssertEqual(since(at(2027, 5, 12), [term]), CalendarDay(year: 2027, month: 5, day: 3))
+
+        let last = DueClasses.Absence(first: monday.adding(days: -60), back: monday.adding(days: -20))
+        let this = DueClasses.Absence(first: monday.adding(days: -9), back: monday.adding(days: -1))
+        XCTAssertEqual(due([1]).following(due([1], absences: [last, this]), neededSince: CalendarDay(year: 2027, month: 1, day: 4)).absences, [this])
+    }
+
     func testOldAbsencesGo() {
         var d = due([1])
         for i in 1...20 { d = due([1], from: monday.adding(days: 40 * i)).following(d) }
@@ -191,6 +243,8 @@ final class DueClassesTests: XCTestCase {
         let r = recap(away: ["ria"])
         XCTAssertEqual(r.stake?.onTheHook, ["sam"])
         XCTAssertEqual(r.stake?.sittingOut, ["ria"])
+        XCTAssertEqual(r.stake?.away, ["ria"], "and why")
+        XCTAssertEqual(recap(away: []).stake?.away, [])
         XCTAssertEqual(recap(away: ["ria", "sam"]).stake?.onTheHook, [], "nobody to compare with")
     }
 

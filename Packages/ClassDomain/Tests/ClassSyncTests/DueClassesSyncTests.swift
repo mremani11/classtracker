@@ -72,5 +72,10 @@ final class DueClassesSyncTests: XCTestCase {
     func testAfterThirtyFiveDaysSamSitsOut() {
         let snap = crew(samRan: CalendarDay(year: 2026, month: 12, day: 1), samsClasses: [went("sam", 11)])
         XCTAssertEqual(recap(snap, now: at(1, 20))?.stake?.sittingOut, ["sam"])
+        XCTAssertEqual(recap(snap, now: at(1, 20))?.stake?.away, ["sam"])
+        XCTAssertEqual(snap.away(at: at(1, 20)), ["sam"])
+        var offline = snap
+        offline.heardUntil = at(1, 19)
+        XCTAssertEqual(offline.away(at: at(1, 20)), [])
     }
 }
