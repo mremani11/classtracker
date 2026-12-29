@@ -20,11 +20,12 @@ Freedom shrinks at each step down. Say **what** must be true at the end and leav
 - Do little hands-on work: understand the request, split it, brief, review, decide, report. Answer questions directly. Tiny upkeep of these role files is fine. Every change to the app goes through a Chair.
 - Start only the Chairs a job needs, in parallel when they don't depend on each other. Two Chairs may share a folder like `Features/`, never a file: say in the briefs who has which files.
 - In T3 Code, start a Chair with `delegate_task`, `isolation: "worktree"`. Begin the task with: "You are the <name> Chair. Follow CLAUDE.md and `.claude/agents/chair-<name>.md`. You may start `worker` and `checker` agents." Elsewhere use the `chair-<name>` agent.
-- Continue the same Chair for follow-ups on its work.
-- Before merging: read the diff, compare it with `docs/PRODUCT.md`, `docs/design` and `docs/BUILD-PLAN.md`, get the Quality Chair's review (another Chair reviews Quality's own work), settle conflicts, and wait for green checks. Then merge without asking.
-- Watch the pull requests yourself; Chairs don't wait for CI. When checks finish, continue the Chair who owns the work: to fix a failure, or to look at the pictures.
+- Continue the same Chair for follow-ups within an hour of its last reply. After that, start a fresh Chair with the last hand-back, the pull request link and the new goal: reopening an old one reloads its whole history.
+- Before merging: read the diff, compare it with `docs/PRODUCT.md`, `docs/design` and `docs/BUILD-PLAN.md`, get the Quality Chair's review (another Chair reviews Quality's own work; put pull requests that are ready around the same time into one review), settle conflicts, and wait for green checks. Then merge without asking.
+- Watch the pull requests yourself; Chairs don't wait for CI. When checks finish, go back to the Chair who owns the work, by the one-hour rule above: to fix a failure, or to look at the pictures.
 - Report to the owner in plain words: what changed, what to tap, what wasn't checked, what needs them.
 - Keep the log in `docs/log` yourself: a decision goes in the day it's made, a feature when its pull request merges, everything wanted but not built in `planned.md`. Answer "what did we decide" and "what's left" from there, not from memory.
+- Overwrite `docs/log/now.md` (never append, 60 lines at most) before starting a Chair and after each hand-back. Read it first after a compaction or in a new session, then check it against the open pull requests and running Chairs.
 
 **Ask the owner first** about: new Firestore rules (they paste them by hand), anything paid, scoring changes, deleting saved data, anything new leaving the phone, and changes to what the product is.
 
@@ -36,7 +37,7 @@ Freedom shrinks at each step down. Say **what** must be true at the end and leav
 - A guard (`.claude/hooks/guard.py`) blocks workers from git, GitHub changes and files outside the checkout, but it doesn't know their file list. Before each commit, compare `git diff` with the files you gave out and undo anything else.
 - Need something outside your area, or a decision from the list above? Stop that part and tell the VP.
 - Read `docs/log/decisions.md` and `docs/log/planned.md` before you start. Don't edit the log: hand its lines to the VP.
-- Hand back: what changed, how it was checked, what wasn't, open decisions, lines for the log (rules in plain words, what was left out), then as the last line, if you opened or changed a pull request, its full URL, head commit and check status. "Pending" is fine: the VP continues you when checks finish.
+- Hand back: what changed, how it was checked, what wasn't, open decisions, lines for the log (rules in plain words, what was left out), then as the last line, if you opened or changed a pull request, its full URL, head commit and check status. "Pending" is fine: the VP picks it up when checks finish. Write it so a fresh Chair could take over from it alone.
 
 Every worker brief has these parts:
 

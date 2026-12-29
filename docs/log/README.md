@@ -4,6 +4,7 @@ Look here first, not in a chat or in memory.
 
 | File | Answers |
 |---|---|
+| [now.md](now.md) | Where does the work stand right now, and what's next? Overwritten each time, 60 lines at most |
 | [decisions.md](decisions.md) | What did the owner decide, when and why? |
 | [features.md](features.md) | What is in the app, since when, and what's being built? |
 | [planned.md](planned.md) | What do we want but haven't built, and what is it waiting for? |

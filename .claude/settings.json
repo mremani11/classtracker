@@ -11,6 +11,19 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Context was just compacted. If you are the VP, read docs/log/now.md first. Re-read docs/log/decisions.md and docs/log/planned.md before continuing. If you are the VP, also check open pull requests and running Chairs.'"
+          }
+        ]
+      }
     ]
-  }
+  },
+  "autoCompactWindow": 200000,
+  "disableClaudeAiConnectors": true
 }
