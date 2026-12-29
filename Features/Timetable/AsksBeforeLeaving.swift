@@ -12,11 +12,13 @@ extension View {
     /// The question itself, for a view with a Cancel button of its own.
     func discardQuestion(isPresented: Binding<Bool>, what: String = "Your changes aren’t saved yet.",
                          onDiscard: @escaping () -> Void) -> some View {
-        alert("Discard your changes?", isPresented: isPresented) {
-            Button("Discard", role: .destructive, action: onDiscard)
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text(what)
+        questions {
+            $0.alert("Discard your changes?", isPresented: isPresented) {
+                Button("Discard", role: .destructive, action: onDiscard)
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text(what)
+            }
         }
     }
 }
@@ -27,13 +29,15 @@ private struct AsksBeforeLeaving: ViewModifier {
     var what: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hasPlainBack) private var hasPlainBack
     @State private var asking = false
 
     func body(content: Content) -> some View {
         content
             .interactiveDismissDisabled(hasChanges || below)
-            // The system's back button can't ask, and hiding it also stops the swipe from the edge.
-            .navigationBarBackButtonHidden(hasChanges)
+            // Going back can't ask: neither the arrow, nor the swipe from the edge.
+            .navigationBarBackButtonHidden(hasChanges || hasPlainBack)
+            .preference(key: AsksOnTheWayBack.self, value: hasChanges)
             .toolbar {
                 if hasChanges {
                     ToolbarItem(placement: .cancellationAction) {

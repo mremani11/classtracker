@@ -474,17 +474,19 @@ struct CommentsScreen: View {
                     .monospacedDigit()
                     .foregroundStyle(draft.isOverLimit ? Theme.accentLine : Theme.inkMute)
                     .accessibilityLabel("\(draft.wordCount) of \(draft.limit) words")
+                let isOff = !draft.canSend && !sending
                 Button(action: send) {
                     ZStack {
                         if sending { ProgressView().tint(Theme.onAccent) } else { SVGIcon.arrowUp.stroked(size: 22, lineWidth: 2.2) }
                     }
-                        .foregroundStyle(Theme.onAccent)
+                        .foregroundStyle(isOff ? OffButton.text : Theme.onAccent)
                         .frame(width: 44, height: 44)
-                        .background(Theme.accent, in: Circle())
+                        // The field is as light as `OffButton.fill`: an outline instead.
+                        .background(isOff ? .clear : Theme.accent, in: Circle())
+                        .overlay { if isOff { Circle().strokeBorder(Theme.line, lineWidth: 2) } }
                 }
                 .buttonStyle(.pressable)
                 .disabled(!draft.canSend || sending)
-                .opacity(draft.canSend || sending ? 1 : 0.45)
                 .accessibilityLabel(sending ? "Sending" : (mode == .comment ? "Send" : "Save"))
                 .accessibilityIdentifier("comments.send")
             }

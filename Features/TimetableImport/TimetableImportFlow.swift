@@ -76,22 +76,24 @@ private struct ImportStartView: View {
         .navigationDestination(item: $step) { step in
             switch step {
             case .calendars(let account):
-                CalendarImportView(account: account, onDone: onClose)
+                CalendarImportView(account: account, onDone: onClose).plainBack()
             case .typeIn:
-                ClassEditorView(existing: nil, onSaved: onClose)
+                ClassEditorView(existing: nil, onSaved: onClose).plainBack()
             case .check(let result, let picture):
-                ImportCheckView(result: result, picture: picture, onDone: onClose)
+                ImportCheckView(result: result, picture: picture, onDone: onClose).plainBack()
             }
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Task { await read(item) }
         }
-        .alert("No classes found", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("Type them in") { step = .typeIn }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(problem ?? "")
+        .questions {
+            $0.alert("No classes found", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("Type them in") { step = .typeIn }
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(problem ?? "")
+            }
         }
     }
 

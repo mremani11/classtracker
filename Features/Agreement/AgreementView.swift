@@ -8,8 +8,9 @@ import ClassSync
 ///
 /// - No bet: the Crew plays for fun; anyone can write one (`WriteBetView`). The first one is posted at
 ///   once with its writer's signature and starts next Monday.
-/// - With one: signing puts you in the bet from next Monday, for good. A change, and the season, need
-///   everyone in the bet to agree and apply from the next Monday (see `Bet`).
+/// - With one: signing puts you in the bet from next Monday, for good. A change needs everyone in the bet to
+///   agree and applies from the next Monday (see `Bet`). The season works the same way and has its own page
+///   (`SeasonEditorView`).
 /// - The paper shows the bet that counts for me (`Bet.paper`): if a change is waiting for Monday, whoever
 ///   signs now signs that one. When the text changes, the ink on it is wiped (`BetInk`), and what's sent
 ///   is checked against the text I confirmed (`seen:`).
@@ -18,7 +19,6 @@ import ClassSync
 struct AgreementView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var writing = false
-    @State private var proposingSeason = false
     /// My signature, tied to the text it was drawn under.
     @State private var ink = BetInk()
     @State private var confirming = false
@@ -45,26 +45,11 @@ struct AgreementView: View {
         .fullScreenCover(isPresented: $writing) {
             WriteBetView(crewName: social.circleName ?? "your Crew", current: currentText)
         }
-        .sheet(isPresented: $proposingSeason) {
-            NavigationStack {
-                SeasonEditorView()
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") { proposingSeason = false }
-                        }
-                    }
-            }
-        }
         .signQuestion(asked, isPresented: $confirming) { sign() }
     }
 
     /// The latest bet everyone agreed on: what a change starts from.
     private var currentText: String { social.settings(at: .now).flatMap(Bet.textToSign) ?? "" }
-
-    static func text(_ proposal: SettingProposal) -> String? {
-        if case .agreement(let text) = proposal.change { return text }
-        return nil
-    }
 
     // MARK: Layout
 
@@ -166,9 +151,6 @@ struct AgreementView: View {
         } else {
             noBet
         }
-        season(settings, now: now)
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
     }
 
     /// Everyone who signed, except me. `inForce`: the bet runs already, so who signed this week is marked.
@@ -289,27 +271,6 @@ struct AgreementView: View {
             }
         }
     }
-
-    // MARK: Season
-
-    /// The season isn't drawn yet; it stays reachable here because it's part of the bet's rules.
-    private func season(_ settings: GroupSettings, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            DeskNote(title: settings.season?.name ?? "No season", text: settings.season.map { AgreementCopy.seasonText($0) }
-                     ?? "Set one to start the weeks at 1 with a new semester.")
-            ForEach(settings.upcoming.filter { $0.subject == .season }) { proposal in
-                DeskNote(title: "From \(proposal.effectiveFrom.map(AgreementCopy.day) ?? "Monday")", text: Self.seasonText(proposal))
-            }
-            ForEach(settings.open.filter { $0.subject == .season }) { ProposalCard(proposal: $0, now: now) }
-            Button(settings.season == nil ? "Set a season" : "Change the season") { proposingSeason = true }
-                .buttonStyle(WidePillStyle.desk)
-        }
-    }
-
-    static func seasonText(_ proposal: SettingProposal) -> String {
-        if case .season(let season) = proposal.change { return AgreementCopy.seasonText(season) }
-        return ""
-    }
 }
 
 /// A short dark note on the desk.
@@ -330,88 +291,5 @@ struct DeskNote: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Printed.deskChip, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// An open change: what it says, who still has to agree, and my buttons.
-private struct ProposalCard: View {
-    var proposal: SettingProposal
-    var now: Date
-
-    @State private var error: String?
-    @State private var busy = false
-    @State private var confirmingDecline = false
-
-    private var social: SocialModel { SocialModel.shared }
-
-    var body: some View {
-        let p = ProposalPresentation(proposal, memberIDs: social.snapshot?.group.memberIDs ?? [], voters: social.voters(for: proposal),
-                                     names: social.names, me: social.me?.id, now: now, calendar: .current)
-        VStack(alignment: .leading, spacing: 10) {
-            Text(proposal.proposerID == social.me?.id ? "You want to change it to" : "\(p.proposerName) wants to change it to")
-                .font(.figtree(.subheadline, .bold))
-                .foregroundStyle(.white)
-            if let text = AgreementView.text(proposal) {
-                let text = BetCopy.sentence(text)
-                Text(text)
-                    .font(.handwriting(size: BetCopy.size(text, largest: 32), relativeTo: .title2))
-                    .foregroundStyle(.white)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(AgreementView.seasonText(proposal)).font(.figtree(.callout)).foregroundStyle(.white)
-            }
-            Text(status(p))
-                .font(.figtree(.footnote))
-                .foregroundStyle(Printed.dark(.inkSoft))
-                .fixedSize(horizontal: false, vertical: true)
-            if p.canAccept || p.canDecline {
-                HStack(spacing: 10) {
-                    if p.canAccept {
-                        Button("Agree") { act { await social.accept(proposal.id) } }
-                            .buttonStyle(WidePillStyle.main)
-                    }
-                    if p.canDecline {
-                        Button(p.declineLabel) { confirmingDecline = true }
-                            .buttonStyle(WidePillStyle(fill: .clear, text: .white, outline: .white.opacity(0.6)))
-                    }
-                }
-                .disabled(busy)
-            }
-            if social.isFake && !p.waitingNames.isEmpty {
-                Button("Fake data: make the fake friends agree") {
-                    Task { await social.fakeFriendsAccept(proposal.id) }
-                }
-                .font(.figtree(.footnote, .semibold))
-                .frame(minHeight: 44)
-            }
-            InlineError(message: error)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Printed.deskChip, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
-        .alert(p.declineLabel == "Withdraw" ? "Withdraw your change?" : "Decline this change?", isPresented: $confirmingDecline) {
-            Button(p.declineLabel, role: .destructive) { act { await social.decline(proposal.id) } }
-            Button("Not now", role: .cancel) {}
-        } message: {
-            Text("It can’t apply any more after that. Anyone can suggest another one.")
-        }
-    }
-
-    private func status(_ p: ProposalPresentation) -> String {
-        if p.mustSignToVote { return "Only people in the bet decide. Waiting for \(ReelCopy.list(p.waitingNames))." }
-        if p.waitingNames.isEmpty { return "Everyone agreed." }
-        return "Waiting for \(ReelCopy.list(p.waitingNames)). If everyone agrees now, it starts \(AgreementCopy.day(p.effectiveIfAgreedNow))."
-    }
-
-    private func act(_ action: @escaping () async -> String?) {
-        busy = true
-        Haptics.tap()
-        Task {
-            let message = await action()
-            busy = false
-            withAnimation { error = message }
-            if message == nil { Haptics.success() } else { Haptics.warning() }
-        }
     }
 }

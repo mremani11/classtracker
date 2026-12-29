@@ -93,4 +93,14 @@ final class ClassCalendarTests: XCTestCase {
         XCTAssertEqual(ClassLabel.short("ART"), "ART")
         XCTAssertEqual(ClassLabel.short("Econ 101"), "Econ 101")
     }
+
+    /// The card on Me opens under the row its class is in.
+    func testTheRowOfAClassInItsDay() {
+        let monday = at(2026, 1, 12, 9), tuesday = at(2026, 1, 13, 9)
+        let list = ClassCalendar.classes(sessions: [], planned: [planned("m2", monday.adding(hours: 2)), planned("m1", monday),
+                                                                 planned("t1", tuesday), planned("m3", monday.adding(hours: 5))],
+                                         in: week, at: now)
+        XCTAssertEqual(["m1", "m2", "m3", "t1"].map { ClassCalendar.row(of: $0, in: list, calendar: newYork) }, [0, 1, 2, 0])
+        XCTAssertNil(ClassCalendar.row(of: "gone", in: list, calendar: newYork))
+    }
 }

@@ -85,7 +85,7 @@ private struct TimetableList: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 NavigationLink {
-                    ClassEditorView(existing: nil)
+                    ClassEditorView(existing: nil).plainBack()
                 } label: {
                     Label("Add class", systemImage: "plus")
                 }
@@ -97,24 +97,27 @@ private struct TimetableList: View {
         .sheet(isPresented: $askingForReminders) {
             RemindersPage { askingForReminders = false }.tendanceTheme()
         }
-        .alert("That didn't work", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorText ?? "")
-        }
-        .alert(deletingClass.map { "Delete \($0.name)?" } ?? "",
-               isPresented: Binding(get: { deletingClass != nil }, set: { if !$0 { deletingClass = nil } }), presenting: deletingClass) { c in
-            Button("Delete", role: .destructive) { deleteClass(c) }
-            Button("Cancel", role: .cancel) {}
-        } message: { c in
-            Text(DeleteText.message(c.entry, today: .now, calendar: .current, photos: PhotoStore.shared.photos))
-        }
-        .alert(deletingPlace.map { "Delete \($0.name)?" } ?? "",
-               isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }), presenting: deletingPlace) { p in
-            Button("Delete", role: .destructive) { deletePlace(p) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The app stops watching this place. Your classes and history don’t change.")
+        .questions {
+            $0
+                .alert("That didn't work", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(errorText ?? "")
+                }
+                .alert(deletingClass.map { "Delete \($0.name)?" } ?? "",
+                       isPresented: Binding(get: { deletingClass != nil }, set: { if !$0 { deletingClass = nil } }), presenting: deletingClass) { c in
+                    Button("Delete", role: .destructive) { deleteClass(c) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { c in
+                    Text(DeleteText.message(c.entry, today: .now, calendar: .current, photos: PhotoStore.shared.photos))
+                }
+                .alert(deletingPlace.map { "Delete \($0.name)?" } ?? "",
+                       isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }), presenting: deletingPlace) { p in
+                    Button("Delete", role: .destructive) { deletePlace(p) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { _ in
+                    Text("The app stops watching this place. Your classes and history don’t change.")
+                }
         }
         .sheet(item: $editingPlace) { place in
             PlacePickerView(title: place.name,
@@ -166,7 +169,7 @@ private struct TimetableList: View {
         let off = next.filter { NotOnThisWeekStore.isMarked($0.id) }
         let text = ClassNowText(c.entry) { id in places.first { $0.placeID == id }?.name }
         return NavigationLink {
-            ClassEditorView(existing: c)
+            ClassEditorView(existing: c).plainBack()
         } label: {
             ClassRow(entry: text.now, index: index, place: text.place, coming: text.coming, off: off.map(\.start))
         }

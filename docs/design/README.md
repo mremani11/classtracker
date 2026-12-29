@@ -74,6 +74,13 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 - Tab bar: floating pill, 60 pt high, 24 pt from the bottom, four icons without labels (give each a VoiceOver label): **Home, Stories, Board, Me**.
 - No drop shadows except on paper things (the bet, polaroids).
 
+**Tidied up in December 2026** (owner's decision D46). Where a picture differs, this counts:
+
+- **One way back:** the plain arrow (`PlainIconButton`, 44 × 44 pt), also on pages with iOS's own title bar (`.plainBack()`). No circle, no glass, no "Back" next to it. While leaving would lose something, "Cancel" is in its place.
+- **iOS's own questions:** the safe answer ("Cancel", "Stay") is `ink`, so that only an answer that deletes something or removes someone is red. Every `.alert` is asked through `.questions { … }` (`ThemeRoot.swift`).
+- **A button that can't be used** isn't faded: a full one gets `raised` with `inkMute` text (4.9 : 1 light, 6.4 : 1 dark); on a coloured card only its outline and words are left, in the card's small-text colour.
+- **One set of badge drawings** (`BadgeSquare`), with the icon colour of `BadgeTone`, at every size.
+
 ## Logo
 
 `brand/mark.svg`: a dot and a tall bar. It reads as a "d" and as a person with their hand up. The name is set next to it in lowercase Bricolage Grotesque 600: **tendance**.
@@ -96,6 +103,8 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 | On a field trip | The trip photo running down the whole day; gold outline for today |
 
 **Month:** one square per day. A photo wins; no photo but went is apricot with the mark; only a **fully** missed day is grey. A day with a photo and a miss keeps the photo and gets a small grey ✕ in the corner. Only the user sees their month.
+
+The name keeps 8 pt from the border on each side. A longer name goes to the next line; a long word gets a little less room and then smaller letters, and is never broken in two, also with seven days next to each other. All squares in a row are as high as the highest.
 
 ## Motion
 
@@ -126,7 +135,7 @@ Decided by the owner in December 2026, after trying the app on a phone. The pict
 | [01-home-someone-passes-you](screens/01-home-someone-passes-you.jpg) | A friend just passed you. **Now differs:** both pictures fill the top, half and half as on the Board, with percentages instead of 9 and 8 |
 | [01-home-sunday-recap](screens/01-home-sunday-recap.jpg) | Sunday night: the recap takes the top |
 | [01-home-ten-crews](screens/01-home-ten-crews.jpg), [list](screens/01-home-ten-crews-list.jpg) | Many Crews: names slide sideways, the arrow opens the list |
-| [08-cancelled-vote](screens/08-cancelled-vote.jpg), [done](screens/08-cancelled-vote-done.jpg) | Vote card. Shows how many voted, never which way |
+| [08-cancelled-vote](screens/08-cancelled-vote.jpg), [done](screens/08-cancelled-vote-done.jpg) | Vote card. Shows how many voted, never which way. **Now smaller than drawn** (D46), so the photos stay the main thing: picture 36, title 18, buttons 44 high, padding 14 |
 | [07-friend-confirms](screens/07-friend-confirms.jpg), [done](screens/07-friend-confirms-done.jpg) | A friend asks you to confirm they were there |
 
 **The Crew cards now differ from the pictures** (owner's decision, December 2026): under the name stand my picture and % and those of the person next to me, then "11% behind Jo" instead of "1 behind Jo". Level with several: their pictures over each other. Alone in a Crew: only me.
@@ -138,10 +147,11 @@ The Crew names are plain text on the photo with a short line under the selected 
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
 ### Board
-[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. **The header now always shows %**, not classes as drawn. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
+[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. **The header now always shows %**, not classes as drawn. The header is 320 pt high, so that both faces are free: names above, numbers below, worn badges one under the other along the outer edges, and the shade no higher than the words need. In a row, the name and the bar share the first line and how the score came about has the second one to itself, so every row is as high as the next. With very large text those words go under the whole row. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
 
 ### Me
 [Week](screens/04-me-week.jpg) opens first, [month](screens/04-me-month.jpg) is one tap away.
+**Every class opens the same kind of card** (D46), right under the row it's in, with the pointer on its class and an `ink` outline around it: "BIO, Monday", "9:00 – 9:50", your photo as wide as the card and 220 pt high (a tap opens it), how it stands and why, what you wrote with a cancellation, and what can still be done. The card is `ink`; only "Were you there?" is apricot, because it waits for you. The rest of the week moves down under it (in the pictures the card is under the whole week). A day of the month opens the same cards under its list; a day with nothing but photos opens the photos.
 Tap an upcoming class: [the choices](screens/04-class-not-on.jpg) → [done, with Undo](screens/04-class-not-on-done.jpg).
 Tap an unsure class: [Were you there?](screens/07-were-you-there-1.jpg) → [Who saw you?](screens/07-were-you-there-2-who-saw-you.jpg) → [waiting](screens/07-were-you-there-3-waiting.jpg) → [Ria saw you](screens/07-were-you-there-4-confirmed.jpg). "Write a note instead" also settles it.
 
@@ -157,7 +167,7 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 [Reel](screens/06-reel.jpg) (Monday to Friday) → [winner](screens/06-reel-winner.jpg) → [weekly page](screens/06-week-page.jpg).
 
 ### The bet
-[Write it](screens/08-bet-write.jpg) → [sign it with a finger](screens/08-bet-sign.jpg) → [signed](screens/08-bet-signed.jpg). The text is anything people type; never add an icon for it.
+[Write it](screens/08-bet-write.jpg) → [sign it with a finger](screens/08-bet-sign.jpg) → [signed](screens/08-bet-signed.jpg). The text is anything people type; never add an icon for it. Seasons aren't on this page: they are in Settings, "Season".
 
 ### Timetable
 [Import](screens/09-timetable-1-import.jpg) → [check what was found](screens/09-timetable-2-check.jpg) → [pick exact lab days](screens/09-timetable-3-lab-days.jpg).

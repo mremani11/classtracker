@@ -75,12 +75,14 @@ struct LogView: View {
             }
         }
         // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
-        .alert("Clear the whole log?", isPresented: $confirmClear) {
-            Button("Keep it", role: .cancel) {}
-            Button("Clear log", role: .destructive) {
-                TrackingLog.clear()
-                TrackingLog.write("log.cleared")
-                reload()
+        .questions {
+            $0.alert("Clear the whole log?", isPresented: $confirmClear) {
+                Button("Keep it", role: .cancel) {}
+                Button("Clear log", role: .destructive) {
+                    TrackingLog.clear()
+                    TrackingLog.write("log.cleared")
+                    reload()
+                }
             }
         }
         .refreshable { reload() }

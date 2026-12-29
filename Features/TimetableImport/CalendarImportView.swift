@@ -58,7 +58,7 @@ struct CalendarImportView: View {
         .background(Theme.background)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $found) { ImportCheckView(result: $0, onDone: onDone) }
+        .navigationDestination(item: $found) { ImportCheckView(result: $0, onDone: onDone).plainBack() }
         .task(id: tries) { await permission.find() }
         .onChange(of: permission.page, initial: true) { _, _ in load() }
         .task(id: permission.page) {
@@ -87,7 +87,7 @@ struct CalendarImportView: View {
     /// For an account under a name we don't know, and to look anyway.
     private var everyCalendar: some View {
         NavigationLink {
-            CalendarImportView(onDone: onDone)
+            CalendarImportView(onDone: onDone).plainBack()
         } label: {
             Text("See all calendars on this iPhone")
                 .font(.figtree(size: 16, .bold, relativeTo: .body))

@@ -128,6 +128,15 @@ final class ScreenRenderTests: XCTestCase {
         router.select(.me)
         try shoot("me-week") { MainTabView() }
         try shoot("settings") { NavigationStack { SettingsView() } }
+        try shoot("season") { NavigationStack { SeasonEditorView() } }
+        try shoot("buttons-off") {
+            VStack(spacing: 16) {
+                Button("Looks right") {}.buttonStyle(PrimaryButtonStyle())
+                Button("Ask for a vote") {}.buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
+                    .padding(16).background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            }
+            .disabled(true).padding(16).frame(maxHeight: .infinity).background(Theme.background)
+        }
         try shoot("timetable-unavailable") { TimetableUnavailableView() }
         try shoot("timetable-times-unreadable") { DayTimesUnreadableView() }
         try shoot("me-month") { MeTab(span: .month) }
@@ -144,7 +153,7 @@ final class ScreenRenderTests: XCTestCase {
                 .background(Theme.background)
         }
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
-        for mark in [ClassMark.upcoming, .off, .unsure] {
+        for mark in [ClassMark.upcoming, .off, .unsure, .photo, .went, .missed] {
             let item = CalendarClass(id: "x", classID: "bio", label: "BIO 201", start: week.end.addingTimeInterval(-3 * 86_400 + 9 * 3600),
                                      end: week.end.addingTimeInterval(-3 * 86_400 + 10 * 3600), mark: mark)
             try shoot("class-\(mark.rawValue)") {
@@ -314,6 +323,22 @@ final class ScreenRenderTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
         }
+        // Five and seven next to each other: no name touches its border or is broken in the middle of a word.
+        try shoot("square-names") {
+            VStack(spacing: 28) {
+                ForEach([5, 7], id: \.self) { columns in
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(["Calculus II", "Chemistry", "Psychology", "CHEM", "Intro to Law", "MATH", "BIO"].prefix(columns), id: \.self) {
+                            CalendarSquare(state: $0 == "CHEM" ? .notOnThisWeek : .upcoming, className: $0)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(16)
+            .frame(maxHeight: .infinity)
+            .background(Theme.background)
+        }
         try shoot("class-question") { ClassQuestionView(occurrenceID: "x", example: item(.unsure, hours: -2)) }
         try shoot("break") { NavigationStack { BreakView() } }
         try shoot("cancel-sheet") {
@@ -404,8 +429,9 @@ final class ScreenRenderTests: XCTestCase {
     /// Cancelled in one Crew, and the other one hasn't got it.
     func testAPartlyFailedCancellation() async throws {
         let start = Date.now.addingTimeInterval(20 * 3600)
-        let request = CancellationRequest(sessionID: "bio-alex:partly", classID: "bio", classLabel: "BIO 201", scheduledStart: start,
+        var request = CancellationRequest(sessionID: "bio-alex:partly", classID: "bio", classLabel: "BIO 201", scheduledStart: start,
                                           scheduledEnd: start.addingTimeInterval(3000))
+        request.note = "Prof emailed"
         SocialModel.shared.unreachableFakeCrews = ["circle-2": 0.1]
         _ = await SocialModel.shared.postCancellationEverywhere(request)
         for _ in 0..<50 where PostCancellationView.crewsWithout(request).count != 1 { try await Task.sleep(for: .milliseconds(20)) }
@@ -609,8 +635,8 @@ final class ScreenRenderTests: XCTestCase {
         // Stories fill the screen: nothing is behind them, and their first photo has been seen.
         SeenPhotosStore.shared.forgetAll()
         router.select(.stories)
-        try await settle(1.5)
-        XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "landed: the photo on screen is seen, no other")
+        try await settle(StoryLook.enough + 1.5)
+        XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "looked at: the photo on screen is seen, no other")
         XCTAssertTrue(navigations(window.rootViewController).isEmpty, "Home behind Stories")
         XCTAssertEqual(Swiping.shared.landed, router.stories?.id)
         XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "Stories are blank")
@@ -682,6 +708,37 @@ final class ScreenRenderTests: XCTestCase {
             try keep(with, as: "title-\(style == .dark ? "dark" : "light")")
             XCTAssertGreaterThan(Self.differentPixels(with, without, rows: 60..<190), 300, "no title in \(style.rawValue)")
         }
+    }
+
+    /// The safe answer in an alert is ink, so that it doesn't look like the red one (`questions`).
+    func testTheSafeAnswerInAnAlertIsInk() async throws {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = show(Theme.background.questions {
+                $0.alert("Leave Lab Rats?", isPresented: .constant(true)) {
+                    Button("Leave", role: .destructive) {}
+                    Button("Stay", role: .cancel) {}
+                }
+            }, style: style)
+            var isShown = false
+            for _ in 0..<50 where !isShown {
+                try await Task.sleep(for: .milliseconds(100))
+                isShown = window.rootViewController?.presentedViewController != nil
+            }
+            try await Task.sleep(for: .seconds(1))   // it springs in
+            let name = style == .dark ? "dark" : "light", image = picture(of: window)
+            hide(window)
+            try keep(image, as: "alert-\(name)")
+            XCTAssertTrue(isShown, "no alert in \(name)")
+            // What is drawn: whichever view iOS takes the colour from.
+            XCTAssertLessThan(Self.pixels(image, like: ThemeToken.accentLine.uiColor, style), 5, "accentLine in the alert, \(name)")
+        }
+    }
+
+    private static func pixels(_ image: UIImage, like color: UIColor, _ style: UIUserInterfaceStyle) -> Int {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        let wanted = [red, green, blue].map { Int($0 * 255) }, all = pixels(image)
+        return (0..<width * height).filter { i in (0..<3).allSatisfy { abs(Int(all[4 * i + $0]) - wanted[$0]) < 14 } }.count
     }
 
     /// Pixels that differ in a band of the screen (points).

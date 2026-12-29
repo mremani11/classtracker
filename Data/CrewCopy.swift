@@ -131,7 +131,8 @@ enum CrewCopy {
     // MARK: Me
 
     /// "8 of 9 this week"; with a class picked "7 of 7, 4 left".
-    static func week(went: Int, counted: Int, left: Int, showsLeft: Bool, hasUnknown: Bool = false) -> String {
+    static func week(went: Int, counted: Int, left: Int, showsLeft: Bool, hasUnknown: Bool = false, isUnread: Bool = false) -> String {
+        if counted == 0, left == 0, isUnread { return "This week" }
         if showsLeft, left > 0 { return "\(went) of \(counted), \(left) left" }
         if counted == 0, hasUnknown { return "No classes counted yet" }
         if counted == 0 { return left > 0 ? "\(left) \(left == 1 ? "class" : "classes") this week" : "No classes this week" }
@@ -139,8 +140,10 @@ enum CrewCopy {
     }
 
     /// "20 of 23 this month", "No classes in May".
-    static func month(went: Int, counted: Int, isThisMonth: Bool, name: String, hasUnknown: Bool = false) -> String {
-        counted == 0 ? (isThisMonth ? "No classes counted yet" : "No classes \(hasUnknown ? "counted " : "")in \(name)")
+    static func month(went: Int, counted: Int, isThisMonth: Bool, name: String, hasUnknown: Bool = false,
+                      isUnread: Bool = false) -> String {
+        if counted == 0, isUnread { return isThisMonth ? "This month" : name }
+        return counted == 0 ? (isThisMonth ? "No classes counted yet" : "No classes \(hasUnknown ? "counted " : "")in \(name)")
             : "\(went) of \(counted) \(isThisMonth ? "this month" : "in \(name)")"
     }
 

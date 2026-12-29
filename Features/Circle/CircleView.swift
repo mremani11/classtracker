@@ -90,22 +90,25 @@ struct CircleView: View {
             for await list in stream { members = list }
         }
         // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
-        .alert("Leave \(crews.selected?.groupName ?? "this Crew")?", isPresented: $confirmLeave) {
-            Button("Leave and delete my things", role: .destructive) { run { try await provider.leave(deletingMyThings: true) } }
-            Button("Leave, keep them there") { run { try await provider.leave() } }
-            Button("Stay", role: .cancel) {}
-        } message: {
-            Text(CrewLeavingText.leave)
-        }
-        .alert("Remove \(removing?.displayName ?? "them")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-               presenting: removing) { member in
-            Button("Remove", role: .destructive) {
-                guard let id = provider.membership?.groupID else { return }
-                run { try await provider.remove(member.id, from: id) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text(CrewLeavingText.remove)
+        .questions {
+            $0
+                .alert("Leave \(crews.selected?.groupName ?? "this Crew")?", isPresented: $confirmLeave) {
+                    Button("Leave and delete my things", role: .destructive) { run { try await provider.leave(deletingMyThings: true) } }
+                    Button("Leave, keep them there") { run { try await provider.leave() } }
+                    Button("Stay", role: .cancel) {}
+                } message: {
+                    Text(CrewLeavingText.leave)
+                }
+                .alert("Remove \(removing?.displayName ?? "them")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                       presenting: removing) { member in
+                    Button("Remove", role: .destructive) {
+                        guard let id = provider.membership?.groupID else { return }
+                        run { try await provider.remove(member.id, from: id) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { _ in
+                    Text(CrewLeavingText.remove)
+                }
         }
     }
 

@@ -394,7 +394,7 @@ struct PlaceBadgeView: View {
 
     private func badge(_ fill: PhotoPlacement) -> some View {
         let here = place(fill, in: viewSize == .zero ? CGSize(width: fill.frame.width, height: fill.frame.height) : viewSize)
-        return BadgeSquare(kind: kind, size: Self.size, icon: BadgeTone.of(kind)?.icon, border: .white, borderWidth: 6)
+        return BadgeSquare(kind: kind, size: Self.size, border: .white, borderWidth: 6)
             .rotationEffect(.degrees(10))
             .contentShape(Rectangle())
             .position(here)

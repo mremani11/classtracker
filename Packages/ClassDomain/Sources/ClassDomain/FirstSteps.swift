@@ -161,11 +161,12 @@ public enum Unlocks {
         sessions.contains { $0.memberID == memberID && $0.scoringState(at: now).isCounted }
     }
 
-    /// "Season" in Settings: a season is a stretch of classes, so not before there are any. One that is set stays.
+    /// "Season" in Settings: a season is a stretch of classes, so not before there are any. One that is set stays, and one
+    /// that was suggested or comes on Monday (`hasChange`) shows it too: this is the only place to answer.
     ///
     /// - Parameter classCount: my classes; nil when the timetable can't be opened, as they could be there.
-    public static func season(classCount: Int?, hasSeason: Bool, hasResults: Bool) -> Bool {
-        classCount != 0 || hasSeason || hasResults
+    public static func season(classCount: Int?, hasSeason: Bool, hasResults: Bool, hasChange: Bool = false) -> Bool {
+        classCount != 0 || hasSeason || hasResults || hasChange
     }
 
     /// The test screens in Settings: asked for, or something in them is still on. That changes what the app shows,
@@ -190,16 +191,19 @@ public enum Unlocks {
     ///
     /// - Parameters:
     ///   - badges: mine, `worn`: what I wear, which can be from another Crew.
+    ///   - lost: my classes whose result is lost: no badge comes for their week or month.
     ///   - coming: my classes that haven't got a summary yet, this week and this month.
     public static func badges(_ badges: [Badge], worn: [BadgeKind], memberID: String, sessions: [SessionSummary],
-                              coming: (thisWeek: Int, thisMonth: Int), calendar: Calendar, at now: Date) -> BadgeEntry? {
+                              lost: [SessionSummary] = [], coming: (thisWeek: Int, thisMonth: Int), calendar: Calendar, at now: Date) -> BadgeEntry? {
         guard badges.isEmpty, worn.isEmpty else { return .mine }
-        let shelf = BadgeShelf.build(badges: [], worn: [], memberID: memberID, sessions: sessions,
+        let shelf = BadgeShelf.build(badges: [], worn: [], memberID: memberID, sessions: sessions, lost: lost,
                                      comingThisMonth: coming.thisMonth, calendar: calendar, at: now)
-        let week = Scoring.score(for: memberID, sessions: sessions, in: Scoring.weekInterval(containing: now, calendar: calendar), at: now)
+        let thisWeek = Scoring.weekInterval(containing: now, calendar: calendar)
+        let week = Scoring.score(for: memberID, sessions: sessions, in: thisWeek, at: now)
+        let canBePerfect = week.attendedCount == week.countedCount && !Badges.hasLost(lost, in: thisWeek, at: now)
         var best: (goal: BadgeShelf.Goal, part: Double)?
         for var goal in shelf.stillToGet {
-            if goal.kind == .perfectWeek, week.attendedCount == week.countedCount {
+            if goal.kind == .perfectWeek, canBePerfect {
                 goal.progress = .classes(done: week.attendedCount, of: week.countedCount + week.pendingCount + max(0, coming.thisWeek))
             }
             guard let (done, of) = goal.progress?.count, done >= closeFrom, done * 2 >= of else { continue }

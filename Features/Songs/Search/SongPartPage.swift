@@ -33,7 +33,7 @@ struct SongPartPage: View {
             let isLow = geo.size.height < 650   // iPhone SE
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    SongSheetButton(icon: .chevronLeft, label: "Back to the search", action: { leave(back) })
+                    PlainIconButton(icon: .back, label: "Back to the search", color: Theme.ink) { leave(back) }
                         .accessibilityIdentifier("song.back")
                     Text("Choose the part")
                         .titleFont(size: 22, relativeTo: .title3)
@@ -188,7 +188,7 @@ struct SongPartPage: View {
         Button { move(to: part.start + step) } label: {
             Text(title)
                 .font(.figtree(size: 15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(Theme.inkSoft)
+                .foregroundStyle(isOff ? Theme.inkFaint : Theme.inkSoft)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1.5))
@@ -196,7 +196,6 @@ struct SongPartPage: View {
         }
         .buttonStyle(.pressable)
         .disabled(isOff)
-        .opacity(isOff ? 0.4 : 1)
     }
 
     // MARK: The strip

@@ -16,6 +16,8 @@ struct BoardTab: View {
 
     /// The bet, opened from its strip of paper.
     private struct BetRoute: Hashable {}
+    /// The season's page, for a change that waits for my OK.
+    private struct SeasonRoute: Hashable {}
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -27,7 +29,8 @@ struct BoardTab: View {
             .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
             .navigationDestination(for: BetRoute.self) { _ in AgreementView() }
-            .navigationDestination(isPresented: $joining) { CircleView() }
+            .navigationDestination(for: SeasonRoute.self) { _ in SeasonEditorView().plainBack() }
+            .navigationDestination(isPresented: $joining) { CircleView().plainBack() }
         }
     }
 
@@ -37,7 +40,8 @@ struct BoardTab: View {
         if !crews.isEmpty {
             let shown = crews.first { $0.id == swiping.boardCrewID } ?? crews[0]
             BoardPage(pair: pair(crews, shown: shown), shown: shown, crews: crews, now: now, pick: { pick($0) },
-                      openList: { showCrewList = true }, openFriend: { open($0) }, openBet: { open(BetRoute()) })
+                      openList: { showCrewList = true }, openFriend: { open($0) }, openBet: { open(BetRoute()) },
+                      openSeason: { open(SeasonRoute()) })
             // Picked by name: both Crews are drawn now, so it can go over to the new one.
             .onChange(of: swiping.crewMove) { _, move in if move?.isPicked == true { swiping.glideCrew() } }
             .sheet(isPresented: $showCrewList) {
@@ -82,6 +86,7 @@ private struct BoardPage: View {
     var openList: () -> Void
     var openFriend: (FriendRoute) -> Void
     var openBet: () -> Void
+    var openSeason: () -> Void
 
     /// Where the Crew names on the photos end.
     @State private var namesBottom: CGFloat = 0
@@ -113,7 +118,7 @@ private struct BoardPage: View {
                     .padding(.horizontal, 4)
                     .padding(.bottom, -4)
                     rows
-                    BetStrip(pair: pair, shown: shown, now: now, open: openBet)
+                    BetStrip(pair: pair, shown: shown, now: now, open: openBet, openSeason: openSeason)
                 }
                 // Between two Crews nobody can tell whose row or bet it would be.
                 .allowsHitTesting(pair.to == nil)
@@ -247,7 +252,6 @@ private struct BoardRow: View {
             let who = name + (isMe ? ", you" : ""), words = sub.replacingOccurrences(of: " · ", with: ", ")
             return rank.map { "Number \($0), \(who), \(shown), \(words)" } ?? "No place yet, \(who), \(words)"
         }
-        var words: [String] { [name, sub] }
         var person: [String] { [memberID, name] }
     }
 
@@ -257,35 +261,10 @@ private struct BoardRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            PassingOver(pair: pair, value: { look($0)?.place ?? "–" }) { place in
-                Text(place)
-                    .titleFont(size: 17, relativeTo: .headline)
-                    .foregroundStyle(place == "1" ? Theme.accentLine : Theme.inkMute)
-            }
-            .frame(minWidth: 20)
-            PassingOver(pair: pair, style: .picture, value: { look($0)?.person ?? ["", ""] }) { person in
-                MemberAvatar(memberID: person[0], name: person[1], size: 44)
-            }
-            PassingOver(pair: pair, alignment: .leading, value: { look($0)?.words ?? ["", ""] }) { words in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(words[0]).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    BoardLine(words: words[1]).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if !textSize.isAccessibilitySize {   // the % says the same
-                BoardBar(from: look(pair.from), to: pair.to.flatMap { look($0) })
-            }
-            PassingOver(pair: pair, alignment: .trailing, value: { look($0)?.shown ?? "" }) { shown in
-                Text(shown)
-                    .titleFont(size: 20, relativeTo: .title3)
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            .frame(minWidth: 52, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 0) {
+            line
+            // Very large text: next to the picture and the % there is no room for "11 streak" in one piece.
+            if textSize.isAccessibilitySize { words.padding(.leading, 8) }
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
@@ -298,6 +277,53 @@ private struct BoardRow: View {
             .padding(-2)
         }
         .contentShape(Rectangle())
+    }
+
+    /// How the score came about.
+    private var words: some View {
+        PassingOver(pair: pair, alignment: .leading, value: { look($0)?.sub ?? "" }) { words in
+            BoardLine(words: words).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: 12) {
+            PassingOver(pair: pair, value: { look($0)?.place ?? "–" }) { place in
+                Text(place)
+                    .titleFont(size: 17, relativeTo: .headline)
+                    .foregroundStyle(place == "1" ? Theme.accentLine : Theme.inkMute)
+            }
+            .frame(minWidth: 20)
+            PassingOver(pair: pair, style: .picture, value: { look($0)?.person ?? ["", ""] }) { person in
+                MemberAvatar(memberID: person[0], name: person[1], size: 44)
+            }
+            // The bar is next to the name only: the words under them have both widths, so they stay on one line.
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    PassingOver(pair: pair, alignment: .leading, value: { look($0)?.name ?? "" }) { name in
+                        Text(name).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if !textSize.isAccessibilitySize {   // the % says the same
+                        BoardBar(from: look(pair.from), to: pair.to.flatMap { look($0) })
+                    }
+                }
+                if !textSize.isAccessibilitySize {
+                    // Half of the gap before the %: "No word for 35 days · sits out" is one line on a 375 pt phone too.
+                    words.padding(.trailing, -6)
+                }
+            }
+            PassingOver(pair: pair, alignment: .trailing, value: { look($0)?.shown ?? "" }) { shown in
+                Text(shown)
+                    .titleFont(size: 20, relativeTo: .title3)
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(minWidth: 52, alignment: .trailing)
+        }
     }
 }
 
@@ -332,6 +358,10 @@ private struct DuelHeader: View {
 
     @Environment(\.crewNamesBottom) private var namesBottom
 
+    /// Drawn 262 high, with one digit on it. The % and the line under it need more of the picture, and the faces
+    /// have to stay clear between the Crew names and the numbers.
+    private static let height: CGFloat = 320
+
     /// Whoever is next to me: their % and name, or why there is nobody.
     private struct Neighbor: Equatable {
         var percent: String?
@@ -342,15 +372,15 @@ private struct DuelHeader: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: max(100, namesBottom + 8))
             Spacer(minLength: 0)
-            // On each picture, at the outer edge: the faces are in the middle.
-            HStack {
-                WornBadgesRow(badges: worn(CrewScreens.myID))
+            // Under each other along the outer edges: the faces are in the middle of each half.
+            HStack(alignment: .center) {
+                WornBadgesColumn(badges: worn(CrewScreens.myID))
                 Spacer(minLength: 0)
-                PassingOver(pair: pair, alignment: .trailing, value: { worn($0.standing?.neighbor?.memberID) }) { WornBadgesRow(badges: $0) }
+                PassingOver(pair: pair, alignment: .trailing, value: { worn($0.standing?.neighbor?.memberID) }) { WornBadgesColumn(badges: $0) }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 2)
+            .padding(.horizontal, 12)
             .zIndex(1)   // above the film behind the numbers
+            Spacer(minLength: 6)
             HStack(alignment: .bottom, spacing: 8) {
                 PassingOver(pair: pair, alignment: .bottomLeading, value: { crew in crew.standing.map { crew.percent($0.mine) } ?? "–" }) {
                     side($0, name: "You", tint: Theme.accent)
@@ -377,17 +407,17 @@ private struct DuelHeader: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
             // Darker than behind white text: my number is apricot.
-            .photoScrim(.bottom, fade: 60, strength: 0.62, atEdge: 0.92, color: Color(uiColor: UIColor(hex: 0x141110)))
+            .photoScrim(.bottom, fade: 32, strength: 0.62, atEdge: 0.92, color: Color(uiColor: UIColor(hex: 0x141110)))
         }
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, minHeight: 262)
+        .frame(maxWidth: .infinity, minHeight: Self.height)
         .background {
             // My half is the same picture in both: it doesn't change.
             PassingOver(pair: pair, style: .picture, value: { $0.standing?.neighbor?.memberID }) {
                 DuelPortraits(mine: CrewScreens.myID, theirs: $0)
             }
             .overlay(alignment: .top) {
-                PhotoScrim(edge: .top, fade: 36, atEdge: 0.62).frame(height: max(56, namesBottom) + 36)
+                PhotoScrim(edge: .top, fade: 24, atEdge: 0.62).frame(height: max(56, namesBottom) + 24)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
@@ -446,6 +476,7 @@ private struct BetStrip: View {
     var shown: CrewLook
     var now: Date
     var open: () -> Void
+    var openSeason: () -> Void
 
     private struct Look: Equatable {
         /// Only the Crews I looked at lately have their bet here. Until it comes the paper is empty: "no bet
@@ -462,7 +493,11 @@ private struct BetStrip: View {
 
     private func note(_ crew: CrewLook) -> String? {
         guard let snapshot = crew.snapshot, snapshot.loaded.contains(.bet) else { return nil }
-        return waiting(snapshot, snapshot.settings(at: now))
+        return snapshot.isWaiting(.agreement, for: CrewScreens.myID, at: now) ? "A change is waiting for your OK" : nil
+    }
+
+    private func seasonNote(_ crew: CrewLook) -> String? {
+        SeasonChange.waitsForMe(crew.snapshot, now: now) ? "A season change is waiting for your OK" : nil
     }
 
     var body: some View {
@@ -494,6 +529,20 @@ private struct BetStrip: View {
                     Text(note).font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.accentLine).padding(.top, 14)
                 }
             }
+            // Not on the bet's page: the season has its own.
+            Button(action: openSeason) {
+                PassingOver(pair: pair, value: { seasonNote($0) }) { note in
+                    if let note {
+                        Text(note).font(.figtree(.footnote, .semibold)).foregroundStyle(Theme.accentLine)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .padding(.top, 8)
+                    }
+                }
+            }
+            .buttonStyle(.pressable)
+            .accessibilityHint("Opens the season")
+            .accessibilityHidden(seasonNote(shown) == nil)
         }
         .padding(.top, 2)
     }
@@ -522,11 +571,5 @@ private struct BetStrip: View {
             if case .agreement(let text) = p.change { return text }
         }
         return nil
-    }
-
-    private func waiting(_ snapshot: GroupSnapshot, _ settings: GroupSettings) -> String? {
-        guard let me = CrewScreens.myID else { return nil }
-        let mine = settings.open.filter { snapshot.voters(for: $0).contains(me) && !$0.acceptedBy.contains(me) }
-        return mine.isEmpty ? nil : "A change is waiting for your OK"
     }
 }

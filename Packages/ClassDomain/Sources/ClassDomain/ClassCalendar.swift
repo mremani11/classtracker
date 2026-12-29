@@ -169,6 +169,12 @@ public enum ClassCalendar {
         return (0...last).compactMap { calendar.date(byAdding: .day, value: $0, to: week.start) }
     }
 
+    /// Which class of its day this is, from the top: 0 is the first. Nil: it isn't one of them.
+    public static func row(of id: String, in classes: [CalendarClass], calendar: Calendar) -> Int? {
+        guard let item = classes.first(where: { $0.id == id }) else { return nil }
+        return classes.filter { calendar.isDate($0.start, inSameDayAs: item.start) }.firstIndex { $0.id == id }
+    }
+
     /// 4 (Friday), 5 or 6: the last weekday column needed, Monday = 0.
     static func lastColumn(_ classes: [CalendarClass], calendar: Calendar) -> Int {
         max(4, classes.map { column($0.start, calendar: calendar) }.max() ?? 0)

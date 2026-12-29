@@ -42,21 +42,16 @@ struct CalendarSquare: View {
             Spacer(minLength: 8)
             symbol
             if !isOff { Spacer(minLength: 4) }
-            Text(caption)
-                .font(.figtree(size: 13, .semibold, relativeTo: .caption))
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .minimumScaleFactor(0.8)
+            SquareName(text: caption, lines: 3)
                 .foregroundStyle(textColor)
-                .padding(.horizontal, 4)
                 .padding(.bottom, 9)
-                .frame(maxWidth: .infinity)
                 .background {
                     if isPhoto { PhotoScrim(edge: .bottom, fade: 30, atEdge: 0.6).padding(.top, -30) }
                 }
             if isOff { Spacer(minLength: 0) }
         }
-        .frame(maxWidth: .infinity, minHeight: minHeight)
+        // As high as the highest one in its row.
+        .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity)
         .background { fill }
         .clipShape(shape)
         .contentShape(Rectangle())   // a wide photo sticks out: it would catch the neighbours' taps
@@ -100,14 +95,8 @@ struct CalendarSquare: View {
             Text("?").titleFont(size: 24, relativeTo: .title2).foregroundStyle(Theme.accentLine)
         case .notOnThisWeek:
             // As drawn (04-class-not-on-done): the name struck out, then "Off".
-            Text(className)
-                .strikethrough()
-                .font(.figtree(size: 13, .semibold, relativeTo: .caption))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+            SquareName(text: className, lines: 2, isStruckOut: true)
                 .foregroundStyle(Theme.inkMute)
-                .padding(.horizontal, 4)
         case .wentWithPhoto, .upcoming, .noResult, .fieldTrip:
             EmptyView()
         }
@@ -169,6 +158,51 @@ struct CalendarSquare: View {
         case .noResult: return "not counted"
         case .fieldTrip(_, let isToday): return isToday ? "field trip, today" : "field trip"
         }
+    }
+}
+
+/// The class name on a square, with 8 pt to the border on each side. A long word gets a little less room and then
+/// smaller letters, so that it's never broken in two ("Chemistr-y").
+struct SquareName: View {
+    var text: String
+    var lines: Int
+    var isStruckOut = false
+
+    var body: some View {
+        // The first one whose longest word fits.
+        ViewThatFits(in: .horizontal) {
+            name(13, inset: 8)
+            name(13, inset: 5)
+            name(12, inset: 5)
+            name(11, inset: 5)
+            // Seven days next to each other: not more lines than words, so a word shrinks and is never broken.
+            words(10.5, lines: min(lines, max(1, text.split(separator: " ").count))).padding(.horizontal, 2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func words(_ size: CGFloat, lines: Int) -> some View {
+        Text(text)
+            .strikethrough(isStruckOut)
+            .font(.figtree(size: size, .semibold, relativeTo: .caption))
+            .multilineTextAlignment(.center)
+            .lineLimit(lines)
+            .minimumScaleFactor(0.75)
+    }
+
+    /// As wide as its longest word wants to be, for `ViewThatFits`; drawn in all the width there is.
+    private func name(_ size: CGFloat, inset: CGFloat) -> some View {
+        ZStack {
+            VStack(spacing: 0) {
+                ForEach(Array(text.split(separator: " ").enumerated()), id: \.offset) {
+                    Text(String($0.element)).font(.figtree(size: size, .semibold, relativeTo: .caption)).fixedSize()
+                }
+            }
+            .frame(height: 0)
+            .hidden()
+            words(size, lines: lines).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
+        }
+        .padding(.horizontal, inset)
     }
 }
 

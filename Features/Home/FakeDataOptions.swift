@@ -6,6 +6,7 @@ struct FakeDataOptionsSection: View {
     @AppStorage(DataFlags.fakeCrewCountKey) private var crewCount = 2
     @AppStorage(FakePreview.homeKey) private var homeState = FakePreview.Home.automatic.rawValue
     @AppStorage(FakePreview.unsureKey) private var unsureClass = false
+    @AppStorage(FakePreview.unansweredKey) private var unanswered = false
     @AppStorage(FakePreview.oldClassKey) private var oldClass = false
     @AppStorage(FakePreview.whitePhotosKey) private var whitePhotos = false
     @AppStorage(FakePreview.semesterOverKey) private var semesterOver = false
@@ -24,6 +25,8 @@ struct FakeDataOptionsSection: View {
             .onChange(of: homeState) { _, _ in AppDataModel.shared.reload() }
             Toggle("Ask “Were you there?”", isOn: $unsureClass)
                 .onChange(of: unsureClass) { _, _ in AppDataModel.shared.reload() }
+            Toggle("My older misses had no photo or answer", isOn: $unanswered)
+                .onChange(of: unanswered) { _, _ in AppDataModel.shared.reload() }
             Toggle("A class from before my timetable", isOn: $oldClass)
                 .onChange(of: oldClass) { _, _ in AppDataModel.shared.reload() }
             Toggle("The semester is over (yearbook on Me)", isOn: $semesterOver)

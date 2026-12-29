@@ -188,7 +188,7 @@ struct YearbookView: View {
         }
         .buttonStyle(.plain)
         .disabled(!isOn)
-        .opacity(isOn ? 1 : 0.35)
+        .opacity(isOn ? 1 : 0.6)
         .accessibilityLabel(label)
     }
 

@@ -173,4 +173,20 @@ final class CrewStaysReadableTests: XCTestCase {
         let result = await nobody.publishPhoto(record, to: [])
         XCTAssertEqual(result.failure, SocialErrorText.notInCircle)
     }
+
+    /// Season in Settings: what I typed stays while a Crew loads and when it's there; an untouched form is filled in.
+    @MainActor
+    func testWhatITypedForASeasonStays() {
+        let fall = Season(id: "fall", name: "Fall", start: .now, end: .now.addingTimeInterval(100 * 86_400))
+        var form = SeasonForm()
+        form.show(fall)
+        XCTAssertEqual(form.fields.name, "Fall", "nothing typed: the season that runs")
+        form.show(nil)   // another Crew, still loading
+        XCTAssertEqual(form.fields.name, "")
+        XCTAssertNil(form.existing)
+        form.fields.name = "Second semester"
+        form.show(fall)
+        XCTAssertEqual(form.fields.name, "Second semester")
+        XCTAssertEqual(form.existing, fall, "it can still be taken away")
+    }
 }

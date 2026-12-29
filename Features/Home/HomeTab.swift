@@ -36,7 +36,7 @@ struct HomeTab: View {
             .toolbar(.hidden, for: .navigationBar)
             .clearsTabBar()
             .navigationDestination(for: FriendRoute.self) { FriendPageView(route: $0) }
-            .navigationDestination(isPresented: $joining) { CircleView() }
+            .navigationDestination(isPresented: $joining) { CircleView().plainBack() }
         }
         .addsClasses(isPresented: $addingClasses)
         .background {
@@ -520,11 +520,23 @@ private struct SystemPostLine: View {
         var crewID: String
         var text: String
         var symbol: String
+        var isSeason = false
+    }
+
+    @State private var showsSeason = false
+
+    private func open(_ post: Post) {
+        if post.isSeason {
+            SocialModel.shared.selectCrew(post.crewID)
+            showsSeason = true
+        } else {
+            TabRouter.shared.openBoard(crewID: post.crewID)
+        }
     }
 
     var body: some View {
         if let post = crews.flatMap(posts).max(by: { $0.date < $1.date }) {
-            Button { TabRouter.shared.openBoard(crewID: post.crewID) } label: {
+            Button { open(post) } label: {
                 Label(post.text, systemImage: post.symbol)
                     .font(.figtree(.footnote))
                     .foregroundStyle(Theme.inkMute)
@@ -535,7 +547,13 @@ private struct SystemPostLine: View {
             }
             .buttonStyle(.pressable)
             .accessibilityLabel(post.text)   // not the icon's name too, which iOS reads from the disk first
-            .accessibilityHint("Opens the board")
+            .accessibilityHint(post.isSeason ? "Opens the season" : "Opens the board")
+            .sheet(isPresented: $showsSeason) {
+                NavigationStack {
+                    SeasonEditorView()
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { showsSeason = false } } }
+                }
+            }
         }
     }
 
@@ -552,7 +570,7 @@ private struct SystemPostLine: View {
             case .agreementChanged(let id):
                 return Post(date: item.createdAt, crewID: crew.id, text: "New bet\(place)\(from(id))", symbol: "signature")
             case .seasonChanged(let id):
-                return Post(date: item.createdAt, crewID: crew.id, text: "New season\(place)\(from(id))", symbol: "calendar")
+                return Post(date: item.createdAt, crewID: crew.id, text: "New season\(place)\(from(id))", symbol: "calendar", isSeason: true)
             case .cancellation(let id):
                 // Its own card asks for my vote; the line is for the rest.
                 // Someone who left has no name here any more.

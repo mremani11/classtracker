@@ -85,7 +85,7 @@ struct BreaksSection: View {
             if breaks == nil {
                 Text("Your breaks can’t be read right now. Classes that are off stay off.").foregroundStyle(Theme.inkMute)
             } else {
-                NavigationLink { BreakView() } label: {
+                NavigationLink { BreakView().plainBack() } label: {
                     Label("Add a break", systemImage: "calendar.badge.minus")
                         .font(.figtree(.body, .semibold))
                         .frame(minHeight: 44)

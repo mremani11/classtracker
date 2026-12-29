@@ -164,6 +164,17 @@ public enum Badges {
         return badges.sorted { ($0.earnedAt, $0.kind.rawValue, $0.classID) < ($1.earnedAt, $1.kind.rawValue, $1.classID) }
     }
 
+    /// A class of this period has lost its result, so the period earns nothing any more (`afterLoss`).
+    static func hasLost(_ lost: [SessionSummary], in period: DateInterval, at now: Date) -> Bool {
+        lost.contains { s in
+            guard period.start <= s.scheduledStart, s.scheduledStart < period.end else { return false }
+            switch s.scoringState(at: now) {
+            case .pending, .counted: return true
+            case .cancelled, .test: return false
+            }
+        }
+    }
+
     /// My badges when results were lost. What is left of a period can look perfect, or better than the one before,
     /// so nothing is newly earned for a period with a lost class in it. What I had already stays, also when what
     /// earned it is lost. (Runs of ten aren't about a period: a class without a result never ended one.)

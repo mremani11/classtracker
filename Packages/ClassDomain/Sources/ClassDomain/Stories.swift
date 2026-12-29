@@ -76,6 +76,25 @@ public struct StoryPhoto: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Whether a photo in Stories was looked at, and so is seen (decision D46). What was only swiped past stays new:
+/// Home's dots, the rings and the order of Stories all follow from that.
+public enum StoryLook: Sendable, Hashable {
+    /// It's on the screen at rest, on its own, for this long now.
+    case onScreen(TimeInterval)
+    /// I tapped on to the next photo, commented or reacted: a choice about this one, however quick.
+    case acted
+
+    /// Long enough to see what's on it; crossing Stories on the way to the Board is shorter.
+    public static let enough: TimeInterval = 1
+
+    public var counts: Bool {
+        switch self {
+        case .onScreen(let time): return time >= Self.enough
+        case .acted: return true
+        }
+    }
+}
+
 /// One friend's photos of the week, oldest first.
 public struct StoryPerson: Sendable, Hashable, Identifiable {
     public var memberID: String

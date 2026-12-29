@@ -226,6 +226,7 @@ enum FakePreview {
     static let whitePhotosKey = "debug.fakeWhitePhotos"
     static let semesterOverKey = "debug.fakeSemesterOver"
     static let friendAwayKey = "debug.fakeFriendAway"
+    static let unansweredKey = "debug.fakeUnansweredClasses"
 
     enum Home: String, CaseIterable, Identifiable {
         case automatic, newPhoto, caughtUp, passed, recap
@@ -263,6 +264,17 @@ enum FakePreview {
 
     /// Casey's app hasn't run for 40 days (`SeedData.Output.withFriendAway`).
     static var friendAway: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: friendAwayKey) }
+
+    /// My misses of more than a day ago came by themselves (no photo, no answer), and location saw a bit of each.
+    static func unanswered(_ s: SessionSummary, now: Date) -> SessionSummary {
+        guard DataFlags.useFakeData, UserDefaults.standard.bool(forKey: unansweredKey), now >= s.unverifiedDeadline,
+              s.status == .missed || s.status == .unverified && !s.isResolved && !s.isCancelled && !s.notOnThisWeek
+        else { return s }
+        var s = s
+        s.status = .unverified
+        s.minutesPresent = min(12, s.scheduledMinutes / 4)
+        return s
+    }
 
     /// Every made-up photo is pure white: the hardest one to read text on.
     static var whitePhotos: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: whitePhotosKey) }

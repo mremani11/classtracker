@@ -159,14 +159,15 @@ final class FirstStepsTests: XCTestCase {
     // MARK: What comes in later
 
     func testSeasonComesWithTheFirstClass() {
-        func shows(_ count: Int?, season: Bool = false, results: Bool = false) -> Bool {
-            Unlocks.season(classCount: count, hasSeason: season, hasResults: results)
+        func shows(_ count: Int?, season: Bool = false, results: Bool = false, change: Bool = false) -> Bool {
+            Unlocks.season(classCount: count, hasSeason: season, hasResults: results, hasChange: change)
         }
         XCTAssertFalse(shows(0))
         XCTAssertTrue(shows(1))
         XCTAssertTrue(shows(nil), "can't be opened isn't none")
         XCTAssertTrue(shows(0, season: true))
         XCTAssertTrue(shows(0, results: true))
+        XCTAssertTrue(shows(0, change: true), "a friend proposed one: this is where to answer")
     }
 
     func testTestScreensStayWhileSomethingInThemIsOn() {
@@ -216,6 +217,17 @@ final class FirstStepsTests: XCTestCase {
         XCTAssertNil(entry(went, week: 3, month: 14, at: now))
         XCTAssertNil(entry(went + [session(at(2026, 9, 9, 9), present: 0, status: .missed)], week: 1, month: 12, at: now),
                      "missed one: not this week any more")
+    }
+
+    func testNoBadgeIsCloseForAWeekWithALostClass() {
+        let now = at(2026, 9, 9, 12)
+        let went = [session(at(2026, 9, 7, 9)), session(at(2026, 9, 8, 9))]
+        func entry(lost: SessionSummary) -> Unlocks.BadgeEntry? {
+            Unlocks.badges([], worn: [], memberID: "me", sessions: went, lost: [lost], coming: (2, 14), calendar: newYork, at: now)
+        }
+        XCTAssertNil(entry(lost: session(at(2026, 9, 8, 14))), "this week can't be perfect any more")
+        XCTAssertEqual(entry(lost: session(at(2026, 9, 4, 9))), .close(.init(kind: .perfectWeek, progress: .classes(done: 2, of: 4))),
+                       "lost last week")
     }
 
     func testTheClosestOneIsNamed() {

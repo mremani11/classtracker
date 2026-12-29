@@ -57,6 +57,12 @@ extension GroupSnapshot {
         proposal.waitingOn(memberIDs: voters(for: proposal))
     }
 
+    /// A change to `subject` is open and waits for this member's answer.
+    public func isWaiting(_ subject: SettingProposal.Subject, for memberID: String?, at now: Date) -> Bool {
+        guard let memberID else { return false }
+        return settings(at: now).open.contains { $0.subject == subject && waitingOn($0).contains(memberID) }
+    }
+
     /// True when the Crew has an Agreement to sign at `now` (in force or coming Monday).
     public func hasAgreement(at now: Date) -> Bool { Bet.hasAgreement(settings(at: now)) }
 

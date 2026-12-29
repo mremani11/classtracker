@@ -38,10 +38,6 @@ struct SVGIcon: Shape {
     static let plus = SVGIcon(d: "M12 5v14M5 12h14")
     static let arrowUp = SVGIcon(d: "M12 19V5M6 11l6-6 6 6")
     static let lock = SVGIcon(d: "M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3")
-    static let star = SVGIcon(d: "M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z")
-    static let sunrise = SVGIcon(d: "M4 18h16M7 18a5 5 0 0 1 10 0M12 5v4M4.5 10.5l2 1.6M19.5 10.5l-2 1.6")
-    static let comeback = SVGIcon(d: "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3")
-    static let trendUp = SVGIcon(d: "M4 17l5.500-6 4 4L20 7M14.500 7H20v5.500")
 }
 
 /// Turns SVG path data into a `Path`, in the data's own coordinates (y down, like SwiftUI). Arcs are
