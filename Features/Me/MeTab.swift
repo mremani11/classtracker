@@ -313,7 +313,7 @@ struct MeTab: View {
 
     private func hint(_ mark: ClassMark) -> String {
         switch mark {
-        case .photo: return "Opens its card below, with the photo"
+        case .photo: return "Opens its card below, with your photo"
         case .went, .missed: return "Opens its card below"
         case .unsure: return "Answer below"
         case .upcoming, .off: return "More choices below"

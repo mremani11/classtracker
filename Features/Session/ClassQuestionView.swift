@@ -26,7 +26,7 @@ struct ClassQuestionView: View {
                 if let item = example ?? Self.find(occurrenceID, now: .now), isKnown(item) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            Text("\(item.label) · \(item.start.formatted(.dateTime.weekday(.wide).day().month(.wide))), \(CrewCopy.time(item.start)) – \(CrewCopy.time(item.end))")
+                            Text("\(item.label) · \(item.start.formatted(.dateTime.weekday(.wide).day().month(.wide)))")
                                 .font(.figtree(.callout))
                                 .foregroundStyle(Theme.inkMute)
                                 .padding(.horizontal, 4)

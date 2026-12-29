@@ -36,9 +36,14 @@ private extension CalendarClass {
         CancellationRequest(sessionID: id, classID: classID, classLabel: label, scheduledStart: start, scheduledEnd: end)
     }
 
-    /// "BIO, Monday at 9:00".
+    /// "BIO, Monday"; with `times` under it.
     func heading(now: Date) -> String {
-        "\(shortLabel), \(Calendar.current.isDate(start, inSameDayAs: now) ? "today" : CrewCopy.weekday(start)) at \(CrewCopy.time(start))"
+        "\(shortLabel), \(Calendar.current.isDate(start, inSameDayAs: now) ? "today" : CrewCopy.weekday(start))"
+    }
+
+    /// "9:00 – 9:50". Only the start for a photo whose class is gone: nobody knows its end.
+    var times: String {
+        end > start ? "\(CrewCopy.time(start)) – \(CrewCopy.time(end))" : CrewCopy.time(start)
     }
 }
 
@@ -116,6 +121,10 @@ private struct ChoicesCard: View {
                 Text(item.heading(now: now))
                     .titleFont(size: 23, relativeTo: .title2)
                     .foregroundStyle(InverseCard.text)
+                Text(item.times)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(InverseCard.soft)
+                    .padding(.top, 2)
                 Text("What’s happening?")
                     .font(.figtree(.subheadline))
                     .foregroundStyle(InverseCard.text)
@@ -208,16 +217,29 @@ private struct SettledCard: View {
                 Text(item.heading(now: now))
                     .titleFont(size: 23, relativeTo: .title2)
                     .foregroundStyle(InverseCard.text)
+                Text(item.times)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(InverseCard.soft)
+                    .padding(.top, 2)
+                photo
                 Text(state)
                     .font(.figtree(size: 16, .bold, relativeTo: .callout))
                     .foregroundStyle(InverseCard.text)
-                    .padding(.top, 4)
+                    .padding(.top, 12)
                 Text(explanation)
                     .font(.figtree(.subheadline))
                     .foregroundStyle(InverseCard.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
-                if locationOn, item.mark != .off, let session {
+                if let myReason {
+                    Text("You wrote: \(CrewCopy.quoted(myReason))")
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(InverseCard.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 2)
+                }
+                // `SessionExplanation` already names the minutes of a class nobody answered for.
+                if locationOn, item.mark != .off, let session, !(item.mark == .missed && session.status == .unverified) {
                     Text("\(session.minutesPresent) of \(session.scheduledMinutes) minutes measured")
                         .font(.figtree(.subheadline))
                         .foregroundStyle(InverseCard.soft)
@@ -236,18 +258,44 @@ private struct SettledCard: View {
         }
     }
 
+    /// The photo itself, as wide as the card: one tap opens it, or all of them.
+    @ViewBuilder
+    private var photo: some View {
+        if let id = item.photoID ?? item.photoIDs.first {
+            let count = item.photoIDs.count
+            Button(action: openPhotos) {
+                MyPhotoView(photoID: id, label: item.label)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 220)
+                    .overlay(alignment: .bottomTrailing) {
+                        if count > 1 {
+                            Text("\(count) photos")
+                                .font(.figtree(.footnote, .bold))
+                                .foregroundStyle(InverseCard.text)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(InverseCard.fill, in: Capsule())
+                                .padding(10)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel(count > 1 ? "Your \(count) photos" : "Your photo")
+            .accessibilityHint("Opens full screen")
+            .accessibilityIdentifier("me.class.photo")
+            .padding(.top, 12)
+        }
+    }
+
     @ViewBuilder
     private var choices: some View {
         let canUndo = item.mark == .off && !item.isCancelled && NotOnThisWeek.canChange(item.end, at: now)
         let canPost = item.mark != .noResult && PostCancellationView.canPost(item.cancellation, now: now)
         let canPhotograph = item.mark == .went && item.photoIDs.isEmpty && CheckInStatus.current(occurrenceID: item.id).isOpen
-        if !item.photoIDs.isEmpty || canUndo || canPost || canPhotograph || canChangeNote {
+        if canUndo || canPost || canPhotograph || canChangeNote {
             VStack(spacing: 8) {
-                if !item.photoIDs.isEmpty {
-                    Button(item.photoIDs.count == 1 ? "See your photo" : "See your \(item.photoIDs.count) photos", action: openPhotos)
-                        .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
-                        .accessibilityIdentifier("me.class.photo")
-                }
                 if canUndo {
                     Button("Undo", action: undo)
                         .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text))
@@ -328,8 +376,20 @@ private struct SettledCard: View {
         switch item.mark {
         case .photo: return "Your photo counts it."
         case .went: return "It counts."
-        default: return "No photo and no answer within 24 hours. Nothing is posted: only the board counts it."
+        default:
+            let deadline = item.end.addingTimeInterval(Attendance.unverifiedDeadline).formatted(date: .abbreviated, time: .shortened)
+            return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed. Nothing is posted to your Crew: only the board counts it."
         }
+    }
+
+    /// What I wrote when I said it was cancelled, in the Crew on screen or else in the first that has it.
+    private var myReason: String? {
+        let social = SocialModel.shared
+        guard let me = CrewScreens.myID else { return nil }
+        let mine = social.myCancellation(sessionID: item.id) ?? social.crewChoices.lazy.compactMap { crew in
+            social.crewSnapshots[crew.groupID]?.cancellations.first { $0.posterID == me && $0.sessionID == item.id }
+        }.first
+        return mine?.note.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// I said it was cancelled, and my Crew didn't agree.
@@ -391,6 +451,9 @@ private struct UnsureCard: View {
         SpeechCard(fill: Theme.accent, pointer: pointer) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).titleFont(size: 23, relativeTo: .title2)
+                Text("\(CrewCopy.weekday(item.start)), \(item.times)")
+                    .font(.figtree(.subheadline, .semibold))
+                    .padding(.top, 2)
                 Text(explanation)
                     .font(.figtree(.subheadline))
                     .fixedSize(horizontal: false, vertical: true)

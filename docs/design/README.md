@@ -150,7 +150,7 @@ The Crew names are plain text on the photo with a short line under the selected 
 
 ### Me
 [Week](screens/04-me-week.jpg) opens first, [month](screens/04-me-month.jpg) is one tap away.
-**Every class opens the same kind of card** (D46), right under the row it's in, with the pointer on its class and an `ink` outline around it: "BIO, Monday at 9:00", how it stands, what can still be done. The card is `ink`; only "Were you there?" is apricot, because it waits for you. The rest of the week moves down under it (in the pictures the card is under the whole week). A day of the month opens the same cards under its list; a day with nothing but photos opens the photos.
+**Every class opens the same kind of card** (D46), right under the row it's in, with the pointer on its class and an `ink` outline around it: "BIO, Monday", "9:00 – 9:50", your photo as wide as the card and 220 pt high (a tap opens it), how it stands and why, what you wrote with a cancellation, and what can still be done. The card is `ink`; only "Were you there?" is apricot, because it waits for you. The rest of the week moves down under it (in the pictures the card is under the whole week). A day of the month opens the same cards under its list; a day with nothing but photos opens the photos.
 Tap an upcoming class: [the choices](screens/04-class-not-on.jpg) → [done, with Undo](screens/04-class-not-on-done.jpg).
 Tap an unsure class: [Were you there?](screens/07-were-you-there-1.jpg) → [Who saw you?](screens/07-were-you-there-2-who-saw-you.jpg) → [waiting](screens/07-were-you-there-3-waiting.jpg) → [Ria saw you](screens/07-were-you-there-4-confirmed.jpg). "Write a note instead" also settles it.
 

@@ -429,8 +429,9 @@ final class ScreenRenderTests: XCTestCase {
     /// Cancelled in one Crew, and the other one hasn't got it.
     func testAPartlyFailedCancellation() async throws {
         let start = Date.now.addingTimeInterval(20 * 3600)
-        let request = CancellationRequest(sessionID: "bio-alex:partly", classID: "bio", classLabel: "BIO 201", scheduledStart: start,
+        var request = CancellationRequest(sessionID: "bio-alex:partly", classID: "bio", classLabel: "BIO 201", scheduledStart: start,
                                           scheduledEnd: start.addingTimeInterval(3000))
+        request.note = "Prof emailed"
         SocialModel.shared.unreachableFakeCrews = ["circle-2": 0.1]
         _ = await SocialModel.shared.postCancellationEverywhere(request)
         for _ in 0..<50 where PostCancellationView.crewsWithout(request).count != 1 { try await Task.sleep(for: .milliseconds(20)) }
