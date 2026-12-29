@@ -200,8 +200,8 @@ final class DueClassesTests: XCTestCase {
 
     func testAPhoneWithAWrongClockIsNotTrusted() {
         let server = at(2027, 1, 11, 12)
-        for hours in [0.0, 11, -11] { XCTAssertTrue(DueClasses.canTrust(server.adding(hours: hours), server: server)) }
-        for hours in [13.0, -13, 24 * 40, -24 * 40] { XCTAssertFalse(DueClasses.canTrust(server.adding(hours: hours), server: server)) }
+        for hours in [0, 11, -11] as [Double] { XCTAssertTrue(DueClasses.canTrust(server.adding(hours: hours), server: server)) }
+        for hours in [13, -13, 960, -960] as [Double] { XCTAssertFalse(DueClasses.canTrust(server.adding(hours: hours), server: server)) }
     }
 
     func testOnlyAbsencesThatAreStillNeededAreShared() {
