@@ -14,7 +14,6 @@ struct MeTab: View {
         case profile
         case settings
         case badges
-        case session(String)
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -63,10 +62,9 @@ struct MeTab: View {
             .clearsTabBar()
             .navigationDestination(item: $route) { route in
                 switch route {
-                case .profile: NameAndPhotoView()
+                case .profile: NameAndPhotoView().plainBack()
                 case .settings: SettingsView()
                 case .badges: BadgeShelfView()
-                case .session(let id): SessionDetailView(sessionID: id)
                 }
             }
         }
@@ -150,13 +148,17 @@ struct MeTab: View {
     private func titleWords(_ classes: [CalendarClass], in interval: DateInterval, now: Date) -> String {
         let score = ClassCalendar.score(classes)
         let hasUnknown = classes.contains { $0.mark == .noResult && $0.missing != nil }
+        // Nothing to show, and it can't be known whether there is something.
+        let isUnread = classes.isEmpty && FirstDay.timetable(now: now) == .unknown
         switch span {
         case .week:
             return CrewCopy.week(went: score.went, counted: score.counted, left: ClassCalendar.left(classes),
-                                 showsLeft: classes.contains { $0.id == selectedID }, hasUnknown: hasUnknown)
+                                 showsLeft: classes.contains { $0.id == selectedID }, hasUnknown: hasUnknown,
+                                 isUnread: isUnread)
         case .month:
             return CrewCopy.month(went: score.went, counted: score.counted, isThisMonth: interval.contains(now),
-                                  name: interval.start.formatted(.dateTime.month(.wide)), hasUnknown: hasUnknown)
+                                  name: interval.start.formatted(.dateTime.month(.wide)), hasUnknown: hasUnknown,
+                                  isUnread: isUnread)
         }
     }
 
@@ -225,11 +227,11 @@ struct MeTab: View {
             .font(.figtree(.subheadline, .semibold))
             .foregroundStyle(Theme.accentLine)
             .padding(.leading, 4)
-        WeekGrid(days: days, classes: classes, today: calendar.startOfDay(for: now), calendar: calendar) { c in
-            Button { tap(c) } label: {
+        WeekGrid(days: days, classes: classes, today: calendar.startOfDay(for: now), calendar: calendar, openID: selected?.id) { c in
+            Button { selectedID = selectedID == c.id ? nil : c.id } label: {
                 MyClassSquare(item: c, minHeight: selected == nil ? 108 : 92)
                     .overlay {
-                        if c.id == selectedID, c.mark == .upcoming {
+                        if c.id == selectedID {
                             RoundedRectangle(cornerRadius: CalendarSquare.cornerRadius, style: .continuous)
                                 .strokeBorder(Theme.ink, lineWidth: 2.5)
                         }
@@ -237,8 +239,17 @@ struct MeTab: View {
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("\(CrewCopy.weekday(c.start)), \(c.label), \(spoken(c))")
-            .accessibilityHint(hint(c.mark))
+            .accessibilityHint(c.id == selectedID ? "Closes its card" : hint(c.mark))
+            .accessibilityAddTraits(c.id == selectedID ? .isSelected : [])
             .accessibilityIdentifier("me.class")
+        } card: {
+            if let selected {
+                ClassCard(item: selected, pointer: pointer(selected, days: days), now: now, close: { selectedID = nil },
+                          openPhotos: { viewing = PhotoViewerRequest(classes: [selected]) },
+                          tellCrews: { cancelling = Cancelling(request: $0) })
+                    .id(selected.id)
+                    .transition(.opacity)
+            }
         }
         .padding(.top, 16)
         if classes.isEmpty {
@@ -248,14 +259,7 @@ struct MeTab: View {
             }
                 .padding(.top, 16)
         }
-        if let selected {
-            ClassCard(item: selected, pointer: pointer(selected, days: days), now: now, close: { selectedID = nil },
-                      openPhotos: { viewing = PhotoViewerRequest(classes: [selected]) },
-                      tellCrews: { cancelling = Cancelling(request: $0) })
-                .id(selected.id)
-                .padding(.top, 14)
-                .transition(.opacity)
-        } else {
+        if selected == nil {
             if showsNumbers {
                 StatsLine(stats: MeStats.make(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, crew: crew, now: now, calendar: calendar))
                     .padding(.top, 22)
@@ -295,17 +299,6 @@ struct MeTab: View {
         days.firstIndex { calendar.isDate($0, inSameDayAs: c.start) }.map { (CGFloat($0) + 0.5) / CGFloat(max(1, days.count)) }
     }
 
-    private func tap(_ c: CalendarClass) {
-        switch c.mark {
-        case .photo:
-            viewing = PhotoViewerRequest(classes: [c])
-        case .unsure, .upcoming, .off, .noResult:
-            selectedID = selectedID == c.id ? nil : c.id
-        case .went, .missed:
-            route = .session(c.id)
-        }
-    }
-
     private func spoken(_ c: CalendarClass) -> String {
         switch c.mark {
         case .photo: return "went, with a photo"
@@ -320,8 +313,8 @@ struct MeTab: View {
 
     private func hint(_ mark: ClassMark) -> String {
         switch mark {
-        case .photo: return "Opens the photo"
-        case .went, .missed: return "Opens the class"
+        case .photo: return "Opens its card below, with the photo"
+        case .went, .missed: return "Opens its card below"
         case .unsure: return "Answer below"
         case .upcoming, .off: return "More choices below"
         case .noResult: return "Says why below"
@@ -362,13 +355,12 @@ struct MeTab: View {
     private func arrow(_ icon: SVGIcon, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             icon.stroked(size: 20, lineWidth: 2.4)
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(enabled ? Theme.ink : Theme.inkFaint)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.35)
         .accessibilityLabel(label)
     }
 

@@ -53,36 +53,85 @@ enum MeCalendar {
 
 // MARK: - The week
 
-/// Days across, each day's classes down.
-struct WeekGrid<Square: View>: View {
+/// Days across, each day's classes down. The card of a class opens right under the class's row, so that its
+/// pointer touches that class and no other.
+struct WeekGrid<Square: View, Card: View>: View {
     var days: [Date]
     var classes: [CalendarClass]
     var today: Date
     var calendar: Calendar
+    /// The class `card` is about.
+    var openID: String?
     @ViewBuilder var square: (CalendarClass) -> Square
+    @ViewBuilder var card: Card
 
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            ForEach(days, id: \.self) { day in
-                VStack(spacing: 6) {
-                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.figtree(.footnote, day == today ? .bold : .medium))
-                        .foregroundStyle(day == today ? Theme.ink : Theme.inkMute)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .accessibilityLabel(CrewCopy.weekday(day) + (day == today ? ", today" : ""))
-                    ForEach(classes.filter { calendar.isDate($0.start, inSameDayAs: day) }) { c in
-                        square(c)
+        let byDay = days.map { day in classes.filter { calendar.isDate($0.start, inSameDayAs: day) } }
+        let openRow = openID.flatMap { ClassCalendar.row(of: $0, in: classes, calendar: calendar) }
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(days.indices, id: \.self) { d in
+                    heading(days[d])
+                        .frame(maxWidth: .infinity)
+                        .accessibilitySortPriority(order(d))
+                }
+            }
+            .weekTextSize()
+            ForEach(0..<(byDay.map(\.count).max() ?? 0), id: \.self) { r in
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(days.indices, id: \.self) { d in
+                        if r < byDay[d].count {
+                            square(byDay[d][r])
+                                .id(byDay[d][r].id)
+                                .frame(maxWidth: .infinity)
+                                .accessibilitySortPriority(order(d, row: r))
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity).frame(height: 0).accessibilityHidden(true)
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity)
-                // A day with one class keeps its square's height next to a day with three.
                 .fixedSize(horizontal: false, vertical: true)
+                .weekTextSize()
+                if r == openRow {
+                    card
+                        .padding(.top, 8)   // for the pointer
+                        .padding(.bottom, 6)
+                        .accessibilityElement(children: .contain)
+                        .accessibilitySortPriority(order(openDay, row: r) - 0.5)
+                }
             }
         }
-        // Seven words can't grow side by side; the full name is read out and on the class's card.
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityElement(children: .contain)
     }
+
+    private var openDay: Int {
+        guard let open = classes.first(where: { $0.id == openID }) else { return 0 }
+        return days.firstIndex { calendar.isDate($0, inSameDayAs: open.start) } ?? 0
+    }
+
+    /// VoiceOver reads day by day, and the card right after its class.
+    private func order(_ day: Int, row: Int = -1) -> Double { -Double(day * 100 + row + 1) }
+
+    private func heading(_ day: Date) -> some View {
+        Text(day.formatted(.dateTime.weekday(.abbreviated)))
+            .font(.figtree(.footnote, day == today ? .bold : .medium))
+            .foregroundStyle(day == today ? Theme.ink : Theme.inkMute)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityLabel(CrewCopy.weekday(day) + (day == today ? ", today" : ""))
+    }
+}
+
+extension WeekGrid where Card == EmptyView {
+    /// A week without cards (a friend's).
+    init(days: [Date], classes: [CalendarClass], today: Date, calendar: Calendar, @ViewBuilder square: @escaping (CalendarClass) -> Square) {
+        self.init(days: days, classes: classes, today: today, calendar: calendar, openID: nil, square: square, card: { EmptyView() })
+    }
+}
+
+private extension View {
+    /// Seven words can't grow side by side; the full name is read out and on the class's card.
+    func weekTextSize() -> some View { dynamicTypeSize(...DynamicTypeSize.xxLarge) }
 }
 
 /// A square filled by a photo view (a friend's photo loads on its own; mine is a `CalendarSquare`).
@@ -96,7 +145,7 @@ struct PhotoSquare<Photo: View>: View {
             .font(.figtree(size: 13, .semibold, relativeTo: .caption))
             .multilineTextAlignment(.center)
             .foregroundStyle(.white)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, CalendarSquare.textInset)
             .padding(.bottom, 9)
             .frame(maxWidth: .infinity)
             .photoScrim(.bottom, fade: 30, atEdge: 0.6)
@@ -267,26 +316,41 @@ struct MonthSquare: View {
     }
 }
 
-/// The classes of a day without photos, from the month.
+/// The classes of a day without photos, from the month. A tap opens the same card as on the week, right under
+/// the class.
 struct DaySheet: View {
     var day: MonthDay
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedID: String?
     @State private var viewing: PhotoViewerRequest?
+    @State private var cancelling: Cancelling?
+
+    private struct Cancelling: Identifiable {
+        var request: CancellationRequest
+        var id: String { request.sessionID }
+    }
+
+    init(day: MonthDay) {
+        self.day = day
+        _selectedID = State(initialValue: day.classes.count == 1 ? day.classes[0].id : nil)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 6) {
-                    ForEach(day.classes) { c in
-                        if !c.photoIDs.isEmpty {
-                            // Taken in a class that was cancelled or off: still mine to look at.
-                            Button { viewing = PhotoViewerRequest(classes: [c]) } label: { row(c, opens: true) }
-                                .buttonStyle(.pressable)
-                                .accessibilityHint("Opens your photo")
-                        } else if AppDataModel.shared.session(id: c.id) != nil {
-                            NavigationLink { SessionDetailView(sessionID: c.id) } label: { row(c, opens: true) }.buttonStyle(.pressable)
-                        } else {
-                            row(c, opens: false)
+                    ForEach(classes(now: .now)) { c in
+                        let isOpen = c.id == selectedID
+                        Button { selectedID = isOpen ? nil : c.id } label: { row(c, isOpen: isOpen) }
+                            .buttonStyle(.pressable)
+                            .accessibilityAddTraits(isOpen ? .isSelected : [])
+                            .accessibilityHint(isOpen ? "Closes its card" : "Opens its card below")
+                        if isOpen {
+                            ClassCard(item: c, pointer: 0.5, now: .now, close: { selectedID = nil },
+                                      openPhotos: { viewing = PhotoViewerRequest(classes: [c]) },
+                                      tellCrews: { cancelling = Cancelling(request: $0) })
+                                .padding(.top, 8)
+                                .padding(.bottom, 6)
                         }
                     }
                 }
@@ -297,13 +361,24 @@ struct DaySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .showsFeedback()
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
+        .background {
+            Color.clear.sheet(item: $cancelling) { PostCancellationView(request: $0.request) }
+        }
         .presentationDetents([.medium, .large])
         .presentationCornerRadius(34)
         .presentationDragIndicator(.visible)
     }
 
-    private func row(_ c: CalendarClass, opens: Bool) -> some View {
+    /// The day's classes as they are now: an answer given here changes them.
+    private func classes(now: Date) -> [CalendarClass] {
+        guard let first = day.classes.first, let last = day.classes.last else { return [] }
+        let live = MeCalendar.classes(in: DateInterval(start: first.start, end: last.start.addingTimeInterval(1)), now: now)
+        return day.classes.map { c in live.first { $0.id == c.id } ?? c }
+    }
+
+    private func row(_ c: CalendarClass, isOpen: Bool) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(c.label).font(.figtree(size: 16, .bold, relativeTo: .callout)).foregroundStyle(Theme.ink)
@@ -311,7 +386,8 @@ struct DaySheet: View {
             }
             Spacer()
             Text(word(c)).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.inkSoft)
-            if opens { SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute) }
+            SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute)
+                .rotationEffect(.degrees(isOpen ? 90 : 0))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

@@ -66,13 +66,14 @@ struct VoteCard: View {
         CrewScreens.myID.flatMap { CancellationAsk(cancellation, for: $0, memberIDs: crew.memberIDs, at: now) }
     }
 
+    /// Small: the photos under it are what Home is for (decision D46). Its buttons are still 44 to tap.
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 12) {
-                MemberAvatar(memberID: cancellation.posterID, name: poster, size: 44)
-                VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                MemberAvatar(memberID: cancellation.posterID, name: poster, size: 36)
+                VStack(alignment: .leading, spacing: 1) {
                     Text("Was \(ClassLabel.short(cancellation.classLabel)) cancelled?")
-                        .titleFont(size: 22, relativeTo: .title2)
+                        .titleFont(size: 18, relativeTo: .headline)
                         .foregroundStyle(InverseCard.text)
                     Text(claim)
                         .font(.figtree(.subheadline))
@@ -105,17 +106,17 @@ struct VoteCard: View {
                         .accessibilityHint("Vote again")
                     }
                 }
-                .frame(minHeight: 54)
+                .frame(minHeight: 44)
             } else if asking {
                 whyNot
             } else {
                 HStack(spacing: 8) {
                     Button("Yes") { vote(cancelled: true) }
-                        .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
+                        .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill, height: 44))
                     Button("No") {
                         if ask?.startsVote == true { setAsking(true) } else { vote(cancelled: false) }
                     }
-                        .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text))
+                        .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text, height: 44))
                         .accessibilityHint(ask?.startsVote == true ? "Asks the Crew to vote" : "")
                 }
                 .disabled(busy)
@@ -124,9 +125,9 @@ struct VoteCard: View {
                 Text(error).font(.figtree(.footnote)).foregroundStyle(InverseCard.link)
             }
         }
-        .padding(20)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     /// Only the one who starts the vote can give a reason.
@@ -147,19 +148,18 @@ struct VoteCard: View {
                         .accessibilityLabel("\(reason.wordCount) of \(reason.limit) words")
                 }
             }
-            .padding(.horizontal, 18)
-            .frame(minHeight: 54)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
             .background(InverseCard.button, in: Capsule())
             if let message = reason.inlineMessage {
                 Text(message).font(.figtree(.footnote)).foregroundStyle(InverseCard.link)
             }
             HStack(spacing: 8) {
                 Button("Ask for a vote") { vote(cancelled: false) }
-                    .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
+                    .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill, height: 44))
                     .disabled(!isFine)
-                    .opacity(isFine ? 1 : 0.45)
                 Button("Back") { setAsking(false) }
-                    .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text))
+                    .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text, height: 44))
             }
         }
         .disabled(busy)

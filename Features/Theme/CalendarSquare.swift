@@ -32,6 +32,8 @@ struct CalendarSquare: View {
     var minHeight: CGFloat = 108
 
     static let cornerRadius: CGFloat = 20
+    /// Between the name and the border on each side: one that only just fits doesn't touch it.
+    static let textInset: CGFloat = 8
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
@@ -48,7 +50,7 @@ struct CalendarSquare: View {
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(textColor)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Self.textInset)
                 .padding(.bottom, 9)
                 .frame(maxWidth: .infinity)
                 .background {
@@ -107,7 +109,7 @@ struct CalendarSquare: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(Theme.inkMute)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Self.textInset)
         case .wentWithPhoto, .upcoming, .noResult, .fieldTrip:
             EmptyView()
         }
