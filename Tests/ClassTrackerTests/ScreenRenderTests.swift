@@ -323,6 +323,22 @@ final class ScreenRenderTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
         }
+        // Five and seven next to each other: no name touches its border or is broken in the middle of a word.
+        try shoot("square-names") {
+            VStack(spacing: 28) {
+                ForEach([5, 7], id: \.self) { columns in
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(["Calculus II", "Chemistry", "Psychology", "CHEM", "Intro to Law", "MATH", "BIO"].prefix(columns), id: \.self) {
+                            CalendarSquare(state: $0 == "CHEM" ? .notOnThisWeek : .upcoming, className: $0)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(16)
+            .frame(maxHeight: .infinity)
+            .background(Theme.background)
+        }
         try shoot("class-question") { ClassQuestionView(occurrenceID: "x", example: item(.unsure, hours: -2)) }
         try shoot("break") { NavigationStack { BreakView() } }
         try shoot("cancel-sheet") {

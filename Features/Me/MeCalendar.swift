@@ -141,15 +141,11 @@ struct PhotoSquare<Photo: View>: View {
     @ViewBuilder var photo: Photo
 
     var body: some View {
-        Text(label)
-            .font(.figtree(size: 13, .semibold, relativeTo: .caption))
-            .multilineTextAlignment(.center)
+        SquareName(text: label, lines: 3)
             .foregroundStyle(.white)
-            .padding(.horizontal, CalendarSquare.textInset)
             .padding(.bottom, 9)
-            .frame(maxWidth: .infinity)
             .photoScrim(.bottom, fade: 30, atEdge: 0.6)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottom)
+            .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: .infinity, alignment: .bottom)
             .background { photo }
             .clipShape(RoundedRectangle(cornerRadius: CalendarSquare.cornerRadius, style: .continuous))
             .contentShape(Rectangle())
@@ -316,7 +312,7 @@ struct MonthSquare: View {
     }
 }
 
-/// The classes of a day without photos, from the month. A tap opens the same card as on the week, right under
+/// The classes of a day of the month, unless all of them have a photo (`MeTab.open`). A tap opens the same card as on the week, right under
 /// the class.
 struct DaySheet: View {
     var day: MonthDay

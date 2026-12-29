@@ -67,6 +67,7 @@ struct ProposalCard: View {
                 }
                 .font(.figtree(.footnote, .semibold))
                 .frame(minHeight: 44)
+                .buttonStyle(.borderless)   // in a list the whole row would press it
             }
             InlineError(message: error)
         }

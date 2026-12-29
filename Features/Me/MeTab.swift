@@ -148,8 +148,8 @@ struct MeTab: View {
     private func titleWords(_ classes: [CalendarClass], in interval: DateInterval, now: Date) -> String {
         let score = ClassCalendar.score(classes)
         let hasUnknown = classes.contains { $0.mark == .noResult && $0.missing != nil }
-        // Nothing to show, and it can't be known whether there is something.
-        let isUnread = classes.isEmpty && FirstDay.timetable(now: now) == .unknown
+        // There may be classes that can't be shown.
+        let isUnread = score.counted == 0 && FirstDay.timetable(now: now) == .unknown
         switch span {
         case .week:
             return CrewCopy.week(went: score.went, counted: score.counted, left: ClassCalendar.left(classes),
@@ -370,8 +370,8 @@ struct MeTab: View {
     }
 
     private func open(_ d: MonthDay) {
-        // A day that shows a photo opens all of its photos; the others list their classes.
-        if d.mark == .photo { viewing = PhotoViewerRequest(classes: d.classes) } else { day = d }
+        // Only photos: they open right away. A day with something else on it too lists its classes, each with its card.
+        if d.classes.allSatisfy({ $0.mark == .photo }) { viewing = PhotoViewerRequest(classes: d.classes) } else { day = d }
     }
 }
 

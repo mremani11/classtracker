@@ -106,9 +106,9 @@ struct StoriesView: View {
         // Again from the start when it was dragged half way out and came back.
         .task(id: looking) {
             guard let id = looking else { return }
-            // Not while the app is behind another one: then the time starts again.
+            // Not while the camera or another app covers it: then the time starts again.
             repeat { try? await Task.sleep(for: .seconds(StoryLook.enough)) }
-                while !Task.isCancelled && UIApplication.shared.applicationState != .active
+                while !Task.isCancelled && (UIApplication.shared.applicationState != .active || ScreenCloser.isAnythingOpen)
             if !Task.isCancelled { looked(at: id, .onScreen(StoryLook.enough)) }
         }
         .onChange(of: commenting?.id) { _, id in
