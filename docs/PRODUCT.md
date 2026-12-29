@@ -188,7 +188,7 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 An empty Home always has exactly one next step: join or start a Crew → add your classes (also when every term is over) → invite your Crew, while you're alone in every Crew on screen and haven't sent the invite → your next class and when it is. With one Crew picked, the step is about that Crew, also when you have company in another. While the people on screen are examples, it is always "Join or start a Crew". While a class is on, the Snap button is the step. Classes that start later count as a timetable; classes you deleted don't count as an old term. A Crew with only you in it shows your seat and free ones. You have no place ("#2") without a counted class this week, or with nobody else in the Crew. When friends' photos are up but your classes are missing, one small line asks for them. If the timetable can't be read, nothing asks for classes; "Try again" on Me reads it again, or opens the Timetable screen that can mend it.
 
-**Stories.** Tap through one friend after another; a swipe goes to Home or the Board. Comment bar and two quick reactions at the bottom.
+**Stories.** Tap through one friend after another; a swipe goes to Home or the Board. A photo is seen once you looked at it: a second on the screen, or sooner when you tap on, react or comment. Swiped past or closed before that, it stays new, on Home, in the rings and in the order of Stories. Comment bar and two quick reactions at the bottom.
 
 **Comments.** The photo on top, reactions with the faces of who reacted, then the comments. The composer shows "6/10"; after you comment it becomes "You've commented · Edit".
 
@@ -198,11 +198,11 @@ An empty Home always has exactly one next step: join or start a Crew → add you
 
 **The bet.** A sheet of paper: type it, then everyone signs.
 
-**Me.** A calendar of your week: a photo, the logo mark (went, no photo) or a grey ✕ (missed) for each class. The week opens first; the month is one tap away and only you can see it. Badges below. "Were you there?" appears here, on the class itself. Tapping an upcoming class offers "It's not on this week", "I'm missing it" and "Change the time".
+**Me.** A calendar of your week: a photo, the logo mark (went, no photo) or a grey ✕ (missed) for each class. The week opens first; the month is one tap away and only you can see it. Badges below. "Were you there?" appears here, on the class itself. Tapping a class opens a card right under it, the same kind for every class: which one and when, how it stands, and what you can still do. An upcoming one offers "It's not on this week", "The class is cancelled" (within a day of it) and "Change the time"; one with a photo, "See your photo"; one that's off, "Undo" until it's over. The days of the month work the same way. When the timetable can't be opened, the title says "This week", not "No classes".
 
 Things come in when they're useful: percentage and streaks from the first class that counts (a miss too), badges once you have one or one is at least half way (and two classes in), the yearbook when a season is finished. A week without classes says when the next one is; only someone without a timetable is asked for one.
 
-**Settings.** A plain list. Location is one line, off by default. "Season" comes in with your first class (the bet's page always has it); "Badges" opens the shelf at any time. Hold the version at the bottom for two seconds to show or hide the test screens. They stay in sight while fake data was switched on by hand, test classes count, or a test class is saved.
+**Settings.** A plain list. Location is one line, off by default. "Season" comes in with your first class, or when a friend proposes one. It is the only place for seasons: the current one, changing it, and answering a proposal. The Board says when one waits for your OK, and Home's "New season" line leads there too; "Badges" opens the shelf at any time. Hold the version at the bottom for two seconds to show or hide the test screens. They stay in sight while fake data was switched on by hand, test classes count, or a test class is saved.
 
 **Outside the app.** Lock Screen card when a class starts, a widget with the latest photo, and widgets for who made it today and your rank.
 
