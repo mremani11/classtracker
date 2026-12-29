@@ -138,20 +138,24 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
     public var wornBadges: [BadgeKind]
     /// When they joined this Crew, by the server's clock. Nil: not known (yet).
     public var joinedAt: Date?
+    /// How many classes they have on each of the coming days. Nil: their app is from before it shared that, or the
+    /// Crew's server doesn't take it yet; then a class without a result counts for nothing.
+    public var due: DueClasses?
 
     public init(id: String, displayName: String, pinnedPhotos: [PinnedPhoto] = [], profilePicture: Data? = nil,
-                wornBadges: [BadgeKind] = [], joinedAt: Date? = nil) {
+                wornBadges: [BadgeKind] = [], joinedAt: Date? = nil, due: DueClasses? = nil) {
         self.id = id
         self.displayName = displayName
         self.pinnedPhotos = pinnedPhotos
         self.profilePicture = profilePicture
         self.wornBadges = wornBadges
         self.joinedAt = joinedAt
+        self.due = due
     }
 
     /// `optedOutOfMissedPosts` is gone (missed classes are no longer posted). Documents that
     /// still carry it decode fine: unknown keys are ignored.
-    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture, wornBadges, joinedAt }
+    enum CodingKeys: String, CodingKey { case id, displayName, pinnedPhotos, profilePicture, wornBadges, joinedAt, due }
 
     /// Tolerates documents written before pins, pictures or worn badges existed (missing key =
     /// none), and badge kinds from a newer app (skipped).
@@ -163,6 +167,7 @@ public struct Member: Codable, Sendable, Hashable, Identifiable {
         profilePicture = try c.decodeIfPresent(Data.self, forKey: .profilePicture)
         wornBadges = WornBadges.kinds(from: (try? c.decodeIfPresent([String].self, forKey: .wornBadges)) ?? [])
         joinedAt = try c.decodeIfPresent(Date.self, forKey: .joinedAt)
+        due = (try? c.decodeIfPresent(DueClasses.self, forKey: .due)) ?? nil
     }
 }
 
@@ -182,13 +187,16 @@ public struct FriendGroup: Codable, Sendable, Hashable, Identifiable {
     public var agreement: String
     /// Baseline group season (nil = none). Changed only through agreed proposals.
     public var season: Season?
+    /// Who made the Crew: the only one who can remove somebody. Nil: not known.
+    public var createdBy: String?
 
-    public init(id: String, name: String, memberIDs: [String], agreement: String, season: Season? = nil) {
+    public init(id: String, name: String, memberIDs: [String], agreement: String, season: Season? = nil, createdBy: String? = nil) {
         self.id = id
         self.name = name
         self.memberIDs = memberIDs
         self.agreement = agreement
         self.season = season
+        self.createdBy = createdBy
     }
 }
 

@@ -25,7 +25,8 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
     public var members: [Member]
     /// Every member's summaries, sorted by scheduled start, then member, then id, **with posted
     /// cancellations applied** (`Cancellations.apply`): a standing cancellation sets
-    /// `isCancelled`, an overturned one clears it. Score these, not raw published ones.
+    /// `isCancelled`, an overturned one clears it. Score these, not raw published ones. After `normalise()` also the
+    /// classes known only by number (`SessionSummary.isUnreported`).
     public var summaries: [SessionSummary]
     /// Stored feed posts (photos). Other feed items are derived; see `Feed`.
     public var posts: [FeedItem]
@@ -42,11 +43,20 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
     /// they aren't loaded; without `.bet` the same goes for proposals and signatures (`settings(at:)`
     /// then shows no bet and no season). Commands that need a missing part throw `SocialError.notLoaded`.
     public var loaded: SnapshotParts
+    /// From when `summaries` is complete. Nil: all of them are there. A Crew that isn't on screen has this week's only.
+    public var summariesSince: Date?
+    /// False: only this phone's own copy of the list has answered, and it may be just me (I've joined and there is
+    /// no connection). Then nobody can say that I'm alone.
+    public var knowsMembers: Bool
+    /// Up to when the server's word on members and classes is in here, when that isn't now: this phone is offline, or
+    /// hasn't heard back yet. Then nobody is charged for a class without a result: it may well have arrived there.
+    public var heardUntil: Date?
 
     public init(group: FriendGroup, members: [Member], summaries: [SessionSummary],
                 posts: [FeedItem] = [], reactions: [Reaction] = [], comments: [Comment] = [],
                 cancellations: [Cancellation] = [], proposals: [SettingProposal] = [],
-                signatures: [AgreementSignature] = [], loaded: SnapshotParts = .all) {
+                signatures: [AgreementSignature] = [], loaded: SnapshotParts = .all,
+                summariesSince: Date? = nil, knowsMembers: Bool = true, heardUntil: Date? = nil) {
         self.group = group
         self.members = members
         self.summaries = summaries
@@ -57,6 +67,9 @@ public struct GroupSnapshot: Codable, Sendable, Hashable {
         self.proposals = proposals
         self.signatures = signatures
         self.loaded = loaded
+        self.summariesSince = summariesSince
+        self.knowsMembers = knowsMembers
+        self.heardUntil = heardUntil
     }
 }
 

@@ -32,4 +32,15 @@ final class ReloadQueue {
         await task.value
         return isNewest(token)
     }
+
+    /// Runs `work` in its turn without being a reload: every reload goes on as if it weren't there.
+    func add<T: Sendable>(_ work: @escaping @MainActor () async -> T) async -> T {
+        let before = running
+        let task = Task { @MainActor in
+            await before?.value
+            return await work()
+        }
+        running = Task { _ = await task.value }
+        return await task.value
+    }
 }

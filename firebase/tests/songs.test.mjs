@@ -69,7 +69,8 @@ let posts = 0
 function post(uid, song) {
   const id = `${uid}_p${++posts}`, now = new Date()
   return { id, writes: [
-    create(`${crew}/photos/${id}`, { memberId: uid, jpeg: Buffer.from('x'), takenAt: now, createdAt: now, schemaVersion: 1 }),
+    { ...create(`${crew}/photos/${id}`, { memberId: uid, jpeg: Buffer.from('x'), takenAt: now, schemaVersion: 1 }),
+      updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }] },
     create(`${crew}/feed/${id}`, { authorId: uid, type: 'photo', photoId: id, createdAt: now, schemaVersion: 1, caption: 'hi',
                                    ...(song === undefined ? {} : { song }) }),
   ] }

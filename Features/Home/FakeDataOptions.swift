@@ -9,6 +9,7 @@ struct FakeDataOptionsSection: View {
     @AppStorage(FakePreview.oldClassKey) private var oldClass = false
     @AppStorage(FakePreview.whitePhotosKey) private var whitePhotos = false
     @AppStorage(FakePreview.semesterOverKey) private var semesterOver = false
+    @AppStorage(FakePreview.friendAwayKey) private var friendAway = false
 
     var body: some View {
         Section {
@@ -27,6 +28,8 @@ struct FakeDataOptionsSection: View {
                 .onChange(of: oldClass) { _, _ in AppDataModel.shared.reload() }
             Toggle("The semester is over (yearbook on Me)", isOn: $semesterOver)
                 .onChange(of: semesterOver) { _, _ in AppDataModel.shared.reload() }
+            Toggle("Casey’s app hasn’t run for 35 days", isOn: $friendAway)
+                .onChange(of: friendAway) { _, _ in SocialModel.shared.restartFakeCrews() }
             Toggle("Only bright white photos", isOn: $whitePhotos)
                 .onChange(of: whitePhotos) { _, _ in AppDataModel.shared.reload() }
             Button("Make all photos new again") { SeenPhotosStore.shared.forgetAll() }

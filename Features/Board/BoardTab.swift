@@ -176,15 +176,17 @@ private struct BoardPage: View {
 
     private func looks(_ crew: CrewLook) -> [BoardRow.Look] {
         let inTheBet = Set(crew.snapshot?.inTheBet(at: now) ?? [])
+        let away = crew.snapshot?.away(at: now) ?? []
         let percents = crew.percents
         return crew.board.map { entry in
             BoardRow.Look(memberID: entry.memberID, rank: entry.sitsOut ? nil : entry.rank, name: crew.memberName(entry.memberID),
                           isMe: entry.memberID == CrewScreens.myID, percent: entry.score.attendancePercent ?? 0,
-                          shown: percents[entry.memberID] ?? CrewCopy.percent(entry.score), sub: sub(entry, in: crew, inTheBet: inTheBet))
+                          shown: percents[entry.memberID] ?? CrewCopy.percent(entry.score),
+                          sub: sub(entry, in: crew, inTheBet: inTheBet, isAway: away.contains(entry.memberID)))
         }
     }
 
-    private func sub(_ entry: LeaderboardEntry, in crew: CrewLook, inTheBet: Set<String>) -> String {
+    private func sub(_ entry: LeaderboardEntry, in crew: CrewLook, inTheBet: Set<String>, isAway: Bool) -> String {
         let id = entry.memberID
         let more = Self.extras.value("\(crew.id)|\(id)", key: crew.sessions, now: now, until: {
             Standings.goodUntil(crew.sessions, at: now, calendar: social.calendar)
@@ -198,7 +200,8 @@ private struct BoardPage: View {
             return Extras(photos: photos, streak: streak, makeup: ScoreMakeup(of: id, sessions: crew.sessions, in: week, at: now))
         }
         return BoardWords.row(attended: entry.score.attendedCount, counted: entry.score.countedCount, makeup: more.makeup,
-                              notInBet: !inTheBet.isEmpty && !inTheBet.contains(id),
+                              notInBet: !inTheBet.isEmpty && !inTheBet.contains(id), isAway: isAway,
+                              sitsOut: isAway && inTheBet.contains(id),
                               photos: more.photos, streak: more.streak)
     }
 

@@ -34,7 +34,7 @@ enum CircleService {
         db.collection(FirestoreLayout.groups).document(groupID).collection(FirestoreLayout.members).document(uid)
     }
 
-    private static func signedIn(for what: String) async throws -> String {
+    static func signedIn(for what: String) async throws -> String {
         do { return try await signIn() } catch { throw SyncTrouble.explain(error, what: what) }
     }
 
@@ -194,7 +194,7 @@ enum CircleService {
     }
 
     /// Deletes my member doc. My old summaries and photos stay in the group (see docs/firebase.md)
-    /// but are no longer shown, since snapshots keep only current members.
+    /// but are no longer shown, since snapshots keep only current members. To delete them too: `CrewLeaving`.
     /// Offline-first like summary writes: queued locally, sent when online, so it never hangs.
     static func leave(groupID: String) async throws {
         let uid = try await signedIn(for: "leave")
@@ -202,6 +202,18 @@ enum CircleService {
             if let error { _ = SyncTrouble.explain(error, what: "leave") }
         }
         TrackingLog.write("circle.left", ["group": groupID])
+    }
+
+    /// Takes somebody else off the list. The rules let only whoever made the Crew do that. Waits for the server, so
+    /// that the screen can say it didn't work.
+    static func remove(_ memberID: String, groupID: String) async throws {
+        do {
+            _ = try await signIn()
+            try await answer(to: { memberRef(groupID: groupID, uid: memberID).delete(completion: $0) })
+            TrackingLog.write("circle.removed", ["group": groupID])
+        } catch {
+            throw SyncTrouble.explain(error, what: "remove")
+        }
     }
 
     /// Offline-first, like `leave`.

@@ -118,11 +118,11 @@ final class YearbookCenter {
     }
 
     /// Everyone's classes, mine from this phone with my own photos. The Crew's copy fills in what this phone
-    /// doesn't have (any more).
+    /// doesn't have (any more). Which of mine nobody reported, this phone knows better.
     private func sessions(_ snapshot: GroupSnapshot, me: String) -> [SessionSummary] {
         let model = AppDataModel.shared
         let mine = model.group?.id == snapshot.group.id ? model.mySessions : [:]
-        return snapshot.summaries.filter { $0.memberID != me || mine[$0.id] == nil } + mine.values
+        return snapshot.summaries.filter { $0.memberID != me || (mine[$0.id] == nil && !$0.isUnreported) } + mine.values
     }
 
     private func members(_ snapshot: GroupSnapshot, me: String) -> [Member] {
