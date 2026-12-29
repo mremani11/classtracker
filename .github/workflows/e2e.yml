@@ -5,12 +5,13 @@ name: End-to-end (simulated phones)
 # - story:       the real app on two phones, as two students (Ana and Ben), syncing through the Firebase
 #                Local Emulator Suite (Auth + Firestore with firebase/firestore.rules).
 # - update:      the version people have now, then the new one installed over it without deleting.
-# - screenshots: a picture of every main screen with fake data, light and dark, for a person to look at.
+# - screenshots: a picture of every main screen with fake data, for a person to look at. Light and dark are
+#                two jobs, so a slow or failing one never stops the other.
 #
 # No secret, no real Firebase project (demo-tendance is an offline demo project id), nothing billed.
 # Story and update run on pull requests that touch the app; everything runs nightly and on demand. A pull
 # request gets the screenshots too when its description contains [screenshots].
-# Pictures are at the bottom of the run's page: e2e-screenshots, update-screenshots, all-screens.
+# Pictures are at the bottom of the run's page: e2e-screenshots, update-screenshots, all-screens-light, all-screens-dark.
 
 on:
   pull_request:
@@ -237,10 +238,14 @@ jobs:
           retention-days: 7
 
   screenshots:
-    name: Pictures of every screen
+    name: Pictures of every screen (${{ matrix.look }})
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[screenshots]')
     runs-on: macos-26
-    timeout-minutes: 75   # about 42 minutes for both looks; more on a slow machine or with more steps
+    timeout-minutes: 60   # one look with its build is 22 to 30 minutes; more on a slow machine or with more steps
+    strategy:
+      fail-fast: false   # the other look goes on
+      matrix:
+        look: [light, dark]
     steps:
       - uses: actions/checkout@v7
 
@@ -249,6 +254,7 @@ jobs:
 
       - name: Take the pictures
         env:
+          LOOK: ${{ matrix.look }}
           SIM: ${{ steps.build.outputs.sim }}
         run: bash scripts/e2e/run-screenshots.sh
 
@@ -261,7 +267,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: all-screens
+          name: all-screens-${{ matrix.look }}
           path: build/e2e/screenshots
           if-no-files-found: warn
           retention-days: 14
@@ -269,7 +275,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screens-logs
+          name: screens-logs-${{ matrix.look }}
           path: |
             build/e2e/logs
             build/e2e/*.log
@@ -280,7 +286,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: screens-xcresult
+          name: screens-xcresult-${{ matrix.look }}
           path: build/e2e/results
           if-no-files-found: ignore
           retention-days: 7

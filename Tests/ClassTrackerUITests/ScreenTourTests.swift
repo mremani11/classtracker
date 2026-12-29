@@ -1,8 +1,8 @@
 import XCTest
 
 /// A picture of every main screen with fake data, for a person to look at (scripts/e2e/run-screenshots.sh
-/// runs it once in light and once in dark mode, each on a freshly installed app). It goes on after a screen
-/// it couldn't open, and fails at the end; the names say where each picture is from.
+/// runs one look, on a freshly installed app; light and dark are two jobs). It goes on after a screen it
+/// couldn't open, and fails at the end; the names say where each picture is from.
 ///
 /// The switches in Me → Settings → Debug settings ("Look at every state") are set for one launch at a time.
 final class ScreenTourTests: XCTestCase {
@@ -591,7 +591,12 @@ final class ScreenTourTests: XCTestCase {
         if courtesy.exists, keyboard.exists {
             XCTAssertLessThanOrEqual(courtesy.frame.maxY, keyboard.frame.minY + 1, "The keyboard is over Apple's line")
         }
-        t.scroll(down: true)   // the keyboard goes away
+        // A finger on the songs puts the keyboard away. It starts on a song: `scroll` would start on Apple's line,
+        // which is just above the keyboard and doesn't scroll.
+        let finger = t.element("song.row.Front Row").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        finger.press(forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .default, thenHoldForDuration: 0.1)
+        t.seeGone(keyboard, timeout: 10, "the keyboard, after a finger moved the songs")
+        Thread.sleep(forTimeInterval: 0.6)   // the songs settle in the room the keyboard left
         t.screenshot("song-results-end")
         let last = t.element("song.row.Group Project")
         if t.see(last, "the last song").exists, courtesy.exists {
