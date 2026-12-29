@@ -6,14 +6,10 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 | Feature | Decision | Where |
 |---|---|---|
-| Song on a photo: search, saving, Firestore rule | D24 | #49, reviewed, last check running |
-| Song on a photo: screens and playback | D23, D24, D25 | #51, reviewed, in checks. Design: #48 |
-| Fair scoring: ties, sitting out, perfect weeks, notes and "off" on the Board | D26 to D28, D30 | #54, in checks |
-| A photo counts at once | D38 | #58, in review |
-| The first day: empty Home, hidden extras, whole name field reacts to a tap | D34 | #55, in checks |
-| Honest location | D31 | #53, being fixed after review |
-| Breaks by dates, new alerts, longer reminders | D32, D33, D39 | #56, being fixed after review |
-| Better evidence if "Your name" gets no keyboard in tests again (cause still unknown) | | #57, in checks |
+| Breaks by dates, new alerts, longer reminders, "not counted" | D32, D33, D39, D48, D49 | #56, reviewed, last full test |
+| Exact missing results, sitting out after 35 silent days, photos deleted after the recap, choosing what happens when you leave, removing someone | D41 to D45 | Data Chair. One Firestore rule paste for all of it |
+| Classes the app never finished tracking | D40 | After #56 |
+| Design tidy-up, Stories swiped past | D46 | Design Chair |
 
 ## Built
 
@@ -25,6 +21,9 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | Cancelled class, challenge and vote | 2026-12-21 | #10 |
 | | Optional location tracking, off by default | 2026-12-22 | #1, #15 |
 | | Test classes don't count | 2026-12-26 | #30, #44 |
+| | Fair scoring: same % is the same place, no classes means sitting out, nobody on the hook in a perfect week, notes and "off" on the Board. Weeks ended by 28 December 2026 keep the old rules | 2026-12-28 | #54 |
+| | A photo counts the class at once, in every Crew | 2026-12-28 | #58 |
+| | Honest location: Missed only after watching the whole class, no coordinates in the log | 2026-12-28 | #53 |
 | **Camera** | In-app camera with a selfie in the corner, caption, choice of Crews | 2026-12-22 | #5, #21 |
 | | Sharper photos, tap to focus, no Snap button once there's a photo | 2026-12-24 | #36 |
 | | Post a photo later, until Sunday | 2026-12-25 | #40 |
@@ -38,6 +37,8 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | The bet on paper, signed with a finger, weekly renewal | 2026-12-22 | #13, #23 |
 | **Recap** | Weekly reel, winner, weekly page | 2026-12-22 | #23 |
 | | Yearbook at the end of a semester | 2026-12-24 | #33 |
+| **Songs** | Song on a photo: search, choose the part, hear it in Stories and on Home | 2026-12-28 | #48, #49, #51 |
+| **First day** | Empty Home shows one next step; badges, yearbook and season wait until they are useful; test screens hidden | 2026-12-28 | #55 |
 | **Badges** | Badge shelf, wear up to 3, put one on a photo | 2026-12-22 | #23 |
 | | Earn the same badge again, with a count | 2026-12-26 | #42 |
 | **Timetable** | Import from a screenshot or calendars; every 2 weeks; exact days | 2026-12-22 | #22 |
@@ -47,7 +48,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | **Navigation** | Swipe through Home, Stories, Board and Me; Crews change in place | 2026-12-26 | #39, #45 |
 | **Look** | Name, icon, colours, fonts, light and dark | 2026-12-22 | #14 |
 | **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
-| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50 |
+| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50, #57 |
 
 ## Removed or dropped
 
