@@ -95,7 +95,7 @@ final class AppDataModel {
             let live = SocialModel.shared.crewSnapshots[shown.group.id]
             let seeded = live.map { SeedData.applyingNotOn(of: me.id, from: $0, to: shown.summaries) } ?? shown.summaries
             let summaries = seeded.map { s in
-                s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: s) : s
+                s.memberID == me.id ? SessionAdapter.apply(saved[s.id], to: FakePreview.unanswered(s, now: now)) : s
             }
             publish(me: me, group: shown.group, members: shown.members, summaries: summaries,
                     terms: shown.terms, sampleSeason: shown.season,

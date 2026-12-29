@@ -77,7 +77,7 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 **Tidied up in December 2026** (owner's decision D46). Where a picture differs, this counts:
 
 - **One way back:** the plain arrow (`PlainIconButton`, 44 × 44 pt), also on pages with iOS's own title bar (`.plainBack()`). No circle, no glass, no "Back" next to it. While leaving would lose something, "Cancel" is in its place.
-- **iOS's own questions:** the safe answer ("Cancel", "Stay") is `ink`, so that only the answer that deletes or leaves is red. Set once, in `ThemeAppearance`.
+- **iOS's own questions:** the safe answer ("Cancel", "Stay") is `ink`, so that only an answer that deletes something or removes someone is red. Set once, in `ThemeAppearance`.
 - **A button that can't be used** isn't faded: a full one gets `raised` with `inkMute` text (4.9 : 1 light, 6.4 : 1 dark); on a coloured card only its outline and words are left, in the card's small-text colour.
 - **One set of badge drawings** (`BadgeSquare`), with the icon colour of `BadgeTone`, at every size.
 

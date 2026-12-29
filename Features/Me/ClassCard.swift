@@ -377,6 +377,9 @@ private struct SettledCard: View {
         case .photo: return "Your photo counts it."
         case .went: return "It counts."
         default:
+            if ResolutionStore.shared.get(item.id)?.missed == true {
+                return "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only the board counts it."
+            }
             let deadline = item.end.addingTimeInterval(Attendance.unverifiedDeadline).formatted(date: .abbreviated, time: .shortened)
             return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed. Nothing is posted to your Crew: only the board counts it."
         }

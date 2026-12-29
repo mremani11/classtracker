@@ -46,6 +46,7 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.reading("were you there?", as: .button), "the class with a question mark on Me")
         t.see(t.button("I was there"), "Were you there?")
         t.screenshot("me-class-were-you-there")
+        unanswered(t)
 
         open(t, home: "newPhoto", settings: ["debug.fakeCrewCount": "<integer>10</integer>"])
         t.screenshot("home-ten-crews")
@@ -58,6 +59,26 @@ final class ScreenTourTests: XCTestCase {
         firstDay(t)
         camera(t)
         joining(t)
+    }
+
+    /// A class missed because there was no photo and no answer. It takes a day to become one, so not every week has
+    /// it: from the months. The month before first: this one may only have misses from today or yesterday.
+    @MainActor
+    private func unanswered(_ t: TendanceApp) {
+        open(t, home: "newPhoto", settings: ["debug.fakeUnansweredClasses": "<true/>"])
+        t.openTab("Me")
+        t.tap(t.button("Month"), "Month")
+        t.see(t.reading("Only you see this"), "the month")
+        t.tap(t.button("Previous month"), "the arrow to the month before")
+        let day = t.app.buttons.matching(NSPredicate(format: "label CONTAINS 'missed'")).firstMatch
+        if !day.waitForExistence(timeout: 5) { t.tap(t.button("Next month"), "the arrow back to this month") }
+        t.tap(day, "a day with a missed class")
+        let why = t.reading("no answer by")
+        // A day with one class opens its card by itself.
+        if !why.waitForExistence(timeout: 5) { t.tap(t.frontButton("✕ Missed"), "the missed class") }
+        t.see(why, "why it counts as missed")
+        Thread.sleep(forTimeInterval: 1)
+        t.screenshot("me-class-missed-no-answer")
     }
 
     /// A friend whose app hasn't run for 35 days: on the Board and on the bet.
