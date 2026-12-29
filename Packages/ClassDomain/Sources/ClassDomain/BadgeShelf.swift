@@ -73,9 +73,10 @@ public struct BadgeShelf: Sendable, Hashable {
     ///   - worn: what I wear now. A kind that isn't in `badges` (earned in another Crew) stays on the
     ///     shelf, so it can be taken off.
     ///   - sessions: at least all of mine.
+    ///   - lost: my classes whose result is lost: their month can't be full any more.
     ///   - comingThisMonth: my classes this month that haven't got a summary yet.
     public static func build(badges: [Badge], worn: [BadgeKind], memberID: String, sessions: [SessionSummary],
-                             comingThisMonth: Int, calendar: Calendar, at now: Date) -> BadgeShelf {
+                             lost: [SessionSummary] = [], comingThisMonth: Int, calendar: Calendar, at now: Date) -> BadgeShelf {
         let byKind = Dictionary(grouping: badges, by: \.kind)
         let earned = order.filter { byKind[$0] != nil || worn.contains($0) }.map { kind -> Earned in
             let all = byKind[kind] ?? []
@@ -84,20 +85,21 @@ public struct BadgeShelf: Sendable, Hashable {
         let have = Set(earned.map(\.kind))
         // Nobody should aim for a teasing badge.
         let goals = order.filter { !have.contains($0) && !$0.isTeasing }.map { kind in
-            Goal(kind: kind, progress: progress(kind, memberID: memberID, sessions: sessions,
+            Goal(kind: kind, progress: progress(kind, memberID: memberID, sessions: sessions, lost: lost,
                                                 comingThisMonth: comingThisMonth, calendar: calendar, at: now))
         }
         return BadgeShelf(earned: earned, stillToGet: goals)
     }
 
-    static func progress(_ kind: BadgeKind, memberID: String, sessions: [SessionSummary], comingThisMonth: Int,
+    static func progress(_ kind: BadgeKind, memberID: String, sessions: [SessionSummary],
+                         lost: [SessionSummary], comingThisMonth: Int,
                          calendar: Calendar, at now: Date) -> Progress? {
         let counted = Streaks.counted(for: memberID, sessions: sessions, at: now)
         switch kind {
         case .fullMonth:
             let month = Scoring.monthInterval(containing: now, calendar: calendar)
             let score = Scoring.score(for: memberID, sessions: sessions, in: month, at: now)
-            guard score.attendedCount == score.countedCount else { return .nextMonth }
+            guard score.attendedCount == score.countedCount, !Badges.hasLost(lost, in: month, at: now) else { return .nextMonth }
             let total = score.countedCount + score.pendingCount + max(0, comingThisMonth)
             return .classes(done: score.attendedCount, of: max(total, Badges.fullMonthMinimumSessions))
         case .photoStreak:

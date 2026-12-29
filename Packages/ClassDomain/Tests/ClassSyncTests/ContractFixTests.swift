@@ -266,4 +266,17 @@ final class ContractFixTests: XCTestCase {
         all.remove(photo.id)
         XCTAssertNil(all.entry(photo.id))
     }
+
+    // MARK: The season's own page
+
+    func testAProposedSeasonWaitsForTheOthers() throws {
+        var s = newCrew(["a", "b"])
+        XCTAssertFalse(s.isWaiting(.season, for: "b", at: now))
+        let season = Season(id: "fall", name: "Fall", start: now, end: now.addingTimeInterval(100 * 86_400))
+        try s.propose(id: "p", change: .season(season), by: "a", at: now, calendar: calendar)
+        XCTAssertTrue(s.isWaiting(.season, for: "b", at: now))
+        XCTAssertFalse(s.isWaiting(.season, for: "a", at: now), "it's mine")
+        XCTAssertFalse(s.isWaiting(.agreement, for: "b", at: now))
+        XCTAssertFalse(s.isWaiting(.season, for: nil, at: now))
+    }
 }

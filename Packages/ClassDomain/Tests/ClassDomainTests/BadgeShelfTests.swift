@@ -51,6 +51,22 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertEqual(progress(.photoStreak, []), .classes(done: 0, of: 10))
     }
 
+    func testALostClassEndsTheMonth() {
+        func cls(_ month: Int, _ day: Int, cancelled: Bool = false) -> SessionSummary {
+            var s = session(at(2026, month, day, 10), status: .verified, classID: "bio")
+            s.isCancelled = cancelled
+            return s
+        }
+        func fullMonth(lost: [SessionSummary]) -> BadgeShelf.Progress? {
+            BadgeShelf.build(badges: [], worn: [], memberID: "me", sessions: [cls(12, 1), cls(12, 3)], lost: lost, comingThisMonth: 7,
+                             calendar: newYork, at: now).stillToGet.first { $0.kind == .fullMonth }?.progress
+        }
+        XCTAssertEqual(fullMonth(lost: []), .classes(done: 2, of: 9))
+        XCTAssertEqual(fullMonth(lost: [cls(12, 2)]), .nextMonth)
+        XCTAssertEqual(fullMonth(lost: [cls(11, 30)]), .classes(done: 2, of: 9), "that was last month")
+        XCTAssertEqual(fullMonth(lost: [cls(12, 2, cancelled: true)]), .classes(done: 2, of: 9), "a cancelled one never counted")
+    }
+
     func testWearingUpToThree() throws {
         let earned = [BadgeKind.perfectWeek, .comeback, .gettingBetter, .earlyBird].map { weekly($0, weeksAgo: 1) }
         XCTAssertEqual(try BadgeShelf.toggling(.comeback, worn: [.perfectWeek], earned: earned), [.perfectWeek, .comeback])
