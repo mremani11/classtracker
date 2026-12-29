@@ -182,22 +182,22 @@ final class CrewUpkeepTests: XCTestCase {
 
     func testTheNumberIsSentOnceAndAgainWhenItChanges() async throws {
         let sync = launch()
-        try await sync.shareDue(due(15))
+        await sync.shareDue(due(15))
         let first = await read("members/\(me)")
         XCTAssertEqual(FirestoreLayout.due(first?["due"]), due(15))
         XCTAssertEqual(first?["displayName"] as? String, "Alex", "nothing else changes")
 
         write("members/\(me)", ["displayName": "Alex"])   // to see whether it's written again
-        try await launch().shareDue(due(15))
+        await launch().shareDue(due(15))
         let same = await read("members/\(me)")
         XCTAssertNil(same?["due"])
-        try await launch().shareDue(due(16))
+        await launch().shareDue(due(16))
         let next = await read("members/\(me)")
         XCTAssertEqual(FirestoreLayout.due(next?["due"]), due(16))
     }
 
     func testAnAbsenceIsRememberedAlsoByAPhoneThatForgot() async throws {
-        try await launch(fields: { _ in
+        await launch(fields: { _ in
             ["displayName": "Alex", "due": FirestoreLayout.dueFields(DueClasses(from: CalendarDay(year: 2026, month: 12, day: 1), zone: "UTC", days: [1]))]
         }).shareDue(due(15))
         let member = await read("members/\(me)")
@@ -206,28 +206,70 @@ final class CrewUpkeepTests: XCTestCase {
     }
 
     func testNothingIsSharedWhenWhatWasThereCantBeRead() async throws {
-        do {
-            try await launch(fields: { _ in throw Offline() }).shareDue(due(15))
-            XCTFail("it could be there")
-        } catch is Offline {}
-        try await launch(fields: { _ in nil }).shareDue(due(15))    // something I sent hasn't arrived
-        try await launch(fields: { _ in [:] }).shareDue(due(15))    // I'm not in the list there
+        await launch(fields: { _ in throw Offline() }).shareDue(due(15))   // it could be there
+        await launch(fields: { _ in nil }).shareDue(due(15))    // something I sent hasn't arrived
+        await launch(fields: { _ in [:] }).shareDue(due(15))    // I'm not in the list there
         let member = await read("members/\(me)")
         XCTAssertNil(member?["due"])
         XCTAssertNil(store.due(groupID: groupID, memberID: me))
-        try await launch().shareDue(due(15))
+        await launch().shareDue(due(15))
         XCTAssertEqual(store.due(groupID: groupID, memberID: me), due(15))
     }
 
     func testAWrongClockSharesNothing() async throws {
-        try await launch().shareDue(due(15))
-        try await launch(phone: now.addingTimeInterval(60 * 86_400)).shareDue(DueClasses(from: CalendarDay(year: 2027, month: 3, day: 16), zone: "UTC", days: []))
-        try await launch(phone: now.addingTimeInterval(-60 * 86_400)).shareDue(DueClasses(from: CalendarDay(year: 2026, month: 11, day: 16), zone: "UTC", days: []))
-        try await launch(server: .some(nil)).shareDue(due(16))
+        await launch().shareDue(due(15))
+        await launch(phone: now.addingTimeInterval(60 * 86_400)).shareDue(DueClasses(from: CalendarDay(year: 2027, month: 3, day: 16), zone: "UTC", days: []))
+        await launch(phone: now.addingTimeInterval(-60 * 86_400)).shareDue(DueClasses(from: CalendarDay(year: 2026, month: 11, day: 16), zone: "UTC", days: []))
+        await launch(server: .some(nil)).shareDue(due(16))
         XCTAssertEqual(store.due(groupID: groupID, memberID: me), due(15))
-        try await launch().shareDue(due(16))
+        await launch().shareDue(due(16))
         let member = await read("members/\(me)")
         XCTAssertEqual(FirestoreLayout.due(member?["due"]), due(16))
+    }
+
+    private final class Server: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: Date?
+        private var asked = 0
+        var time: Date? {
+            get { lock.withLock { asked += 1; return value } }
+            set { lock.withLock { value = newValue } }
+        }
+        var count: Int { lock.withLock { asked } }
+    }
+
+    private func launch(_ server: Server, phone: @escaping @Sendable () -> Date) -> FirebaseSync {
+        let me = self.me
+        return FirebaseSync(groupID: groupID, fallbackDisplayName: "Alex", db: db, store: store, calendar: calendar, identity: { me },
+                            server: ServerLookup(waitForQueue: { _ in }, fields: { _ in ["displayName": "Alex"] }, time: { server.time }),
+                            now: phone)
+    }
+
+    func testWhatWaitedForTheConnectionGoesOutWhenItsBack() async {
+        let server = Server(), now = self.now
+        let sync = launch(server, phone: { now })
+        await sync.shareDue(due(14))
+        await sync.shareDue(due(15))
+        XCTAssertNil(store.due(groupID: groupID, memberID: me))
+        server.time = now
+        await sync.shareWantedDue()   // what `listenLive` does
+        XCTAssertEqual(store.due(groupID: groupID, memberID: me), due(15), "the latest")
+        let asked = server.count
+        await sync.shareWantedDue()
+        XCTAssertEqual(server.count, asked, "nothing waits any more")
+    }
+
+    func testACountMadeWithAWrongClockIsntSharedOnceTheClockIsRight() async {
+        let server = Server(), phone = Server(), now = self.now
+        phone.time = now.addingTimeInterval(-60 * 86_400)
+        let sync = launch(server, phone: { phone.time ?? now })
+        await sync.shareDue(DueClasses(from: CalendarDay(year: 2026, month: 11, day: 16), zone: "UTC", days: [1]))   // offline
+        phone.time = now
+        server.time = now
+        await sync.shareWantedDue()
+        XCTAssertNil(store.due(groupID: groupID, memberID: me))
+        await sync.shareDue(due(15))
+        XCTAssertEqual(store.due(groupID: groupID, memberID: me), due(15))
     }
 
     private func photo(_ id: String, takenDaysAgo days: Double) -> CrewPhoto {
@@ -283,7 +325,7 @@ final class CrewUpkeepTests: XCTestCase {
     func testAnInstanceThatLeftDoesNothing() async throws {
         let sync = launch()
         sync.markLeft()
-        try await sync.shareDue(due(15))
+        await sync.shareDue(due(15))
         let member = await read("members/\(me)")
         XCTAssertNil(member?["due"])
         XCTAssertNil(store.due(groupID: groupID, memberID: me))
@@ -375,7 +417,7 @@ final class ServerClockTests: XCTestCase {
 
     func testItsAskedUntilThereIsAnAnswerAndThenNotAgain() async throws {
         let asked = Asked(), then = Date(timeIntervalSince1970: 1_800_000_000)
-        let clock = ServerClock(pause: .zero, ask: { await asked.add() == 1 ? nil : then })
+        let clock = ServerClock(ask: { await asked.add() == 1 ? nil : then })
         let offline = await clock.now()
         XCTAssertNil(offline)
         let first = await clock.now()
@@ -386,14 +428,25 @@ final class ServerClockTests: XCTestCase {
         XCTAssertEqual(count, 2)
     }
 
-    func testWithoutAnAnswerItWaitsBeforeAskingAgain() async {
-        let asked = Asked()
-        let clock = ServerClock(pause: .seconds(60), ask: { _ = await asked.add(); return nil })
-        for _ in 0..<3 {
-            let date = await clock.now()
-            XCTAssertNil(date)
+    private final class Instants: @unchecked Sendable {
+        private let lock = NSLock()
+        private let start = ContinuousClock.now
+        private var seconds: [Int]
+        init(_ seconds: [Int]) { self.seconds = seconds }
+        /// The next one; the last stays.
+        func next() -> ContinuousClock.Instant {
+            lock.withLock { start.advanced(by: .seconds(seconds.count > 1 ? seconds.removeFirst() : seconds[0])) }
         }
+    }
+
+    func testAnAnswerFromBeforeTheAppWasFrozenIsAskedAgain() async throws {
+        let asked = Asked(), then = Date(timeIntervalSince1970: 1_800_000_000)
+        // Asked at 0, noted an hour later. Asked again at 3600, noted a second later. Looked at after ten more.
+        let instants = Instants([0, 3600, 3600, 3601, 3611])
+        let clock = ServerClock(instant: { instants.next() }, ask: { then.addingTimeInterval(await asked.add() == 1 ? 0 : 3601) })
+        let now = await clock.now()
+        XCTAssertEqual(try XCTUnwrap(now).timeIntervalSince(then), 3611, accuracy: 0.01)
         let count = await asked.count
-        XCTAssertEqual(count, 1)
+        XCTAssertEqual(count, 2)
     }
 }

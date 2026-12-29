@@ -11,33 +11,97 @@ extension FirebaseSync {
     struct Upkeep {
         /// The rules don't take `due` yet: not asked again in this run.
         var isDueRefused = false
+        /// What the Crew should get, until it's written.
+        var wantedDue: WantedDue?
+        var isSharingDue = false
+        /// The connection came back, or a reload asked, while it was being shared.
+        var isDueAskedAgain = false
         /// Photos being deleted, or that couldn't be, in this run.
         var deleting: Set<String> = []
         var isSweeping = false
         var isCheckingMembership = false
     }
 
+    struct WantedDue: Equatable {
+        var due: DueClasses
+        var neededSince: CalendarDay?
+        /// This phone's clock when it was counted. It may be set right before it's shared.
+        var phone: Date
+        var countedAt: ContinuousClock.Instant
+
+        /// What that clock would say now.
+        var phoneNow: Date {
+            let passed = countedAt.duration(to: .now).components
+            return phone.addingTimeInterval(TimeInterval(passed.seconds) + TimeInterval(passed.attoseconds) / 1e18)
+        }
+    }
+
     // MARK: How many classes are coming (D41)
 
     /// Shares my number of classes per day with this Crew when it changed: normally once a day, on the first run.
-    /// Call after `publish`, since it says that every class before `due.from` has its result here.
+    /// Call after `publish`, since it says that every class before `due.from` has its result here. It can wait for the
+    /// network, so screens don't wait for it.
     ///
     /// Nothing is shared while this phone's clock is wrong, or can't be compared with the server's, nor when what was
-    /// shared before can't be read: the absences in it would be lost. The next reload tries again.
+    /// shared before can't be read: the absences in it would be lost. It's tried again when the connection is back (`listenLive`) and at the next reload.
     /// - Parameter neededSince: absences over by then aren't shared any more (`DueClasses.neededSince`).
-    func shareDue(_ due: DueClasses, neededSince: CalendarDay? = nil) async throws {
+    func shareDue(_ due: DueClasses, neededSince: CalendarDay? = nil) async {
+        wantDue(due, neededSince: neededSince)
+        await shareWantedDue()
+    }
+
+    /// Says what to share; `shareWantedDue` does it. Apart, so that the latest count always wins.
+    func wantDue(_ due: DueClasses, neededSince: CalendarDay? = nil) {
+        let wanted = WantedDue(due: due, neededSince: neededSince, phone: clock(), countedAt: .now)
+        lock.withLock { if !hasLeft { upkeep.wantedDue = wanted } }
+    }
+
+    /// One at a time. What can't be shared now stays wanted.
+    func shareWantedDue() async {
+        let isFirst: Bool = lock.withLock {
+            guard upkeep.wantedDue != nil else { return false }
+            guard !upkeep.isSharingDue else {
+                upkeep.isDueAskedAgain = true
+                return false
+            }
+            upkeep.isSharingDue = true
+            return true
+        }
+        guard isFirst else { return }
+        var goesOn = true
+        while goesOn {
+            let next: WantedDue? = lock.withLock {
+                upkeep.isDueAskedAgain = false
+                if upkeep.wantedDue == nil { upkeep.isSharingDue = false }
+                return upkeep.wantedDue
+            }
+            guard let next else { return }
+            let isDone = (try? await write(next)) ?? false
+            goesOn = lock.withLock {
+                if upkeep.wantedDue != next { return true }   // counted again meanwhile
+                if isDone { upkeep.wantedDue = nil }
+                if !isDone, upkeep.isDueAskedAgain { return true }
+                upkeep.isSharingDue = false
+                return false
+            }
+        }
+    }
+
+    /// False: not now.
+    private func write(_ wanted: WantedDue) async throws -> Bool {
+        let due = wanted.due, neededSince = wanted.neededSince
         let uid = try await identity()
-        guard !isGone, !(lock.withLock { upkeep.isDueRefused }) else { return }
+        guard !isGone, !(lock.withLock { upkeep.isDueRefused }) else { return true }
         let saved = savedLock.withLock { store.due(groupID: groupID, memberID: uid) }
-        if let saved, due.following(saved, neededSince: neededSince) == saved { return }
-        guard let time = await server.time(), DueClasses.canTrust(clock(), server: time) else {
+        if let saved, due.following(saved, neededSince: neededSince) == saved { return true }
+        guard let time = await server.time(), DueClasses.canTrust(wanted.phoneNow, server: time) else {
             TrackingLog.write("sync.due_waits", ["group": groupID])
-            return
+            return false
         }
         var before = saved
         if before == nil {   // a phone that forgot
             // Empty: I'm not in the list there yet. Nil: something I sent to it hasn't arrived.
-            guard let fields = try await server.fields(collection(FirestoreLayout.members).document(uid)), !fields.isEmpty else { return }
+            guard let fields = try await server.fields(collection(FirestoreLayout.members).document(uid)), !fields.isEmpty else { return false }
             before = FirestoreLayout.due(Self.plain(fields)[FirestoreLayout.dueField])
         }
         let next = due.following(before, neededSince: neededSince)
@@ -46,7 +110,7 @@ extension FirebaseSync {
             store.saveDue(next, groupID: groupID, memberID: uid)
             return true
         }
-        guard isNew, next != before else { return }
+        guard isNew, next != before else { return true }
         collection(FirestoreLayout.members).document(uid).updateData([FirestoreLayout.dueField: FirestoreLayout.dueFields(next)]) { [weak self] error in
             guard let self, let error else { return }
             TrackingLog.write("sync.write_failed", ["what": "due", "err": "\(error)"])
@@ -59,6 +123,7 @@ extension FirebaseSync {
                 }
             }
         }
+        return true
     }
 
     // MARK: Old photos (D43)
@@ -221,7 +286,9 @@ extension FirebaseSync {
             guard let snap else { return }
             let isLive = !snap.metadata.isFromCache
             // Without a change in a doc it only matters when the connection came or went.
-            guard last.isNews(isLive) || !snap.documentChanges.isEmpty else { return }
+            let isNews = last.isNews(isLive)
+            if isNews, isLive { Task { await self?.shareWantedDue() } }   // the connection is back
+            guard isNews || !snap.documentChanges.isEmpty else { return }
             let taken = take(snap, isLive)
             if assembler.isLive, self?.isGone == false { store.heard(groupID: groupID, at: clock()) }
             deliver(taken)

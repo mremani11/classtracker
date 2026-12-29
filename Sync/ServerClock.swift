@@ -7,36 +7,55 @@ actor ServerClock {
     static let shared = ServerClock()
 
     private let ask: @Sendable () async -> Date?
-    /// After no answer it isn't asked again for this long: every Crew wants to know, one after another.
-    private let pause: Duration
-    private var failed: ContinuousClock.Instant?
+    private let instant: @Sendable () -> ContinuousClock.Instant
     private var known: (date: Date, at: ContinuousClock.Instant)?
-    private var asking: Task<Date?, Never>?
+    private var asking: Task<Answer, Never>?
 
-    init(pause: Duration = .seconds(30), ask: @escaping @Sendable () async -> Date? = { await ServerClock.fromGoogle() }) {
-        self.pause = pause
+    private enum Answer {
+        case date(Date, at: ContinuousClock.Instant)
+        case nothing
+        /// It took so long that the app must have been frozen meanwhile: the time may be long past.
+        case late
+    }
+    static let longestAnswer: Duration = .seconds(10)
+
+    init(instant: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+         ask: @escaping @Sendable () async -> Date? = { await ServerClock.fromGoogle() }) {
+        self.instant = instant
         self.ask = ask
     }
 
     /// Nil: nobody knows, for example offline.
     func now() async -> Date? {
-        if known == nil {
-            if let failed, failed.duration(to: .now) < pause { return nil }
-            let ask = self.ask
-            let task = asking ?? Task { await ask() }
+        var tries = 0
+        while known == nil, tries < 2 {
+            tries += 1
+            let isMine = asking == nil
+            let task = asking ?? question()
             asking = task
-            let date = await task.value
-            asking = nil
-            if let date {
-                if known == nil { known = (date, .now) }
-            } else {
-                failed = .now
+            let answer = await task.value
+            if asking == task { asking = nil }
+            switch answer {
+            case .date(let date, let at): if known == nil { known = (date, at) }
+            case .late: break
+            // Somebody else's may have begun before the connection came back.
+            case .nothing: if isMine { return nil }
             }
         }
         guard let known else { return nil }
         // Goes on while the phone sleeps, and doesn't change with its clock.
-        let passed = known.at.duration(to: .now).components
+        let passed = known.at.duration(to: instant()).components
         return known.date.addingTimeInterval(TimeInterval(passed.seconds) + TimeInterval(passed.attoseconds) / 1e18)
+    }
+
+    private func question() -> Task<Answer, Never> {
+        Task { [ask, instant] in
+            let start = instant()
+            let date = await ask()
+            let end = instant()
+            guard start.duration(to: end) <= Self.longestAnswer else { return .late }
+            return date.map { Answer.date($0, at: end) } ?? .nothing
+        }
     }
 
     private static func fromGoogle() async -> Date? {

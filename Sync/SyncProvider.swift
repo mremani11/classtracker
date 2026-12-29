@@ -63,6 +63,8 @@ final class SyncProvider {
     /// Crews shown earlier in this run, most recent last: they keep their full listener set
     /// (only changes are read), so switching back costs nothing. At most `keptFullSets`.
     @ObservationIgnored private var recentlyShown: [String] = []
+    /// Crews were found while the app wasn't on screen (`readSavedAgain`).
+    @ObservationIgnored private var hasCrewsToShow = false
     /// Picture pushes tried in this run, as "group|picture hash": a refused write (rules not pasted
     /// yet) is retried on the next launch, never in a loop.
     @ObservationIgnored private var pictureAttempts: Set<String> = []
@@ -111,16 +113,26 @@ final class SyncProvider {
     /// unlocked: then nothing can be read and I seem to be in no Crew. Every change is saved at once, so
     /// what's saved is right whenever it differs. Called when the app comes to the front and before every
     /// change, so an empty-looking list is never saved over the real one. True when there were Crews to find.
+    /// - Parameter startsListening: false while the app isn't on screen. The next call that may listen then answers
+    ///   true, so that the screens hear of these Crews too.
     @discardableResult
-    func readSavedAgain() -> Bool {
+    func readSavedAgain(startsListening: Bool = true) -> Bool {
         if displayName.isEmpty, !store.displayName.isEmpty { displayName = store.displayName }
         if wornBadges == nil, let saved = store.wornBadges { wornBadges = saved }
         if removedFrom != store.removedFrom { removedFrom = store.removedFrom }
         ProfilePictureStore.shared.readAgain()
         let saved = store.crews
-        guard !saved.crews.isEmpty, saved != crews else { return false }
-        TrackingLog.write("crews.read_again", ["crews": saved.crews.count])
-        crews = saved
+        let isNews = !saved.crews.isEmpty && saved != crews
+        if isNews {
+            TrackingLog.write("crews.read_again", ["crews": saved.crews.count])
+            crews = saved
+        }
+        guard startsListening else {
+            if isNews { hasCrewsToShow = true }
+            return isNews
+        }
+        guard isNews || hasCrewsToShow else { return false }
+        hasCrewsToShow = false
         applyListenerPlan()
         return true
     }

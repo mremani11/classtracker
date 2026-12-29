@@ -406,7 +406,8 @@ app last made results (`from`), my time zone, one digit per day for 35 days, and
 time zone is shared is decided in one place (`DueClasses.sharedZone`). Off, test and
 deleted classes aren't in it, nor a class added after it started. It's written when it changes, normally on the first
 run of a day, after the summaries. It isn't written while the phone's clock is more than 12 hours off the server's or
-can't be compared with it, nor when what was there before can't be read; the next reload tries again.
+can't be compared with it, nor when what was there before can't be read. Then it stays wanted, and goes out when a
+listener hears from the server again or at the next reload. Home doesn't wait for any of this: only the results before it are in the reload's queue.
 
 Every phone compares it with the summaries there (`GroupSnapshot.normalise`). For each class too few it adds one
 without a name (`SessionSummary.isUnreported`), which is pending from the middle of its day until 24 hours after it (in its
@@ -422,11 +423,13 @@ result it lost isn't in them: not counted, on friends' phones neither. An empty 
 
 After 35 days without a run nobody knows about the classes, and that person sits out of the bet (`isAway`) until the
 app runs. `away` keeps such stretches, so a week that ended in one stays the same afterwards: only those of the running
-semester and of the last two to three weeks (`DueClasses.neededSince`; at most 12), as no screen looks further back. One that
-ends after `from` comes from a wrong clock and is dropped.
+semester and of the last two to three weeks (`DueClasses.neededSince`; at most 12), as no screen looks further back: the
+recaps shown are of last week. A season recap has no screen; it would ask about the season's last moment, so before one is
+built to be opened later than about a week after the season, this has to be kept longer. A stretch that ends after `from`
+comes from a wrong clock and is dropped.
 
 **Results made while the app isn't on screen** (only with location on) are sent at once (`BackgroundResults`), in the half
-minute iOS gives. That starts no listeners: one read, plus the writes. What doesn't get out waits in Firestore's queue.
+minute iOS gives. They take a turn between the reloads (`ReloadQueue.add`) and never stop one. That starts no listeners: one read, plus the writes. What doesn't get out waits in Firestore's queue.
 
 **When a week is final.** Nothing is frozen: every phone works a week out from the same docs, so they always agree.
 Sunday's classes settle on Monday at midnight in their owner's time zone. After that a week only changes when a phone that hadn't run
@@ -561,14 +564,18 @@ groups/{groupId}/photos/{uid}_{uuid}
   gave this phone.
 - *Each class with a result, or marked "Not on this week":* its name, ids, start and end, the result, minutes in class, whether there is a
   photo, and my note if I wrote one.
-- *All other classes, as `due`:* the day the app last ran, the phone's time zone (like "America/Toronto"), how many classes I
-  have on each of the next 35 days (a number from 0 to 9 per day), and the times the app didn't run for 35 days or more, this
-  semester or in the last two to three weeks. No class names, times or places.
+- *All other classes, as `due`:* the day the app last ran; the phone's time zone by name (like "America/Toronto", so a trip can
+  show); how many classes I have on each of the next 35 days (0 to 9); and the first and last day of any period in which nothing
+  was heard from the app after 35 days, this semester or in the last two to three weeks. No class names, times or places.
 - *What I post:* photos with their selfie, time, class, caption, song and badge; reactions, comments and reports; cancellations, challenges
   and votes; suggested changes and my answers to them; my signature.
 
-Never: where I was, my places, rooms, the timetable, photos I didn't post. To Google also goes an empty request for the
-time (`ServerClock`), once it has answered not again until the app restarts; it carries nothing about me. Apple gets song searches ("Songs").
+*The time request* (`ServerClock`): to compare the phone's clock, the app asks `https://firestore.googleapis.com/`, the server
+Firestore already uses, for its headers and reads the date. The request has no content, no account, no Crew and no cookies. As with every
+request, Google sees the phone's IP address and the standard headers iOS adds (the app's name and version, the iOS networking version
+and the language). Once answered it isn't sent again until the app restarts.
+
+Never: where I was, my places, rooms, the timetable, photos I didn't post. Apple gets song searches ("Songs").
 
 Social layer, all under `groups/{groupId}`. Times are the writer's clock (the reducer's `now`), not
 server timestamps, so every phone replays the same rules on the same values.
