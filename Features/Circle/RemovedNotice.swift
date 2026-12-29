@@ -14,7 +14,7 @@ enum CrewLeavingText {
 
     static let removed = "You were taken off its list. The Crew doesn’t see your classes and photos any more. "
         + "Everything on this phone is still here.\n\n"
-        + "What you put there is still stored: delete your photos, posts, comments, classes and signature, or keep them in case you "
+        + "What you put there is still stored: delete your photos, posts, comments, reactions, classes and signature, or keep them in case you "
         + "join again. If you’re offline, deleting happens once you’re back online and open the app."
 }
 

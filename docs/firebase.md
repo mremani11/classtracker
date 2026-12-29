@@ -450,7 +450,7 @@ listeners are refused at the latest when it's opened next. It then reads its own
 exist" from the server makes it forget the Crew and say so (`wasRemoved`): being refused alone never does, so a mistake
 in the rules can't empty anybody's list. Under older rules that read is refused, and removing too. The notice offers to delete my
 things there, by the same `CrewLeaving`: the rules let a former member find and delete their own photos, posts, comments,
-cancellations, summaries and signature. Their reactions stay, unseen.
+reactions, cancellations, summaries and signature.
 
 **Who is in the Crew** isn't known until the server has given this phone the list once (`GroupSnapshot.knowsMembers`):
 just joined and offline there is only me in it, and Home doesn't say I'm alone.
@@ -753,8 +753,8 @@ Enforced:
 - **Photos:** you delete your own at any time; any member deletes one that arrived over 14 days ago. When it arrived
   (`createdAt`) must be the server's own time, so no photo can be dated out of reach. Every version of the app has sent it that
   way, also for photos taken offline.
-- **Somebody who left or was removed** can read and delete their own photos, summaries, feed posts, comments and cancellations,
-  by a query for theirs only. Nothing else in the Crew, and they can't add or change anything.
+- **Somebody who left or was removed** can read and delete their own photos, summaries, feed posts, reactions, comments and
+  cancellations, by a query for theirs only. Nothing else in the Crew, and they can't add or change anything.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
   feed posts, reactions, comments and cancellations. Nobody deletes a proposal. A feed post must point at your own photo, written in the same batch.

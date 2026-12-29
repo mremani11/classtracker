@@ -33,13 +33,8 @@ enum CrewLeaving {
             try await server.waitForQueue(db)
             var isAllGone = true
             for (name, author) in mine {
-                do {
-                    let isGone = try await deleteAll(group.collection(name), author: author, exit, archive: archive, isWanted: isWanted)
-                    isAllGone = isGone && isAllGone
-                } catch let error where ServerLookup.isDenied(error) && name == FirestoreLayout.reactions {
-                    // Members may always. Not one any more: reactions stay, unseen.
-                    guard try await server.fields(me)?.isEmpty == true else { throw error }
-                }
+                let isGone = try await deleteAll(group.collection(name), author: author, exit, archive: archive, isWanted: isWanted)
+                isAllGone = isGone && isAllGone
             }
             guard await isWanted() else { return false }
             try await group.collection(FirestoreLayout.signatures).document(exit.memberID).delete()

@@ -179,7 +179,7 @@ await expect('nor their classes', false, list('a', crew, 'summaries'))
 const left = { ...things, photos: ['a_9', { memberId: 'a', jpeg: Buffer.from('x'), takenAt: now, createdAt: now }] }
 for (const [name, [, f]] of Object.entries(left)) {
   const author = Object.keys(f)[0], theirs = `${crew}/${name}/a_8`, others = `${crew}/${name}/b_9`
-  const may = isNew && name !== 'reactions'
+  const may = isNew
   await given(create(theirs, f), create(others, { ...f, [author]: 'b' }))
   await expect(`gone: finding my ${name}`, may, list('a', crew, name, field(author, 'EQUAL', 'a')))
   await expect(`gone: reading one of my ${name}`, may, get('a', theirs))

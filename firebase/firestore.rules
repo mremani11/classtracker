@@ -198,7 +198,7 @@ service cloud.firestore {
 
       // ---- Reactions: one doc per member, item and emoji, keyed by the member -----------
       match /reactions/{reactionId} {
-        allow read: if isMember(groupId);
+        allow read: if isMember(groupId) || isMine(resource.data.memberId);
 
         allow create, update: if isMember(groupId)
           && reactionId.matches(me() + '_[0-9a-f]{64}')
@@ -208,7 +208,7 @@ service cloud.firestore {
           && incoming().emoji is string && incoming().emoji.size() >= 1 && incoming().emoji.size() <= 64
           && incoming().createdAt is timestamp;
 
-        allow delete: if isMember(groupId) && resource.data.memberId == me();
+        allow delete: if isMine(resource.data.memberId);
       }
 
       // ---- Comments -------------------------------------------------------------------------
