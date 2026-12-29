@@ -26,6 +26,7 @@ public struct ReadingCoverage: Codable, Sendable, Hashable {
 }
 
 /// The result a finished class gets while location is on (the app's `TrackingEngine.reconcile`).
+/// Only what was seen counts: nobody is taken as there until the end because the app stopped (decision D40).
 /// Missed is only for a class the phone really watched from start to end, whatever else it saw: somebody seen
 /// leaving may have come back. When it didn't, the class ends Unsure (`.unverified`) and follows the photo path:
 /// a photo or a note counts it, and left alone it is Missed 24 h later.
@@ -49,14 +50,15 @@ public enum LocationVerdict {
     ///     undone later, so only the minutes after the undo were measured (`NotOnThisWeek.undoLeavesGap`);
     ///     or it was added to the timetable after it had started.
     ///   - checkedInLate: the old backup reminder was tapped (saved records only).
-    ///   - leaveUnseen: arrival seen, leave never seen, and the app stopped hearing from the phone.
+    ///   - leaveUnseen: arrival seen, leave never seen, and the app stopped hearing from the phone. Only for classes
+    ///     from before `UnfinishedClass.since`, which were then taken as attended until the end.
     ///   - sawArrival: at least one reading inside the place.
     ///   - attended: the measured minutes meet the half rule.
     ///   - watchedThrough: readings came in during the whole class (`ReadingCoverage.covers`). An app that
     ///     was awake but got none has seen nothing.
     public static func status(hasPlace: Bool, partUnwatched: Bool, checkedInLate: Bool, leaveUnseen: Bool,
                               sawArrival: Bool, attended: Bool, watchedThrough: Bool) -> SessionStatus {
-        guard hasPlace else { return .unverified }
+        guard hasPlace || attended else { return .unverified }   // its place can be gone since I was seen there
         if partUnwatched && !attended { return .unverified }
         if leaveUnseen { return .estimated }
         if checkedInLate { return .lateCheckIn }

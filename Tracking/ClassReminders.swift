@@ -339,6 +339,19 @@ enum ClassReminders {
         return facts
     }
 
+    /// Classes that I or my Crew said something about: an answer, a photo, a cancellation, off or in a break. Location
+    /// leaves those alone afterwards. Nil: part of it can't be read.
+    @MainActor
+    static func settledByWord(_ schedule: Schedule) -> Set<String>? {
+        let defaults = AppGroup.defaults
+        guard PhotoStore.shared.canReadList, !SavedJSON.isUnreadable(CrewFacts.self, key: crewKey, in: defaults),
+              !SavedJSON.isUnreadable([String: SessionResolution].self, key: ResolutionStore.savedKey, in: defaults) else { return nil }
+        return settled(records: [:], resolutions: ResolutionStore.shared.all())
+            .union(PhotoStore.shared.savedOccurrenceIDs)
+            .union(SavedJSON.read(CrewFacts.self, key: crewKey, from: defaults)?.cancelled ?? [])
+            .union(schedule.notOnIDs)
+    }
+
     /// Classes that need no answer any more.
     static func settled(records: [String: VisitRecord], resolutions: [String: SessionResolution]) -> Set<String> {
         let byLocation = records.values.filter { $0.status != .watching && $0.status != .unverified }.map(\.occurrenceID)

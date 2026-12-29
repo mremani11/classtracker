@@ -136,7 +136,7 @@ struct StatusChip: View {
 enum SessionExplanation {
     /// An honest explanation of what the app knows about this session at `now`. Location never
     /// leaves the phone: friends only ever see the capsule.
-    static func text(for s: SessionSummary, at now: Date) -> String {
+    static func text(for s: SessionSummary, at now: Date, answers: ResolutionStore = .shared) -> String {
         if s.notOnThisWeek {
             return "You said this class wasn't on this week. It doesn't count for or against you, and your Crews can see you changed it."
         }
@@ -151,7 +151,7 @@ enum SessionExplanation {
         switch s.status {
         case .verified:
             return s.meetsHalfRule
-                ? "Location saw you arrive and leave, so this counts as attended. Snap an in-class photo next time for the Verified ✓ seal."
+                ? "Location saw you there for at least half the class, so this counts as attended. Snap an in-class photo next time for the Verified ✓ seal."
                 : "Location saw you for less than half the class, so it doesn't count. An in-class photo would have counted it."
         case .estimated:
             return s.meetsHalfRule
@@ -165,8 +165,16 @@ enum SessionExplanation {
             if s.isResolved {
                 return "No photo for this class, so you answered it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). It counts as attended."
             }
+            if answers.get(s.id)?.missed == true {
+                return now >= s.unverifiedDeadline
+                    ? "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only the board counts it."
+                    : "You said you missed this class. If you were there after all, add a note before \(deadline) and it counts as attended."
+            }
             if now >= s.unverifiedDeadline {
-                return "No photo and no answer within 24 hours, so this class now counts as Missed. Nothing is posted to your Crew: only the board counts it."
+                // Also for whoever opens the app only now: what was missing, and until when it could be said.
+                let seen = s.minutesPresent > 0 && !s.meetsHalfRule
+                    ? " Location saw you there for \(s.minutesPresent) of \(s.scheduledMinutes) minutes, and it takes at least half." : ""
+                return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed.\(seen) Nothing is posted to your Crew: only the board counts it."
             }
             return "There's no photo from this class. Were you there? Add a note before \(deadline) and it counts as attended; otherwise it becomes Missed."
         case .missed:

@@ -27,6 +27,7 @@ final class LocationTruthTests: XCTestCase {
          ["event": "reading", "lat": 42.36012, "lon": -71.09415, "acc": 12],
          ["event": "visit", "lat": 42.36012, "lon": -71.09415, "arr": 0, "dep": 0],
          ["event": "region.enter", "id": "homeRing:1234"],
+         ["event": "region.exit_result", "result": "used", "classes": 1],
          ["event": "regions", "count": 1, "ids": ["building:sci"]],
          ["event": "continuous.start", "reason": "approach:enter:building:sci"],
          ["event": "presence", "class": "BIO 201", "dist": 40, "inside": true],

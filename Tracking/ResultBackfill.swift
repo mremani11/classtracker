@@ -28,8 +28,8 @@ enum LostData {
 /// resolves it, and left alone it is Missed 24 h after the class (`SessionSummary.effectiveStatus`).
 ///
 /// - With location on, the tracker reconciles first and keeps its own results; this only fills gaps.
-/// - With location off, a record the tracker left `watching` (location turned off mid-class) is
-///   finished as Unsure too, keeping the minutes it measured.
+/// - A record the tracker left `watching` (iOS closed the app, or location was turned off mid-class) is
+///   finished by what was seen, whatever its age (`finishRecords`).
 /// - When each meeting was first seen is stored, so a class added mid-week creates no past misses.
 ///
 /// New keys only (`backfill.*`); existing records are never deleted.
@@ -78,6 +78,8 @@ enum ResultBackfill {
         if locationOn { TrackingEngine.shared.reconcile(now: now) }
 
         let schedule = TrackingEngine.shared.schedule
+        // Before `lastRun` moves on: that says every class until then has its result.
+        let finished = finishRecords(schedule, now: now, calendar: calendar)
         let defaults = AppGroup.defaults
         let added = Backfill.recordingNewMeetings(schedule.meetings.map(\.id), in: addedAt(), at: now)
         save(added)
@@ -90,7 +92,7 @@ enum ResultBackfill {
         if let stored, stored > now { TrackingLog.write("backfill.clock_corrected", ["stored": stored.timeIntervalSince1970]) }
         guard let lastRun, lastRun < now else {
             if lastRun == nil { TrackingLog.write("backfill.first_run") }
-            return 0
+            return finished
         }
 
         let records = VisitStore.all()
@@ -98,7 +100,7 @@ enum ResultBackfill {
         let due = Backfill.occurrencesNeedingResult(occurrences(schedule, from: lastRun, to: now, calendar: calendar),
                                                     lastRun: lastRun, now: now, addedAt: added, hasResult: hasResult,
                                                     notOn: schedule.notOnIDs, lostUntil: LostData.results(now: now))
-        guard !due.isEmpty else { return 0 }
+        guard !due.isEmpty else { return finished }
 
         let results: [VisitRecord] = due.map { occ in
             var rec = records[occ.id] ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meetingID,
@@ -110,7 +112,30 @@ enum ResultBackfill {
         TrackingLog.write("backfill", ["unsure": results.count, "location": locationOn,
                                        "since": lastRun.timeIntervalSince1970])
         BackgroundResults.made()
-        return results.count
+        return finished + results.count
+    }
+
+    /// Records still `watching` after their class, which the tracker didn't get to (`UnfinishedClass`). It looks at
+    /// all of them, not only at those since the last run, and each gets its result once. Returns how many did.
+    private static func finishRecords(_ schedule: Schedule, now: Date, calendar: Calendar) -> Int {
+        let off = schedule.notOnIDs
+        let finished = VisitStore.all().values.compactMap { record -> VisitRecord? in
+            guard record.status == .watching, let day = ClassOccurrence.calendarDay(ofID: record.occurrenceID),
+                  let result = UnfinishedClass.result(
+                      day: day, scheduledStart: record.scheduledStart, scheduledEnd: record.scheduledEnd,
+                      intervals: record.intervals.map { ClassDomain.PresenceInterval(start: $0.start, end: $0.end) },
+                      coverage: record.coverage, partUnwatched: record.partUnwatched == true,
+                      isInTimetable: schedule.occurrence(id: record.occurrenceID, calendar: calendar) != nil,
+                      isOff: off.contains(record.occurrenceID), at: now) else { return nil }
+            var record = record
+            record.status = VisitRecord.Status(rawValue: result.rawValue) ?? .unverified   // same raw values
+            return record
+        }
+        guard !finished.isEmpty else { return 0 }
+        VisitStore.putAll(finished)
+        BackgroundResults.made()   // here: `run` can stop early when these were all
+        TrackingLog.write("backfill.unfinished", ["attended": finished.filter { $0.status == .verified }.count, "of": finished.count])
+        return finished.count
     }
 
     /// I just answered for a class: it needs a result for the note to count, also when its own was lost. (`run`

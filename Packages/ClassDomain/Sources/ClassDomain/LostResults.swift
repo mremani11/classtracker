@@ -32,7 +32,7 @@ public enum MissingResult: String, Sendable, Hashable {
     case unreadable
     /// My results aren't here yet, or were last loaded before its 24 hours were over.
     case notLoaded
-    /// The tracker never finished its record.
+    /// The tracker never finished its record, in a week from before `UnfinishedClass.since`. Later ones get a result.
     case unfinished
 }
 
