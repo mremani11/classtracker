@@ -178,9 +178,11 @@ Spark plan limits per day: 50 000 document reads, 20 000 writes, 1 GiB stored.
   and comments are read for this week and last week only (last week's for the weekly recap);
   cancellations, proposals and signatures (a handful) are read whole. Each other Crew costs about a
   hundred reads (this week only). Part B, "Reads", has the numbers for 1 and 10 Crews.
-- Attendance goes to every Crew I'm in, so its writes scale with my Crews: about 3 a day per Crew.
+- Attendance goes to every Crew I'm in, so its writes scale with my Crews: about 3 a day per Crew, plus one for how
+  many classes are coming and one when an old photo is deleted.
 - A photo is at most 110 KB (130 KB with a selfie), so 1 GiB holds roughly 8 000 photos with a selfie, or 9 700 without.
-  One posted to three Crews is stored three times. A friend's photo is downloaded once (one read)
+  One posted to three Crews is stored three times. Photos leave the database after their week's recap ("Old photos"
+  in Part B), so a Crew of 5 keeps about 3 weeks of them: some 10 MB. A friend's photo is downloaded once (one read)
   when it first shows in the Feed or on a profile, then kept on the phone (see "Photos" in Part B).
 
 Usage is in the Firebase console under **Firestore Database → Usage**. If a limit is hit, sync pauses until
@@ -193,10 +195,11 @@ the next day (midnight Pacific time) and the app keeps working offline.
   If it happens: join again with the code; your old sessions stay under your old name until someone
   removes them in the console.
 - **The invite code is the only key.** Anyone with it can join. Share it only in the group chat.
-- **Nobody can kick someone out yet.** The owner can delete a member in the console:
-  Firestore Database → Data → `groups` → the group → `members` → the person → delete document.
+- **Only whoever made a Crew can remove someone** (Settings → the Crew → Remove). The code still works for them, so
+  they can join again with it. Whoever made it and left can't remove anybody any more; then the owner can delete a
+  member in the console: Firestore Database → Data → `groups` → the group → `members` → the person → delete document.
 - **Up to 10 Crews per person.** Leaving one is quiet (nothing is posted) and leaves the others as
-  they were.
+  they were. You choose whether your things there are deleted.
 
 ---
 
@@ -279,18 +282,19 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trips (sessions, photos, social), run by the unit tests |
 | `Features/Circle/CircleView.swift` | Settings → Your Crews: code, members, leaving, and the way into another Crew |
 | `firebase/firestore.rules` | Security rules (pasted by hand, Part A step 5) |
-| `firebase/tests/` | Tests of the rules for songs, on the Firestore emulator |
+| `firebase/tests/` | Tests of the rules for songs, class counts, old photos, leaving and removing, on the Firestore emulator |
 
 **Testing the rules.** `rules.yml` runs `firebase/tests` on GitHub when something in `firebase/` changes. Here it
 needs Node 22 and Java 21 or later, and ports 8787, 4477 and 4577 free:
 
 ```
 cd firebase/tests
-npx -y firebase-tools@14.27.0 emulators:exec --project demo-tendance --only firestore "node songs.test.mjs"
+npx -y firebase-tools@14.27.0 emulators:exec --project demo-tendance --only firestore "node songs.test.mjs && node crew.test.mjs"
 ```
 
 It uses a made-up project and never touches the real one. The warning about a missing rules file is expected: the
-test loads `firestore.rules` itself.
+test loads `firestore.rules` itself. `crew.test.mjs` can also try older rules (`RULES=<file> EXPECT=before`): then it
+checks that they refuse only the new writes.
 
 Writes (`publish`, `publishPhoto`, every social command, leave, rename) are offline-first: they go into
 Firestore's local cache at once and are sent when online; the methods don't wait for the server. `PublishLedger` remembers what was
@@ -381,13 +385,68 @@ listener reports it gone, together with their downloaded copy (`SharedPhotoCache
 others stay in Firestore, as only their authors may touch them, but no screen shows them without the post. A
 weekly page a friend's phone already saved keeps its photo of the week. No rule had to change.
 
+**Old photos** (`PhotoCleanup`, `FirebaseSync.deleteOldPhotos`). There is no server, so phones clean up, on a reload:
+
+- Each phone deletes its own `photos/{id}` once the week after the photo's week is over, a day and a half later for
+  friends in other time zones: a photo of Monday 11 to Sunday 17 January goes from Tuesday 26 January 12:00. Until then
+  the recap, the weekly page and Stories have it. The ids are remembered (`sync.photoCleanup.v1…`). Rules from before
+  28 December 2026 allow this too.
+- Once a week each phone also looks for photos that arrived more than 15 days ago, whoever took them (someone left, or
+  never opens the app), and deletes up to 50. The rules let any member do that after 14 days; older ones refuse.
+
+Only the photo goes. Its feed post, caption, reactions, comments and the `photoId` on the summary stay, so scores,
+seals and badges don't change. Nothing on a phone is deleted: my photos stay in my archive, and pages, yearbooks and
+downloaded copies keep theirs. A phone that wasn't opened until after that has the recap without friends' photos.
+
+**How many classes are coming** (`DueClasses`, `FirebaseSync.shareDue`). My member doc in each Crew has `due`: the day my
+app last made results (`from`), my time zone, and one digit per day for 35 days. No names, no times. Off, test and
+deleted classes aren't in it, nor a class added after it started. It's written when it changes, normally on the first
+run of a day, after the summaries.
+
+Every phone compares it with the summaries there (`GroupSnapshot.normalise`). For each class too few it adds one
+without a name (`SessionSummary.isUnreported`), which is pending for the 24 hours after its day (in its owner's time zone)
+and then missed. A summary that arrives late takes its place. A standing cancellation and days before joining
+don't count; a phone from before this, or a field that can't be read, gives nothing. A phone that is offline adds
+nothing that wasn't a miss when it last heard from the server (`GroupSnapshot.heardUntil`): the result may have arrived
+there since. Not knowing which class it was, it breaks no streak of one class, but gives no Full term badge either.
+
+`from` is why this never contradicts "not knowing isn't missed": the number only speaks for days that phone hasn't
+spoken about itself. When it runs again, `from` moves to today. For the days before, only its own summaries count, and a
+result it lost isn't in them: not counted, on friends' phones neither. An empty `days` means the timetable couldn't be read.
+
+After 35 days without a run nobody knows about the classes, and that person sits out of the bet (`isAway`) until the
+app runs. `away` keeps the last 12 such stretches, so a week that ended in one stays the same afterwards.
+
+**When a week is final.** Nothing is frozen: every phone works a week out from the same docs, so they always agree.
+Sunday's classes settle on Monday at midnight in their owner's time zone. After that a week only changes when a phone that hadn't run
+since sends its real results. The saved weekly page follows that until the end of the next week, a yearbook until 7 days
+after the semester.
+
+**Leaving** (`SyncProvider.leave`). Either way the Crew leaves the phone at once.
+
+- *Keep them there:* only my member doc goes. My docs stay and nobody sees them; they're back when I join again.
+- *Delete my things* (`CrewLeaving`): what to delete is saved first (`crews.leaving`). Then goes `due`, so
+  that nothing new counts against me, then my feed posts, photos,
+  reactions, comments, cancellations, summaries, my signature, and last my member doc, since only members may delete.
+  Offline or interrupted it goes on at the next launch or foreground; until then I'm still on the list. Joining again
+  stops it. Older rules refuse to delete comments (they get a tombstone) and cancellations (they stay). Proposals, and my
+  votes and reports on others' docs, always stay.
+
+**Removing** (`SyncProvider.remove`). The Crew's creator deletes the member doc. Their docs stay, unseen. The removed phone's
+listeners are refused at the latest when it's opened next. It then reads its own member doc, and only a clear "doesn't
+exist" from the server makes it forget the Crew and say so (`wasRemoved`): being refused alone never does, so a mistake
+in the rules can't empty anybody's list. Under older rules that read is refused, and removing too.
+
+**Who is in the Crew** isn't known until the server has given this phone the list once (`GroupSnapshot.knowsMembers`):
+just joined and offline there is only me in it, and Home doesn't say I'm alone.
+
 **"Not on this week".** The mark is kept on the phone, inside the tracker's schedule
 (`Schedule.notOn`). My summary for that class is published flagged to every Crew, also when the class is
 still ahead: at once if it's less than two weeks away, otherwise by the first reload that is
 (`CrewFanout.due`). The light listeners have no upper bound, so a break of two months sent in one go would be read again by
 everybody at every cold open. The app reloads each time it's opened. **A phone that stays closed during a long
-break** sends nothing more: for classes after those two weeks friends see no result at all, neither "Off" nor
-a miss, and they count for nothing. At the next open they are sent as off. Marks an older version sent
+break** sends nothing more: for classes after those two weeks friends see no "Off", and they count for nothing, since
+they aren't in the number of coming classes either. At the next open they are sent as off. Marks an older version sent
 further ahead stay. Undoing it before the class ends deletes that summary from every Crew on the
 next reload (`FirebaseSync.withdrawUndoneNotOn`: the publish ledger knows which ones were sent), unless
 the class has a result by then, which overwrites it. The timetable itself never leaves the phone.
@@ -449,6 +508,8 @@ groups/{groupId}/members/{uid}           membership = this doc exists
   joinedAt: timestamp
   profilePicture?: bytes                 square JPEG, app ≤ 20 KB, rules ≤ 30 000 bytes
   wornBadges?: [string]                  ≤ 3 BadgeKind raw values, in the order worn; absent = none
+  due?: { from: "yyyyMMdd", zone: "America/Toronto", days: "02310…", away?: ["yyyyMMdd-yyyyMMdd"] }
+                                         classes per day from `from` on: ≤ 35 digits; ≤ 12 stretches without a run
 
 groups/{groupId}/summaries/{uid}_{occurrenceId}
   memberId: uid
@@ -526,7 +587,8 @@ comments/{uid}_re_{parentCommentId}      the photographer's one reply to a comme
   replyTo?: string                       replies only: the parent comment's doc id
   createdAt: timestamp
   editedAt?: timestamp                   set by the author with the new text
-  deletedAt?: timestamp                  tombstone, set once by the author (the slot stays used)
+  deletedAt?: timestamp                  tombstone, set once by the author (the slot stays used); the doc
+                                         itself goes only when its author leaves with their things
   reports: { <uid>: timestamp }          each reporter adds only their own entry, once
   schemaVersion: 1
 
@@ -630,6 +692,16 @@ Crews each) is far below it; a large web of Crews would need the paid plan or a 
 attendance goes to every Crew, so ~3 summary writes a day per person per Crew, 10 Crews ≈ 30 a day
 per person, far below 20 000.
 
+**What class counts and old photos add**, per person per day in a Crew of 5:
+
+| | Before | Now |
+| --- | --- | --- |
+| Writes per Crew | ~3 summaries, ~2 for a photo and its post | + 1 class count, ~1 deleted photo |
+| Reads per Crew | ~700 per cold open (~107 for a light Crew) | + up to 4 a day while the app is open (friends' counts), + 1 a week |
+
+A cold open costs the same: the count is in a doc that's read anyway. The first run after the update deletes all my old
+photos (one write each, once). Leaving with my things costs a read and a write per doc, about 200 each after 8 weeks.
+
 ### What the rules enforce, and what they can't
 
 Enforced:
@@ -641,14 +713,18 @@ Enforced:
   is denied, so codes can't be enumerated by query.
 - You can add only yourself as a member, and only with a code that points at that group. A group can only be
   created in one batch with its own code doc and its creator's member doc.
-- You write only your own member doc (name, profile pins, profile picture and worn badges), summaries
+- You write only your own member doc (name, profile pins, profile picture, worn badges and class counts), summaries
   and photos (doc id starts with your uid, `memberId` is you). Summary fields are type- and
   range-checked (`hasClassPhoto` and `notOn` must be bools); photos are capped at 150 000 bytes, their
   selfies at 40 000, profile pictures at 30 000 bytes (all must be Bytes); removing the picture is
-  allowed. Worn badges are at most 3 short words.
+  allowed. Worn badges are at most 3 short words. Class counts are at most 35 digits, a day, a time zone and 12 pairs of
+  days: there's no room for a class name.
+- **Only a Crew's creator, while in it, deletes somebody else's member doc.** You can always delete your own, and read your own
+  even when it isn't there.
+- **Photos:** you delete your own at any time; any member deletes one that arrived over 14 days ago.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
-  feed posts and reactions. A feed post must point at your own photo, written in the same batch.
+  feed posts, reactions, comments and cancellations. Nobody deletes a proposal. A feed post must point at your own photo, written in the same batch.
   Afterwards only its `badge` and the badge's place (`badgeAt`, two numbers from 0 to 1, only with a
   badge) can change, and only by you.
 - **Reactions are keyed by member:** you can only add, change or remove docs `{your uid}_…`.
@@ -656,7 +732,7 @@ Enforced:
   (`{uid}_{itemId}`, `{uid}_re_{parentId}`), so a second write is an update and is refused. A reply
   must be on your own photo post (its item id starts with `photo:{your uid}_`) and point at someone
   else's live, top-level comment on the same item (one extra lookup). Only the author edits (text and
-  `editedAt` only) or deletes (a tombstone, once, after which nothing changes); nobody can hard-delete.
+  `editedAt` only) or deletes (a tombstone, once, after which nothing changes; or the whole doc, which the app does only when they leave).
   A report is an append: any member adds only `reports.<their uid>`, once.
 - **Photo captions:** an optional string on your own feed post, length-capped.
 - **Songs on photos:** optional, on your own feed post, at creation only. No other fields, lengths capped, the start
@@ -674,7 +750,7 @@ Enforced:
 Not enforced (and can't be with rules alone; the app enforces them through the shared reducer, so only a
 modified app could break them):
 
-- **Honesty of summaries.** A member can write any status and minutes for themselves. The data is only as
+- **Honesty of summaries and class counts.** A member can write any status, minutes and number of classes for themselves. The data is only as
   true as the phone that sent it. (The same is true for CloudKit later.)
 - **Time windows.** Rules can't trust the phone's clock, and offline writes legitimately arrive late, so
   they don't check: the 48 h challenge and voting windows, posting a cancellation from 7 days before to
@@ -694,9 +770,10 @@ modified app could break them):
   ignores them (the domain counts current members only).
 - **Concurrent closes.** Two phones closing the same proposal at once: the server takes the first and
   rejects the second (it is no longer open). Two last acceptances at once: settled when reading (above).
-- **The code is the only gate.** Anyone who gets the code can join. There is no approval or kicking
-  (the owner can delete member docs in the console).
-- **Ex-members' data stays.** Leaving deletes only the member doc. Old summaries, photos and social docs
+- **The code is the only gate.** Anyone who gets the code can join. There is no approval, and
+  somebody who was removed can come back with it. A Crew's code can't be changed.
+- **Ex-members' data stays**, unless they chose to delete it when leaving. Somebody who was removed can't delete theirs any
+  more. Photos go after two weeks all the same. Old summaries and social docs
   stay in Firestore; the app hides their sessions and photo posts because it shows current members only.
   Rules can't cascade deletes.
 - **No rate limits.** A member (or someone with the plist creating their own circle) can spend the free
