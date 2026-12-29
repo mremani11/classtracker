@@ -12,7 +12,8 @@ final class ReconcileTests: XCTestCase {
     override func tearDown() async throws {
         let defaults = AppGroup.defaults
         for key in ["schedule.v1", "visits.v1", "heartbeat.v1", "pushReadings.v1", LocationSetting.key, ResultBackfill.meetingsKey, ResultBackfill.lastRunKey,
-                    ResolutionStore.savedKey, ClassReminders.crewKey] {
+                    ResolutionStore.savedKey, ResolutionStore.savedKey + ".unreadable", ResolutionStore.savedKey + ".lostUntil",
+                    ClassReminders.crewKey] {
             defaults.set(saved[key], forKey: key)
         }
     }
