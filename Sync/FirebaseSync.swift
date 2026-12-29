@@ -58,20 +58,20 @@ enum FirebaseSyncError: Error, LocalizedError {
 final class FirebaseSync: SyncService, @unchecked Sendable {
     let groupID: String
     private let db: Firestore
-    private let store: CircleStore
+    let store: CircleStore
     /// Name to use if the member doc can't be read (offline before it was ever cached).
     private let fallbackDisplayName: String
-    private let calendar: Calendar
-    private let clock: @Sendable () -> Date
+    let calendar: Calendar
+    let clock: @Sendable () -> Date
     /// Guards what's in memory here: the listeners and `hasLeft`. Screens take it while they are being drawn
     /// (`useListenerSet`), so whoever holds it must not call anything that can wait for a screen. Writing to
     /// `UserDefaults` does: it tells SwiftUI's `@AppStorage` before it returns.
-    private let lock = NSLock()
+    let lock = NSLock()
     /// Guards the lists kept in `store` (`PublishLedger`, `PendingWrites`), `inFlight` and `isSettling`, also
     /// while they are written. Never take it on the main thread, not even in Firestore's completion handlers:
     /// whoever holds it can be waiting for SwiftUI, and SwiftUI for the main thread. Nor while holding `lock`
     /// (the other way round is fine).
-    private let savedLock = NSLock()
+    let savedLock = NSLock()
     private let hub = SnapshotHub()
     private let photoCache: SharedPhotoCache
     private var listenerSetValue: ListenerSet = .full
@@ -82,10 +82,14 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private var inFlight: Set<String> = []
     private var isSettling = false
     /// I left this Crew (`markLeft`).
-    private var hasLeft = false
-    private var isGone: Bool { lock.withLock { hasLeft } }
-    private let identity: @Sendable () async throws -> String
-    private let server: ServerLookup
+    private(set) var hasLeft = false
+    /// `FirebaseSync+Upkeep`. Guarded by `lock`.
+    var upkeep = Upkeep()
+    /// Told when the server says I'm no longer in this Crew, though I didn't leave. Set right after it's made.
+    var onRemoved: (@Sendable (_ groupID: String) async -> Void)?
+    var isGone: Bool { lock.withLock { hasLeft } }
+    let identity: @Sendable () async throws -> String
+    let server: ServerLookup
     private let archive: SharedPhotoArchive
 
     /// How long a command waits for the first snapshot (from the cache it is near-instant; only a
@@ -151,14 +155,16 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     /// it off the main thread, as long as the build doesn't turn on `NonisolatedNonsendingByDefault`.
     func clearSaved(uid: String) async {
         savedLock.withLock {
-            store.clearLedger(groupID: groupID, memberID: uid)
-            store.savePending(PendingWrites(), groupID: groupID, memberID: uid)
+            store.clear(groupID: groupID, memberID: uid)
         }
         await archive.forgetSongNotice(nil, groupID)
     }
 
+    /// Returns once the server has answered everything sent so far. Offline: not before there is a connection.
+    func waitUntilSent() async { try? await server.waitForQueue(db) }
+
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
-    private func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
+    func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
 
     // MARK: - SyncService: sessions and photos
 
@@ -1011,7 +1017,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     private func startListening() {
         guard let attachment = hub.claimAttachment() else { return }
         let set = listenerSet
-        let assembler = SnapshotAssembler(groupID: groupID, calendar: calendar, set: set)
+        let assembler = SnapshotAssembler(groupID: groupID, calendar: calendar, set: set, now: clock(),
+                                          lastHeard: { [store, groupID] in store.heardAt(groupID: groupID) })
         let hub = self.hub
         let deliver: (GroupSnapshot?) -> Void = { if let s = $0 { hub.receive(s, attachment: attachment) } }
 
@@ -1053,13 +1060,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                 deliver(assembler.update(groupFields: Self.plain(fields)))
             }
         case .members:
-            return Self.listen(query(FirestoreLayout.members, q), "members", required: fail, deliver: deliver) {
-                assembler.update(members: $0.map { FirestoreLayout.member(id: $0.id, fields: $0.fields) })
-            }
+            return listenToMembers(query(FirestoreLayout.members, q), assembler: assembler, deliver: deliver, fail: fail)
         case .summaries:
-            return Self.listen(query(FirestoreLayout.summaries, q), "summaries", required: fail, deliver: deliver) {
-                assembler.update(summaries: $0.compactMap { FirestoreLayout.summary(fields: $0.fields) })
-            }
+            return listenToSummaries(query(FirestoreLayout.summaries, q), assembler: assembler, deliver: deliver, fail: fail)
         case .cancellations:
             return Self.listen(query(FirestoreLayout.cancellations, q), "cancellations", deliver: deliver) {
                 assembler.update(cancellations: $0.compactMap { FirestoreLayout.cancellation(id: $0.id, fields: $0.fields) })
@@ -1096,7 +1099,7 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     }
 
     /// Logged, and kept for Debug settings.
-    private static func listenFailed(_ what: String, _ error: Error) -> SyncProblem? {
+    static func listenFailed(_ what: String, _ error: Error) -> SyncProblem? {
         TrackingLog.write("sync.listen_failed", ["what": what, "err": "\(error)"])
         return SyncTrouble.explain(error, what: "reading \(what)") as? SyncProblem
     }
@@ -1152,6 +1155,9 @@ struct ServerLookup: Sendable {
             throw error
         }
     }
+
+    /// The server's time. Nil: not known.
+    var time: @Sendable () async -> Date? = { await ServerClock.shared.now() }
 
     /// The rules don't let me read that doc (as opposed to being offline).
     static func isDenied(_ error: Error) -> Bool {

@@ -131,11 +131,13 @@ enum ReelCopy {
         guard let stake = story.recap.stake else { return nil }
         if stake.isPerfect {
             return (stake.sittingOut.isEmpty ? "A perfect week for everyone in the bet"
-                : "A perfect week for everyone in the bet who had classes", "Nobody’s on the hook")
+                : stake.away.isEmpty ? "A perfect week for everyone in the bet who had classes"
+                : "A perfect week for everyone else in the bet", "Nobody’s on the hook")
         }
         guard !stake.onTheHook.isEmpty else { return nil }
         if !everyoneTied(stake), everyoneWithClassesTied(stake) {
-            return ("Everyone in the bet who had classes tied, so it’s on all of them", stake.text)
+            return (stake.away.isEmpty ? "Everyone in the bet who had classes tied, so it’s on all of them"
+                : "Everyone else in the bet tied, so it’s on all of them", stake.text)
         }
         if everyoneTied(stake) {
             let wholeCrew = story.recap.leaderboard.allSatisfy { stake.inTheBet.contains($0.memberID) }
@@ -148,6 +150,14 @@ enum ReelCopy {
         }
         if ids == [story.me] { return ("You’re on the hook", stake.text) }
         return ("\(people(ids, in: story)) \(ids.count == 1 ? "is" : "are") on the hook", stake.text)
+    }
+
+    /// "Leo sat out: their app hadn’t run for 35 days". Nil: nobody did for that reason.
+    static func away(_ story: RecapStory) -> String? {
+        let ids = meFirst(story.recap.stake?.away ?? [], story)
+        guard !ids.isEmpty else { return nil }
+        let whose = ids == [story.me] ? "your app" : (ids.count == 1 ? "their app" : "their apps")
+        return "\(people(ids, in: story)) sat out: \(whose) hadn’t run for \(DueClasses.daysAhead) days"
     }
 
     static func everyoneTied(_ stake: Recap.Stake) -> Bool {

@@ -20,6 +20,9 @@ struct CrewLook: Identifiable {
 
     var memberIDs: [String] { snapshot?.group.memberIDs ?? [] }
 
+    /// 0 while nobody can say: just joined and offline, the phone knows only me.
+    var knownMemberCount: Int { snapshot?.knowsMembers == true ? memberIDs.count : 0 }
+
     func memberName(_ id: String) -> String { snapshot?.member(id)?.displayName ?? "Someone" }
 
     /// The one next to me on the board.
@@ -222,6 +225,7 @@ enum FakePreview {
     static let oldClassKey = "debug.fakeClassWithoutResult"
     static let whitePhotosKey = "debug.fakeWhitePhotos"
     static let semesterOverKey = "debug.fakeSemesterOver"
+    static let friendAwayKey = "debug.fakeFriendAway"
 
     enum Home: String, CaseIterable, Identifiable {
         case automatic, newPhoto, caughtUp, passed, recap
@@ -256,6 +260,9 @@ enum FakePreview {
 
     /// A whole made-up semester has just ended: every fake Crew has its yearbook.
     static var semesterOver: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: semesterOverKey) }
+
+    /// Casey's app hasn't run for 40 days (`SeedData.Output.withFriendAway`).
+    static var friendAway: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: friendAwayKey) }
 
     /// Every made-up photo is pure white: the hardest one to read text on.
     static var whitePhotos: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: whitePhotosKey) }

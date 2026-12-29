@@ -579,6 +579,17 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertFalse(provider.readSavedAgain(), "only once")
     }
 
+    func testCrewsFoundInTheBackgroundAreStillNewsOnScreen() {
+        let store = CircleStore(defaults: defaults())
+        let provider = SyncProvider(isFirebaseConfigured: false, store: store)
+        save([labRats], in: store)
+        XCTAssertTrue(provider.readSavedAgain(startsListening: false))
+        XCTAssertEqual(provider.membership, labRats)
+        XCTAssertFalse(provider.readSavedAgain(startsListening: false))
+        XCTAssertTrue(provider.readSavedAgain(), "or Home would stay without a Crew")
+        XCTAssertFalse(provider.readSavedAgain(), "only once")
+    }
+
     func testADamagedListIsKeptBeforeItIsReplaced() throws {
         let saved = defaults(), damaged = Data("{\"crews\":[{".utf8)
         saved.set(damaged, forKey: CircleStore.crewsKey)

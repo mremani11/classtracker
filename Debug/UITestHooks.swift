@@ -19,6 +19,8 @@ import ClassSync
 /// - "Take my picture" on the joining screens takes a green stand-in at once.
 /// - `-uitest-crews` puts a made-up server behind the joining screens, for their pictures (that build has no
 ///   Firebase): every code leads to Lab Rats, except ZZZZZZ, and two friends join a Crew just started.
+/// - `-uitest-crew-page` puts two made-up Crews on Settings → Your Crews (`CircleView.madeUp`), and
+///   `-uitest-removed` says that I was taken out of one. Both only for their pictures.
 /// - Test classes count (`DataFlags.countTestClasses`; off by default in the app).
 /// - `-uitest-class-in-progress` adds a test class that is on right now (`applyLaunchState`).
 /// Notification and location prompts are never triggered by the scenario (it adds no classes to the timetable,
@@ -27,6 +29,8 @@ enum UITestHooks {
     static let launchArgument = "-uitest"
     static let classInProgressArgument = "-uitest-class-in-progress"
     static let madeUpCrewsArgument = "-uitest-crews"
+    static let crewPageArgument = "-uitest-crew-page"
+    static let removedArgument = "-uitest-removed"
     /// The class the scenario photographs.
     static let className = "E2E Lab"
 
@@ -52,11 +56,26 @@ enum UITestHooks {
         CameraSources.make = { UITestCamera() }
         ProfileCamera.standIn = UITestCamera.picture("Me", color: UIColor(red: 0.36, green: 0.62, blue: 0.16, alpha: 1))
         if ProcessInfo.processInfo.arguments.contains(madeUpCrewsArgument) { CrewActions.make = { madeUpCrews } }
+        if ProcessInfo.processInfo.arguments.contains(crewPageArgument) { CircleView.madeUp = madeUpCrewPage }
+        if ProcessInfo.processInfo.arguments.contains(removedArgument) {
+            // As it's saved when it really happens. "Keep them there" clears it.
+            CircleStore().removedFrom = [CrewRemoval(groupName: "Lab Rats", exit: CrewExit(groupID: "made-up", memberID: "me",
+                                                                                         inviteCode: "K7M4QX", leftAt: now))]
+        }
         DataFlags.countTestClasses = true   // the scenario's class is a test class, and the other phone looks for it
         watchMainThread()
         if ProcessInfo.processInfo.arguments.contains(classInProgressArgument) {
             addClassInProgress(now: now)
         }
+    }
+
+    @MainActor
+    private static var madeUpCrewPage: CircleView.MadeUp {
+        CircleView.MadeUp(crews: CrewList(crews: [CrewMembership(groupID: "made-up", groupName: "Lab Rats", inviteCode: "K7M4QX"),
+                                                  CrewMembership(groupID: "made-up-2", groupName: "Roomies", inviteCode: "R4T9WZ")]),
+                          members: [Member(id: "me", displayName: "Ana"), Member(id: "ben", displayName: "Ben"),
+                                    Member(id: "jo", displayName: "Jo"), Member(id: "long", displayName: "Maximiliana Rosenberg")],
+                          myID: "me")
     }
 
     /// Nothing of it is saved, except my picture.

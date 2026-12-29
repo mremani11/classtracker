@@ -22,6 +22,35 @@ final class FairScoringScreenTests: XCTestCase {
         XCTAssertEqual(row(0, 0, off: 2), "No classes yet · 2 off")
     }
 
+    func testARowSaysWhenNobodyHeardFromSomeone() {
+        func away(_ attended: Int, _ counted: Int, notInBet: Bool = false, sitsOut: Bool = false) -> String {
+            BoardWords.row(attended: attended, counted: counted, makeup: .init(notes: 0, off: 0), notInBet: notInBet, isAway: true,
+                           sitsOut: sitsOut, photos: 0, streak: 0)
+        }
+        XCTAssertEqual(away(0, 0, sitsOut: true), "No word for 35 days · sits out")
+        XCTAssertEqual(away(1, 2, sitsOut: true), "1 of 2 · no word for 35 days · sits out")
+        XCTAssertEqual(away(0, 0, notInBet: true), "No word for 35 days · not in bet")
+        XCTAssertEqual(away(0, 0), "No word for 35 days", "a Crew without a bet")
+        XCTAssertNil(BetCopy.away([]))
+        XCTAssertEqual(BetCopy.away(["Kim"]), "Kim sits out: their app hasn’t run for 35 days")
+        XCTAssertEqual(BetCopy.away(["Kim", "Leo"]), "Kim and Leo sit out: their apps haven’t run for 35 days")
+    }
+
+    func testTheRecapSaysWhySomeoneSatOut() {
+        var story = LabRats.story()
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: ["me", "jo", "leo"], onTheHook: [], sittingOut: ["leo"],
+                                  away: ["leo"], isPerfect: true)
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "A perfect week for everyone else in the bet")
+        XCTAssertEqual(ReelCopy.away(story), "\(story.names["leo"] ?? "Someone") sat out: their app hadn’t run for 35 days")
+        story.recap.stake = .init(text: "buys everyone coffee", inTheBet: ["me", "jo", "leo"], onTheHook: ["me", "jo"], sittingOut: ["leo"],
+                                  away: ["leo"])
+        XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Everyone else in the bet tied, so it’s on all of them")
+        story.recap.stake?.away = ["me"]
+        XCTAssertEqual(ReelCopy.away(story), "You sat out: your app hadn’t run for 35 days")
+        story.recap.stake?.away = []
+        XCTAssertNil(ReelCopy.away(story), "no classes: the line above says it")
+    }
+
     @MainActor
     func testARowBreaksOnlyBetweenItsParts() {
         XCTAssertEqual(BoardWords.pieces("1 of 2 · 1 off · not in bet"), ["1 of 2 ·", "1 off ·", "not in bet"])

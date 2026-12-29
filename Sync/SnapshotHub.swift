@@ -11,6 +11,12 @@ final class SnapshotAssembler: @unchecked Sendable {
     private let lock = NSLock()
     private var groupFields: [String: Any]?
     private var members: [Member]?
+    private var knowsMembers = true
+    /// The server has confirmed these lists and the connection holds.
+    private var membersAreLive = true
+    private var summariesAreLive = true
+    /// When that was last so, before now.
+    private let lastHeard: () -> Date?
     private var summaries: [SessionSummary]?
     private var posts: [FeedItem]?
     private var reactions: [Reaction]?
@@ -22,17 +28,22 @@ final class SnapshotAssembler: @unchecked Sendable {
     /// command takes "not here yet" for "nobody signed".
     private var signatures: [AgreementSignature]?
     private let set: ListenerSet
+    /// A light set has this week's summaries. Its listener starts two days earlier, for time zones.
+    private let summariesSince: Date?
     /// Reactions and comments are listened to: always in a full set, on demand in a light one.
     private var followsConversations: Bool
 
     /// - Parameter set: a light set (`CrewListenerPlan`) has no proposals and signatures, and no
     ///   reactions and comments until `followConversations(true)`: its snapshots come through without
     ///   them and `GroupSnapshot.loaded` says what is missing.
-    init(groupID: String, calendar: Calendar = .current, set: ListenerSet = .full) {
+    init(groupID: String, calendar: Calendar = .current, set: ListenerSet = .full, now: Date = .now,
+         lastHeard: @escaping () -> Date? = { nil }) {
         self.groupID = groupID
+        self.lastHeard = lastHeard
         self.calendar = calendar
         self.set = set
         followsConversations = set == .full
+        summariesSince = set == .full ? nil : Scoring.weekInterval(containing: now, calendar: calendar).start
     }
 
     /// Light set: reactions and comments listeners are being added (or were removed). Either way what
@@ -46,8 +57,15 @@ final class SnapshotAssembler: @unchecked Sendable {
     }
 
     func update(groupFields: [String: Any]) -> GroupSnapshot? { modify { $0.groupFields = groupFields } }
-    func update(members: [Member]) -> GroupSnapshot? { modify { $0.members = members } }
-    func update(summaries: [SessionSummary]) -> GroupSnapshot? { modify { $0.summaries = summaries } }
+    /// `isKnown`: the server has given this list before, or does now (`GroupSnapshot.knowsMembers`).
+    /// `isLive`: it's what the server has now, not this phone's copy (`GroupSnapshot.heardUntil`).
+    func update(members: [Member], isKnown: Bool = true, isLive: Bool = true) -> GroupSnapshot? {
+        modify { $0.members = members; $0.knowsMembers = isKnown; $0.membersAreLive = isLive }
+    }
+    func update(summaries: [SessionSummary], isLive: Bool = true) -> GroupSnapshot? {
+        modify { $0.summaries = summaries; $0.summariesAreLive = isLive }
+    }
+    var isLive: Bool { lock.withLock { members != nil && summaries != nil && membersAreLive && summariesAreLive } }
     func update(posts: [FeedItem]) -> GroupSnapshot? { modify { $0.posts = posts } }
     func update(reactions: [Reaction]) -> GroupSnapshot? {
         modify { if $0.followsConversations { $0.reactions = reactions } }
@@ -83,7 +101,9 @@ final class SnapshotAssembler: @unchecked Sendable {
                                         summaries: summaries, posts: posts, reactions: talk ? reactions ?? [] : [],
                                         comments: talk ? comments ?? [] : [], proposals: proposals ?? [],
                                         proposalAcceptedAt: proposalAcceptedAt, cancellations: cancellations,
-                                        signatures: signatures ?? [], loaded: loaded, calendar: calendar)
+                                        signatures: signatures ?? [], loaded: loaded, summariesSince: summariesSince,
+                                        knowsMembers: knowsMembers,
+                                        heardUntil: membersAreLive && summariesAreLive ? nil : lastHeard() ?? .distantPast, calendar: calendar)
     }
 }
 

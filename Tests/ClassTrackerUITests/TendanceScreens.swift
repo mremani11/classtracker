@@ -89,10 +89,12 @@ final class TendanceApp {
     // MARK: Launch
 
     /// `settings`: values for the app's own switches, for this launch only (`-key value`).
+    /// `also`: more arguments of `UITestHooks`.
     /// `madeUpCrews`: a stand-in behind the joining screens, for a build without Firebase.
-    func launch(testMode: Bool = true, classInProgress: Bool = false, madeUpCrews: Bool = false, settings: [String: String] = [:]) {
+    func launch(testMode: Bool = true, classInProgress: Bool = false, madeUpCrews: Bool = false, also: [String] = [],
+                settings: [String: String] = [:]) {
         app.launchArguments = (testMode ? ["-uitest"] : []) + (classInProgress ? ["-uitest-class-in-progress"] : [])
-            + (madeUpCrews ? ["-uitest-crews"] : [])
+            + (madeUpCrews ? ["-uitest-crews"] : []) + also
             + settings.sorted { $0.key < $1.key }.flatMap { ["-\($0.key)", $0.value] }
         if let zone = E2E.timeZone { app.launchEnvironment["TZ"] = zone }
         app.launch()

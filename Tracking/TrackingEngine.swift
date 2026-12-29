@@ -465,6 +465,8 @@ final class TrackingEngine: NSObject {
         foldPushReadings(now: now)
         let schedule = self.schedule
         let lostUntil = LostData.results(now: now)
+        var isAnyNew = false
+        defer { if isAnyNew { BackgroundResults.made() } }
         for occ in schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3) where occ.watchEnd < now {
             let existing = VisitStore.get(occ.id)
             // Never a result for a class from before it was added to the timetable.
@@ -496,6 +498,7 @@ final class TrackingEngine: NSObject {
                 watchedThrough: rec.coverage?.covers(start: rec.scheduledStart, end: rec.scheduledEnd) ?? false)
             rec.status = VisitRecord.Status(rawValue: verdict.rawValue) ?? .unverified   // same raw values
             VisitStore.put(rec)
+            isAnyNew = true
             TrackingLog.write("final", ["class": occ.meeting.className, "status": rec.status.rawValue,
                                         "minutes": rec.minutesPresent, "simulated": rec.usedSimulatedLocation])
         }

@@ -69,3 +69,18 @@ enum FakeMoments {
         }
     }
 }
+
+extension SeedData.Output {
+    /// When `FakePreview.friendAway` is on: Casey, who signed the bet, sits out of it. Nothing of Casey's is from after
+    /// the app last ran.
+    func withFriendAway(now: Date, calendar: Calendar) -> SeedData.Output {
+        let id = "casey"
+        guard FakePreview.friendAway, group.id == "circle-1", let i = members.firstIndex(where: { $0.id == id }) else { return self }
+        var out = self
+        let last = now.addingTimeInterval(-40 * 86_400)
+        out.members[i].due = DueClasses(from: CalendarDay(last, calendar: calendar), zone: calendar.timeZone.identifier, days: [])
+        out.summaries.removeAll { $0.memberID == id && $0.scheduledStart >= last }
+        out.posts.removeAll { $0.memberID == id && $0.createdAt >= last }
+        return out
+    }
+}
