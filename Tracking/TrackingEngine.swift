@@ -42,7 +42,12 @@ final class TrackingEngine: NSObject {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var servicesStarted = false
     private var launchedAt = Date.distantPast
-    private var launchedByLocation = false
+    /// The app has been on screen since this launch, so I opened it myself.
+    private var wasOnScreen = false
+    /// Classes that weren't finished when the app started, as they were before this launch read anything.
+    private var openAtLaunch: [VisitRecord] = []
+    /// Class → the first reading outside its place since then. The record forgets it when I'm seen inside again.
+    private var firstOutside: [String: Date] = [:]
     private(set) var isTrackingContinuously = false
     /// The app started before its saved data could be read (`LocationSetting.migrateIfNeeded`), so the
     /// setting isn't known. Until it is, no location work is started and none is stopped, and nobody may
@@ -80,7 +85,6 @@ final class TrackingEngine: NSObject {
     func bootstrap(launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
         TrackingLog.removeOldPlaces()
         launchedAt = Date()
-        launchedByLocation = launchOptions?[.location] != nil
 
         // 0. Location is a setting. Decided once for phones that already had location working
         //    (finished the old setup with location allowed); everyone else starts with it off.
@@ -105,6 +109,7 @@ final class TrackingEngine: NSObject {
                                      "settingRead": setting != nil])
 
         isSavedDataUnread = setting == nil
+        if setting == true { rememberOpenClasses() }
         if let setting { resume(locationOn: setting, trigger: "launch") }
     }
 
@@ -117,6 +122,7 @@ final class TrackingEngine: NSObject {
     /// comes to the front and on location events; free when all is well. True when it just worked.
     @discardableResult
     func readSavedDataAgain(isOnScreen: Bool) -> Bool {
+        if isOnScreen { wasOnScreen = true }
         TrackingLog.removeOldPlaces()   // the log may have been locked at launch as well
         guard isSavedDataUnread, let setting = readSetting(isOnScreen: isOnScreen) else { return false }
         isSavedDataUnread = false
@@ -396,6 +402,7 @@ final class TrackingEngine: NSObject {
         }
         let inside = sighting == .inside
         let t = location.timestamp
+        if !inside { firstOutside[occ.id] = min(t, firstOutside[occ.id] ?? t) }
         let existing = VisitStore.get(occ.id)
         // Its result can't be read: a new one would be made up from what is left.
         if existing == nil, LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: LostData.results()) { return }
@@ -452,7 +459,7 @@ final class TrackingEngine: NSObject {
     /// ends Unsure, never Missed.
     func reconcile(now: Date = .now) {
         guard LocationSetting.isOn else { return }
-        foldPushReadings()
+        foldPushReadings(now: now)
         let schedule = self.schedule
         let lostUntil = LostData.results(now: now)
         for occ in schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3) where occ.watchEnd < now {
@@ -463,7 +470,8 @@ final class TrackingEngine: NSObject {
             if existing == nil, LostResults.isUnknown(scheduledEnd: occ.end, lostUntil: lostUntil) { continue }
             var rec = existing ?? VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id,
                                               scheduledStart: occ.start, scheduledEnd: occ.end)
-            guard rec.status == .watching else { continue }
+            // By its own times: in another time zone the timetable's are others.
+            guard rec.status == .watching, rec.scheduledEnd.addingTimeInterval(Attendance.graceAfter) < now else { continue }
 
             // Only what was seen counts. Classes from before that rule keep the old one: there until the end.
             var leaveUnseen = false
@@ -482,7 +490,7 @@ final class TrackingEngine: NSObject {
                 hasPlace: schedule.canTrack(occ), partUnwatched: rec.partUnwatched == true,
                 checkedInLate: rec.checkInTappedAt != nil, leaveUnseen: leaveUnseen, sawArrival: rec.arrival != nil,
                 attended: rec.attended,
-                watchedThrough: rec.coverage?.covers(start: occ.start, end: occ.end) ?? false)
+                watchedThrough: rec.coverage?.covers(start: rec.scheduledStart, end: rec.scheduledEnd) ?? false)
             rec.status = VisitRecord.Status(rawValue: verdict.rawValue) ?? .unverified   // same raw values
             VisitStore.put(rec)
             TrackingLog.write("final", ["class": occ.meeting.className, "status": rec.status.rawValue,
@@ -490,46 +498,75 @@ final class TrackingEngine: NSObject {
         }
     }
 
-    /// iOS says I just left a place. If it had closed the app during class, I was there until now: that fills in the
-    /// minutes since the last sighting. The launch for it may have made the class Unsure already; it's then looked at
-    /// again. True when that changed something.
+    /// Before anything is read: a reading from this launch would hide how long the app was closed.
+    func rememberOpenClasses() {
+        firstOutside = [:]
+        openAtLaunch = VisitStore.all().values.filter {
+            ($0.status == .watching || $0.status == .unverified) && $0.leftAt == nil && $0.lastInside != nil && !$0.intervals.isEmpty
+        }
+    }
+
+    /// iOS had closed the app during class, and started it again because I left the place: I was there from the last
+    /// sighting before that until now, or until I was seen outside. The launch itself may have read a position and
+    /// made the class Unsure; it's then looked at again. An answer, photo, cancellation, break or mark always wins.
+    /// True when that changed something.
     @discardableResult
-    func noteLeft(regionIdentifier: String, at now: Date = .now) -> Bool {
+    func noteLeft(regionIdentifier: String, at left: Date) -> Bool {
         let schedule = self.schedule
         let places = Set(schedule.places.filter { $0.regionIdentifier == regionIdentifier }.map(\.id))
         let meetings = Set(schedule.meetings.filter { places.contains($0.placeID) }.map(\.id))
-        let completed = VisitStore.all().values.compactMap { record -> VisitRecord? in
-            guard record.status == .watching || record.status == .unverified, meetings.contains(record.meetingID),
-                  record.leftAt == nil, !record.intervals.isEmpty, let last = record.lastInside,
-                  let until = UnfinishedClass.presentUntil(leaving: now, lastSeen: last, outsideSince: record.outsideSince,
+        guard let settled = ClassReminders.settledByWord(schedule) else { return false }   // can't be read: maybe there is one
+        let completed = openAtLaunch.compactMap { before -> VisitRecord? in
+            guard meetings.contains(before.meetingID), !settled.contains(before.occurrenceID), let last = before.lastInside,
+                  var record = VisitStore.get(before.occurrenceID), record.status == .watching || record.status == .unverified,
+                  record.intervals.count >= before.intervals.count else { return nil }
+            let outside = [before.outsideSince, firstOutside[before.occurrenceID]].compactMap { $0 }.filter { $0 > last }.min()
+            guard let until = UnfinishedClass.presentUntil(leaving: left, lastSeen: last, outsideSince: outside,
                                                            scheduledEnd: record.scheduledEnd) else { return nil }
-            var record = record
-            record.intervals[record.intervals.count - 1].end = until
-            record.leftAt = until
+            let open = before.intervals.count - 1
+            record.intervals[open].end = max(record.intervals[open].end, until)
+            record.leftAt = max(until, record.lastInside ?? until)
             record.status = .watching
             return record
         }
         guard !completed.isEmpty else { return false }
+        let ids = Set(completed.map(\.occurrenceID))
+        openAtLaunch.removeAll { ids.contains($0.occurrenceID) }
         VisitStore.putAll(completed)
         TrackingLog.write("leave.region", ["classes": completed.count])
-        reconcile(now: now)
+        reconcile(now: left)
         return true
     }
 
-    /// Whether iOS tells of leaving when it happens. Swiped away, the app hears of it only once I open it again, maybe
-    /// hours later, and that would count time I wasn't there.
-    private var hearsOfLeavingAtOnce: Bool {
-        UIApplication.shared.applicationState == .background && (launchedByLocation || launchedAt.timeIntervalSinceNow < -60)
+    /// Whether iOS started the app for this. While it runs, the readings decide (`handle`). If I opened it myself,
+    /// iOS may only now tell of a leaving from hours ago (the app was swiped away). An app with scenes isn't told why
+    /// it was started (`launchOptions` is nil), but only one I opened comes on screen.
+    nonisolated static func wasStarted(forLeavingAt left: Date, launchedAt: Date, wasOnScreen: Bool, isInBackground: Bool) -> Bool {
+        isInBackground && !wasOnScreen && left >= launchedAt && left.timeIntervalSince(launchedAt) < 60
+    }
+
+    /// Seconds an app I opened gets to come on screen. iOS leaves about 20 (`beginBackgroundWindow`).
+    private static let timeToComeOnScreen: TimeInterval = 5
+
+    private func noteLeftIfClosed(regionIdentifier: String, at left: Date) async {
+        func wasClosed() -> Bool {
+            Self.wasStarted(forLeavingAt: left, launchedAt: launchedAt, wasOnScreen: wasOnScreen,
+                            isInBackground: UIApplication.shared.applicationState == .background)
+        }
+        guard !openAtLaunch.isEmpty, wasClosed() else { return }
+        try? await Task.sleep(for: .seconds(Self.timeToComeOnScreen))
+        guard wasClosed(), LocationSetting.isOn, noteLeft(regionIdentifier: regionIdentifier, at: left) else { return }
+        ClassReminders.refresh()   // location may have settled it: no "Were you there?"
     }
 
     private static let pushReadingsKey = "pushReadings.v1"
 
     /// Phase 2: readings the location push extension stored while the app wasn't running.
-    private func foldPushReadings() {
+    private func foldPushReadings(now: Date) {
         let key = Self.pushReadingsKey
         guard let readings = AppGroup.defaults.array(forKey: key) as? [[String: Any]], !readings.isEmpty else { return }
         AppGroup.defaults.removeObject(forKey: key)
-        let occs = schedule.occurrences(from: Date().addingTimeInterval(-2 * 86_400), days: 3)
+        let occs = schedule.occurrences(from: now.addingTimeInterval(-2 * 86_400), days: 3)
         for r in readings {
             guard let id = r["occurrenceID"] as? String, let occ = occs.first(where: { $0.id == id }),
                   let t = r["t"] as? Double, let lat = r["lat"] as? Double, let lon = r["lon"] as? Double,
@@ -637,14 +674,15 @@ extension TrackingEngine: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
+        let left = Date()
         Task { @MainActor in
             self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
             TrackingLog.write("region.exit")
             self.beginBackgroundWindow()
-            if self.hearsOfLeavingAtOnce, self.noteLeft(regionIdentifier: region.identifier) { ClassReminders.refresh() }
             self.evaluate(trigger: "exit")
             self.refreshRegions()
+            await self.noteLeftIfClosed(regionIdentifier: region.identifier, at: left)
         }
     }
 

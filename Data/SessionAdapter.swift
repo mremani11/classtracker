@@ -73,9 +73,7 @@ enum SessionAdapter {
                 && firstClassPhoto(rec.occurrenceID, start: rec.scheduledStart, end: rec.scheduledEnd) != nil
             guard let status = isPhotoFirst ? SessionStatus.unverified : SessionStatus(rawValue: rec.status.rawValue) else { return nil }
             let meeting = meetings[rec.meetingID]
-            let minutes = isPhotoFirst ? 0 : Attendance.minutesPresent(
-                intervals: rec.intervals.map { ClassDomain.PresenceInterval(start: $0.start, end: $0.end) },
-                openSince: nil, scheduledStart: rec.scheduledStart, scheduledEnd: rec.scheduledEnd)
+            let minutes = isPhotoFirst ? 0 : rec.minutesPresent
             let summary = SessionSummary(
                 id: rec.occurrenceID, memberID: memberID,
                 classID: TimetableConversion.classID(fromMeetingID: rec.meetingID),

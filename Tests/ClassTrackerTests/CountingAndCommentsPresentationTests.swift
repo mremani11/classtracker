@@ -81,6 +81,17 @@ final class CountingAndCommentsPresentationTests: XCTestCase {
         XCTAssertFalse(SessionExplanation.text(for: session(present: 0, status: .unverified), at: later).contains("Location"))
     }
 
+    func testAMissISaidMyselfIsNotCalledNoAnswer() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "said-missed-tests"))
+        defer { defaults.removePersistentDomain(forName: "said-missed-tests") }
+        let answers = ResolutionStore(defaults: defaults, key: "answers"), missed = session(present: 12, status: .unverified)
+        XCTAssertTrue(answers.resolveMissed(missed.id, classEnd: end, at: end.addingTimeInterval(60)))
+        XCTAssertTrue(SessionExplanation.text(for: missed, at: end.addingTimeInterval(120), answers: answers).contains("add a note before"))
+        let text = SessionExplanation.text(for: missed, at: later, answers: answers)
+        XCTAssertTrue(text.contains("You said you missed this class"), text)
+        XCTAssertFalse(text.contains("no answer"), text)
+    }
+
     // MARK: Comments
 
     private func comment(_ id: String, by author: String, on item: String = "photo:sam_p", replyTo: String? = nil,

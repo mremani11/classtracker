@@ -136,7 +136,7 @@ struct StatusChip: View {
 enum SessionExplanation {
     /// An honest explanation of what the app knows about this session at `now`. Location never
     /// leaves the phone: friends only ever see the capsule.
-    static func text(for s: SessionSummary, at now: Date) -> String {
+    static func text(for s: SessionSummary, at now: Date, answers: ResolutionStore = .shared) -> String {
         if s.notOnThisWeek {
             return "You said this class wasn't on this week. It doesn't count for or against you, and your Crews can see you changed it."
         }
@@ -164,6 +164,11 @@ enum SessionExplanation {
         case .unverified:
             if s.isResolved {
                 return "No photo for this class, so you answered it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). It counts as attended."
+            }
+            if answers.get(s.id)?.missed == true {
+                return now >= s.unverifiedDeadline
+                    ? "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only the board counts it."
+                    : "You said you missed this class. If you were there after all, add a note before \(deadline) and it counts as attended."
             }
             if now >= s.unverifiedDeadline {
                 // Also for whoever opens the app only now: what was missing, and until when it could be said.

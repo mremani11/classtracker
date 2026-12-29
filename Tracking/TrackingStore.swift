@@ -181,17 +181,14 @@ struct VisitRecord: Codable, Hashable {
     /// When readings came in. Nil: none did, or a record from before this was kept.
     var coverage: ReadingCoverage?
 
+    /// The same calculation as the score's: time seen twice counts once.
     var minutesPresent: Int {
-        let lower = scheduledStart.addingTimeInterval(-10 * 60), upper = scheduledEnd.addingTimeInterval(5 * 60)
-        let seconds = intervals.reduce(0.0) { total, i in
-            let s = max(i.start, lower), e = min(i.end, upper)
-            return total + max(0, e.timeIntervalSince(s))
-        }
-        return Int(seconds / 60)
+        Attendance.minutesPresent(intervals: intervals.map { ClassDomain.PresenceInterval(start: $0.start, end: $0.end) },
+                                  scheduledStart: scheduledStart, scheduledEnd: scheduledEnd)
     }
 
-    var classMinutes: Int { Int(scheduledEnd.timeIntervalSince(scheduledStart) / 60) }
-    var attended: Bool { minutesPresent * 2 >= classMinutes }
+    var classMinutes: Int { Int((scheduledEnd.timeIntervalSince(scheduledStart) / 60).rounded()) }
+    var attended: Bool { Attendance.isAttended(minutesPresent: minutesPresent, scheduledMinutes: classMinutes) }
 }
 
 /// Persists visit records and the app's own "I was alive" heartbeat so gaps can be detected.
