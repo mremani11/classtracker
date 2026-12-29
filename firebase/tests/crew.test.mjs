@@ -126,6 +126,19 @@ await check('your own at any time', true, 'b', remove(own))
 await check('your own at any time (as a friend)', false, 'a', remove(`${crew}/photos/b_none`))
 await expect('looking for old photos', true, list('a', crew, 'photos', field('createdAt', 'LESS_THAN', new Date(run - 15 * day))))
 
+// ---- When a new photo arrived
+const send = (uid, createdAt) => {
+  const path = `${crew}/photos/${uid}_n${++photos}`
+  const write = create(path, { memberId: uid, jpeg: Buffer.from('x'), takenAt: new Date(run - 3 * day), schemaVersion: 1, ...(createdAt ? { createdAt } : {}) })
+  return createdAt === undefined ? { ...write, updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }] } : write
+}
+await check("the server's time, taken days ago offline", true, 'a', send('a'))
+await check('a time far ahead', !isNew, 'a', send('a', new Date(run + 3650 * day)))
+await check('a time long ago', !isNew, 'a', send('a', new Date(run - 60 * day)))
+await check("the phone's own time", !isNew, 'a', send('a', new Date(run - 1000)))
+await check('no time', !isNew, 'a', send('a', null))
+await check('by somebody outside', false, 'out', send('out'))
+
 // ---- Leaving with my things
 const things = {
   feed: ['a_1', { authorId: 'a', type: 'photo', photoId: 'a_1', createdAt: now }],
@@ -162,7 +175,31 @@ await given(remove(`${crew}/members/a`))
 await expect('they can find out', isNew, get('a', `${crew}/members/a`))
 await expect("and don't see the others", false, get('a', `${crew}/members/b`))
 await expect('nor their classes', false, list('a', crew, 'summaries'))
-await check('nor delete anything', false, 'a', remove(`${crew}/comments/a_2`))
+// Their own things, after they were removed ("a"), and nothing else.
+const left = { ...things, photos: ['a_9', { memberId: 'a', jpeg: Buffer.from('x'), takenAt: now, createdAt: now }] }
+for (const [name, [, f]] of Object.entries(left)) {
+  const author = Object.keys(f)[0], theirs = `${crew}/${name}/a_8`, others = `${crew}/${name}/b_9`
+  const may = isNew && name !== 'reactions'
+  await given(create(theirs, f), create(others, { ...f, [author]: 'b' }))
+  await expect(`gone: finding my ${name}`, may, list('a', crew, name, field(author, 'EQUAL', 'a')))
+  await expect(`gone: reading one of my ${name}`, may, get('a', theirs))
+  await expect(`gone: all ${name}`, false, list('a', crew, name))
+  await expect(`gone: ${name} of a friend`, false, list('a', crew, name, field(author, 'EQUAL', 'b')))
+  await expect(`gone: one of a friend's ${name}`, false, get('a', others))
+  await check(`gone: deleting a friend's ${name}`, false, 'a', remove(others))
+  await check(`gone: changing my ${name}`, false, 'a', change(theirs, { schemaVersion: 2 }))
+  await check(`gone: ${name} by somebody outside`, false, 'out', remove(theirs))
+  await expect(`gone: ${name}, not signed in`, false, get(null, theirs))
+  await check(`gone: deleting my ${name}`, may, 'a', remove(theirs))
+}
+await given(...[older, strange].map((path, i) => create(`${path}_x${i}`, { memberId: 'gone', jpeg: Buffer.from('x'), takenAt: now, createdAt: new Date(run - 60 * day) })))
+await check("gone: a friend's old photo", false, 'a', remove(`${older}_x0`))
+await expect('gone: looking for old photos', false, list('a', crew, 'photos', field('createdAt', 'LESS_THAN', new Date(run - 15 * day))))
+await check('gone: posting', false, 'a', send('a'))
+await expect('gone: the Crew itself', false, get('a', crew))
+await expect('gone: the bets', false, list('a', crew, 'proposals'))
+await expect('gone: the signatures', false, list('a', crew, 'signatures'))
+await check('gone: a comment marked as deleted earlier', isNew, 'a', remove(`${crew}/comments/a_2`))
 await check('they can join again with the code', true, 'a', create(`${crew}/members/a`, member('a')))
 await check('leaving', true, 'a', remove(`${crew}/members/a`))
 await check('the maker leaves', true, 'maker', remove(`${crew}/members/maker`))

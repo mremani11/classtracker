@@ -36,6 +36,9 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
     function memberPath(groupId, uid) { return /databases/$(database)/documents/groups/$(groupId)/members/$(uid); }
     function isMember(groupId) { return signedIn() && exists(memberPath(groupId, me())); }
+    // Your own thing in a Crew you're no longer in: you may still find it and delete it. A list must ask for yours
+    // only (author field == you).
+    function isMine(author) { return signedIn() && author == me(); }
     function createdByMe(groupId) { return get(/databases/$(database)/documents/groups/$(groupId)).data.createdBy == me(); }
     function incoming() { return request.resource.data; }
 
@@ -127,20 +130,20 @@ service cloud.firestore {
 
       // ---- Session summaries (what leaves the phone: no GPS) -----------------------------
       match /summaries/{summaryId} {
-        allow read: if isMember(groupId);
+        allow read: if isMember(groupId) || isMine(resource.data.memberId);
 
         allow create, update: if isMember(groupId)
           && summaryId.matches(me() + '_.+')
           && incoming().memberId == me()
           && validSummary(incoming());
 
-        allow delete: if isMember(groupId) && resource.data.memberId == me();
+        allow delete: if isMine(resource.data.memberId);
       }
 
       // ---- Photos (~60 KB JPEG inside the doc; Cloud Storage needs the paid plan) -------
       // `selfie`: an optional small front-camera JPEG taken with it (the app aims for ~20 KB).
       match /photos/{photoId} {
-        allow read: if isMember(groupId);
+        allow read: if isMember(groupId) || isMine(resource.data.memberId);
 
         allow create: if isMember(groupId)
           && photoId.matches(me() + '_.+')
@@ -153,19 +156,21 @@ service cloud.firestore {
               || (incoming().selfie is bytes
                   && incoming().selfie.size() > 0
                   && incoming().selfie.size() <= 40000))
-          && incoming().takenAt is timestamp;
+          && incoming().takenAt is timestamp
+          // The server's own time, never a phone's: the clean-up below goes by it.
+          && incoming().createdAt == request.time;
 
         allow update: if false;
         // Your own at any time. Two weeks after it arrived any member may: there is no server to clean up what
         // someone left behind (PhotoCleanup.anyonesAge in the app).
-        allow delete: if isMember(groupId)
-          && (resource.data.memberId == me() || resource.data.createdAt < request.time - duration.value(14, 'd'));
+        allow delete: if isMine(resource.data.memberId)
+          || (isMember(groupId) && resource.data.createdAt < request.time - duration.value(14, 'd'));
       }
 
       // ---- Feed posts (photos only: every other feed item is derived on each phone) ------
       // Written in one batch with the photo; the post's id is the photo's id.
       match /feed/{postId} {
-        allow read: if isMember(groupId);
+        allow read: if isMember(groupId) || isMine(resource.data.authorId);
 
         allow create: if isMember(groupId)
           && postId.matches(me() + '_.+')
@@ -188,7 +193,7 @@ service cloud.firestore {
           && (!('badge' in incoming()) || validBadgeKind(incoming().badge))
           && (!('badgeAt' in incoming())
               || ('badge' in incoming() && validBadgePosition(incoming().badgeAt)));
-        allow delete: if isMember(groupId) && resource.data.authorId == me();
+        allow delete: if isMine(resource.data.authorId);
       }
 
       // ---- Reactions: one doc per member, item and emoji, keyed by the member -----------
@@ -212,7 +217,7 @@ service cloud.firestore {
       // Deleting one in the app leaves a tombstone, so the slot stays used. Leaving the Crew can really
       // delete yours.
       match /comments/{commentId} {
-        allow read: if isMember(groupId);
+        allow read: if isMember(groupId) || isMine(resource.data.authorId);
 
         allow create: if isMember(groupId)
           && incoming().keys().hasOnly(['itemId', 'authorId', 'text', 'createdAt', 'reports', 'replyTo', 'schemaVersion'])
@@ -249,7 +254,7 @@ service cloud.firestore {
             && onlyAddsMine(incoming().reports, resource.data.reports)
             && incoming().reports[me()] is timestamp));
 
-        allow delete: if isMember(groupId) && resource.data.authorId == me();
+        allow delete: if isMine(resource.data.authorId);
       }
 
       // ---- Agreement and season proposals ----------------------------------------------
@@ -317,7 +322,7 @@ service cloud.firestore {
 
       // ---- Cancellations, their challenge and votes ------------------------------------
       match /cancellations/{cancellationId} {
-        allow read: if isMember(groupId);
+        allow read: if isMember(groupId) || isMine(resource.data.posterId);
 
         allow create: if isMember(groupId)
           && cancellationId.matches(me() + '_.+')
@@ -352,8 +357,8 @@ service cloud.firestore {
             && incoming().votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
             && validVote(incoming().votes[me()])));
 
-        // Yours, when you leave the Crew.
-        allow delete: if isMember(groupId) && resource.data.posterId == me();
+        // Yours, when you leave the Crew or after.
+        allow delete: if isMine(resource.data.posterId);
       }
     }
 
