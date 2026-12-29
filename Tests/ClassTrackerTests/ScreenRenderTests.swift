@@ -128,6 +128,15 @@ final class ScreenRenderTests: XCTestCase {
         router.select(.me)
         try shoot("me-week") { MainTabView() }
         try shoot("settings") { NavigationStack { SettingsView() } }
+        try shoot("season") { NavigationStack { SeasonEditorView() } }
+        try shoot("buttons-off") {
+            VStack(spacing: 16) {
+                Button("Looks right") {}.buttonStyle(PrimaryButtonStyle())
+                Button("Ask for a vote") {}.buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
+                    .padding(16).background(InverseCard.fill, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            }
+            .disabled(true).padding(16).frame(maxHeight: .infinity).background(Theme.background)
+        }
         try shoot("timetable-unavailable") { TimetableUnavailableView() }
         try shoot("timetable-times-unreadable") { DayTimesUnreadableView() }
         try shoot("me-month") { MeTab(span: .month) }
@@ -144,7 +153,7 @@ final class ScreenRenderTests: XCTestCase {
                 .background(Theme.background)
         }
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
-        for mark in [ClassMark.upcoming, .off, .unsure] {
+        for mark in [ClassMark.upcoming, .off, .unsure, .photo, .went, .missed] {
             let item = CalendarClass(id: "x", classID: "bio", label: "BIO 201", start: week.end.addingTimeInterval(-3 * 86_400 + 9 * 3600),
                                      end: week.end.addingTimeInterval(-3 * 86_400 + 10 * 3600), mark: mark)
             try shoot("class-\(mark.rawValue)") {
@@ -609,8 +618,8 @@ final class ScreenRenderTests: XCTestCase {
         // Stories fill the screen: nothing is behind them, and their first photo has been seen.
         SeenPhotosStore.shared.forgetAll()
         router.select(.stories)
-        try await settle(1.5)
-        XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "landed: the photo on screen is seen, no other")
+        try await settle(StoryLook.enough + 1.5)
+        XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "looked at: the photo on screen is seen, no other")
         XCTAssertTrue(navigations(window.rootViewController).isEmpty, "Home behind Stories")
         XCTAssertEqual(Swiping.shared.landed, router.stories?.id)
         XCTAssertGreaterThan(Self.distinctColors(picture(of: window)), 4, "Stories are blank")

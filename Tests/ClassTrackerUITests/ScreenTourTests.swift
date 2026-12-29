@@ -329,10 +329,22 @@ final class ScreenTourTests: XCTestCase {
             t.screenshot("me-class-coming-up")
             t.tap(coming, "the class again, to close its card")
         }
+        // Every class opens the same kind of card. Which ones there are depends on the day.
+        for (words, name) in [(", went", "went"), (", missed", "missed"), ("off this week", "off")] {
+            let square = t.app.buttons.matching(NSPredicate(format: "identifier == 'me.class' AND label ENDSWITH %@", words)).firstMatch
+            guard square.waitForExistence(timeout: 2) else { continue }
+            t.tap(square, "a class: \(name)")
+            t.seePicked(square, "The class with the card should be the picked one")
+            t.screenshot("me-class-\(name)")
+            t.tap(square, "the class again, to close its card")
+        }
         // Early in the week there may be none yet.
         let mine = t.reading("went, with a photo")
         if mine.waitForExistence(timeout: 3) {
             t.tap(mine, "a class with my photo")
+            t.see(t.element("me.class.photo"), "See your photo, on the class's card")
+            t.screenshot("me-class-photo")
+            t.tap(t.element("me.class.photo"), "See your photo")
             let delete = t.element("photo.delete")
             t.see(delete, "Delete from Crews, on my photo")
             t.screenshot("me-photo")
@@ -342,6 +354,7 @@ final class ScreenTourTests: XCTestCase {
             t.screenshot("me-photo-delete-question")
             t.tap(question.buttons["Cancel"].firstMatch, "Cancel")
             t.tap(t.button("Close"), "the photo's close button")
+            t.tap(mine, "the class again, to close its card")
         }
         t.tap(t.button("Month"), "Month")
         t.see(t.reading("Only you see this"), "the month")
@@ -363,6 +376,13 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.element("me.settings"), "the Settings button on Me")
         t.see(t.reading("Class reminders"), "Settings")
         t.screenshot("settings")
+        t.tap(t.element("settings.season"), "Season")
+        t.see(t.app.navigationBars["Season"], "the season's page")
+        t.screenshot("season")
+        t.scrollToEnd()
+        t.screenshot("season-end")
+        t.back(from: "the season's page")
+        t.see(t.reading("Class reminders"), "Settings again")
         t.scrollToEnd()
         t.screenshot("settings-end")
         XCTAssertFalse(t.reading("Debug settings").exists, "The test screens should be out of the way")
@@ -634,6 +654,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("camera-closed-without-posting")
         t.openTab("Me")
         t.tap(t.reading(E2E.className, "went, with a photo"), "the class I just photographed")
+        t.tap(t.element("me.class.photo"), "See your photo")
         t.see(t.element("photo.post"), "Post to Crews, on my photo")
         t.screenshot("me-photo-not-posted")
         t.tap(t.element("photo.post"), "Post to Crews")

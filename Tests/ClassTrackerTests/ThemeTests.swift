@@ -87,6 +87,36 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(Self.hex(UIColor(hex: Theme.Bet.penHex)), "24324F")
     }
 
+    /// A button that can't be used can still be read, in both looks.
+    func testOffButtonsCanBeRead() {
+        let pairs: [(String, Color, Color)] = [
+            ("the main button", OffButton.text, OffButton.fill), ("on a card", InverseCard.soft, InverseCard.fill),
+            ("on Were you there?", Theme.onAccent.opacity(0.85), Theme.accent),
+        ]
+        for look in [UIUserInterfaceStyle.light, .dark] {
+            for (name, text, fill) in pairs {
+                XCTAssertGreaterThanOrEqual(Self.contrast(text, on: fill, look), 4.5, "\(name), \(look == .dark ? "dark" : "light")")
+            }
+        }
+    }
+
+    /// WCAG contrast of `text` as it's drawn on `fill`.
+    private static func contrast(_ text: Color, on fill: Color, _ look: UIUserInterfaceStyle) -> CGFloat {
+        func rgba(_ color: Color) -> [CGFloat] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: look)).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b, a]
+        }
+        func light(_ c: [CGFloat]) -> CGFloat {
+            let v = c.prefix(3).map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+        }
+        let back = rgba(fill), front = rgba(text)
+        let drawn = (0..<3).map { front[$0] * front[3] + back[$0] * (1 - front[3]) }
+        let both = [light(drawn), light(back)].sorted()
+        return (both[1] + 0.05) / (both[0] + 0.05)
+    }
+
     /// "RRGGBB" of a colour's sRGB components.
     private static func hex(_ color: UIColor) -> String {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

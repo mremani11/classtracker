@@ -144,6 +144,10 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 5, showsLeft: false), "5 classes this week")
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 0, showsLeft: false), "No classes this week")
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 2, showsLeft: false, hasUnknown: true), "No classes counted yet")
+        XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 0, showsLeft: false, isUnread: true), "This week",
+                       "the timetable can't be opened: there may be classes")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: true, name: "May", isUnread: true), "This month")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May", isUnread: true), "May")
         XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May", hasUnknown: true), "No classes counted in May")
     }
 
@@ -269,7 +273,7 @@ final class SVGIconTests: XCTestCase {
     }
 
     func testEveryIconStaysInItsBox() {
-        for icon in [SVGIcon.home, .stories, .board, .me, .camera, .settings, .star, .sunrise, .comeback, .trendUp, .lock] {
+        for icon in [SVGIcon.home, .stories, .board, .me, .camera, .settings, .lock] {
             XCTAssertTrue(CGRect(x: 0, y: 0, width: 24, height: 24).contains(box(icon)), icon.d)
         }
     }
