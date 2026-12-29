@@ -12,16 +12,17 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P26 | Stop sending minutes in class to friends' phones: nothing shows or scores them any more | Privacy | S | Everyone on the new version |
 | P27 | Shorter setup: ask for the picture later, reminders at the end of the import, invite after adding classes | First-day work | M | The four weeks of D47 |
 | P4 | Small known faults, below | | S | A free Chair |
-| P28 | Class squares on Me: more room beside the name, so one that just fits doesn't touch the border | Looks | S | Goes with the design tidy-up |
 | P30 | Write "Crew" with a capital everywhere on screen | It is mixed now, in at least 11 places | S | A free Chair |
-| P31 | Try on a real phone: does leaving the building complete a class after iOS closed the app? | Only a phone can show it | S | The next app file |
+| P31 | Try on a real phone: does leaving the building complete a class after iOS closed the app? | Only a phone can show it | S | The owner, with the app file of 29 December |
+| P32 | Watch the building with Apple's newer way (`CLMonitor`): the current one is on its way out from iOS 27.3 | Keeps working | M | A free Chair |
+| P33 | Old wording in `docs/HANDOFF.md` and a comment in `DueClassesAdapter.swift` about unfinished classes | They describe the old rule | S | A free Chair |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it
 
 | # | What | Size | Waiting for |
 |---|---|---|---|
-| P6 | Change a Crew's code (removing someone is being built, D45) | S | New Firestore rules |
+| P6 | Change a Crew's code (removing someone is built, D45) | S | New Firestore rules |
 | P7 | Reports that reach someone, blocking, reporting a photo, hiding a comment on your photo | M | A design; new Firestore rules |
 | P8 | Tighter limits in the Firestore rules | M | New Firestore rules |
 | P10 | Privacy page in plain words | S | |
@@ -36,7 +37,7 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P14 | A streak or goal the whole Crew shares | M | A design; after the four weeks |
 | P15 | Invite shows who saved your seat and who's in the Crew; limit of 30 people | M | New Firestore rules. Designed |
 | P16 | Notes from friends in the yearbook | M | New Firestore rules |
-| P17 | Monthly recap | M | A design. If it can be opened long after the month, the 35-day silences must be kept longer |
+| P17 | Monthly recap | M | A design. If it can be opened long after the month, absences and the 35-day silences must be kept longer |
 | P18 | Badge counts and history kept on a new phone | M | An idea for how, without accounts |
 | P19 | Bigger Community circles | L | Crews to work first |
 
@@ -59,17 +60,18 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - A season saved while the Crew is still loading stays private.
 - Badges: friends never see Full term; Full houses can drop when someone leaves; Early bird follows the viewer's time zone.
 - Posting: a selfie can be lost when the app closes at the exact moment of posting a photo without a song.
-- Just joined and offline: Home can say you're alone in the Crew until the server answers (Data Chair).
 - Songs: a "without the song" message can appear for a photo deleted moments before.
 - Friends' phones can show a perfect week for someone whose lost result never reached the Crew.
 - If a photo couldn't be saved, "Were you there?" can still come for a class that already counts.
 - Importing a timetable in a far time zone can lose a single "Not on this week" mark.
 - Songs: sound from another app that mixes with others goes unnoticed once a clip is loaded or playing.
-- Stories can show a place ("#1") for someone without a counted class.
 - Keyboard tests: a field that needs 5 to 12 seconds for the focus passes without a warning, and a broken test log could excuse a lost focus.
-- Me can say "Your first badge is close" for a period with a lost class, though that badge won't come.
-- Me can say "No classes this week" above "Your timetable can't be opened right now".
 - Picture tests: in one run the app never seemed to settle for 35 minutes after a comment was posted. Not seen in two later runs. If it comes back, suspect the app.
+- Bet page: "Not now" in the withdraw and decline questions may be hard to read on a light phone. Not confirmed: needs a picture.
+- iOS 17: the safe answer in a question may keep the old colour. Not confirmed.
+- Long one-word class names can end in "…" in seven-day weeks on small phones.
+- Leaving the building isn't used if iOS stops the app in the first seconds after waking it.
+- "1 d 23 h left" can break over two lines, and title-bar buttons still fade when they can't be used.
 - Changing tabs may feel jerky on some phones: not confirmed.
 
 ## Ideas we said no to

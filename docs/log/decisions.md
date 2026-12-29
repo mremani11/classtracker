@@ -4,6 +4,7 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D56 | 2026-12-29 | A shared photo is only deleted when the server's clock also says it's old. A phone with a wrong clock or unreadable data shares no counts. Someone who was removed is told, and can still delete their own things. The app always says why someone sits out | VP, from the review of #61. Details of D41 to D45 |
 | D55 | 2026-12-29 | Every class on Me opens the same card, right under its row; a photo opens from the card. One back arrow, one set of badges, and a button that can't be used is neutral, never faded. In iOS's own questions only the answer that deletes or leaves is red | VP, details of D46 |
 | D54 | 2026-12-29 | A photo in Stories is seen after a second on the screen, or sooner when you tap on, react or comment. Seasons are only in Settings, not on the bet's page | VP, details of D46 |
 | D53 | 2026-12-29 | The half-class rule of D40 goes for every class the app didn't finish, however soon it is opened again. When iOS wakes the app because you leave the building, the minutes since you were last seen count too, up to an hour after class. Any answer, photo, note, cancellation or break wins over that. Classes before 28 December 2026 keep the old rule | VP, from the reviews. Details of D40 |

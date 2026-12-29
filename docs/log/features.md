@@ -4,11 +4,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 ## Being built now
 
-| Feature | Decision | Where |
-|---|---|---|
-| Exact missing results, sitting out after 35 silent days, photos deleted after the recap, choosing what happens when you leave, removing someone | D41 to D45 | Data Chair. One Firestore rule paste for all of it |
-| Classes the app never finished tracking | D40 | App Chair |
-| Design tidy-up, Stories swiped past | D46 | Design Chair |
+Nothing.
 
 ## Built
 
@@ -24,6 +20,9 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | A photo counts the class at once, in every Crew | 2026-12-28 | #58 |
 | | "Not counted" when a result isn't known, instead of Missed | 2026-12-28 | #56 |
 | | Honest location: Missed only after watching the whole class, no coordinates in the log | 2026-12-28 | #53 |
+| | Exact missing results: phones share how many classes there are on each of the next 35 days, and a class nobody hears about counts as missed after 24 hours | 2026-12-29 | #61 |
+| | Sitting out of the bet after 35 days without the app, with the reason on screen | 2026-12-29 | #61 |
+| | A class the app never finished tracking gets its result; leaving the building can complete it | 2026-12-29 | #65 |
 | **Camera** | In-app camera with a selfie in the corner, caption, choice of Crews | 2026-12-22 | #5, #21 |
 | | Sharper photos, tap to focus, no Snap button once there's a photo | 2026-12-24 | #36 |
 | | Post a photo later, until Sunday | 2026-12-25 | #40 |
@@ -31,7 +30,9 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | **Crews** | Join with a code, several Crews, profile pictures | 2026-12-22 | #8, #17 |
 | | Welcome and joining screens | 2026-12-24 | #34 |
 | | Clear errors and a retry when a Crew action fails | 2026-12-24 | #37 |
+| | Leaving asks whether your things there are deleted or kept; whoever made a Crew can remove someone, who is told | 2026-12-29 | #61 |
 | **Social** | Stories, reactions, comments of 10 words, report a comment (the report reaches nobody yet) | 2026-12-22 | #12, #24 |
+| | A photo you only swiped past stays new | 2026-12-29 | #63 |
 | | Friend page | 2026-12-22 | #10, #24 |
 | **Board and bet** | Board with you against the person next to you | 2026-12-22 | #24 |
 | | The bet on paper, signed with a finger, weekly renewal | 2026-12-22 | #13, #23 |
@@ -49,7 +50,9 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | More alerts that call people back, set further ahead | 2026-12-28 | #56 |
 | **Navigation** | Swipe through Home, Stories, Board and Me; Crews change in place | 2026-12-26 | #39, #45 |
 | **Look** | Name, icon, colours, fonts, light and dark | 2026-12-22 | #14 |
+| | Design tidy-up: Board faces, smaller vote card, one class card on Me, seasons only in Settings, one back arrow, readable disabled buttons, red only for the answer that deletes or removes | 2026-12-29 | #63 |
 | **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
+| | Shared photos leave the server after the week's recap; everything on the phone stays | 2026-12-29 | #61 |
 | **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50, #57. Light and dark pictures run separately since #56 |
 
 ## Removed or dropped
