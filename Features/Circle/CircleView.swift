@@ -92,7 +92,7 @@ struct CircleView: View {
         // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
         .alert("Leave \(crews.selected?.groupName ?? "this Crew")?", isPresented: $confirmLeave) {
             Button("Leave and delete my things", role: .destructive) { run { try await provider.leave(deletingMyThings: true) } }
-            Button("Leave, keep them there", role: .destructive) { run { try await provider.leave() } }
+            Button("Leave, keep them there") { run { try await provider.leave() } }
             Button("Stay", role: .cancel) {}
         } message: {
             Text(CrewLeavingText.leave)
@@ -171,8 +171,15 @@ struct CircleView: View {
                         Text("you").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
                     } else if iMadeThisCrew {
                         Spacer()
-                        Button("Remove", role: .destructive) { removing = member }
+                        Button { removing = member } label: {
+                            Text("Remove")
+                                .font(.figtree(.subheadline))
+                                .foregroundStyle(Theme.accentLine)
+                                .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
                             .buttonStyle(.borderless)
+                            .padding(.vertical, -8)   // 44 pt to tap in a row that stays as low as the others
                             .accessibilityLabel("Remove \(member.displayName)")
                             .accessibilityIdentifier("crews.remove")
                     }

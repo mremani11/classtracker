@@ -32,8 +32,8 @@ final class FairScoringScreenTests: XCTestCase {
         XCTAssertEqual(away(0, 0, notInBet: true), "No word for 35 days · not in bet")
         XCTAssertEqual(away(0, 0), "No word for 35 days", "a Crew without a bet")
         XCTAssertNil(BetCopy.away([]))
-        XCTAssertEqual(BetCopy.away(["Kim"]), "Kim sits out until their app runs again: no word from it for 35 days")
-        XCTAssertEqual(BetCopy.away(["Kim", "Leo"]), "Kim and Leo sit out until their apps run again: no word from them for 35 days")
+        XCTAssertEqual(BetCopy.away(["Kim"]), "Kim sits out: their app hasn’t run for 35 days")
+        XCTAssertEqual(BetCopy.away(["Kim", "Leo"]), "Kim and Leo sit out: their apps haven’t run for 35 days")
     }
 
     func testTheRecapSaysWhySomeoneSatOut() {

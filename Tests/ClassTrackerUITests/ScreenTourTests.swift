@@ -71,7 +71,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("board-sits-out")
         t.scrollToTop()
         t.openBet("The bet")
-        t.see(t.reading("Casey sits out until"), "why Casey sits out, on the bet")
+        t.see(t.reading("Casey sits out: their app"), "why Casey sits out, on the bet")
         t.screenshot("bet-sits-out")
     }
 
@@ -82,10 +82,9 @@ final class ScreenTourTests: XCTestCase {
         t.launch(also: ["-uitest-crew-page"], settings: ["debug.fakeHomeState": "newPhoto"])
         t.openYourCrews()
         t.screenshot("your-crews")
-        let remove = t.button("Remove Ben")
-        t.see(remove, "Remove, next to a member")
+        t.see(t.button("Leave this Crew"), "Leave this Crew, under the last member")
         t.screenshot("your-crews-members")
-        t.tap(remove, "Remove, next to Ben")
+        t.tap(t.button("Remove Ben"), "Remove, next to Ben")
         question(t, "Remove Ben?", "remove-question", answer: "Cancel")
         t.tap(t.button("Leave this Crew"), "Leave this Crew")
         question(t, "Leave Lab Rats?", "leave-question", answer: "Stay")

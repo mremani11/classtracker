@@ -199,12 +199,12 @@ enum BetCopy {
         }
     }
 
-    /// "Kim sits out until their app runs again: no word from it for 35 days". They signed. Nil: nobody.
+    /// "Kim sits out: their app hasn’t run for 35 days". They signed. Nil: nobody.
     static func away(_ names: [String]) -> String? {
         guard !names.isEmpty else { return nil }
         let isOne = names.count == 1
-        return "\(ReelCopy.list(names)) \(isOne ? "sits" : "sit") out until their \(isOne ? "app runs" : "apps run") again: "
-            + "no word from \(isOne ? "it" : "them") for \(DueClasses.daysAhead) days"
+        return "\(ReelCopy.list(names)) \(isOne ? "sits" : "sit") out: their \(isOne ? "app hasn’t" : "apps haven’t") run for "
+            + "\(DueClasses.daysAhead) days"
     }
 
     static let confirmTitle = "Sign it for good?"
