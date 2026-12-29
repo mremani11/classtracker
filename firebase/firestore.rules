@@ -6,7 +6,8 @@ rules_version = '2';
 // Layout (docs/firebase.md has the full field list):
 //   inviteCodes/{code}                  → { groupId, createdBy, createdAt }
 //   groups/{groupId}                    → { name, inviteCode, createdBy, createdAt, agreement, schemaVersion }
-//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos?, profilePicture?, wornBadges? }
+//   groups/{groupId}/members/{uid}      → { displayName, joinCode, joinedAt, pinnedPhotos?, profilePicture?, wornBadges?,
+//                                         due? } (how many classes per day for 35 days: only numbers)
 //   groups/{groupId}/summaries/{uid_occurrenceId}  hasClassPhoto? (a photo not posted to this Crew),
 //                                       notOn? ("Not on this week": counts neither way)
 //   groups/{groupId}/photos/{uid_uuid}  → ~60 KB JPEG as Bytes, selfie? (~20 KB)
@@ -35,6 +36,7 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
     function memberPath(groupId, uid) { return /databases/$(database)/documents/groups/$(groupId)/members/$(uid); }
     function isMember(groupId) { return signedIn() && exists(memberPath(groupId, me())); }
+    function createdByMe(groupId) { return get(/databases/$(database)/documents/groups/$(groupId)).data.createdBy == me(); }
     function incoming() { return request.resource.data; }
 
     // Same limits as CircleNames in the app.
@@ -83,7 +85,10 @@ service cloud.firestore {
 
       // ---- Members ----------------------------------------------------------------------
       match /members/{uid} {
-        allow read: if isMember(groupId);
+        // Your own doc also when you're not in it (any more): that's how your phone finds out that you were
+        // removed. Everybody else's only as a member.
+        allow get: if signedIn() && (uid == me() || isMember(groupId));
+        allow list: if isMember(groupId);
 
         // Joining: you add only yourself, and only with a code that points at this group.
         // (The creator's first member doc is checked the same way, inside the create batch.)
@@ -94,7 +99,7 @@ service cloud.firestore {
           && validCode(incoming().joinCode)
           && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
 
-        // Rename yourself, change your profile pins, picture or worn badges; nothing else. (Older
+        // Rename yourself, change your profile pins, picture, worn badges or class counts; nothing else. (Older
         // docs may still carry a retired `optedOutOfMissedPosts` field: the app ignores it and
         // nobody can change it.)
         // Pins are a list of { photoId, classLabel, takenAt, pinnedAt }, newest first, at most 200
@@ -102,19 +107,22 @@ service cloud.firestore {
         // The picture is a small square JPEG as Bytes (the app sends at most 20 KB); removing it
         // deletes the field.
         // Worn badges are a list of at most 3 badge kinds (short strings), in the order they're worn.
+        // The class counts are checked by validDue.
         allow update: if uid == me()
           && isMember(groupId)
-          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos', 'profilePicture', 'wornBadges'])
+          && incoming().diff(resource.data).affectedKeys().hasOnly(['displayName', 'pinnedPhotos', 'profilePicture', 'wornBadges', 'due'])
           && validName(incoming().displayName)
           && (!('pinnedPhotos' in incoming()) || (incoming().pinnedPhotos is list && incoming().pinnedPhotos.size() <= 200))
           && (!('profilePicture' in incoming())
               || (incoming().profilePicture is bytes
                   && incoming().profilePicture.size() > 0
                   && incoming().profilePicture.size() <= 30000))
-          && (!('wornBadges' in incoming()) || validWornBadges(incoming().wornBadges));
+          && (!('wornBadges' in incoming()) || validWornBadges(incoming().wornBadges))
+          && (!('due' in incoming()) || validDue(incoming().due));
 
-        // Leave. Nobody can remove someone else (yet).
-        allow delete: if signedIn() && uid == me();
+        // Leave, or be removed by whoever made the Crew (while they're in it).
+        allow delete: if signedIn()
+          && (uid == me() || (isMember(groupId) && createdByMe(groupId)));
       }
 
       // ---- Session summaries (what leaves the phone: no GPS) -----------------------------
@@ -148,7 +156,10 @@ service cloud.firestore {
           && incoming().takenAt is timestamp;
 
         allow update: if false;
-        allow delete: if isMember(groupId) && resource.data.memberId == me();
+        // Your own at any time. Two weeks after it arrived any member may: there is no server to clean up what
+        // someone left behind (PhotoCleanup.anyonesAge in the app).
+        allow delete: if isMember(groupId)
+          && (resource.data.memberId == me() || resource.data.createdAt < request.time - duration.value(14, 'd'));
       }
 
       // ---- Feed posts (photos only: every other feed item is derived on each phone) ------
@@ -198,7 +209,8 @@ service cloud.firestore {
       // ---- Comments -------------------------------------------------------------------------
       // One comment per person per post, and one reply from the photographer per comment, come
       // from the doc ids: they are fixed, so writing a second one is an update, which is refused.
-      // Deleting leaves a tombstone, so the slot stays used.
+      // Deleting one in the app leaves a tombstone, so the slot stays used. Leaving the Crew can really
+      // delete yours.
       match /comments/{commentId} {
         allow read: if isMember(groupId);
 
@@ -237,8 +249,7 @@ service cloud.firestore {
             && onlyAddsMine(incoming().reports, resource.data.reports)
             && incoming().reports[me()] is timestamp));
 
-        // Tombstones only, so every phone converges on "deleted".
-        allow delete: if false;
+        allow delete: if isMember(groupId) && resource.data.authorId == me();
       }
 
       // ---- Agreement and season proposals ----------------------------------------------
@@ -341,7 +352,8 @@ service cloud.firestore {
             && incoming().votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
             && validVote(incoming().votes[me()])));
 
-        allow delete: if false;
+        // Yours, when you leave the Crew.
+        allow delete: if isMember(groupId) && resource.data.posterId == me();
       }
     }
 
@@ -412,6 +424,19 @@ service cloud.firestore {
         && (b.size() < 1 || validBadgeKind(b[0]))
         && (b.size() < 2 || validBadgeKind(b[1]))
         && (b.size() < 3 || validBadgeKind(b[2]));
+    }
+
+    // How many classes someone has on each of the next 35 days: one digit per day from `from` on, in their
+    // time zone, and the stretches the app didn't run ('yyyyMMdd-yyyyMMdd', at most 12). Never a name or a time.
+    // Rules can't loop over a list, so its entries are checked as one text.
+    function validDue(d) {
+      return d is map && d.keys().hasOnly(['from', 'zone', 'days', 'away']) && d.keys().hasAll(['from', 'zone', 'days'])
+        && d.from is string && d.from.matches('^[0-9]{8}$')
+        && d.zone is string && d.zone.matches('^[A-Za-z0-9_+/-]{1,64}$')
+        && d.days is string && d.days.matches('^[0-9]{0,35}$')
+        && (!('away' in d)
+            || (d.away is list && d.away.size() >= 1 && d.away.size() <= 12
+                && d.away.join(',').matches('^[0-9]{8}-[0-9]{8}(,[0-9]{8}-[0-9]{8})*$')));
     }
 
     function validVote(v) {
