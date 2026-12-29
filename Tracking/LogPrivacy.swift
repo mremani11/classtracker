@@ -18,7 +18,7 @@ enum LogPrivacy {
     static func locationFields(in event: String) -> Set<String> {
         if event.hasPrefix("camera.") { return ["location"] }
         switch event {
-        case "launch": return ["reason"]
+        case "launch": return ["reason"]   // written by earlier versions
         case "will_terminate": return ["tracking"]
         default: return []
         }

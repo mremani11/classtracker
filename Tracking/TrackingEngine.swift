@@ -82,7 +82,7 @@ final class TrackingEngine: NSObject {
     // MARK: Launch
 
     /// Must run within a few seconds of every launch (Apple DTS), so it does the minimum first.
-    func bootstrap(launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
+    func bootstrap() {
         TrackingLog.removeOldPlaces()
         launchedAt = Date()
 
@@ -101,9 +101,9 @@ final class TrackingEngine: NSObject {
         manager.showsBackgroundLocationIndicator = false
         manager.activityType = .other
 
-        // Woken by a place is something from location: only while that is on.
-        let reason = setting != true ? "-" : launchOptions?[.location] != nil ? "location" : "other"
-        TrackingLog.write("launch", ["reason": reason, "appState": UIApplication.shared.applicationState.rawValue,
+        // Not why: an app with scenes isn't told. `launch.on_screen` follows if it comes on screen, and
+        // `region.exit` with its result if iOS reports a leaving.
+        TrackingLog.write("launch", ["appState": UIApplication.shared.applicationState.rawValue,
                                      "auth": manager.authorizationStatus.rawValue,
                                      "appGroup": AppGroup.isAvailable, "location": setting == true,
                                      "settingRead": setting != nil])
@@ -122,7 +122,10 @@ final class TrackingEngine: NSObject {
     /// comes to the front and on location events; free when all is well. True when it just worked.
     @discardableResult
     func readSavedDataAgain(isOnScreen: Bool) -> Bool {
-        if isOnScreen { wasOnScreen = true }
+        if isOnScreen, !wasOnScreen {
+            wasOnScreen = true
+            TrackingLog.write("launch.on_screen", ["secondsAfterLaunch": Int(Date().timeIntervalSince(launchedAt))])
+        }
         TrackingLog.removeOldPlaces()   // the log may have been locked at launch as well
         guard isSavedDataUnread, let setting = readSetting(isOnScreen: isOnScreen) else { return false }
         isSavedDataUnread = false
@@ -515,7 +518,10 @@ final class TrackingEngine: NSObject {
         let schedule = self.schedule
         let places = Set(schedule.places.filter { $0.regionIdentifier == regionIdentifier }.map(\.id))
         let meetings = Set(schedule.meetings.filter { places.contains($0.placeID) }.map(\.id))
-        guard let settled = ClassReminders.settledByWord(schedule) else { return false }   // can't be read: maybe there is one
+        guard let settled = ClassReminders.settledByWord(schedule) else {   // maybe there is one
+            Self.logLeaving("answers can't be read")
+            return false
+        }
         let completed = openAtLaunch.compactMap { before -> VisitRecord? in
             guard meetings.contains(before.meetingID), !settled.contains(before.occurrenceID), let last = before.lastInside,
                   var record = VisitStore.get(before.occurrenceID), record.status == .watching || record.status == .unverified,
@@ -529,34 +535,52 @@ final class TrackingEngine: NSObject {
             record.status = .watching
             return record
         }
-        guard !completed.isEmpty else { return false }
+        guard !completed.isEmpty else {
+            let here = openAtLaunch.filter { meetings.contains($0.meetingID) }
+            Self.logLeaving(here.isEmpty ? "no unfinished class here"
+                            : here.allSatisfy { settled.contains($0.occurrenceID) } ? "already answered, off or cancelled" : "nothing to add")
+            return false
+        }
         let ids = Set(completed.map(\.occurrenceID))
         openAtLaunch.removeAll { ids.contains($0.occurrenceID) }
         VisitStore.putAll(completed)
-        TrackingLog.write("leave.region", ["classes": completed.count])
+        Self.logLeaving("used", classes: completed.count)
         reconcile(now: left)
         return true
     }
 
-    /// Whether iOS started the app for this. While it runs, the readings decide (`handle`). If I opened it myself,
-    /// iOS may only now tell of a leaving from hours ago (the app was swiped away). An app with scenes isn't told why
-    /// it was started (`launchOptions` is nil), but only one I opened comes on screen.
-    nonisolated static func wasStarted(forLeavingAt left: Date, launchedAt: Date, wasOnScreen: Bool, isInBackground: Bool) -> Bool {
-        isInBackground && !wasOnScreen && left >= launchedAt && left.timeIntervalSince(launchedAt) < 60
+    /// Why a leaving isn't used, or nil when iOS started the app for it. While it runs, the readings decide (`handle`).
+    /// If I opened it myself, iOS may only now tell of a leaving from hours ago (the app was swiped away). An app with
+    /// scenes isn't told why it was started (`launchOptions` is nil), but only one I opened comes on screen. The app
+    /// can also be frozen while it waits for that and go on days later: then it's too late.
+    nonisolated static func whyNotUsed(leavingAt left: Date, now: Date, launchedAt: Date, wasOnScreen: Bool, isInBackground: Bool) -> String? {
+        if wasOnScreen || !isInBackground { return "on screen" }
+        if left < launchedAt || left.timeIntervalSince(launchedAt) >= 60 { return "app was running" }
+        if now < left || now.timeIntervalSince(left) >= 30 { return "too late" }
+        return nil
     }
 
     /// Seconds an app I opened gets to come on screen. iOS leaves about 20 (`beginBackgroundWindow`).
     private static let timeToComeOnScreen: TimeInterval = 5
 
     private func noteLeftIfClosed(regionIdentifier: String, at left: Date) async {
-        func wasClosed() -> Bool {
-            Self.wasStarted(forLeavingAt: left, launchedAt: launchedAt, wasOnScreen: wasOnScreen,
-                            isInBackground: UIApplication.shared.applicationState == .background)
+        func canBeUsed() -> Bool {
+            guard let why = Self.whyNotUsed(leavingAt: left, now: Date(), launchedAt: launchedAt, wasOnScreen: wasOnScreen,
+                                            isInBackground: UIApplication.shared.applicationState == .background) else { return true }
+            Self.logLeaving(why)
+            return false
         }
-        guard !openAtLaunch.isEmpty, wasClosed() else { return }
+        guard canBeUsed() else { return }
+        guard !openAtLaunch.isEmpty else { Self.logLeaving("no unfinished class"); return }
         try? await Task.sleep(for: .seconds(Self.timeToComeOnScreen))
-        guard wasClosed(), LocationSetting.isOn, noteLeft(regionIdentifier: regionIdentifier, at: left) else { return }
+        // Turned off meanwhile: the log was cleaned, so nothing about location is added to it.
+        guard LocationSetting.isOn, canBeUsed(), noteLeft(regionIdentifier: regionIdentifier, at: left) else { return }
         ClassReminders.refresh()   // location may have settled it: no "Were you there?"
+    }
+
+    /// What came of a leaving. Named `region.` so it goes when location is turned off (`LogPrivacy`).
+    private static func logLeaving(_ result: String, classes: Int = 0) {
+        TrackingLog.write("region.exit_result", ["result": result, "classes": classes])
     }
 
     private static let pushReadingsKey = "pushReadings.v1"
@@ -678,7 +702,8 @@ extension TrackingEngine: CLLocationManagerDelegate {
         Task { @MainActor in
             self.readSavedDataAgain(isOnScreen: false)
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
-            TrackingLog.write("region.exit")
+            TrackingLog.write("region.exit", ["inBackground": UIApplication.shared.applicationState == .background,
+                                              "secondsAfterLaunch": Int(left.timeIntervalSince(self.launchedAt))])
             self.beginBackgroundWindow()
             self.evaluate(trigger: "exit")
             self.refreshRegions()

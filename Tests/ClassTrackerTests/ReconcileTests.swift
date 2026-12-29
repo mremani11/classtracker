@@ -389,13 +389,18 @@ final class ReconcileTests: XCTestCase {
 
     func testLeavingOnlyFillsInWhenIOSStartedTheAppForIt() {
         let launch = Date(timeIntervalSince1970: 1_800_000_000)
-        func started(_ seconds: TimeInterval, onScreen: Bool = false, background: Bool = true) -> Bool {
-            TrackingEngine.wasStarted(forLeavingAt: launch.addingTimeInterval(seconds), launchedAt: launch, wasOnScreen: onScreen, isInBackground: background)
+        func why(_ seconds: TimeInterval, waited: TimeInterval = 5, onScreen: Bool = false, background: Bool = true) -> String? {
+            let left = launch.addingTimeInterval(seconds)
+            return TrackingEngine.whyNotUsed(leavingAt: left, now: left.addingTimeInterval(waited), launchedAt: launch,
+                                             wasOnScreen: onScreen, isInBackground: background)
         }
-        XCTAssertTrue(started(2))
-        XCTAssertFalse(started(600), "it was running: the readings decide")
-        XCTAssertFalse(started(2, onScreen: true), "I opened it")
-        XCTAssertFalse(started(2, background: false))
+        XCTAssertNil(why(2))
+        XCTAssertNil(why(2, waited: 29))
+        XCTAssertEqual(why(2, waited: 30), "too late")
+        XCTAssertEqual(why(2, waited: 3 * 86_400), "too late", "frozen while it waited, and woken days later")
+        XCTAssertEqual(why(600), "app was running", "the readings decide")
+        XCTAssertEqual(why(2, onScreen: true), "on screen", "I opened it")
+        XCTAssertEqual(why(2, background: false), "on screen")
     }
 
     /// Recorded at home, opened six hours further east: there the timetable says it was over before it began.

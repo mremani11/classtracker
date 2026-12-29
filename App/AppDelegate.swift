@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         // FIRST, before anything else: re-take the location session and resume services
         // (only when Settings → Location is on; otherwise it just sets the manager up).
-        TrackingEngine.shared.bootstrap(launchOptions: launchOptions)
+        TrackingEngine.shared.bootstrap()
 
         // Friends-week sync: only when this build carries GoogleService-Info.plist (CI secret).
         FirebaseBootstrap.configureIfAvailable()
