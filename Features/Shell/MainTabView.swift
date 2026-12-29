@@ -117,6 +117,7 @@ struct MainTabView: View {
         }
         .newBadgeMoments()
         .saysSongNotices()
+        .saysRemovals()
         .showsFeedback(.above(FloatingTabBar.contentClearance + snapRoom))
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }

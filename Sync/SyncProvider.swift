@@ -46,6 +46,8 @@ final class SyncProvider {
     /// A Crew whose answer was lost and that turned out to be there (`finishStartedCrew`), until the next one is
     /// made. A joining screen that is still open goes on with it.
     private(set) var finishedCrew: CircleMembership?
+    /// Names of Crews I was removed from and haven't been told about yet, oldest first.
+    private(set) var removedFrom: [String]
 
     private let store: CircleStore
     private let makeCrew: (_ groupName: String, _ displayName: String, _ store: CircleStore) async throws -> CircleMembership
@@ -53,6 +55,7 @@ final class SyncProvider {
     private let sendName: (_ groupID: String, _ name: String) -> Void
     private let makeSync: (_ groupID: String, _ displayName: String, _ store: CircleStore) -> FirebaseSync
     private let currentUID: () -> String?
+    private let deleteMyThings: (_ exit: CrewExit, _ isWanted: @escaping @Sendable () async -> Bool) async -> Bool
     /// The waiting writes were checked in this run (`settlePendingWritesAtLaunch`).
     @ObservationIgnored private var settledInThisRun = false
     @ObservationIgnored private var syncs: [String: FirebaseSync] = [:]
@@ -65,6 +68,11 @@ final class SyncProvider {
     @ObservationIgnored private var pictureAttempts: Set<String> = []
     /// The same for worn badges, as "group|badges".
     @ObservationIgnored private var badgeAttempts: Set<String> = []
+
+    /// Crews I'm leaving at this moment: finding myself off the list is no news then.
+    @ObservationIgnored private var leaving: Set<String> = []
+    /// Crews I left whose things are being deleted right now (`finishLeaving`).
+    @ObservationIgnored private var finishing: Set<String> = []
 
     /// A Crew is being made right now (`create`).
     @ObservationIgnored private var isStarting = false
@@ -81,7 +89,10 @@ final class SyncProvider {
              try await CircleService.create(groupName: $0, displayName: $1, store: $2)
          },
          hasArrived: @escaping (CrewStart) async -> Bool = { await CircleService.hasArrived($0) },
-         sendName: @escaping (_ groupID: String, _ name: String) -> Void = { CircleService.sendName($1, groupID: $0) }) {
+         sendName: @escaping (_ groupID: String, _ name: String) -> Void = { CircleService.sendName($1, groupID: $0) },
+         deleteMyThings: @escaping (_ exit: CrewExit, _ isWanted: @escaping @Sendable () async -> Bool) async -> Bool = {
+             await CrewLeaving.run($0, isWanted: $1)
+         }) {
         self.isFirebaseConfigured = isFirebaseConfigured
         self.store = store
         self.currentUID = currentUID
@@ -89,6 +100,8 @@ final class SyncProvider {
         self.makeCrew = makeCrew
         self.hasArrived = hasArrived
         self.sendName = sendName
+        self.deleteMyThings = deleteMyThings
+        removedFrom = store.removedFrom
         crews = store.crews
         displayName = store.displayName
         wornBadges = store.wornBadges
@@ -102,6 +115,7 @@ final class SyncProvider {
     func readSavedAgain() -> Bool {
         if displayName.isEmpty, !store.displayName.isEmpty { displayName = store.displayName }
         if wornBadges == nil, let saved = store.wornBadges { wornBadges = saved }
+        if removedFrom != store.removedFrom { removedFrom = store.removedFrom }
         ProfilePictureStore.shared.readAgain()
         let saved = store.crews
         guard !saved.crews.isEmpty, saved != crews else { return false }
@@ -164,6 +178,7 @@ final class SyncProvider {
             sync = cached
         } else {
             sync = makeSync(groupID, displayName, store)
+            sync.onRemoved = { [weak self] id in await self?.wasRemoved(from: id) }
             syncs[groupID] = sync
         }
         sync.useListenerSet(listenerSet(for: groupID))
@@ -252,6 +267,7 @@ final class SyncProvider {
     func settlePendingWrites() {
         guard isFirebaseConfigured, !DataFlags.useFakeData, let uid = currentUID() else { return }
         settledInThisRun = true
+        finishLeaving()
         for id in crews.groupIDs where !store.pending(groupID: id, memberID: uid).isEmpty {
             guard let sync = sync(for: id) else { continue }
             Task { if await sync.settlePending() { AppDataModel.shared.reload() } }
@@ -345,7 +361,10 @@ final class SyncProvider {
             if crews.isFull { throw CrewError.limitReached(CrewList.maxCrews) }
             mine = crews.crew(try await CircleService.groupID(forCode: normalized))
         }
-        if let mine { select(mine.groupID) }
+        if let mine {
+            select(mine.groupID)
+            syncs[mine.groupID]?.checkStillIn()   // typed again perhaps because I was removed
+        }
         return mine
     }
 
@@ -353,24 +372,93 @@ final class SyncProvider {
     @discardableResult
     func join(code: String) async throws -> CircleMembership {
         if let mine = try await crewIAmIn(code: code) { return mine }
-        let m = try await CircleService.join(code: code, displayName: displayName)
-        try joined(m)
-        return m
+        // I left it and my things there were still being deleted: that stops, unless I don't get in.
+        let stopped = store.exits.filter { $0.inviteCode == InviteCode.normalize(code) }
+        store.exits.removeAll { stopped.contains($0) }
+        do {
+            let m = try await CircleService.join(code: code, displayName: displayName)
+            try joined(m)
+            return m
+        } catch {
+            if !stopped.isEmpty {
+                // As new ones: the run that was stopped may not have noticed yet.
+                store.exits += stopped.map { exit in
+                    var again = exit
+                    again.leftAt = .now
+                    return again
+                }
+                finishLeaving()
+            }
+            throw error
+        }
     }
 
-    /// Leaves one Crew (default: the one on screen), quietly: my member doc goes, nothing is posted,
-    /// and my other Crews don't change.
-    func leave(_ groupID: String? = nil) async throws {
+    /// Leaves one Crew (default: the one on screen), quietly: nothing is posted, and my other Crews don't change.
+    /// - Parameter deletingMyThings: also delete what I put there (`CrewLeaving`). Then my member doc goes when that's
+    ///   done; else right away, and my things stay, unseen.
+    func leave(_ groupID: String? = nil, deletingMyThings: Bool = false) async throws {
         readSavedAgain()
-        guard let id = groupID ?? crews.selectedID, crews.crew(id) != nil else { return }
-        try await CircleService.leave(groupID: id)
+        guard let id = groupID ?? crews.selectedID, let crew = crews.crew(id) else { return }
+        leaving.insert(id)
+        defer { leaving.remove(id) }
+        if deletingMyThings {
+            let uid = try await CircleService.signedIn(for: "leave")
+            // First: from here on it will be finished, whatever happens.
+            store.exits = store.exits.filter { $0.groupID != id }
+                + [CrewExit(groupID: id, memberID: uid, inviteCode: crew.inviteCode, leftAt: .now)]
+        } else {
+            try await CircleService.leave(groupID: id)
+        }
+        await forget(id)
+        if deletingMyThings { finishLeaving() }
+    }
+
+    /// Deletes what I put in Crews I left, where that isn't done yet. Called after leaving, at launch and on
+    /// foreground; free when there is none.
+    func finishLeaving() {
+        guard isFirebaseConfigured, let uid = currentUID() else { return }
+        for exit in store.exits where exit.memberID == uid && !finishing.contains(exit.groupID) {
+            finishing.insert(exit.groupID)
+            Task {
+                let isDone = await deleteMyThings(exit) { [weak self] in await self?.isStillLeaving(exit) ?? false }
+                finishing.remove(exit.groupID)
+                if isDone { store.exits.removeAll { $0 == exit } }
+                else if !store.exits.contains(exit) { finishLeaving() }   // joined again meanwhile, and maybe left again
+            }
+        }
+    }
+
+    private func isStillLeaving(_ exit: CrewExit) -> Bool { store.exits.contains(exit) }
+
+    /// Whoever made the Crew took me off its list. The Crew leaves this phone; my photos and classes stay on it.
+    func wasRemoved(from groupID: String) async {
+        guard !leaving.contains(groupID), let crew = crews.crew(groupID) else { return }
+        TrackingLog.write("circle.was_removed", ["group": groupID])
+        store.removedFrom = removedFrom + [crew.groupName]   // before the Crew goes, so that it's always said
+        removedFrom = store.removedFrom
+        await forget(groupID)
+    }
+
+    /// I've read that I'm no longer in the first of `removedFrom`.
+    func readRemoval() {
+        guard !removedFrom.isEmpty else { return }
+        removedFrom.removeFirst()
+        store.removedFrom = removedFrom
+    }
+
+    /// Takes somebody off the list of one of my Crews. Only for whoever made it.
+    func remove(_ memberID: String, from groupID: String) async throws {
+        try await CircleService.remove(memberID, groupID: groupID)
+    }
+
+    /// This phone lets go of a Crew: its place in the list, its listeners and what was saved about it.
+    private func forget(_ id: String) async {
         syncs[id]?.markLeft()   // first, so nothing it is settling right now is saved again
         if let uid = currentUID() {
             if let sync = syncs[id] {
                 await sync.clearSaved(uid: uid)
             } else {
-                store.clearLedger(groupID: id, memberID: uid)
-                store.savePending(PendingWrites(), groupID: id, memberID: uid)
+                store.clear(groupID: id, memberID: uid)
                 SongNotices.shared.forget(crewID: id)
             }
         }

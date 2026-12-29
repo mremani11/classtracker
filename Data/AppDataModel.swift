@@ -170,12 +170,16 @@ final class AppDataModel {
             // mark made or undone since.
             guard let self else { return }
             let due = CrewFanout.due(mine, at: now)
+            let dueClasses = DueClasses.ofThisPhone(mine: mine, now: now, calendar: calendar)
             let isNewest = await self.reloads.run(token) {
                 for crew in crews {
                     do {
                         let photos = CrewPhotoSharing.photos(in: crew.groupID, records: classPhotos, legacyGroupID: legacyGroupID)
                         try await crew.publish(CrewFanout.summaries(due, photos: photos))
                         if knowsMarks { try await crew.withdrawUndoneNotOn(mine: mine) }
+                        // After the results: it says that the days before it are settled.
+                        if let dueClasses { try await crew.shareDue(dueClasses) }
+                        await crew.deleteOldPhotos(mine: photos)
                     } catch {
                         TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
                     }

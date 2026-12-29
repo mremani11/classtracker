@@ -47,7 +47,7 @@ enum FirestoreLayout {
     /// `memberIDs` come from the members subcollection, not from the group doc.
     static func group(id: String, fields: [String: Any], memberIDs: [String]) -> FriendGroup {
         FriendGroup(id: id, name: fields["name"] as? String ?? "Crew", memberIDs: memberIDs,
-                    agreement: fields["agreement"] as? String ?? "")
+                    agreement: fields["agreement"] as? String ?? "", createdBy: fields["createdBy"] as? String)
     }
 
     // MARK: - inviteCodes/{code}
@@ -71,7 +71,30 @@ enum FirestoreLayout {
                pinnedPhotos: pinnedPhotos(fields["pinnedPhotos"]),
                profilePicture: profilePicture(fields[profilePictureField]),
                wornBadges: wornBadges(fields[wornBadgesField]),
-               joinedAt: fields["joinedAt"] as? Date)
+               joinedAt: fields["joinedAt"] as? Date, due: due(fields[dueField]))
+    }
+
+    /// How many classes I have on each of the next 35 days (`DueClasses`), on my member doc in each Crew:
+    /// `{ from: "20261228", zone: "America/Toronto", days: "0230…", away: ["20261001-20261110"] }`. One digit per day.
+    static let dueField = "due"
+
+    static func dueFields(_ due: DueClasses) -> [String: Any] {
+        var f: [String: Any] = ["from": due.from.compact, "zone": due.zone, "days": due.days.map(String.init).joined()]
+        if !due.absences.isEmpty { f["away"] = due.absences.map { "\($0.first.compact)-\($0.back.compact)" } }
+        return f
+    }
+
+    /// Nil when it isn't there or can't be read: then no class of theirs is missed for want of a result.
+    static func due(_ value: Any?) -> DueClasses? {
+        guard let f = value as? [String: Any], let from = (f["from"] as? String).flatMap(CalendarDay.init(compact:)),
+              let zone = f["zone"] as? String, TimeZone(identifier: zone) != nil, let days = f["days"] as? String else { return nil }
+        let counts = days.compactMap(\.wholeNumberValue)
+        guard counts.count == days.count else { return nil }
+        let absences = (f["away"] as? [Any] ?? []).compactMap { value -> DueClasses.Absence? in
+            let parts = (value as? String ?? "").split(separator: "-").compactMap { CalendarDay(compact: String($0)) }
+            return parts.count == 2 && parts[0] < parts[1] ? .init(first: parts[0], back: parts[1]) : nil
+        }
+        return DueClasses(from: from, zone: zone, days: counts, absences: absences)
     }
 
     /// The badges I wear on my picture (stage 8): a list of at most 3 `BadgeKind` raw values on my
@@ -179,6 +202,7 @@ enum FirestoreLayout {
                          comments: [Comment] = [], proposals: [SettingProposal] = [],
                          proposalAcceptedAt: [String: Date] = [:], cancellations: [Cancellation] = [],
                          signatures: [AgreementSignature] = [], loaded: SnapshotParts = .all,
+                         summariesSince: Date? = nil, knowsMembers: Bool = true, heardUntil: Date? = nil,
                          calendar: Calendar = .current) -> GroupSnapshot {
         let sortedMembers = members.sorted { ($0.displayName, $0.id) < ($1.displayName, $1.id) }
         let memberIDs = sortedMembers.map(\.id)
@@ -195,7 +219,7 @@ enum FirestoreLayout {
             cancellations: cancellations.sorted { ($0.postedAt, $0.id) < ($1.postedAt, $1.id) },
             proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) },
-            loaded: loaded)
+            loaded: loaded, summariesSince: summariesSince, knowsMembers: knowsMembers, heardUntil: heardUntil)
         snap.normalise()
         return snap
     }
@@ -232,6 +256,22 @@ struct PublishLedger: Codable, Equatable {
     mutating func forget(key: String) { written[key] = nil }
 }
 
+/// Which shared photos this phone has deleted from a Crew because their week is long over (`PhotoCleanup`).
+struct PhotoCleanupState: Codable, Equatable {
+    /// My own, by their id there.
+    var done: Set<String> = []
+    /// When this phone last looked for photos somebody left behind.
+    var lookedAt: Date?
+}
+
+/// I left this Crew and want my things there deleted. Until that's done I'm still on its list: only members may delete.
+struct CrewExit: Codable, Equatable {
+    var groupID: String
+    var memberID: String
+    var inviteCode: String
+    var leftAt: Date
+}
+
 /// One Crew this phone is in. The pre-Crews name; same fields and JSON (`ClassSync.CrewMembership`).
 typealias CircleMembership = CrewMembership
 
@@ -250,6 +290,12 @@ struct CircleStore {
     static let displayNameKey = "circle.displayName"
     static let ledgerKeyPrefix = "circle.publishLedger."
     static let pendingKeyPrefix = "sync.pendingWrites.v1."
+    static let dueKeyPrefix = "sync.dueClasses.v1."
+    static let cleanupKeyPrefix = "sync.photoCleanup.v1."
+    static let membersKeyPrefix = "sync.membersSeen.v1."
+    static let heardKeyPrefix = "sync.heardAt.v1."
+    static let exitsKey = "crews.leaving"
+    static let removedKey = "crews.removedFrom"
 
     var defaults: UserDefaults = .standard
 
@@ -327,6 +373,60 @@ struct CircleStore {
 
     func clearLedger(groupID: String, memberID: String) {
         defaults.removeObject(forKey: Self.ledgerKeyPrefix + groupID + "." + memberID)
+    }
+
+    /// What a Crew last got from me (`FirebaseSync.shareDue`). Nil: nothing yet, or not from this installation.
+    func due(groupID: String, memberID: String) -> DueClasses? {
+        SavedJSON.read(DueClasses.self, key: Self.dueKeyPrefix + groupID + "." + memberID, from: defaults)
+    }
+
+    func saveDue(_ due: DueClasses?, groupID: String, memberID: String) {
+        let key = Self.dueKeyPrefix + groupID + "." + memberID
+        if let due, let data = try? JSONEncoder().encode(due) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+
+    func cleanup(groupID: String, memberID: String) -> PhotoCleanupState {
+        SavedJSON.read(PhotoCleanupState.self, key: Self.cleanupKeyPrefix + groupID + "." + memberID, from: defaults) ?? .init()
+    }
+
+    func saveCleanup(_ state: PhotoCleanupState, groupID: String, memberID: String) {
+        if let data = try? JSONEncoder().encode(state) { defaults.set(data, forKey: Self.cleanupKeyPrefix + groupID + "." + memberID) }
+    }
+
+    /// Whether the server ever gave this phone the list of who is in the Crew.
+    func hasSeenMembers(groupID: String) -> Bool { defaults.bool(forKey: Self.membersKeyPrefix + groupID) }
+    /// When the server last confirmed a Crew's members and classes to this phone.
+    func heardAt(groupID: String) -> Date? {
+        (defaults.object(forKey: Self.heardKeyPrefix + groupID) as? Double).map(Date.init(timeIntervalSince1970:))
+    }
+    func heard(groupID: String, at now: Date) { defaults.set(now.timeIntervalSince1970, forKey: Self.heardKeyPrefix + groupID) }
+    func sawMembers(groupID: String) { defaults.set(true, forKey: Self.membersKeyPrefix + groupID) }
+
+    /// Forgets all this phone kept about what a Crew has of mine.
+    func clear(groupID: String, memberID: String) {
+        clearLedger(groupID: groupID, memberID: memberID)
+        savePending(PendingWrites(), groupID: groupID, memberID: memberID)
+        saveDue(nil, groupID: groupID, memberID: memberID)
+        defaults.removeObject(forKey: Self.cleanupKeyPrefix + groupID + "." + memberID)
+        defaults.removeObject(forKey: Self.membersKeyPrefix + groupID)
+        defaults.removeObject(forKey: Self.heardKeyPrefix + groupID)
+    }
+
+    /// The Crews I left where my things are still being deleted (`CrewExit`).
+    var exits: [CrewExit] {
+        get { SavedJSON.read([CrewExit].self, key: Self.exitsKey, from: defaults) ?? [] }
+        nonmutating set {
+            if newValue.isEmpty { defaults.removeObject(forKey: Self.exitsKey) }
+            else if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: Self.exitsKey) }
+        }
+    }
+
+    /// Names of Crews I was removed from, until I've been told.
+    var removedFrom: [String] {
+        get { defaults.stringArray(forKey: Self.removedKey) ?? [] }
+        nonmutating set {
+            if newValue.isEmpty { defaults.removeObject(forKey: Self.removedKey) } else { defaults.set(newValue, forKey: Self.removedKey) }
+        }
     }
 
     /// The writes a Crew's server hasn't answered yet (`PendingWrites`). No key: none.

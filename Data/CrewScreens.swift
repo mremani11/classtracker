@@ -20,6 +20,9 @@ struct CrewLook: Identifiable {
 
     var memberIDs: [String] { snapshot?.group.memberIDs ?? [] }
 
+    /// 0 while nobody can say: just joined and offline, the phone knows only me.
+    var knownMemberCount: Int { snapshot?.knowsMembers == true ? memberIDs.count : 0 }
+
     func memberName(_ id: String) -> String { snapshot?.member(id)?.displayName ?? "Someone" }
 
     /// The one next to me on the board.

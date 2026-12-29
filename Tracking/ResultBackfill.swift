@@ -140,6 +140,11 @@ enum ResultBackfill {
         }
     }
 
+    /// Up to when every finished class has got its result. Nil: it never ran.
+    static var lastRun: Date? {
+        (AppGroup.defaults.object(forKey: lastRunKey) as? Double).map(Date.init(timeIntervalSince1970:))
+    }
+
     static func addedAt() -> [String: Date] {
         let raw = AppGroup.defaults.dictionary(forKey: meetingsKey) as? [String: Double] ?? [:]
         return raw.mapValues(Date.init(timeIntervalSince1970:))

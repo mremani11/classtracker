@@ -68,7 +68,7 @@ enum FirstDay {
         return FirstStep.decide(isExample: AppDataModel.shared.showsExamples && FakePreview.home == .automatic,
                                 timetable: timetable(now: now), classOn: classOn,
                                 crews: crews.map {
-                                    FirstStep.Crew(id: $0.id, memberCount: $0.memberIDs.count,
+                                    FirstStep.Crew(id: $0.id, memberCount: $0.knownMemberCount,
                                                    isInviteSent: !isFake && InvitesSent.shared.crewIDs.contains($0.id))
                                 })
     }

@@ -14,6 +14,8 @@ struct CircleView: View {
     @State private var busy = false
     @State private var errorText: String?
     @State private var confirmLeave = false
+    /// Who I'm about to take off the list.
+    @State private var removing: Member?
     @State private var joining: Joining?
     /// The Crew I'm sending the invite of.
     @State private var inviting: CircleMembership?
@@ -75,10 +77,21 @@ struct CircleView: View {
         }
         // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
         .alert("Leave \(provider.membership?.groupName ?? "this Crew")?", isPresented: $confirmLeave) {
-            Button("Leave", role: .destructive) { run { try await provider.leave() } }
+            Button("Leave and delete my things", role: .destructive) { run { try await provider.leave(deletingMyThings: true) } }
+            Button("Leave, keep them there", role: .destructive) { run { try await provider.leave() } }
             Button("Stay", role: .cancel) {}
         } message: {
-            Text("Nothing is posted. This Crew stops seeing your classes; your other Crews don't change. You can join again with the code.")
+            Text(CrewLeavingText.leave)
+        }
+        .alert("Remove \(removing?.displayName ?? "them")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { member in
+            Button("Remove", role: .destructive) {
+                guard let id = provider.membership?.groupID else { return }
+                run { try await provider.remove(member.id, from: id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(CrewLeavingText.remove)
         }
     }
 
@@ -142,11 +155,24 @@ struct CircleView: View {
                     Text(member.displayName)
                     if member.id == FirebaseIdentity.currentUID {
                         Text("you").font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+                    } else if iMadeThisCrew {
+                        Spacer()
+                        Button("Remove", role: .destructive) { removing = member }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \(member.displayName)")
+                            .accessibilityIdentifier("crews.remove")
                     }
                 }
             }
         }
         .cardRows()
+    }
+
+    /// Only whoever made a Crew can take someone off its list; the rules check it too.
+    private var iMadeThisCrew: Bool {
+        guard let group = SocialModel.shared.snapshot?.group, group.id == provider.membership?.groupID, let me = FirebaseIdentity.currentUID
+        else { return false }
+        return group.createdBy == me
     }
 
     private var leaveSection: some View {
