@@ -6,9 +6,8 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 | Feature | Decision | Where |
 |---|---|---|
-| Breaks by dates, new alerts, longer reminders, "not counted" | D32, D33, D39, D48, D49 | #56, reviewed, last full test |
 | Exact missing results, sitting out after 35 silent days, photos deleted after the recap, choosing what happens when you leave, removing someone | D41 to D45 | Data Chair. One Firestore rule paste for all of it |
-| Classes the app never finished tracking | D40 | After #56 |
+| Classes the app never finished tracking | D40 | App Chair |
 | Design tidy-up, Stories swiped past | D46 | Design Chair |
 
 ## Built
@@ -23,6 +22,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | Test classes don't count | 2026-12-26 | #30, #44 |
 | | Fair scoring: same % is the same place, no classes means sitting out, nobody on the hook in a perfect week, notes and "off" on the Board. Weeks ended by 28 December 2026 keep the old rules | 2026-12-28 | #54 |
 | | A photo counts the class at once, in every Crew | 2026-12-28 | #58 |
+| | "Not counted" when a result isn't known, instead of Missed | 2026-12-28 | #56 |
 | | Honest location: Missed only after watching the whole class, no coordinates in the log | 2026-12-28 | #53 |
 | **Camera** | In-app camera with a selfie in the corner, caption, choice of Crews | 2026-12-22 | #5, #21 |
 | | Sharper photos, tap to focus, no Snap button once there's a photo | 2026-12-24 | #36 |
@@ -43,12 +43,14 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | Earn the same badge again, with a count | 2026-12-26 | #42 |
 | **Timetable** | Import from a screenshot or calendars; every 2 weeks; exact days | 2026-12-22 | #22 |
 | | Another time on some days; clearer Google Calendar help | 2026-12-24 | #38 |
+| | Breaks by dates: classes are off, streaks wait | 2026-12-28 | #56 |
 | | Importing changed times keeps the class's history | 2026-12-26 | #43 |
 | **Reminders** | When a class starts, up to 7 days ahead | 2026-12-22 | #15 |
+| | More alerts that call people back, set further ahead | 2026-12-28 | #56 |
 | **Navigation** | Swipe through Home, Stories, Board and Me; Crews change in place | 2026-12-26 | #39, #45 |
 | **Look** | Name, icon, colours, fonts, light and dark | 2026-12-22 | #14 |
 | **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
-| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50, #57 |
+| **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50, #57. Light and dark pictures run separately since #56 |
 
 ## Removed or dropped
 
