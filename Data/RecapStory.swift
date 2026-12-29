@@ -152,12 +152,12 @@ enum ReelCopy {
         return ("\(people(ids, in: story)) \(ids.count == 1 ? "is" : "are") on the hook", stake.text)
     }
 
-    /// "Leo sat out: no word from their app for 35 days". Nil: nobody did for that reason.
+    /// "Leo sat out: their app hadn’t run for 35 days". Nil: nobody did for that reason.
     static func away(_ story: RecapStory) -> String? {
         let ids = meFirst(story.recap.stake?.away ?? [], story)
         guard !ids.isEmpty else { return nil }
         let whose = ids == [story.me] ? "your app" : (ids.count == 1 ? "their app" : "their apps")
-        return "\(people(ids, in: story)) sat out: no word from \(whose) for \(DueClasses.daysAhead) days"
+        return "\(people(ids, in: story)) sat out: \(whose) hadn’t run for \(DueClasses.daysAhead) days"
     }
 
     static func everyoneTied(_ stake: Recap.Stake) -> Bool {

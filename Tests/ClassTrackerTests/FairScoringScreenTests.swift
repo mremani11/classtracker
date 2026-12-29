@@ -41,12 +41,12 @@ final class FairScoringScreenTests: XCTestCase {
         story.recap.stake = .init(text: "buys everyone coffee", inTheBet: ["me", "jo", "leo"], onTheHook: [], sittingOut: ["leo"],
                                   away: ["leo"], isPerfect: true)
         XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "A perfect week for everyone else in the bet")
-        XCTAssertEqual(ReelCopy.away(story), "\(story.names["leo"] ?? "Someone") sat out: no word from their app for 35 days")
+        XCTAssertEqual(ReelCopy.away(story), "\(story.names["leo"] ?? "Someone") sat out: their app hadn’t run for 35 days")
         story.recap.stake = .init(text: "buys everyone coffee", inTheBet: ["me", "jo", "leo"], onTheHook: ["me", "jo"], sittingOut: ["leo"],
                                   away: ["leo"])
         XCTAssertEqual(ReelCopy.onTheHook(story)?.headline, "Everyone else in the bet tied, so it’s on all of them")
         story.recap.stake?.away = ["me"]
-        XCTAssertEqual(ReelCopy.away(story), "You sat out: no word from your app for 35 days")
+        XCTAssertEqual(ReelCopy.away(story), "You sat out: your app hadn’t run for 35 days")
         story.recap.stake?.away = []
         XCTAssertNil(ReelCopy.away(story), "no classes: the line above says it")
     }
