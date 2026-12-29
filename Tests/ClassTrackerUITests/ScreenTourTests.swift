@@ -53,9 +53,57 @@ final class ScreenTourTests: XCTestCase {
         t.see(t.reading("Your crews"), "the list of Crews")
         t.screenshot("home-ten-crews-list")
 
+        sittingOut(t)
+        yourCrews(t)
         firstDay(t)
         camera(t)
         joining(t)
+    }
+
+    /// A friend whose app hasn't run for 35 days: on the Board and on the bet.
+    @MainActor
+    private func sittingOut(_ t: TendanceApp) {
+        open(t, home: "newPhoto", settings: ["debug.fakeFriendAway": "<true/>"])
+        t.openTab("Board")
+        t.pickCrew("Front Row Club")
+        t.see(t.boardRow("Casey"), "Casey on the Board")
+        XCTAssertTrue(t.boardRow("Casey").label.contains("for 35 days, sits out"), "The Board says “\(t.boardRow("Casey").label)”")
+        t.screenshot("board-sits-out")
+        t.scrollToTop()
+        t.openBet("The bet")
+        t.see(t.reading("Casey sits out until"), "why Casey sits out, on the bet")
+        t.screenshot("bet-sits-out")
+    }
+
+    /// Settings → Your Crews as someone who made the Crew sees it, with its questions; then being taken out of one.
+    /// Only looked at: nothing is left or removed.
+    @MainActor
+    private func yourCrews(_ t: TendanceApp) {
+        t.launch(also: ["-uitest-crew-page"], settings: ["debug.fakeHomeState": "newPhoto"])
+        t.openYourCrews()
+        t.screenshot("your-crews")
+        let remove = t.button("Remove Ben")
+        t.see(remove, "Remove, next to a member")
+        t.screenshot("your-crews-members")
+        t.tap(remove, "Remove, next to Ben")
+        question(t, "Remove Ben?", "remove-question", answer: "Cancel")
+        t.tap(t.button("Leave this Crew"), "Leave this Crew")
+        question(t, "Leave Lab Rats?", "leave-question", answer: "Stay")
+
+        t.launch(also: ["-uitest-removed"], settings: ["debug.fakeHomeState": "newPhoto"])
+        question(t, "no longer in Lab Rats", "removed-notice", answer: "Keep them there")
+    }
+
+    /// One of iOS's own alerts: a picture, then this answer.
+    @MainActor
+    private func question(_ t: TendanceApp, _ title: String, _ picture: String, answer: String) {
+        let alert = t.app.alerts.firstMatch
+        guard t.see(alert, title).exists else { return }
+        XCTAssertTrue(alert.label.contains(title), "The alert says “\(alert.label)”, not “\(title)”")
+        Thread.sleep(forTimeInterval: 1)   // it springs in
+        t.screenshot(picture)
+        t.tap(alert.buttons[answer].firstMatch, answer)
+        t.seeGone(alert, title)
     }
 
     /// Home and Me with nothing in them yet: one next step each.

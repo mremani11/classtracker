@@ -424,8 +424,8 @@ result it lost isn't in them: not counted, on friends' phones neither. An empty 
 After 35 days without a run nobody knows about the classes, and that person sits out of the bet (`isAway`) until the
 app runs. `away` keeps such stretches, so a week that ended in one stays the same afterwards: only those of the running
 semester and of the last two to three weeks (`DueClasses.neededSince`; at most 12), as no screen looks further back: the
-recaps shown are of last week. A season recap has no screen; it would ask about the season's last moment, so before one is
-built to be opened later than about a week after the season, this has to be kept longer. A stretch that ends after `from`
+recaps shown are of last week. A month or season recap has no screen; it would ask about the period's last moment, so
+before one is built to be opened later than about a week after it, this has to be kept longer. A stretch that ends after `from`
 comes from a wrong clock and is dropped.
 
 **Results made while the app isn't on screen** (only with location on) are sent at once (`BackgroundResults`), in the half

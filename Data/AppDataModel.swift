@@ -87,7 +87,7 @@ final class AppDataModel {
             // Fake data has several Crews (`SeedData.crews`); show the one picked on screen.
             let fakeCrewID = SyncProvider.shared.fakeCrewID
             let crews = SeedData.crews(now: now, calendar: calendar, count: DataFlags.fakeCrewCount)
-            let shown = crews.first { $0.group.id == fakeCrewID } ?? crews[0]
+            let shown = (crews.first { $0.group.id == fakeCrewID } ?? crews[0]).withFriendAway(now: now, calendar: calendar)
             let me = shown.members[0]
             // The classes I marked "Not on this week", or put back on, since the fake data was seeded.
             let live = SocialModel.shared.crewSnapshots[shown.group.id]
