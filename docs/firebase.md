@@ -391,6 +391,9 @@ weekly page a friend's phone already saved keeps its photo of the week. No rule 
   friends in other time zones: a photo of Monday 11 to Sunday 17 January goes from Tuesday 26 January 12:00. Until then
   the recap, the weekly page and Stories have it. The ids are remembered (`sync.photoCleanup.v1…`). Rules from before
   28 December 2026 allow this too.
+- Nothing goes on the phone's word alone, since its clock can be wrong. The server's time (`ServerClock`) must also be past
+  that moment, and the photo's `createdAt`, which the server set, before the week's end. One that was sent late goes a
+  week or more later. Offline, or without an answer, nothing is deleted.
 - Once a week each phone also looks for photos that arrived more than 15 days ago, whoever took them (someone left, or
   never opens the app), and deletes up to 50. The rules let any member do that after 14 days; older ones refuse.
 
@@ -399,13 +402,16 @@ seals and badges don't change. Nothing on a phone is deleted: my photos stay in 
 downloaded copies keep theirs. A phone that wasn't opened until after that has the recap without friends' photos.
 
 **How many classes are coming** (`DueClasses`, `FirebaseSync.shareDue`). My member doc in each Crew has `due`: the day my
-app last made results (`from`), my time zone, and one digit per day for 35 days. No names, no times. Off, test and
+app last made results (`from`), my time zone, one digit per day for 35 days, and `away` (below). No names, no times. Which
+time zone is shared is decided in one place (`DueClasses.sharedZone`). Off, test and
 deleted classes aren't in it, nor a class added after it started. It's written when it changes, normally on the first
-run of a day, after the summaries.
+run of a day, after the summaries. It isn't written while the phone's clock is more than 12 hours off the server's or
+can't be compared with it, nor when what was there before can't be read; the next reload tries again.
 
 Every phone compares it with the summaries there (`GroupSnapshot.normalise`). For each class too few it adds one
-without a name (`SessionSummary.isUnreported`), which is pending for the 24 hours after its day (in its owner's time zone)
-and then missed. A summary that arrives late takes its place. A standing cancellation and days before joining
+without a name (`SessionSummary.isUnreported`), which is pending from the middle of its day until 24 hours after it (in its
+owner's time zone) and then missed. So in the week of a friend further east, already over, a Sunday that still runs is pending.
+A summary that arrives late takes its place. A standing cancellation and days before joining
 don't count; a phone from before this, or a field that can't be read, gives nothing. A phone that is offline adds
 nothing that wasn't a miss when it last heard from the server (`GroupSnapshot.heardUntil`): the result may have arrived
 there since. Not knowing which class it was, it breaks no streak of one class, but gives no Full term badge either.
@@ -415,7 +421,12 @@ spoken about itself. When it runs again, `from` moves to today. For the days bef
 result it lost isn't in them: not counted, on friends' phones neither. An empty `days` means the timetable couldn't be read.
 
 After 35 days without a run nobody knows about the classes, and that person sits out of the bet (`isAway`) until the
-app runs. `away` keeps the last 12 such stretches, so a week that ended in one stays the same afterwards.
+app runs. `away` keeps such stretches, so a week that ended in one stays the same afterwards: only those of the running
+semester and of the last two to three weeks (`DueClasses.neededSince`; at most 12), as no screen looks further back. One that
+ends after `from` comes from a wrong clock and is dropped.
+
+**Results made while the app isn't on screen** (only with location on) are sent at once (`BackgroundResults`), in the half
+minute iOS gives. That starts no listeners: one read, plus the writes. What doesn't get out waits in Firestore's queue.
 
 **When a week is final.** Nothing is frozen: every phone works a week out from the same docs, so they always agree.
 Sunday's classes settle on Monday at midnight in their owner's time zone. After that a week only changes when a phone that hadn't run
@@ -427,15 +438,19 @@ after the semester.
 - *Keep them there:* only my member doc goes. My docs stay and nobody sees them; they're back when I join again.
 - *Delete my things* (`CrewLeaving`): what to delete is saved first (`crews.leaving`). Then goes `due`, so
   that nothing new counts against me, then my feed posts, photos,
-  reactions, comments, cancellations, summaries, my signature, and last my member doc, since only members may delete.
+  reactions, comments, cancellations, summaries, my signature, and last my member doc.
   Offline or interrupted it goes on at the next launch or foreground; until then I'm still on the list. Joining again
-  stops it. Older rules refuse to delete comments (they get a tombstone) and cancellations (they stay). Proposals, and my
+  stops it, and the bet must be signed again. Rules from before 28 December 2026 refuse to delete comments (they get a tombstone) and
+  cancellations. Then the rest goes, I leave the list, and the Crew stays in `crews.leaving`: it's tried again at each foreground
+  (one refused read) until the new rules take it. Proposals, and my
   votes and reports on others' docs, always stay.
 
 **Removing** (`SyncProvider.remove`). The Crew's creator deletes the member doc. Their docs stay, unseen. The removed phone's
 listeners are refused at the latest when it's opened next. It then reads its own member doc, and only a clear "doesn't
 exist" from the server makes it forget the Crew and say so (`wasRemoved`): being refused alone never does, so a mistake
-in the rules can't empty anybody's list. Under older rules that read is refused, and removing too.
+in the rules can't empty anybody's list. Under older rules that read is refused, and removing too. The notice offers to delete my
+things there, by the same `CrewLeaving`: the rules let a former member find and delete their own photos, posts, comments,
+cancellations, summaries and signature. Their reactions stay, unseen.
 
 **Who is in the Crew** isn't known until the server has given this phone the list once (`GroupSnapshot.knowsMembers`):
 just joined and offline there is only me in it, and Home doesn't say I'm alone.
@@ -540,7 +555,20 @@ groups/{groupId}/photos/{uid}_{uuid}
   schemaVersion: 1
 ```
 
-Only summaries and photos (with a caption and the song picked for it) go to Firebase. No GPS, no place names or coordinates.
+**Everything that leaves the phone.** To each Crew I'm in, and nothing else of mine:
+
+- *Me:* my name, the name of a Crew I make, profile picture, worn badges and pinned photos; when I joined and with which code; a random id Firebase
+  gave this phone.
+- *Each class with a result, or marked "Not on this week":* its name, ids, start and end, the result, minutes in class, whether there is a
+  photo, and my note if I wrote one.
+- *All other classes, as `due`:* the day the app last ran, the phone's time zone (like "America/Toronto"), how many classes I
+  have on each of the next 35 days (a number from 0 to 9 per day), and the times the app didn't run for 35 days or more, this
+  semester or in the last two to three weeks. No class names, times or places.
+- *What I post:* photos with their selfie, time, class, caption, song and badge; reactions, comments and reports; cancellations, challenges
+  and votes; suggested changes and my answers to them; my signature.
+
+Never: where I was, my places, rooms, the timetable, photos I didn't post. To Google also goes an empty request for the
+time (`ServerClock`), once it has answered not again until the app restarts; it carries nothing about me. Apple gets song searches ("Songs").
 
 Social layer, all under `groups/{groupId}`. Times are the writer's clock (the reducer's `now`), not
 server timestamps, so every phone replays the same rules on the same values.
@@ -697,10 +725,11 @@ per person, far below 20 000.
 | | Before | Now |
 | --- | --- | --- |
 | Writes per Crew | ~3 summaries, ~2 for a photo and its post | + 1 class count, ~1 deleted photo |
-| Reads per Crew | ~700 per cold open (~107 for a light Crew) | + up to 4 a day while the app is open (friends' counts), + 1 a week |
+| Reads per Crew | ~700 per cold open (~107 for a light Crew) | + up to 4 a day while the app is open (friends' counts), + 1 a week, + at most 1 per deleted photo |
+| Reads, not per Crew | | + 1 each time results are sent in the background (location on) |
 
 A cold open costs the same: the count is in a doc that's read anyway. The first run after the update deletes all my old
-photos (one write each, once). Leaving with my things costs a read and a write per doc, about 200 each after 8 weeks.
+photos (a read and a write each, once). Leaving with my things costs a read and a write per doc, about 200 each after 8 weeks.
 
 ### What the rules enforce, and what they can't
 
@@ -721,7 +750,11 @@ Enforced:
   days: there's no room for a class name.
 - **Only a Crew's creator, while in it, deletes somebody else's member doc.** You can always delete your own, and read your own
   even when it isn't there.
-- **Photos:** you delete your own at any time; any member deletes one that arrived over 14 days ago.
+- **Photos:** you delete your own at any time; any member deletes one that arrived over 14 days ago. When it arrived
+  (`createdAt`) must be the server's own time, so no photo can be dated out of reach. Every version of the app has sent it that
+  way, also for photos taken offline.
+- **Somebody who left or was removed** can read and delete their own photos, summaries, feed posts, comments and cancellations,
+  by a query for theirs only. Nothing else in the Crew, and they can't add or change anything.
 - **Docs you author are yours alone.** Feed posts, reactions, comments, proposals and cancellations are
   created only with your uid as the id prefix and in the author field, and only you can delete your
   feed posts, reactions, comments and cancellations. Nobody deletes a proposal. A feed post must point at your own photo, written in the same batch.
@@ -732,7 +765,7 @@ Enforced:
   (`{uid}_{itemId}`, `{uid}_re_{parentId}`), so a second write is an update and is refused. A reply
   must be on your own photo post (its item id starts with `photo:{your uid}_`) and point at someone
   else's live, top-level comment on the same item (one extra lookup). Only the author edits (text and
-  `editedAt` only) or deletes (a tombstone, once, after which nothing changes; or the whole doc, which the app does only when they leave).
+  `editedAt` only) or deletes (a tombstone, once, after which nothing changes; or the whole doc, which the app does only when they leave or were removed).
   A report is an append: any member adds only `reports.<their uid>`, once.
 - **Photo captions:** an optional string on your own feed post, length-capped.
 - **Songs on photos:** optional, on your own feed post, at creation only. No other fields, lengths capped, the start
@@ -772,8 +805,7 @@ modified app could break them):
   rejects the second (it is no longer open). Two last acceptances at once: settled when reading (above).
 - **The code is the only gate.** Anyone who gets the code can join. There is no approval, and
   somebody who was removed can come back with it. A Crew's code can't be changed.
-- **Ex-members' data stays**, unless they chose to delete it when leaving. Somebody who was removed can't delete theirs any
-  more. Photos go after two weeks all the same. Old summaries and social docs
+- **Ex-members' data stays**, unless they chose to delete it when leaving or in the notice that they were removed. Photos go after two weeks all the same. Old summaries and social docs
   stay in Firestore; the app hides their sessions and photo posts because it shows current members only.
   Rules can't cascade deletes.
 - **No rate limits.** A member (or someone with the plist creating their own circle) can spend the free

@@ -43,7 +43,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 - The camera works from 5 minutes before class until 5 minutes after it ends. The only exception is a field trip.
 - A photo counts the class at once, for every Crew, also before the class is over. Location can add to that later, never take it away, and neither can deleting the class from your timetable.
-- **Staying off the app hides nothing** (owner's decision, December 2026). Your phone tells your Crews how many classes you have on each of the next 35 days: only numbers, no names or times. A class nobody hears about counts as missed 24 hours after that day. If you did go and your phone sends it later, that sets it right. Classes that are off, and days before you joined, are never in it.
+- **Staying off the app hides nothing** (owner's decision, December 2026). Your phone shares with your Crews the day the app last ran, the phone's time zone (like "America/Toronto"), how many classes you have on each of the next 35 days (a number from 0 to 9 per day), and the times the app didn't run for 35 days or more, this semester or in the last two to three weeks. No class names, times or places are in it. A class nobody hears about counts as missed 24 hours after that day. If you did go and your phone sends it later, that sets it right. Classes that are off, and days before you joined, are never in it. A phone whose clock is wrong shares none of this until it's right. With location on, results made while the app is closed are sent then too; without it nothing runs until you open the app.
 - Photos can only come from the in-app camera: no camera roll.
 - You choose who sees a photo: all your Crews, or just some. A Crew that doesn't get the photo still sees that you went.
 - A photo you didn't post, or that some Crews don't have, can still be posted from Me, on the photo itself, until the end of its week (Sunday night, like the feed). Also one you deleted from your Crews; it then starts without its old comments. It keeps the time it was taken, changes no score, and never goes to the same Crew twice. Posted offline, from here or from the camera, it goes out when there is a connection: a post from Sunday can arrive on Monday.
@@ -80,9 +80,9 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - Everyone is private. You only get in by invite, and **being invited should feel like an honour.**
 - Invite via the **iMessage share sheet** (link plus a 6-letter code as a fallback).
 - Joining must be dead simple. A new member should never wonder what to do next.
-- Leaving a Crew is quiet: no "X left" announcement. You choose: your photos, comments, reactions and classes there are deleted, or they stay, unseen, and are back if you join again. Changes you suggested and your votes always stay. Without a connection the deletion is finished later.
-- **Whoever made the Crew can remove someone** (owner's decision, December 2026). That person's app says "You're no longer in …", and everything on their phone stays. The code still lets them join again.
-- **Shared photos leave the database** after the week in which their recap is there (owner's decision, December 2026). Your own photos, your weekly pages and your yearbook stay on your phone.
+- Leaving a Crew is quiet: no "X left" announcement. You choose: your photos, posts, comments, reactions, classes and signature there are deleted, or they stay, unseen, and are back if you join again. After deleting, joining again means starting with nothing and signing the bet again. Changes you suggested and your votes always stay. Offline, both happen once you're back online and open the app.
+- **Whoever made the Crew can remove someone** (owner's decision, December 2026). That person's app says "You're no longer in …", and everything on their phone stays. It also offers to delete their photos, posts, comments, classes and signature there; reactions stay, unseen. The code still lets them join again.
+- **Shared photos leave the database** after the week in which their recap is there (owner's decision, December 2026). A phone's own clock is never enough for that: the server's time must say so too. Your own photos, your weekly pages and your yearbook stay on your phone.
 
 ## The bet (optional; called the Agreement in the code and older docs)
 
@@ -91,7 +91,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - **Whoever goes to class least is on the hook**, by percentage. If the lowest are tied, it's on all of them; if everyone in the bet ties, it's on everyone. Two exceptions (owner's decisions, December 2026):
   - **A perfect week** for everyone in the bet: nobody is on the hook, and the recap celebrates it.
   - **No class that counted that week: you sit out.** You're not on the hook, can't win, and aren't part of a tie. With fewer than two people left, nobody is on the hook.
-  - **An app that hasn't run for 35 days: you sit out** until it runs again, because nobody knows about your classes any more.
+  - **An app that hasn't run for 35 days: you sit out** until it runs again, because nobody knows about your classes any more. The recap, the Board and the bet's paper say that this is why.
 - The app never says "pays" itself: the bet may have nothing to do with money.
 - **Members who sign it are "in the bet"**. Non-signers still appear on the board, just not in the bet.
 - Changes need everyone in the bet to agree and take effect the following Monday.
