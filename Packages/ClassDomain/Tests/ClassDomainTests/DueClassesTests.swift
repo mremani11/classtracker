@@ -15,7 +15,8 @@ final class DueClassesTests: XCTestCase {
                         isTest: Bool = false, notOn: Bool = false, calendar: Calendar = newYork) -> SessionSummary {
         let start = day.date(in: calendar)!.adding(hours: Double(hour))
         return SessionSummary(id: "\(classID):\(day.compact)", memberID: "sam", classID: classID, classLabel: "Bio", scheduledStart: start,
-                              scheduledEnd: start.adding(minutes: 50), minutesPresent: 0, status: status, isTest: isTest, notOnThisWeek: notOn)
+                              scheduledEnd: start.adding(minutes: 50), minutesPresent: status == .verified ? 50 : 0, status: status,
+                              isTest: isTest, notOnThisWeek: notOn)
     }
 
     private func unreported(_ due: DueClasses, _ summaries: [SessionSummary] = [], cancellations: [Cancellation] = [],

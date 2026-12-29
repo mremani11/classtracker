@@ -419,8 +419,8 @@ there since. Not knowing which class it was, it breaks no streak of one class, b
 
 `from` is why this never contradicts "not knowing isn't missed": the number only speaks for days that phone hasn't
 spoken about itself. When it runs again, `from` moves to today; within minutes after a
-class that ended around midnight, to the day before, since that class has no result yet. For the days before, only its own summaries count, and a
-result it lost isn't in them: not counted, on friends' phones neither. An empty `days` means the timetable couldn't be read.
+class that ended around midnight, to the day before, since that class has no result yet. For the days before `from`, only
+its own summaries count, and a result it lost isn't in them: not counted, on friends' phones neither. An empty `days` means the timetable couldn't be read.
 
 After 35 days without a run nobody knows about the classes, and that person sits out of the bet (`isAway`) until the
 app runs. `away` keeps such stretches, so a week that ended in one stays the same afterwards: only those of the running
