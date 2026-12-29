@@ -104,7 +104,7 @@ final class AppDataModel {
         }
 
         if let firebase {
-            reloadFirebase(firebase, token: token, now: now, calendar: calendar)
+            reloadFirebase(firebase, token: token, calendar: calendar)
             return
         }
 
@@ -145,7 +145,7 @@ final class AppDataModel {
     /// Live data in my Crews: publish my changed sessions to every Crew (offline-first; each Crew
     /// gets a class photo's id there, only if one was posted there, `CrewFanout`), and keep one
     /// snapshot listener running on the Crew on screen (`sync`). Home updates on every snapshot.
-    private func reloadFirebase(_ sync: FirebaseSync, token: Int, now: Date, calendar: Calendar) {
+    private func reloadFirebase(_ sync: FirebaseSync, token: Int, calendar: Calendar) {
         Task { [weak self] in
             let me: Member
             do {
@@ -159,21 +159,23 @@ final class AppDataModel {
             guard let self else { return }
             var read: Mine?
             let isNewest = await self.reloads.run(token) {
-                let mine = self.readMine(memberID: me.id, now: now, calendar: calendar)
+                let mine = self.readMine(memberID: me.id, calendar: calendar)
                 read = mine
-                _ = await self.send(mine, now: now, calendar: calendar)
+                _ = await self.send(mine, calendar: calendar)
             }
             guard isNewest, let read else { return }
             // Not waited for: it can take a while.
             Task { for crew in read.crews { await crew.deleteOldPhotos(mine: read.photos[crew.groupID] ?? []) } }
             self.startObserving(sync)   // first: for a new Crew it clears `liveContext`
             self.liveContext = (me, read.sessions, read.terms, read.results)
-            self.recomputeFromSnapshot(now: now, calendar: calendar)
+            self.recomputeFromSnapshot(now: .now, calendar: calendar)
         }
     }
 
     /// My classes as saved on this phone, and the Crews they go to.
     private struct Mine {
+        /// When they were read.
+        var now: Date
         var sessions: [SessionSummary]
         var crews: [FirebaseSync]
         var photos: [String: [CrewPhoto]]
@@ -184,8 +186,10 @@ final class AppDataModel {
     }
 
     /// Call it when it's their turn to be sent, not before: a result can be made and sent while a reload still signs
-    /// in, and what that reload had read earlier would take it back.
-    private func readMine(memberID: String, now: Date, calendar: Calendar) -> Mine {
+    /// in, and what that reload had read earlier would take it back. The time is taken here too: iOS can freeze the app
+    /// for days while a reload waits, and an old count would replace a newer one.
+    private func readMine(memberID: String, calendar: Calendar) -> Mine {
+        let now = Date.now
         let schedule = TrackingEngine.shared.schedule, records = Array(VisitStore.all().values)
         let classPhotos = PhotoStore.shared.photos, lostUntil = LostData.until(now: now)
         let crews = SyncProvider.shared.allSyncs, legacyGroupID = SyncProvider.shared.legacyGroupID
@@ -195,7 +199,7 @@ final class AppDataModel {
         let photos = Dictionary(crews.map {
             ($0.groupID, CrewPhotoSharing.photos(in: $0.groupID, records: classPhotos, legacyGroupID: legacyGroupID))
         }, uniquingKeysWith: { a, _ in a })
-        return Mine(sessions: sessions, crews: crews, photos: photos, terms: SessionAdapter.terms(for: schedule, calendar: calendar),
+        return Mine(now: now, sessions: sessions, crews: crews, photos: photos, terms: SessionAdapter.terms(for: schedule, calendar: calendar),
                     results: ResultsState(loadedAt: now, lostUntil: lostUntil,
                                           unfinished: Set(records.filter { $0.status == .watching }.map(\.occurrenceID))),
                     knowsMarks: !TrackingEngine.shared.isScheduleUnreadable)
@@ -203,7 +207,8 @@ final class AppDataModel {
 
     /// Sends every Crew what changed about my classes, then how many are coming. That last part can wait for the
     /// network, so it goes on by itself: what is returned is only for whoever must know when it's done.
-    private func send(_ mine: Mine, now: Date, calendar: Calendar) async -> [Task<Void, Never>] {
+    private func send(_ mine: Mine, calendar: Calendar) async -> [Task<Void, Never>] {
+        let now = mine.now
         let due = CrewFanout.due(mine.sessions, at: now)
         let dueClasses = DueClasses.ofThisPhone(mine: mine.sessions, now: now, calendar: calendar)
         let neededSince = DueClasses.neededSince(now, terms: mine.terms, calendar: calendar)
@@ -233,8 +238,7 @@ final class AppDataModel {
         SyncProvider.shared.readSavedAgain(startsListening: false)
         guard let sync = SyncProvider.shared.firebaseSync, let uid = try? await sync.identity() else { return }
         let sharing = await reloads.add {
-            let now = Date.now
-            return await self.send(self.readMine(memberID: uid, now: now, calendar: calendar), now: now, calendar: calendar)
+            await self.send(self.readMine(memberID: uid, calendar: calendar), calendar: calendar)
         }
         for task in sharing { await task.value }
         await sync.waitUntilSent()   // one queue for all Crews
