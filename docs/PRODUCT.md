@@ -53,6 +53,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - It can be turned on in Settings. Then classes count without a photo.
 - The app reads it only around class: from 45 minutes before (so that it's awake when class starts) until 5 minutes after. What it reads before the last 10 minutes is dropped unread. The rest of the day iOS itself watches the places in the timetable and only tells the app "reached" or "left"; without that nothing would wake the app before a class. Outside that it reads location only right after a tap that asks for it (the arrow on the map for a place, "Use my current location" for a test class), also with the setting off; that reading isn't kept. The Location screen says exactly this.
 - **Location says Missed only about a class it really followed:** readings from start to end, never more than 15 minutes apart. Seen leaving isn't enough: you may have come back unseen. Without those readings, what it did see decides: half the class or more counts, and seen arriving but never leaving, because the app stopped running, counts too ("Estimated": taken as there until the end). Anything else is Unsure and the app asks. A reading too inaccurate to tell whether you were there says nothing. The price of not following you all day: get there more than 45 minutes early, or stay in one building through a long gap between classes, and nothing may wake the app, so the class can end Unsure although you were there. A photo or a note counts it. With "While Using" instead of "Always" that happens more often, and a class you really missed can then end Unsure as well: nobody was looking.
+- **Not knowing is not Missed.** While your results are loading, when saved ones can't be read, or when the app stopped before it finished a class, that class shows as "not counted" on Me and doesn't count on your phone. A photo of it still counts. If saved results were lost, you can still say you were there, or that it was cancelled, for 24 hours after the class. After that the board keeps what it already had, and that can be a miss. A lost class never earns you a badge for a perfect or better week, month or term; badges you had stay.
 - It keeps when it checked and when you were in class, not where you were: no coordinate or place is saved or written in the diagnostics log. Turning location off also clears what the log had from it. The places you set stay.
 - **Where you were never leaves the phone.** Friends see whether you went, never a map, place or coordinates. The number of minutes in class is sent to your Crews too, because older versions of the app score with it; no screen shows a friend's minutes.
 
@@ -71,6 +72,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - A class can have a **different time (and room) on some of its days**: 8:30 on Tuesdays, 9:30 on Fridays. It stays one class.
 - A class that gets **new times later in the term** stays one class too. After importing again, "Change mine" changes it from that day on; its streak, room, photos, results and "Not on this week" marks stay.
 - A single class can be marked **"Not on this week"**. Crews can see that you changed it.
+- **A break** ("No classes from … to …", up to 60 days) takes every class on those days off at once, for reading week or holidays. They count neither way, get no reminder and streaks wait; Crews see them as off, from two weeks before: the app sends the next ones each time it's opened. If it stays closed for longer than that, friends see nothing for the later classes (no miss either) until it's opened again. It can't start before today, and a class that has started stays. Undo puts back what isn't over yet; one class in it can be put back on by itself. Where two breaks overlap, undoing one leaves the classes the other covers off. A class that already has a photo or another result is never taken off (nor by "Not on this week"). Classes added or imported later are off on those days too.
 
 ## Crews
 
@@ -133,7 +135,17 @@ The recap is the moment people screenshot and share, and it gives the weekly wip
 
 ## Notifications
 
-A reminder when a class starts (on by default, since the photo is how a class counts), plus friend-driven ones: "Oscar just posted", "Vote needed", "Weekly results are in". Never guilt trips after a miss. _(Real push notifications need the $99 Apple Developer account; until then the app can only use local reminders.)_
+From the phone itself, on by default:
+
+- **A class starts:** it opens the camera, since the photo is how a class counts.
+- **"Were you in BIO 201?"** 15 minutes after a class without a photo or a result, once per class. Between 22:00 and 8:00 it waits until 9:00. It goes once it's answered ("I missed it" too) or too late to answer. Not for classes that are off or cancelled.
+- **Not too many of those** (decided December 2026): at most two a day, for the day's last classes without an answer, and none after three unanswered in a row until the app is opened again. On Me the question stays for every class.
+- **"Your recap is ready"** on Monday at 8:45, only when there is one that hasn't been watched. The phone can only know that if the app was opened during that week.
+- **"Classes are back tomorrow"** at 18:00 on the evening before the first class after a break.
+
+**None of them comes while one of your classes is on**, except that a class starts: the others wait until it's over, or don't come.
+
+iOS keeps at most 64 planned per app, so they're planned ahead, nearest first. With 15 classes a week that's about three and a half weeks of class reminders (at most 8 weeks for few classes); each opening adds more. An app that stays closed for longer goes quiet. Never guilt trips after a miss. Friend-driven ones ("Oscar just posted", "Vote needed") need real push notifications, so the $99 Apple Developer account.
 
 ## Tone
 

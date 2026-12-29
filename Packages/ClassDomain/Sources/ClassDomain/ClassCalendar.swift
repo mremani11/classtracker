@@ -11,7 +11,8 @@ public enum ClassMark: String, Sendable, Hashable, CaseIterable {
     case upcoming
     /// Not on this week, or cancelled.
     case off
-    /// Over, and from before it was in my timetable: it never gets a result and never counts.
+    /// Over and not counted: from before it was in my timetable, or nobody knows how it went
+    /// (`CalendarClass.missing`).
     case noResult
 }
 
@@ -31,6 +32,8 @@ public struct CalendarClass: Sendable, Hashable, Identifiable {
     public var photoIDs: [String]
     /// Off because it was cancelled, not because its owner marked it "Not on this week".
     public var isCancelled: Bool
+    /// Why nobody knows how it went (with `noResult`). With `unsure`: its result is lost, and I can still say.
+    public var missing: MissingResult?
     /// The note that settled it ("Phone died, I was there").
     public var note: String?
 
@@ -105,25 +108,31 @@ public enum ClassCalendar {
     /// (`planned`), and photos whose class is no longer in the timetable (nothing saved disappears).
     ///
     /// A photo gives a class its result at once. Without one it comes when the photo window closes, 5 minutes
-    /// after the end; until then the class is still "coming up". After that it asks "Were you there?", also while the tracker is
-    /// still finishing its record.
+    /// after the end; until then the class is still "coming up". After that it asks "Were you there?", also while
+    /// the tracker is still finishing its record. After 24 hours it's too late to answer: missed, but only when
+    /// results are loaded and readable, so that having none means something (`ResultsState.missing`).
     ///
     /// - Parameters:
     ///   - cancelled: ids of classes I said are cancelled. One that's still coming has no session yet to
     ///     say so.
     ///   - predating: ids of planned classes that started before they were in my timetable. They never get
     ///     a result.
+    ///   - results: whether no result means anything.
     public static func classes(sessions: [SessionSummary], planned: [PlannedClass], photos: [CalendarPhoto] = [],
-                               cancelled: Set<String> = [], predating: Set<String> = [], in interval: DateInterval, at now: Date) -> [CalendarClass] {
+                               cancelled: Set<String> = [], predating: Set<String> = [],
+                               results: ResultsState = .complete, in interval: DateInterval, at now: Date) -> [CalendarClass] {
         func inside(_ d: Date) -> Bool { interval.start <= d && d < interval.end }
         var byID: [String: CalendarClass] = [:]
         for p in planned where inside(p.scheduledStart) && !p.isTest {
             let isCancelled = cancelled.contains(p.id) && !p.notOnThisWeek
             let isOpen = now <= Attendance.photoWindow(scheduledStart: p.scheduledStart, scheduledEnd: p.scheduledEnd).end
-            let open: ClassMark = isOpen ? .upcoming : (predating.contains(p.id) ? .noResult : .unsure)
+            let missing = isOpen || predating.contains(p.id) ? nil : results.missing(p.id, scheduledEnd: p.scheduledEnd, at: now)
+            let open: ClassMark = isOpen ? .upcoming : predating.contains(p.id) ? .noResult
+                : Attendance.canAnswer(scheduledEnd: p.scheduledEnd, at: now) ? .unsure : missing != nil ? .noResult : .missed
             byID[p.id] = CalendarClass(id: p.id, classID: p.classID, label: p.classLabel, start: p.scheduledStart,
                                        end: p.scheduledEnd, mark: p.notOnThisWeek || isCancelled ? .off : open,
                                        isCancelled: isCancelled)
+            if open == byID[p.id]?.mark { byID[p.id]?.missing = missing }
         }
         for s in sessions where inside(s.scheduledStart) {
             guard let mark = mark(for: s, at: now) else { continue }
@@ -138,9 +147,10 @@ public enum ClassCalendar {
             if var c = byID[p.sessionID] {
                 if !c.photoIDs.contains(p.id) { c.photoIDs.append(p.id) }
                 // Taken in a class without a result yet (it's still on): the photo shows at once.
-                let isOpen = c.mark == .upcoming || c.mark == .noResult || (c.mark == .unsure && !withResult.contains(c.id))
+                let isOpen = c.mark == .upcoming || c.mark == .noResult || ((c.mark == .unsure || c.mark == .missed) && !withResult.contains(c.id))
                 if c.photoID == nil, isOpen {
                     c.mark = .photo
+                    c.missing = nil
                     c.photoID = p.id
                 }
                 byID[p.sessionID] = c

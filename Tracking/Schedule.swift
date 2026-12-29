@@ -80,6 +80,12 @@ struct ClassOccurrence: Hashable, Identifiable {
         return dayKey.date(from: String(id[id.index(after: colon)...]))
     }
 
+    /// The same day without a time zone: where the phone was when the class was saved doesn't matter.
+    static func calendarDay(ofID id: String) -> CalendarDay? {
+        guard let colon = id.lastIndex(of: ":"), let n = Int(id[id.index(after: colon)...]), n >= 1_01_01 else { return nil }
+        return CalendarDay(year: n / 10_000, month: n / 100 % 100, day: n % 100)
+    }
+
     static let dayKey: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)

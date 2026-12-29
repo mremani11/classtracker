@@ -201,6 +201,12 @@ private struct QuietNote: View {
     }
 
     private var explanation: String {
+        switch item.missing {
+        case .unreadable: return "Its saved result can’t be read, so it isn’t counted here. The board keeps what it already had."
+        case .notLoaded: return "Its result isn’t loaded yet. Until then it doesn’t count for or against you."
+        case .unfinished: return "The app stopped before it knew how it went, so it doesn’t count for or against you."
+        case nil: break
+        }
         if item.mark == .noResult {
             return "It was over before it was in your timetable, so it doesn’t count for or against you."
         }
@@ -229,7 +235,7 @@ private struct UnsureCard: View {
     var close: () -> Void
     var tellCrews: (CancellationRequest) -> Void
 
-    private enum Step { case ask, note, missed }
+    private enum Step { case ask, note, missed, late }
 
     @State private var step: Step = .ask
     @State private var note = ""
@@ -253,13 +259,18 @@ private struct UnsureCard: View {
                 case .ask: buttons
                 case .note: noteField
                 case .missed:
-                    Button("I was there after all") { step = .note }
-                        .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, border: Theme.onAccent))
-                        .padding(.top, 16)
+                    VStack(spacing: 8) {
+                        Button("I was there after all") { step = .note }
+                            .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, border: Theme.onAccent))
+                        cancelledButton
+                    }
+                    .padding(.top, 16)
+                case .late: EmptyView()
                 }
             }
             .foregroundStyle(Theme.onAccent)
         }
+        .onAppear { if ResolutionStore.shared.get(item.id)?.missed == true { step = .missed } }
     }
 
     private var title: String {
@@ -267,16 +278,24 @@ private struct UnsureCard: View {
         case .ask: return "Were you in \(item.shortLabel)?"
         case .note: return "What happened?"
         case .missed: return "OK, next one"
+        case .late: return "Too late to answer"
         }
     }
 
+    /// It had a result, and that can't be read any more.
+    private var isLost: Bool { item.missing == .unreadable }
+
     private var explanation: String {
         switch step {
+        case .ask where isLost: return "Its saved result can’t be read. If you went, say so by \(deadline). After that the board keeps what it already had."
+        case .missed where isLost: return "Nothing is posted. The board keeps what it already had."
+        case .late where isLost: return "That was possible until \(deadline). The board keeps what it already had."
         case .ask: return "There’s no photo from \(CrewCopy.weekday(item.start))’s class. Without an answer by \(deadline), it counts as missed."
         case .note:
             let crews = SocialModel.shared.crewChoices.count
             return crews == 0 ? "A short note counts it." : "A short note counts it. \(CrewCopy.yourCrews(crews)) can read it."
         case .missed: return "It counts as missed from \(deadline). Nothing is posted."
+        case .late: return "That was possible until \(deadline). It counts as missed."
         }
     }
 
@@ -288,20 +307,25 @@ private struct UnsureCard: View {
                     focused = true
                 }
                 .buttonStyle(PillButtonStyle(fill: Theme.onAccent, text: cream))
-                Button("I missed it") { step = .missed }
+                Button("I missed it", action: saveMissed)
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, border: Theme.onAccent))
             }
             if CheckInStatus.current(occurrenceID: item.id).isOpen {
                 Button("Take the photo now") { PhotoRouter.shared.show(occurrenceID: item.id) }
                     .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
             }
-            if PostCancellationView.canPost(item.cancellation, now: now) {
-                Button("The class was cancelled") { tellCrews(item.cancellation) }
-                    .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
-                    .padding(.bottom, -8)
-            }
+            cancelledButton
         }
         .padding(.top, 16)
+    }
+
+    @ViewBuilder
+    private var cancelledButton: some View {
+        if PostCancellationView.canPost(item.cancellation, now: now) {
+            Button("The class was cancelled") { tellCrews(item.cancellation) }
+                .buttonStyle(PillButtonStyle(fill: .clear, text: Theme.onAccent, height: 44))
+                .padding(.bottom, -8)
+        }
     }
 
     private var noteField: some View {
@@ -325,10 +349,26 @@ private struct UnsureCard: View {
         .padding(.top, 16)
     }
 
+    /// Remembered, so nothing asks again. It scores like no answer.
+    private func saveMissed() {
+        guard ResolutionStore.shared.resolveMissed(item.id, classEnd: item.end) else {
+            step = .late
+            return
+        }
+        step = .missed
+        ClassReminders.refresh()
+    }
+
     private func save() {
-        ResolutionStore.shared.resolve(item.id, note: trimmed)
+        guard ResolutionStore.shared.resolve(item.id, note: trimmed, classEnd: item.end) else {
+            step = .late
+            return
+        }
         // Just over, and its result isn't made yet: the note needs one to settle.
-        if AppDataModel.shared.session(id: item.id) == nil { ResultBackfill.run() }
+        if AppDataModel.shared.session(id: item.id) == nil {
+            ResultBackfill.run()
+            if !DataFlags.useFakeData { ResultBackfill.makeResult(forAnswered: item.id, start: item.start, end: item.end) }
+        }
         TrackingLog.write("session.resolve", ["id": item.id])
         AppDataModel.shared.reload()
         Feedback.shared.done("\(item.shortLabel) counts")

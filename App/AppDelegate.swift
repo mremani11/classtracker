@@ -41,8 +41,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     private func startFromSavedData() {
         guard !TrackingEngine.shared.isSavedDataUnread else { return }
         PhotoStore.shared.recoverIndex()   // before anything asks which classes have a photo
-        ClassReminders.reschedule(schedule: TrackingEngine.shared.schedule)
         ResultBackfill.run()
+        ClassReminders.reschedule()
     }
 
     /// The phone was unlocked. Only matters if the app started before that (`isSavedDataUnread`).
@@ -54,12 +54,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         TrackingEngine.shared.appWillTerminate()
     }
 
-    // Class-start reminder tapped: open the camera for that class. Also handles a reminder from the
-    // previous version (backup reminder or photo nudge) still in Notification Centre; there is no
-    // "I'm here" check-in any more.
+    // "Were you there?" and the recap open what they're about. A class-start reminder opens the camera for
+    // that class, as does one from an old version (backup reminder or photo nudge) still in Notification
+    // Centre; there is no "I'm here" check-in any more.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
-        guard let occID = ClassReminders.occurrenceID(from: response.notification.request.content.userInfo)
+        let info = response.notification.request.content.userInfo
+        if let id = info[ClassReminders.questionKey] as? String {
+            await MainActor.run { AlertRouter.shared.openQuestion(id) }
+            return
+        }
+        if info[ClassReminders.recapKey] != nil {
+            await MainActor.run { AlertRouter.shared.openRecap() }
+            return
+        }
+        guard let occID = ClassReminders.occurrenceID(from: info)
         else { return }
         await MainActor.run { PhotoRouter.shared.openCamera(occurrenceID: occID) }
     }

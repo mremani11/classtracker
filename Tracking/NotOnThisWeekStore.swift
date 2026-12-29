@@ -73,20 +73,28 @@ enum NotOnThisWeekStore {
         NotOnThisWeek.canChange(occ.end, at: now)
     }
 
+    /// Classes with a photo, a note or a result from location. They can't be off as well.
+    static var withResult: Set<String> {
+        PhotoStore.shared.savedOccurrenceIDs
+            .union(ClassReminders.settled(records: VisitStore.all(), resolutions: ResolutionStore.shared.all()))
+    }
+
     /// "It's not on this week". Throws `NotOnThisWeekError` (its `message` is ready to show) when the
-    /// class is over.
+    /// class is over or has a result.
     static func mark(_ occ: ClassOccurrence, now: Date = .now) throws {
+        guard isMarked(occ.id) || !withResult.contains(occ.id) else { throw NotOnThisWeekError.hasResult }
         var schedule = TrackingEngine.shared.schedule
         try schedule.markNotOn(occ, at: now)
         save(schedule, occurrenceID: occ.id, event: "not_on.mark")
         ClassReminders.clear(occurrenceID: occ.id)   // also one already on the Lock Screen
     }
 
-    /// "Undo". Throws `NotOnThisWeekError` when the class is over.
+    /// "Undo", also for one class of a break. Throws `NotOnThisWeekError` when the class is over.
     static func undo(_ occurrenceID: String, now: Date = .now) throws {
         var schedule = TrackingEngine.shared.schedule
         let entry = schedule.notOn?.entry(occurrenceID)
         try schedule.undoNotOn(occurrenceID, at: now)
+        if let entry { try BreakStore.putBackOn(entry) }
         if let entry, let record = recordAfterUndo(entry, undoneAt: now) { VisitStore.put(record) }
         save(schedule, occurrenceID: occurrenceID, event: "not_on.undo")
     }
@@ -103,7 +111,7 @@ enum NotOnThisWeekStore {
     ///
     /// - Parameter createsRecord: whether to make a record when there is none. Not with location off
     ///   (nothing would finish it) nor for a class added to the timetable after it started (it gets no
-    ///   result): the photo path takes only classes without a record, so a needless one loses the photo.
+    ///   result). A photo counts the class either way.
     nonisolated static func partUnwatchedRecord(_ entry: NotOnThisWeek.Entry, existing: VisitRecord?, undoneAt now: Date,
                                                 createsRecord: Bool = true) -> VisitRecord? {
         guard NotOnThisWeek.undoLeavesGap(scheduledStart: entry.scheduledStart, undoneAt: now),

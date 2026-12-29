@@ -102,6 +102,17 @@ public struct CrewList: Codable, Sendable, Hashable {
 
 /// What each Crew gets of my sessions.
 public enum CrewFanout {
+    /// How far ahead a class that's off is sent.
+    public static let daysAhead = 14
+
+    /// My summaries that are due. A break can take months of classes off, and everybody in the Crew would read
+    /// all of them at every start, for weeks nobody looks at yet. So a class that's off is sent once it's less than
+    /// `daysAhead` away; the app sends more each time it's opened.
+    public static func due(_ mine: [SessionSummary], at now: Date) -> [SessionSummary] {
+        let until = now.addingTimeInterval(Double(daysAhead) * 86_400)
+        return mine.filter { !$0.notOnThisWeek || $0.scheduledStart < until }
+    }
+
     /// One of my summaries as a Crew sees it. `photoVisible`: the class photo was sent to this
     /// Crew. Otherwise the Crew gets no photo id at all, only the fact that there is a photo
     /// (`classPhotoTaken`), which counts the same (attended, Verified).
@@ -140,7 +151,13 @@ public enum CrewFanout {
     /// and friends' photos are only shown for this week. So a class from before `weekStart` stays when only
     /// its photo is said differently; it counts the same. An id the Crew does have (`{memberID}_…`) is
     /// corrected at any age: it changes when the server refused that photo.
+    ///
+    /// A class location counted also stays when all I have left is a note, or the photo the Crew knows already: the
+    /// phone lost its result (`LostResults`), and sending this would take the hours away.
     public static func canStay(_ written: SessionSummary, insteadOf new: SessionSummary, weekStart: Date) -> Bool {
+        if written.status != .unverified, written.scoringState(at: new.scheduledEnd) == .counted(attended: true),
+           new.status == .unverified, new.isResolved, new.minutesPresent == 0,
+           !new.hasClassPhoto || (written.hasClassPhoto && written.photoID == new.photoID), !new.isCancelled, !new.notOnThisWeek { return true }
         guard new.scheduledStart < weekStart, written.hasClassPhoto, new.hasClassPhoto,
               written.photoID?.hasPrefix("\(written.memberID)_") != true else { return false }
         var same = written

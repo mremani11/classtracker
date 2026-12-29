@@ -129,10 +129,13 @@ extension MeetingRecurrence: Codable {
 public enum NotOnThisWeekError: Error, LocalizedError, Sendable, Hashable {
     /// The class is over: what happened is settled (a photo, Unsure, Missed…).
     case classEnded
+    /// It has a photo or another result: it can't be both.
+    case hasResult
 
     public var message: String {
         switch self {
         case .classEnded: return "That class is over, so it can't be changed now."
+        case .hasResult: return "That class has a result already, so it can't be off."
         }
     }
 
@@ -156,13 +159,17 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
         public var scheduledStart: Date
         public var scheduledEnd: Date
         public var markedAt: Date
+        /// The break that took it off (`ClassBreak`); nil: I marked it myself, and every mark from before breaks.
+        public var breakID: String?
 
-        public init(id: String, meetingID: String, scheduledStart: Date, scheduledEnd: Date, markedAt: Date) {
+        public init(id: String, meetingID: String, scheduledStart: Date, scheduledEnd: Date, markedAt: Date,
+                    breakID: String? = nil) {
             self.id = id
             self.meetingID = meetingID
             self.scheduledStart = scheduledStart
             self.scheduledEnd = scheduledEnd
             self.markedAt = markedAt
+            self.breakID = breakID
         }
 
         /// What my Crews get for a marked class with no result of its own: Unverified, 0 minutes,
@@ -197,12 +204,12 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
     public static func undoLeavesGap(scheduledStart: Date, undoneAt: Date) -> Bool { undoneAt > scheduledStart }
 
     /// Marks a class. Already marked: nothing changes.
-    public mutating func mark(_ occurrence: TimetableOccurrence, at now: Date) throws {
+    public mutating func mark(_ occurrence: TimetableOccurrence, at now: Date, breakID: String? = nil) throws {
         guard Self.canChange(occurrence.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
         guard !contains(occurrence.id) else { return }
         entries.append(Entry(id: occurrence.id, meetingID: occurrence.meetingID,
                              scheduledStart: occurrence.scheduledStart, scheduledEnd: occurrence.scheduledEnd,
-                             markedAt: now))
+                             markedAt: now, breakID: breakID))
         entries.sort { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
     }
 
@@ -211,6 +218,25 @@ public struct NotOnThisWeek: Codable, Sendable, Hashable {
         guard let e = entry(occurrenceID) else { return }
         guard Self.canChange(e.scheduledEnd, at: now) else { throw NotOnThisWeekError.classEnded }
         entries.removeAll { $0.id == occurrenceID }
+    }
+
+    /// Undoes a break: its classes that haven't ended are on again, except those another break takes over
+    /// (`otherBreak`: its id), also one that's running. Returns both.
+    public mutating func undo(breakID: String, at now: Date,
+                              otherBreak: (Entry) -> String? = { _ in nil }) -> (back: [Entry], stillOff: [Entry]) {
+        var back: [Entry] = [], stillOff: [Entry] = []
+        entries = entries.compactMap { entry -> Entry? in
+            guard entry.breakID == breakID, Self.canChange(entry.scheduledEnd, at: now) else { return entry }
+            guard let other = otherBreak(entry) else {
+                back.append(entry)
+                return nil
+            }
+            var kept = entry
+            kept.breakID = other
+            stillOff.append(kept)
+            return kept
+        }
+        return (back, stillOff)
     }
 }
 

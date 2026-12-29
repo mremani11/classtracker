@@ -72,6 +72,8 @@ private struct TimetableList: View {
             }
             .cardRows()
 
+            if !active.isEmpty || BreakStore.read()?.list.isEmpty != true { BreaksSection() }
+
             // Places only matter with location on, which most people never turn on.
             if LocationSetting.isOn || !places.isEmpty {
                 placesSection

@@ -37,11 +37,11 @@ final class PhotoFirstTests: XCTestCase {
 
     // MARK: Class-start reminder
 
-    func testReminderCopyAndTap() {
+    func testReminderCopyAndTap() throws {
         let occ = occurrence(14)
         XCTAssertEqual(ClassReminders.title(for: occ), "BIO 201 is on")
         XCTAssertEqual(ClassReminders.body, "Take a photo so it counts")
-        let request = ClassReminders.request(for: occ)
+        let request = try XCTUnwrap(ClassReminders.request(for: PlannedAlert(kind: .classStart, key: occ.id, fireAt: occ.start), about: occ))
         XCTAssertEqual(request.identifier, "classstart:\(occ.id)")
         XCTAssertEqual(request.content.categoryIdentifier, "", "no actions: no \"I'm here\"")
         XCTAssertEqual(ClassReminders.occurrenceID(from: request.content.userInfo), occ.id)
@@ -57,25 +57,26 @@ final class PhotoFirstTests: XCTestCase {
     }
 
     func testReminderPlanSkipsPastAndPhotographedClasses() {
-        let now = date(2026, 12, 14, 9, 30)
-        let started = occurrence(14)                    // 9:00, already on
-        let later = occurrence(14, hour: 13)
-        let photographed = occurrence(15)
-        let next = occurrence(16)
-        let plan = ClassReminders.plan([next, photographed, later, started], now: now, photographed: [photographed.id])
-        XCTAssertEqual(plan.map(\.id), [later.id, next.id], "soonest first")
+        let now = date(2026, 12, 14, 9, 30)   // Monday's class is on
+        var facts = ClassReminders.Facts()
+        // The day in an id is the phone's, not this calendar's.
+        facts.photographed = ["bio#r0#d4:" + ClassOccurrence.dayKey.string(from: date(2026, 12, 16, 9))]
+        let plan = ClassReminders.plan(bioSchedule(), facts: facts, now: now, calendar: calendar)
+        let starts = plan.alerts.filter { $0.kind == .classStart }.map(\.fireAt)
+        XCTAssertEqual(Array(starts.prefix(2)), [date(2026, 12, 18, 9), date(2026, 12, 21, 9)], "soonest first")
     }
 
     func testReminderPlanStaysUnderIOSLimitOf64() {
-        // A heavy week: 12 classes a day for 7 days = 84 > 64.
-        let now = date(2026, 12, 13, 23)
-        let week = (14...20).flatMap { d in (8...19).map { occurrence(d, hour: $0) } }
-        XCTAssertEqual(week.count, 84)
-        let plan = ClassReminders.plan(week, now: now, photographed: [])
-        XCTAssertEqual(plan.count, ClassReminders.limit)
-        XCTAssertLessThan(ClassReminders.limit, 64, "room for health and swipe-away alerts")
-        XCTAssertEqual(plan.first?.start, date(2026, 12, 14, 8), "the soonest are kept; the rest come at the next top-up")
-        XCTAssertEqual(plan, plan.sorted { $0.start < $1.start })
+        // 12 classes every weekday.
+        let meetings = (8...19).flatMap { hour in
+            (2...6).map { ClassMeeting(id: "c\(hour)#r0#d\($0)", className: "C\(hour)", placeID: "", weekday: $0, startMinute: hour * 60,
+                                       endMinute: hour * 60 + 50, termStart: date(2026, 9, 1), termEnd: date(2027, 5, 1)) }
+        }
+        let plan = ClassReminders.plan(Schedule(places: [], meetings: meetings), facts: .init(), now: date(2026, 12, 13, 23),
+                                       calendar: calendar)
+        XCTAssertEqual(plan.alerts.count, AlertPlan.limit)
+        XCTAssertLessThan(AlertPlan.limit, 64, "room for health and swipe-away alerts")
+        XCTAssertEqual(plan.alerts.first?.fireAt, date(2026, 12, 14, 8), "the soonest are kept; the rest come at the next top-up")
     }
 
     // MARK: The Location setting

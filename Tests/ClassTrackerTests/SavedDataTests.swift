@@ -124,7 +124,7 @@ final class SavedDataTests: XCTestCase {
         let store = ResolutionStore(defaults: defaults, key: "notes")
         XCTAssertTrue(store.all().isEmpty)
         XCTAssertTrue(store.all().isEmpty)
-        store.resolve("bio:20261201", note: "I was there")
+        XCTAssertTrue(store.resolve("bio:20261201", note: "I was there", classEnd: .now))
         XCTAssertEqual(store.all().keys.sorted(), ["bio:20261201"])
         XCTAssertEqual(defaults.array(forKey: "notes.unreadable") as? [Data], [damaged], "once")
     }
