@@ -119,7 +119,7 @@ struct VoteCard: View {
                         .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text, height: 44))
                         .accessibilityHint(ask?.startsVote == true ? "Asks the Crew to vote" : "")
                 }
-                .disabled(busy)
+                .whileSending(busy)
             }
             if let error {
                 Text(error).font(.figtree(.footnote)).foregroundStyle(InverseCard.link)
@@ -162,7 +162,7 @@ struct VoteCard: View {
                     .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text, height: 44))
             }
         }
-        .disabled(busy)
+        .whileSending(busy)
     }
 
     private func setAsking(_ on: Bool) {

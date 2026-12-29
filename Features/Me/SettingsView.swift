@@ -140,6 +140,8 @@ struct SettingsView: View {
 
     private var seasonValue: String {
         if SeasonChange.waitsForMe(social.snapshot, now: .now) { return "Waiting for your OK" }
+        // Still loading: "Not set" could be a lie.
+        guard social.hasNoCrew || social.snapshot?.loaded.contains(.bet) == true else { return "" }
         return seasonName ?? "Not set"
     }
 

@@ -65,22 +65,25 @@ private struct WidePillBody: View {
     let text: Color
     let outline: Color?
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isSending) private var isSending
 
     var body: some View {
         configuration.label
             .font(.figtree(size: 16, .bold, relativeTo: .body))
             .multilineTextAlignment(.center)
-            .foregroundStyle(isEnabled ? text : OffButton.text)
+            .foregroundStyle(looksOn ? text : OffButton.text)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(isEnabled ? fill : OffButton.fill, in: Capsule())
+            .background(looksOn ? fill : OffButton.fill, in: Capsule())
             .overlay {
-                if let outline, isEnabled { Capsule().strokeBorder(outline, lineWidth: 2) }
+                if let outline, looksOn { Capsule().strokeBorder(outline, lineWidth: 2) }
             }
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .opacity(configuration.isPressed || isSending ? 0.8 : 1)
     }
+
+    private var looksOn: Bool { isEnabled || isSending }
 }
 
 /// The mockups' plain back arrow or ✕: 22 pt, round lines, a 44 pt target. For screens that hide the

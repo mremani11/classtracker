@@ -20,7 +20,7 @@ enum InverseCard {
 }
 
 /// A 54 pt pill with a fill of its own, for buttons on coloured cards (`PickVote`, `PickOff`, `PickVouch`).
-/// While it can't be used only its outline and its words are left, in `off`.
+/// While it can't be used only its outline and its words are left, in `off`; in `whileSending` it keeps its look.
 struct PillButtonStyle: ButtonStyle {
     var fill: Color
     var text: Color
@@ -37,7 +37,10 @@ struct PillButtonStyle: ButtonStyle {
 private struct PillButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let look: PillButtonStyle
-    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isEnabled) private var isEnabledNow
+    @Environment(\.isSending) private var isSending
+
+    private var isEnabled: Bool { isEnabledNow || isSending }
 
     /// One without a fill or an outline stays that way.
     private var isPlain: Bool { look.fill == .clear && look.border == .clear }
@@ -53,7 +56,27 @@ private struct PillButtonBody: View {
             .background(isEnabled ? look.fill : .clear, in: Capsule())
             .overlay(Capsule().strokeBorder(isEnabled ? look.border : isPlain ? .clear : look.off, lineWidth: 2))
             .contentShape(Capsule())
-            .pressed(configuration.isPressed)
+            .pressed(configuration.isPressed || isSending)
+    }
+}
+
+private struct IsSendingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// What a button here started isn't done yet (`whileSending`).
+    var isSending: Bool {
+        get { self[IsSendingKey.self] }
+        set { self[IsSendingKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Can't be tapped again until it's done. The pills keep their shape and dim as if pressed: they come back in a
+    /// moment, unlike one that can't be used.
+    func whileSending(_ isSending: Bool) -> some View {
+        environment(\.isSending, isSending).disabled(isSending)
     }
 }
 

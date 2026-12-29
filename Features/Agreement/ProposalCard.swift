@@ -59,7 +59,7 @@ struct ProposalCard: View {
                             .buttonStyle(WidePillStyle(fill: .clear, text: ink, outline: isOnDesk ? Color.white.opacity(0.6) : Theme.line))
                     }
                 }
-                .disabled(busy)
+                .whileSending(busy)
             }
             if social.isFake && !p.waitingNames.isEmpty {
                 Button("Fake data: make the fake friends agree") {

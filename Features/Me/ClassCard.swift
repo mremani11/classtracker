@@ -133,7 +133,7 @@ private struct ChoicesCard: View {
                     if item.end > now {
                         Button("It’s not on this week", action: markOff)
                             .buttonStyle(PillButtonStyle(fill: InverseCard.text, text: InverseCard.fill))
-                            .disabled(busy)
+                            .whileSending(busy)
                     }
                     if PostCancellationView.canPost(item.cancellation, now: now) {
                         Button("The class \(item.end > now ? "is" : "was") cancelled") { tellCrews(item.cancellation) }
@@ -300,7 +300,7 @@ private struct SettledCard: View {
                     Button("Undo", action: undo)
                         .buttonStyle(PillButtonStyle(fill: InverseCard.button, text: InverseCard.text))
                         .accessibilityHint("It’s on this week after all")
-                        .disabled(busy)
+                        .whileSending(busy)
                 }
                 if canPhotograph { plain("Take the photo now") { PhotoRouter.shared.show(occurrenceID: item.id) } }
                 if canChangeNote { plain("Change the note", action: write) }

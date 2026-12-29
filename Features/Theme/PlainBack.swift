@@ -30,20 +30,28 @@ private struct PlainBack: ViewModifier {
     @State private var asks = false
 
     func body(content: Content) -> some View {
-        content
-            .environment(\.hasPlainBack, true)
-            .onPreferenceChange(AsksOnTheWayBack.self) { asks = $0 }
-            .navigationBarBackButtonHidden(true)
-            .toolbar {
-                if !asks {
-                    if #available(iOS 26.0, *) {
-                        ToolbarItem(placement: .topBarLeading) { arrow }.sharedBackgroundVisibility(.hidden)
-                    } else {
-                        ToolbarItem(placement: .topBarLeading) { arrow }
-                    }
-                }
+        withArrow(
+            content
+                .environment(\.hasPlainBack, true)
+                // Through the binding: this closure isn't on the main actor for the compiler.
+                .onPreferenceChange(AsksOnTheWayBack.self) { [binding = $asks] value in binding.wrappedValue = value }
+                .navigationBarBackButtonHidden(true)
+                .background(SwipeBack(isOn: !asks))
+        )
+    }
+
+    /// iOS 26 puts a bar button on a round of glass, unless told not to. The check is around the whole bar, not in it.
+    @ViewBuilder
+    private func withArrow(_ page: some View) -> some View {
+        if #available(iOS 26.0, *) {
+            page.toolbar {
+                if !asks { ToolbarItem(placement: .topBarLeading) { arrow }.sharedBackgroundVisibility(.hidden) }
             }
-            .background(SwipeBack(isOn: !asks))
+        } else {
+            page.toolbar {
+                if !asks { ToolbarItem(placement: .topBarLeading) { arrow } }
+            }
+        }
     }
 
     private var arrow: some View {

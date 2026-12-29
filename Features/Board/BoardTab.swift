@@ -478,7 +478,7 @@ private struct BetStrip: View {
     }
 
     private func seasonNote(_ crew: CrewLook) -> String? {
-        SeasonChange.waitsForMe(crew.snapshot, now: now) ? "A new season is waiting for your OK" : nil
+        SeasonChange.waitsForMe(crew.snapshot, now: now) ? "A season change is waiting for your OK" : nil
     }
 
     var body: some View {

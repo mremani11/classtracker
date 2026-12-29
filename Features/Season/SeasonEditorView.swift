@@ -12,22 +12,19 @@ import ClassSync
 struct SeasonEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
-    @State private var name = ""
-    @State private var firstDay = Date.now
-    @State private var lastDay = Calendar.current.date(byAdding: .month, value: 4, to: .now) ?? .now
-    @State private var existing: Season?
-    @State private var didLoad = false
+    @State private var form = SeasonForm()
     @State private var error: String?
     @State private var sending = false
 
     private var calendar: Calendar { .current }
     private var social: SocialModel { SocialModel.shared }
-    /// In a circle: proposals, not local saves.
-    private var proposes: Bool { social.inGroup }
+    private var existing: Season? { form.existing }
+    /// In a circle: proposals, not local saves. Also while it's still loading: that isn't "no Crew".
+    private var proposes: Bool { !social.hasNoCrew }
 
     private var draft: Season? {
-        SeasonStore.season(id: existing?.id ?? UUID().uuidString, name: name,
-                           firstDay: firstDay, lastDay: lastDay, calendar: calendar)
+        SeasonStore.season(id: existing?.id ?? UUID().uuidString, name: form.fields.name,
+                           firstDay: form.fields.firstDay, lastDay: form.fields.lastDay, calendar: calendar)
     }
 
     var body: some View {
@@ -35,9 +32,9 @@ struct SeasonEditorView: View {
             if proposes { crewSections(now: .now) }
 
             Section {
-                TextField("Name (e.g. Second semester)", text: $name)
-                DatePicker("First day", selection: $firstDay, displayedComponents: .date)
-                DatePicker("Last day", selection: $lastDay, displayedComponents: .date)
+                TextField("Name (e.g. Second semester)", text: $form.fields.name)
+                DatePicker("First day", selection: $form.fields.firstDay, displayedComponents: .date)
+                DatePicker("Last day", selection: $form.fields.lastDay, displayedComponents: .date)
             } header: {
                 Text(proposes ? "Propose a season" : "Season")
             } footer: {
@@ -53,6 +50,7 @@ struct SeasonEditorView: View {
             if existing != nil {
                 Section {
                     Button(proposes ? "Propose no season" : "Remove season", role: .destructive) { remove() }
+                        .disabled(sending || !isLoaded)
                 }
                 .cardRows()
             }
@@ -82,8 +80,11 @@ struct SeasonEditorView: View {
         }
         // It can be opened before the Crew's settings are here, and the Crew can be changed on the page.
         .onChange(of: Shown(crewID: proposes ? social.selectedCrewID : nil, isLoaded: isLoaded), initial: true) { old, new in
-            if old.crewID != new.crewID { clear() }
-            if new.isLoaded { load() }
+            if old.crewID != new.crewID {
+                form.show(nil)
+                error = nil
+            }
+            if new.isLoaded { form.show(proposes ? social.settings(at: .now)?.season : SeasonStore.shared.get()) }
         }
     }
 
@@ -93,7 +94,10 @@ struct SeasonEditorView: View {
     }
 
     /// What this phone knows of the Crew includes its settings: until then "no season" could be a lie.
-    private var isLoaded: Bool { !proposes || social.snapshot?.loaded.contains(.bet) == true }
+    private var isLoaded: Bool {
+        guard proposes else { return true }
+        return social.snapshot.map { $0.group.id == social.selectedCrewID && $0.loaded.contains(.bet) } ?? false
+    }
 
     // MARK: The Crew's
 
@@ -139,26 +143,6 @@ struct SeasonEditorView: View {
         }
     }
 
-    private func clear() {
-        didLoad = false
-        existing = nil
-        name = ""
-        firstDay = .now
-        lastDay = calendar.date(byAdding: .month, value: 4, to: .now) ?? .now
-        error = nil
-    }
-
-    private func load() {
-        guard !didLoad else { return }
-        didLoad = true
-        let current = proposes ? social.settings(at: .now)?.season : SeasonStore.shared.get()
-        guard let current else { return }
-        existing = current
-        name = current.name
-        firstDay = current.start
-        lastDay = SeasonStore.lastDay(of: current, calendar: calendar)
-    }
-
     private func save() {
         guard let season = draft else { return }
         if proposes {
@@ -196,6 +180,36 @@ struct SeasonEditorView: View {
                 dismiss()
             }
         }
+    }
+}
+
+/// What is in the form. A season that comes in later (its Crew was still loading, or another Crew was picked) fills it
+/// in only while nothing was typed.
+struct SeasonForm: Equatable {
+    struct Fields: Equatable {
+        var name = ""
+        var firstDay = Date.now
+        var lastDay = Calendar.current.date(byAdding: .month, value: 4, to: .now) ?? .now
+    }
+
+    var fields: Fields
+    /// The season that runs now.
+    private(set) var existing: Season?
+    private var filledIn: Fields
+
+    init() {
+        let empty = Fields()
+        fields = empty
+        filledIn = empty
+    }
+
+    mutating func show(_ season: Season?, calendar: Calendar = .current) {
+        existing = season
+        guard fields == filledIn else { return }   // typed: it stays
+        fields = season.map {
+            Fields(name: $0.name, firstDay: $0.start, lastDay: SeasonStore.lastDay(of: $0, calendar: calendar))
+        } ?? Fields()
+        filledIn = fields
     }
 }
 
