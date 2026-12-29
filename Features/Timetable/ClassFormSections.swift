@@ -35,7 +35,7 @@ struct ClassFormSections: View {
                 NextWeekRow(draft: $draft)
             }
             NavigationLink {
-                ExactDaysView(draft: $draft, hasChangesBelow: hasChanges)
+                ExactDaysView(draft: $draft, hasChangesBelow: hasChanges).plainBack()
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Pick the exact days")

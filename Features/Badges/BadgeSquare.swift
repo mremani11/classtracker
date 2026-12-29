@@ -122,10 +122,8 @@ struct BadgeSquare: View {
     static let cornerRatio: CGFloat = 0.335
 
     static func fill(_ kind: BadgeKind) -> Color { BadgeTone.of(kind)?.fill ?? Theme.missed }
-    /// Icon colour on the shelf and on pictures; teasing ones get the grey pair.
-    static func icon(_ kind: BadgeKind) -> Color {
-        BadgeTone.of(kind) == nil ? Theme.onMissed : Printed.hex(0x1A120C)
-    }
+    /// Icon colour, the same everywhere; teasing ones get the grey pair.
+    static func icon(_ kind: BadgeKind) -> Color { BadgeTone.of(kind)?.icon ?? Theme.onMissed }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * Self.cornerRatio)
@@ -208,7 +206,7 @@ struct BadgeOnPhoto: View {
     var body: some View {
         GeometryReader { geo in
             let fill = PhotoPlacement(photo: photoSize, in: geo.size)
-            BadgeSquare(kind: kind, size: size, icon: BadgeTone.of(kind)?.icon, border: .white, borderWidth: size * 6 / 128)
+            BadgeSquare(kind: kind, size: size, border: .white, borderWidth: size * 6 / 128)
                 .rotationEffect(.degrees(10))
                 .position(fill.keepingInside(fill.point(position), size: Double(size) * Self.room, top: Double(top), bottom: Double(bottom),
                                              clearOf: clearOf))

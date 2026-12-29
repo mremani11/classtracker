@@ -80,12 +80,11 @@ struct ExactDaysView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .foregroundStyle(enabled ? Theme.ink : Theme.inkFaint)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .opacity(enabled ? 1 : 0.35)
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -194,7 +193,7 @@ private struct DayCell: View {
         }
         .buttonStyle(.pressable)
         .disabled(!enabled)
-        .opacity(enabled || selected ? 1 : 0.45)
+        .opacity(enabled || selected ? 1 : 0.7)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

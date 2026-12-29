@@ -576,7 +576,7 @@ private struct HowOftenCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .navigationDestination(isPresented: $pickingDays) {
-            ExactDaysView(draft: $draft)
+            ExactDaysView(draft: $draft).plainBack()
         }
     }
 

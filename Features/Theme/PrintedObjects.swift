@@ -70,16 +70,16 @@ private struct WidePillBody: View {
         configuration.label
             .font(.figtree(size: 16, .bold, relativeTo: .body))
             .multilineTextAlignment(.center)
-            .foregroundStyle(text)
+            .foregroundStyle(isEnabled ? text : OffButton.text)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(fill, in: Capsule())
+            .background(isEnabled ? fill : OffButton.fill, in: Capsule())
             .overlay {
-                if let outline { Capsule().strokeBorder(outline, lineWidth: 2) }
+                if let outline, isEnabled { Capsule().strokeBorder(outline, lineWidth: 2) }
             }
             .contentShape(Capsule())
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+            .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 

@@ -66,14 +66,7 @@ struct CameraFrame<Photo: View, Selfie: View, Bottom: View>: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 60)
-            Button(action: leading.action) {
-                Image(systemName: leading.icon)
-                    .font(.system(size: 19, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(leading.label)
+            PlainIconButton(icon: leading.icon, label: leading.label, color: .white, action: leading.action)
             .padding(.leading, 10)
         }
     }
@@ -90,16 +83,16 @@ struct CameraNote: Equatable {
 }
 
 struct CameraLeadingButton {
-    var icon: String
+    var icon: PlainIconButton.Icon
     var label: String
     var action: () -> Void
 
     static func close(_ label: String = "Close camera", _ action: @escaping () -> Void) -> CameraLeadingButton {
-        CameraLeadingButton(icon: "xmark", label: label, action: action)
+        CameraLeadingButton(icon: .close, label: label, action: action)
     }
 
     static func retake(_ action: @escaping () -> Void) -> CameraLeadingButton {
-        CameraLeadingButton(icon: "chevron.left", label: "Retake photo", action: action)
+        CameraLeadingButton(icon: .back, label: "Retake photo", action: action)
     }
 }
 

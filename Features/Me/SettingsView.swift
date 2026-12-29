@@ -24,14 +24,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Button { dismiss() } label: {
-                    SVGIcon.chevronLeft.stroked(size: 22, lineWidth: 2.2)
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Back")
+                PlainIconButton(icon: .back, label: "Back", color: Theme.ink) { dismiss() }
                 .padding(.leading, -10)
                 Text("Settings")
                     .titleFont(.largeTitle)
@@ -49,7 +42,7 @@ struct SettingsView: View {
                     Button { showTimetable = true } label: {
                         SettingsRow(title: "Timetable", value: timetableValue)
                     }
-                    NavigationLink { LocationSettingView() } label: {
+                    NavigationLink { LocationSettingView().plainBack() } label: {
                         SettingsRow(title: "Location", value: locationOn ? "On" : "Off")
                     }
                 }
@@ -63,14 +56,15 @@ struct SettingsView: View {
                     ForEach(social.crewChoices) { crew in
                         crewRow(id: crew.groupID, name: crew.groupName)
                     }
-                    NavigationLink { CircleView() } label: { SettingsRow(title: CrewInvite.settingsRow) }
+                    NavigationLink { CircleView().plainBack() } label: { SettingsRow(title: CrewInvite.settingsRow) }
                         .accessibilityIdentifier("settings.crews")
                     if showsSeason {
-                        NavigationLink { SeasonEditorView() } label: { SettingsRow(title: "Season", value: seasonName ?? "Not set") }
+                        NavigationLink { SeasonEditorView().plainBack() } label: { SettingsRow(title: "Season", value: seasonValue) }
+                            .accessibilityIdentifier("settings.season")
                     }
                 }
                 section("You") {
-                    NavigationLink { NameAndPhotoView() } label: {
+                    NavigationLink { NameAndPhotoView().plainBack() } label: {
                         SettingsRow(title: "Name and photo", value: NameAndPhotoView.shownName)
                     }
                     NavigationLink { BadgeShelfView() } label: { SettingsRow(title: "Badges", value: badgeCount) }
@@ -78,9 +72,9 @@ struct SettingsView: View {
                 }
                 if showsTestScreens {
                     section("Test screens") {
-                        NavigationLink { TestClassView() } label: { SettingsRow(title: "Test classes and today’s records") }
-                        NavigationLink { LogView() } label: { SettingsRow(title: "Tracking log") }
-                        NavigationLink { DebugView() } label: {
+                        NavigationLink { TestClassView().plainBack() } label: { SettingsRow(title: "Test classes and today’s records") }
+                        NavigationLink { LogView().plainBack() } label: { SettingsRow(title: "Tracking log") }
+                        NavigationLink { DebugView().plainBack() } label: {
                             SettingsRow(title: "Debug settings", value: DataFlags.useFakeData ? "Fake data" : "")
                         }
                         if !askedForTestScreens {
@@ -134,7 +128,7 @@ struct SettingsView: View {
         if social.isFake {
             SettingsRow(title: name, value: value, opens: false)
         } else {
-            NavigationLink { CircleView().onOpening { social.selectCrew(id) } } label: { SettingsRow(title: name, value: value) }
+            NavigationLink { CircleView().plainBack().onOpening { social.selectCrew(id) } } label: { SettingsRow(title: name, value: value) }
         }
     }
 
@@ -144,9 +138,15 @@ struct SettingsView: View {
         return model.seasonIsGroupSetting ? social.settings(at: .now)?.season?.name : model.savedSeason?.name
     }
 
-    /// A season is a stretch of classes: nothing to set before there are any. (The bet's page has it too.)
-    private var showsSeason: Bool { 
-        Unlocks.season(classCount: classCount, hasSeason: seasonName != nil, hasResults: !AppDataModel.shared.mySessions.isEmpty)
+    private var seasonValue: String {
+        if SeasonChange.waitsForMe(social.snapshot, now: .now) { return "Waiting for your OK" }
+        return seasonName ?? "Not set"
+    }
+
+    /// A season is a stretch of classes: nothing to set before there are any. This is its only place.
+    private var showsSeason: Bool {
+        Unlocks.season(classCount: classCount, hasSeason: seasonName != nil, hasResults: !AppDataModel.shared.mySessions.isEmpty,
+                       hasChange: SeasonChange.isOpenOrComing(social.snapshot, now: .now))
     }
 
     /// How many kinds I have; nothing while that's still being worked out.

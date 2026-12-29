@@ -38,6 +38,8 @@ final class AppDataModel {
     private(set) var savedSeason: Season?
     /// True when the season comes from the circle (agreed proposals), not this phone.
     private(set) var seasonIsGroupSetting = false
+    /// My classes whose saved result can't be read: their week and month earn no badge.
+    private(set) var lostClasses: [SessionSummary] = []
     /// All my sessions (not just the recent ones), by occurrence id.
     private(set) var mySessions: [String: SessionSummary] = [:]
     /// Whether a class that isn't in `mySessions` has no result, or just isn't known (yet).
@@ -256,9 +258,10 @@ final class AppDataModel {
         let lost = results.lostUntil == nil ? [] : SessionAdapter.lost(
             mine: Set(mySessions.keys), records: Array(VisitStore.all().values), schedule: schedule, addedAt: ResultBackfill.addedAt(),
             memberID: me.id, lostUntil: results.lostUntil, countTestClasses: DataFlags.countTestClasses, calendar: calendar)
+        lostClasses = overlay?.summaries(lost) ?? lost
         stats = HomeStats.compute(me: me, members: members, summaries: summaries, terms: terms,
                                   season: season.season, seasonIsSample: season.isSample,
-                                  inTheBet: overlay?.inTheBet ?? [], lost: overlay?.summaries(lost) ?? lost,
+                                  inTheBet: overlay?.inTheBet ?? [], lost: lostClasses,
                                   hadBadges: lost.isEmpty ? [] : BadgeCenter.had(), classesLeft: left,
                                   now: now, calendar: calendar)
         lastLoaded = now

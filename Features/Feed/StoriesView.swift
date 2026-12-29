@@ -4,7 +4,7 @@ import ClassSync
 
 /// Stories (`docs/design/screens/02-stories.jpg`): one friend after another, unseen first. Tap the right
 /// side for next, the left for back; nothing moves on its own. It covers the whole screen and looks the
-/// same in light and dark. Watching a photo marks it as seen on this phone. Only a tap changes the photo: a
+/// same in light and dark. A photo I looked at (`StoryLook`) is marked as seen on this phone. Only a tap changes the photo: a
 /// sideways swipe leaves for the page beside it, and dragging it down closes it (`Swiping`).
 struct StoriesView: View {
     let request: TabRouter.StoriesRequest
@@ -103,12 +103,41 @@ struct StoriesView: View {
             lastTap = nil
         }
         .deletePhotoQuestion($deleting, delete: delete)
-        .onChange(of: isUp ? run.current?.id : nil, initial: true) { _, id in
-            if let id { SeenPhotosStore.shared.mark(id) }
+        // Again from the start when it was dragged half way out and came back.
+        .task(id: looking) {
+            guard let id = looking else { return }
+            // Not while the app is behind another one: then the time starts again.
+            repeat { try? await Task.sleep(for: .seconds(StoryLook.enough)) }
+                while !Task.isCancelled && UIApplication.shared.applicationState != .active
+            if !Task.isCancelled { looked(at: id, .onScreen(StoryLook.enough)) }
+        }
+        .onChange(of: commenting?.id) { _, id in
+            if let id { looked(at: id, .acted) }
         }
         .fullScreenCover(item: $commenting) { photo in
             CommentsScreen(photo: run.photo(photo.id) ?? photo, in: photo.crewID, pick: { pickedCrews[photo.id] = $0 })
                 .preferredColorScheme(.dark)   // as dark as Stories, on a light phone too
+        }
+    }
+
+    /// The photo that is on the screen at rest. Nil: none, or a finger is moving Stories.
+    private var looking: String? {
+        isUp && TabRouter.shared.stories?.id == request.id && !swiping.isMovingTabs && !swiping.areStoriesOver
+            ? run.current?.id : nil
+    }
+
+    private func looked(at id: String, _ look: StoryLook) {
+        if look.counts { SeenPhotosStore.shared.mark(id) }
+    }
+
+    /// On to the next photo. The one I leave was looked at, once it's sure this was a tap and not a swipe.
+    private func next() {
+        let photo = run.current?.id
+        tapped { $0.next() }
+        guard let photo, let tap = lastTap, run.current?.id != photo else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            if lastTap?.at == tap.at || run.current?.id != photo { looked(at: photo, .acted) }
         }
     }
 
@@ -216,7 +245,7 @@ struct StoriesView: View {
                     .frame(width: geo.size.width * 0.33)
                     .accessibilityLabel("Previous photo")
                     .accessibilityIdentifier("stories.back")
-                Button { tapped { $0.next() } } label: { Color.clear.contentShape(Rectangle()) }
+                Button { next() } label: { Color.clear.contentShape(Rectangle()) }
                     .accessibilityLabel("Next photo")
                     .accessibilityIdentifier("stories.next")
             }
@@ -284,9 +313,9 @@ struct StoriesView: View {
     private func facts(_ photo: StoryPhoto) -> String {
         var parts: [String] = []
         if let crew = CrewScreens.crew(photo.crewID, now: .now),
-           let entry = crew.board.first(where: { $0.memberID == photo.memberID }), entry.score.countedCount > 0 {
-            parts.append("\(entry.score.attendedCount) of \(entry.score.countedCount) this week")
-            parts.append("#\(entry.rank)")
+           let standing = Standings.standing(of: photo.memberID, in: crew.board), standing.mine.countedCount > 0 {
+            parts.append("\(standing.mine.attendedCount) of \(standing.mine.countedCount) this week")
+            if let place = standing.place { parts.append("#\(place)") }
         }
         guard CrewScreens.conversationsLoaded(photo.crewID), let entry = CrewScreens.entry(photo) else {
             return parts.joined(separator: " · ")
@@ -344,6 +373,7 @@ struct StoriesView: View {
         } ?? false
         return Button {
             guard let entry else { return }
+            looked(at: photo.id, .acted)
             Haptics.tap()
             Task {
                 let message = await social.toggleReaction(emoji, on: entry, in: photo.crewID)

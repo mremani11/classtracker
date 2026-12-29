@@ -35,6 +35,7 @@ struct BadgeShelfView: View {
         let worn = sample?.worn ?? social.wornBadges(memberID)
         let shelf = BadgeShelf.build(badges: badges, worn: worn, memberID: memberID,
                                      sessions: sample?.sessions ?? Array(model.mySessions.values),
+                                     lost: sample == nil ? model.lostClasses : [],
                                      comingThisMonth: comingThisMonth(now: now, calendar: calendar),
                                      calendar: calendar, at: now)
         ScrollView {

@@ -85,7 +85,7 @@ private struct TimetableList: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 NavigationLink {
-                    ClassEditorView(existing: nil)
+                    ClassEditorView(existing: nil).plainBack()
                 } label: {
                     Label("Add class", systemImage: "plus")
                 }
@@ -166,7 +166,7 @@ private struct TimetableList: View {
         let off = next.filter { NotOnThisWeekStore.isMarked($0.id) }
         let text = ClassNowText(c.entry) { id in places.first { $0.placeID == id }?.name }
         return NavigationLink {
-            ClassEditorView(existing: c)
+            ClassEditorView(existing: c).plainBack()
         } label: {
             ClassRow(entry: text.now, index: index, place: text.place, coming: text.coming, off: off.map(\.start))
         }

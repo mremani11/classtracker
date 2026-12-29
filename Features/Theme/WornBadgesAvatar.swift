@@ -59,15 +59,15 @@ struct WornBadgesAvatar: View {
 }
 
 /// The badges someone wears, for a picture that fills its frame instead of a circle (the Board's halves):
-/// next to each other, tilted like on the round one.
-struct WornBadgesRow: View {
+/// under each other along its edge, clear of the face, tilted like on the round one.
+struct WornBadgesColumn: View {
     var badges: [BadgeKind]
-    var size: CGFloat = 30
+    var size: CGFloat = 28
 
     private static let tilts: [Double] = [-8, 6, -5]
 
     var body: some View {
-        HStack(spacing: -size * 0.1) {
+        VStack(spacing: 0) {
             ForEach(Array(badges.prefix(Self.tilts.count).enumerated()), id: \.element) { index, kind in
                 BadgeSquare(kind: kind, size: size, border: .white, borderWidth: size * 6 / 128)
                     .rotationEffect(.degrees(Self.tilts[index]))

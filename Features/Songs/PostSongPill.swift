@@ -33,7 +33,7 @@ struct PostSongPill: View {
             }
         }
         .foregroundStyle(.white)
-        .opacity(isEnabled ? 1 : 0.6)
+        .opacity(isEnabled ? 1 : 0.8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

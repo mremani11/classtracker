@@ -27,13 +27,15 @@ private struct AsksBeforeLeaving: ViewModifier {
     var what: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hasPlainBack) private var hasPlainBack
     @State private var asking = false
 
     func body(content: Content) -> some View {
         content
             .interactiveDismissDisabled(hasChanges || below)
-            // The system's back button can't ask, and hiding it also stops the swipe from the edge.
-            .navigationBarBackButtonHidden(hasChanges)
+            // Going back can't ask: neither the arrow, nor the swipe from the edge.
+            .navigationBarBackButtonHidden(hasChanges || hasPlainBack)
+            .preference(key: AsksOnTheWayBack.self, value: hasChanges)
             .toolbar {
                 if hasChanges {
                     ToolbarItem(placement: .cancellationAction) {

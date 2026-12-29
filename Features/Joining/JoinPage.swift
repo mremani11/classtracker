@@ -34,13 +34,7 @@ struct JoinPage<Content: View, Buttons: View>: View {
     private var topBar: some View {
         HStack {
             if let back {
-                Button(action: back) {
-                    SVGIcon.chevronLeft.stroked(size: 24, lineWidth: 2.2)
-                        .foregroundStyle(Theme.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(backLabel)
+                PlainIconButton(icon: .back, label: backLabel, color: Theme.ink, action: back)
                 .accessibilityIdentifier("join.back")
             }
             Spacer()
@@ -126,7 +120,7 @@ struct JoinButton: View {
     var body: some View {
         Button(action: action) {
             if isBusy {
-                ProgressView().tint(Theme.onAccent).accessibilityLabel("One moment")
+                ProgressView().accessibilityLabel("One moment")
             } else {
                 Text(title)
             }

@@ -94,7 +94,8 @@ enum FirstDay {
                 .filter { $0.scheduledEnd > now && !$0.notOnThisWeek && !$0.isTest && known[$0.id] == nil }.count
         }
         return Unlocks.badges(stats.badges, worn: SocialModel.shared.wornBadges(stats.me.id), memberID: stats.me.id,
-                              sessions: Array(known.values), coming: (coming(week), coming(month)), calendar: calendar, at: now)
+                              sessions: Array(known.values), lost: model.lostClasses,
+                              coming: (coming(week), coming(month)), calendar: calendar, at: now)
     }
 }
 

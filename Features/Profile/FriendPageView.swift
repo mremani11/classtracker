@@ -47,9 +47,8 @@ struct FriendPageView: View {
     }
 
     private var back: some View {
-        Button { dismiss() } label: { RoundIcon(icon: .chevronLeft, lineWidth: 2.4) }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Back")
+        PlainIconButton(icon: .back, label: "Back", color: Theme.ink) { dismiss() }
+            .padding(.leading, -8)   // the arrow itself is at the margin
     }
 
     private func page(_ member: Member, crew: CrewLook, now: Date) -> some View {
@@ -170,7 +169,7 @@ private struct FriendLines: View {
     }
 }
 
-/// A 44 pt round button on `raised` with a line icon (Back, Settings).
+/// A 44 pt round button on `raised` with a line icon (Settings).
 struct RoundIcon: View {
     var icon: SVGIcon
     var lineWidth: CGFloat = 2
@@ -184,12 +183,21 @@ struct RoundIcon: View {
     }
 }
 
-/// Keeps "swipe from the edge to go back" on pages that hide the navigation bar for their own header.
+/// Keeps "swipe from the edge to go back" on pages that hide the navigation bar, or its back button.
 struct SwipeBack: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {}
+    /// Off: going back would lose something, and a swipe can't ask.
+    var isOn = true
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.isOn = isOn
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.isOn = isOn }
 
     final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var isOn = true
         private weak var previous: UIGestureRecognizerDelegate?
 
         override func viewDidAppear(_ animated: Bool) {
@@ -207,7 +215,7 @@ struct SwipeBack: UIViewControllerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (navigationController?.viewControllers.count ?? 0) > 1
+            isOn && (navigationController?.viewControllers.count ?? 0) > 1
         }
     }
 }
