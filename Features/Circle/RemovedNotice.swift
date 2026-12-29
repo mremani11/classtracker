@@ -22,13 +22,15 @@ private struct RemovedNotice: ViewModifier {
     private var provider: SyncProvider { SyncProvider.shared }
 
     func body(content: Content) -> some View {
-        content.alert("You’re no longer in \(provider.removedFrom.first?.groupName ?? "a Crew")",
-                      isPresented: Binding(get: { !provider.removedFrom.isEmpty }, set: { if !$0 { provider.readRemoval() } }),
-                      presenting: provider.removedFrom.first) { removal in
-            Button("Delete my things there", role: .destructive) { provider.deleteThings(after: removal) }
-            Button("Keep them there", role: .cancel) {}
-        } message: { _ in
-            Text(CrewLeavingText.removed)
+        content.questions {
+            $0.alert("You’re no longer in \(provider.removedFrom.first?.groupName ?? "a Crew")",
+                     isPresented: Binding(get: { !provider.removedFrom.isEmpty }, set: { if !$0 { provider.readRemoval() } }),
+                     presenting: provider.removedFrom.first) { removal in
+                Button("Delete my things there", role: .destructive) { provider.deleteThings(after: removal) }
+                Button("Keep them there", role: .cancel) {}
+            } message: { _ in
+                Text(CrewLeavingText.removed)
+            }
         }
     }
 }

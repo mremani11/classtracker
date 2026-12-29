@@ -145,11 +145,13 @@ extension View {
     /// "Sign it for good?", with the bet in it. An alert: on iOS 26 a confirmation dialog is a bubble without
     /// its "Not yet" button, and this can't be undone.
     func signQuestion(_ bet: String, isPresented: Binding<Bool>, sign: @escaping () -> Void) -> some View {
-        alert(BetCopy.confirmTitle, isPresented: isPresented) {
-            Button("Not yet", role: .cancel) {}
-            Button("Sign it", action: sign)
-        } message: {
-            Text(BetCopy.confirm(bet, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
+        questions {
+            $0.alert(BetCopy.confirmTitle, isPresented: isPresented) {
+                Button("Not yet", role: .cancel) {}
+                Button("Sign it", action: sign)
+            } message: {
+                Text(BetCopy.confirm(bet, startingOn: Proposals.effectiveDate(agreedAt: .now, calendar: .current)))
+            }
         }
     }
 }

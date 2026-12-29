@@ -41,12 +41,14 @@ struct JoinFlowView: View {
             }
             .onChange(of: model.actions.finished()?.groupID) { _, _ in model.pickUpFinished() }
             .onChange(of: model.failures) { _, _ in Haptics.warning() }
-            .alert("You already have a Crew with that name", isPresented: asksAboutTwin, presenting: model.twin) { crew in
-                Button("Open \(crew.groupName)") { model.open(crew) }
-                Button("Start another one") { model.startAnother() }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Open it, or start a second one with the same name?")
+            .questions {
+                $0.alert("You already have a Crew with that name", isPresented: asksAboutTwin, presenting: model.twin) { crew in
+                    Button("Open \(crew.groupName)") { model.open(crew) }
+                    Button("Start another one") { model.startAnother() }
+                    Button("Cancel", role: .cancel) {}
+                } message: { _ in
+                    Text("Open it, or start a second one with the same name?")
+                }
             }
     }
 

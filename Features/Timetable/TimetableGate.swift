@@ -14,11 +14,13 @@ struct TimetableGate<Content: View>: View {
             DayTimesUnreadableView(onClose: onClose)
         } else if let container = TimetableStore.shared.container {
             content().modelContainer(container)
-                .alert("Check your times", isPresented: Binding(get: { !TimetableStore.shared.timesNotFound.isEmpty },
-                                                                set: { if !$0 { TimetableStore.shared.timesNotFound = [] } })) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(DayTimesText.notFound(TimetableStore.shared.timesNotFound))
+                .questions {
+                    $0.alert("Check your times", isPresented: Binding(get: { !TimetableStore.shared.timesNotFound.isEmpty },
+                                                                      set: { if !$0 { TimetableStore.shared.timesNotFound = [] } })) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text(DayTimesText.notFound(TimetableStore.shared.timesNotFound))
+                    }
                 }
         } else {
             TimetableUnavailableView(onClose: onClose)

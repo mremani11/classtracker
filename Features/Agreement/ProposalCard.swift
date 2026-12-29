@@ -75,11 +75,13 @@ struct ProposalCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isOnDesk ? Printed.deskChip : Color.clear, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         // Not a confirmation dialog: on iOS 26 that's a bubble without its Cancel button.
-        .alert(p.declineLabel == "Withdraw" ? "Withdraw your change?" : "Decline this change?", isPresented: $confirmingDecline) {
-            Button(p.declineLabel, role: .destructive) { act { await social.decline(proposal.id) } }
-            Button("Not now", role: .cancel) {}
-        } message: {
-            Text("It can’t apply any more after that. Anyone can suggest another one.")
+        .questions {
+            $0.alert(p.declineLabel == "Withdraw" ? "Withdraw your change?" : "Decline this change?", isPresented: $confirmingDecline) {
+                Button(p.declineLabel, role: .destructive) { act { await social.decline(proposal.id) } }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("It can’t apply any more after that. Anyone can suggest another one.")
+            }
         }
     }
 

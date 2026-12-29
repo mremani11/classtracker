@@ -710,12 +710,14 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
-    /// The safe answer in an alert is ink, so that it doesn't look like the red one (`ThemeAppearance`).
+    /// The safe answer in an alert is ink, so that it doesn't look like the red one (`questions`).
     func testTheSafeAnswerInAnAlertIsInk() async throws {
         for style in [UIUserInterfaceStyle.light, .dark] {
-            let window = show(Theme.background.alert("Leave Lab Rats?", isPresented: .constant(true)) {
-                Button("Leave", role: .destructive) {}
-                Button("Stay", role: .cancel) {}
+            let window = show(Theme.background.questions {
+                $0.alert("Leave Lab Rats?", isPresented: .constant(true)) {
+                    Button("Leave", role: .destructive) {}
+                    Button("Stay", role: .cancel) {}
+                }
             }, style: style)
             var isShown = false
             for _ in 0..<50 where !isShown {

@@ -108,7 +108,7 @@ extension View {
     }
 }
 
-/// What SwiftUI doesn't style: navigation titles in Bricolage, ink on the background, and the buttons of alerts.
+/// UIKit bars that SwiftUI doesn't style: navigation titles in Bricolage, ink on the background.
 /// Called once from `AppDelegate` at launch, before the first window.
 @MainActor
 enum ThemeAppearance {
@@ -144,7 +144,5 @@ enum ThemeAppearance {
         edge.largeTitleTextAttributes = appearance.largeTitleTextAttributes
         edge.titleTextAttributes = appearance.titleTextAttributes
         bar.scrollEdgeAppearance = edge
-        // The questions of iOS: "Cancel" and "Stay" in ink. In `accentLine` they looked like the red of "Delete".
-        UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = ink
     }
 }

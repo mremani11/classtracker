@@ -63,12 +63,14 @@ struct ImportCheckView: View {
                 review?.remove(target.id)
             }
         }
-        .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }), presenting: failure) { failure in
-            switch failure {
-            case .notSaved: Button("OK", role: .cancel) {}
-            case .notMarked: Button("OK", role: .cancel, action: onDone)
-            }
-        } message: { Text($0.message) }
+        .questions {
+            $0.alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }), presenting: failure) { failure in
+                switch failure {
+                case .notSaved: Button("OK", role: .cancel) {}
+                case .notMarked: Button("OK", role: .cancel, action: onDone)
+                }
+            } message: { Text($0.message) }
+        }
     }
 
     /// The days that are already "Not on", by class.

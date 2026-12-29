@@ -12,11 +12,13 @@ extension View {
     /// The question itself, for a view with a Cancel button of its own.
     func discardQuestion(isPresented: Binding<Bool>, what: String = "Your changes aren’t saved yet.",
                          onDiscard: @escaping () -> Void) -> some View {
-        alert("Discard your changes?", isPresented: isPresented) {
-            Button("Discard", role: .destructive, action: onDiscard)
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text(what)
+        questions {
+            $0.alert("Discard your changes?", isPresented: isPresented) {
+                Button("Discard", role: .destructive, action: onDiscard)
+                Button("Keep editing", role: .cancel) {}
+            } message: {
+                Text(what)
+            }
         }
     }
 }

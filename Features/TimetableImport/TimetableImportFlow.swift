@@ -87,11 +87,13 @@ private struct ImportStartView: View {
             guard let item else { return }
             Task { await read(item) }
         }
-        .alert("No classes found", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-            Button("Type them in") { step = .typeIn }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(problem ?? "")
+        .questions {
+            $0.alert("No classes found", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button("Type them in") { step = .typeIn }
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(problem ?? "")
+            }
         }
     }
 

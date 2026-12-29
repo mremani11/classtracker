@@ -97,24 +97,27 @@ private struct TimetableList: View {
         .sheet(isPresented: $askingForReminders) {
             RemindersPage { askingForReminders = false }.tendanceTheme()
         }
-        .alert("That didn't work", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(errorText ?? "")
-        }
-        .alert(deletingClass.map { "Delete \($0.name)?" } ?? "",
-               isPresented: Binding(get: { deletingClass != nil }, set: { if !$0 { deletingClass = nil } }), presenting: deletingClass) { c in
-            Button("Delete", role: .destructive) { deleteClass(c) }
-            Button("Cancel", role: .cancel) {}
-        } message: { c in
-            Text(DeleteText.message(c.entry, today: .now, calendar: .current, photos: PhotoStore.shared.photos))
-        }
-        .alert(deletingPlace.map { "Delete \($0.name)?" } ?? "",
-               isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }), presenting: deletingPlace) { p in
-            Button("Delete", role: .destructive) { deletePlace(p) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The app stops watching this place. Your classes and history don’t change.")
+        .questions {
+            $0
+                .alert("That didn't work", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(errorText ?? "")
+                }
+                .alert(deletingClass.map { "Delete \($0.name)?" } ?? "",
+                       isPresented: Binding(get: { deletingClass != nil }, set: { if !$0 { deletingClass = nil } }), presenting: deletingClass) { c in
+                    Button("Delete", role: .destructive) { deleteClass(c) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { c in
+                    Text(DeleteText.message(c.entry, today: .now, calendar: .current, photos: PhotoStore.shared.photos))
+                }
+                .alert(deletingPlace.map { "Delete \($0.name)?" } ?? "",
+                       isPresented: Binding(get: { deletingPlace != nil }, set: { if !$0 { deletingPlace = nil } }), presenting: deletingPlace) { p in
+                    Button("Delete", role: .destructive) { deletePlace(p) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { _ in
+                    Text("The app stops watching this place. Your classes and history don’t change.")
+                }
         }
         .sheet(item: $editingPlace) { place in
             PlacePickerView(title: place.name,
