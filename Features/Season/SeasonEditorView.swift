@@ -1,8 +1,10 @@
 import SwiftUI
 import ClassDomain
+import ClassSync
 
-/// Set, change or remove the scoring season: a name and a date range. Reachable from Home
-/// ("Set a season" / "Edit season"), the Agreement screen and the Settings tab.
+/// Set, change or remove the scoring season: a name and a date range. This page, in Settings, is its only place:
+/// what runs now, what comes on Monday, a change that waits for an answer, and the form for a new one. The Board
+/// (a change that waits for my OK) and Home ("New season") open it too.
 ///
 /// One source of truth: in a circle the season is a circle setting, so Save sends a proposal
 /// (everyone accepts, it applies from the next Monday). With no circle it is saved on this phone
@@ -30,10 +32,14 @@ struct SeasonEditorView: View {
 
     var body: some View {
         Form {
+            if proposes { crewSections(now: .now) }
+
             Section {
                 TextField("Name (e.g. Second semester)", text: $name)
                 DatePicker("First day", selection: $firstDay, displayedComponents: .date)
                 DatePicker("Last day", selection: $lastDay, displayedComponents: .date)
+            } header: {
+                Text(proposes ? "Propose a season" : "Season")
             } footer: {
                 Text("The season has its own leaderboard and title. Only classes between the first and last day (both included) count. Weekly and monthly winners are separate.")
             }
@@ -67,14 +73,79 @@ struct SeasonEditorView: View {
             .cardRows()
         }
         .themedList()
-        .navigationTitle(proposes ? "Propose a season" : (existing == nil ? "Set a season" : "Edit season"))
+        .navigationTitle("Season")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(proposes ? "Propose" : "Save") { save() }.disabled(draft == nil || sending)
+                Button(proposes ? "Propose" : "Save") { save() }.disabled(draft == nil || sending || !isLoaded)
             }
         }
-        .onAppear(perform: load)
+        // It can be opened before the Crew's settings are here, and the Crew can be changed on the page.
+        .onChange(of: Shown(crewID: proposes ? social.selectedCrewID : nil, isLoaded: isLoaded), initial: true) { old, new in
+            if old.crewID != new.crewID { clear() }
+            if new.isLoaded { load() }
+        }
+    }
+
+    private struct Shown: Equatable {
+        var crewID: String?
+        var isLoaded: Bool
+    }
+
+    /// What this phone knows of the Crew includes its settings: until then "no season" could be a lie.
+    private var isLoaded: Bool { !proposes || social.snapshot?.loaded.contains(.bet) == true }
+
+    // MARK: The Crew's
+
+    /// The Crew, its season, and the changes to it.
+    @ViewBuilder
+    private func crewSections(now: Date) -> some View {
+        let settings = isLoaded ? social.settings(at: now) : nil
+        Section {
+            if social.crewChoices.count > 1 {
+                Picker("Crew", selection: Binding(get: { social.selectedCrewID ?? "" }, set: { social.selectCrew($0) })) {
+                    ForEach(social.crewChoices) { Text($0.groupName).tag($0.groupID) }
+                }
+            }
+            if let settings {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(settings.season?.name ?? "No season").font(.figtree(.headline)).foregroundStyle(Theme.ink)
+                    Text(settings.season.map { AgreementCopy.seasonText($0) } ?? "Set one to start the weeks at 1 with a new semester.")
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(Theme.inkMute)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("season.now")
+                ForEach(settings.upcoming.filter { $0.subject == .season }) { proposal in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("From \(proposal.effectiveFrom.map(AgreementCopy.day) ?? "Monday")").font(.figtree(.headline)).foregroundStyle(Theme.ink)
+                        Text(ProposalCard.seasonText(proposal)).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        } header: {
+            Text("Now")
+        }
+        .cardRows()
+        let open = settings?.open.filter { $0.subject == .season } ?? []
+        if !open.isEmpty {
+            Section("Waiting for an answer") {
+                ForEach(open) { ProposalCard(proposal: $0, now: now, isOnDesk: false) }
+            }
+            .cardRows()
+        }
+    }
+
+    private func clear() {
+        didLoad = false
+        existing = nil
+        name = ""
+        firstDay = .now
+        lastDay = calendar.date(byAdding: .month, value: 4, to: .now) ?? .now
+        error = nil
     }
 
     private func load() {
@@ -121,8 +192,25 @@ struct SeasonEditorView: View {
             } else {
                 TrackingLog.write("season.proposed", ["name": season?.name ?? "none"])
                 Haptics.success()
+                Feedback.shared.done("Proposed to your crew")
                 dismiss()
             }
         }
+    }
+}
+
+/// A change to the Crew's season that isn't running yet.
+@MainActor
+enum SeasonChange {
+    /// Someone suggested one and I haven't answered.
+    static func waitsForMe(_ snapshot: GroupSnapshot?, now: Date) -> Bool {
+        guard let snapshot, snapshot.loaded.contains(.bet) else { return false }
+        return snapshot.isWaiting(.season, for: CrewScreens.myID, at: now)
+    }
+
+    static func isOpenOrComing(_ snapshot: GroupSnapshot?, now: Date) -> Bool {
+        guard let snapshot, snapshot.loaded.contains(.bet) else { return false }
+        let settings = snapshot.settings(at: now)
+        return (settings.open + settings.upcoming).contains { $0.subject == .season }
     }
 }
