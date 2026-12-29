@@ -265,9 +265,10 @@ enum FakePreview {
     /// Casey's app hasn't run for 40 days (`SeedData.Output.withFriendAway`).
     static var friendAway: Bool { DataFlags.useFakeData && UserDefaults.standard.bool(forKey: friendAwayKey) }
 
-    /// My misses of more than a day ago came by themselves (no photo, no answer) instead of from location.
+    /// My misses of more than a day ago came by themselves (no photo, no answer), and location saw a bit of each.
     static func unanswered(_ s: SessionSummary, now: Date) -> SessionSummary {
-        guard DataFlags.useFakeData, UserDefaults.standard.bool(forKey: unansweredKey), s.status == .missed, now >= s.unverifiedDeadline
+        guard DataFlags.useFakeData, UserDefaults.standard.bool(forKey: unansweredKey), now >= s.unverifiedDeadline,
+              s.status == .missed || s.status == .unverified && !s.isResolved && !s.isCancelled && !s.notOnThisWeek
         else { return s }
         var s = s
         s.status = .unverified

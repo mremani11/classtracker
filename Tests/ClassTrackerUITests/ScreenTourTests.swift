@@ -76,7 +76,7 @@ final class ScreenTourTests: XCTestCase {
         let why = t.reading("no answer by")
         // A day with one class opens its card by itself.
         if !why.waitForExistence(timeout: 5) { t.tap(t.frontButton("✕ Missed"), "the missed class") }
-        t.see(why, "why it counts as missed")
+        t.see(t.reading("no answer by", "Location saw you there for 12 of"), "why it counts as missed, with the minutes")
         Thread.sleep(forTimeInterval: 1)
         t.screenshot("me-class-missed-no-answer")
     }
