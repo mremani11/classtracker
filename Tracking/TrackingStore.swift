@@ -155,7 +155,7 @@ struct VisitRecord: Codable, Hashable {
     enum Status: String, Codable {
         case watching        // class in progress, app tracking
         case verified        // arrival and stay seen
-        case estimated       // arrival seen, leave never seen; capped at scheduled end
+        case estimated       // before 28 December 2026: arrival seen, leave never seen, taken as there until the end
         case lateCheckIn     // app was not running; you tapped the old backup reminder (kept for saved records)
         case unverified      // no result from location: "Unsure" on screen, asks "Were you there?"
         case missed          // app was watching and you stayed under half

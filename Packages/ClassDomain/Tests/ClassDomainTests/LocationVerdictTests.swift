@@ -60,6 +60,7 @@ final class LocationVerdictTests: XCTestCase {
         XCTAssertEqual(verdict(place: false), .unverified)
         XCTAssertEqual(verdict(place: false, watching: false), .unverified)
         XCTAssertEqual(verdict(place: false, arrived: true), .unverified)
+        XCTAssertEqual(verdict(place: false, arrived: true, attended: true), .verified, "seen there, and the place was removed since")
     }
 
     func testAClassPutBackOnAfterItStartedIsNeverMissed() {

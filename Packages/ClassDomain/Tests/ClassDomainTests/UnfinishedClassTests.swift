@@ -85,4 +85,18 @@ final class UnfinishedClassTests: XCTestCase {
         XCTAssertNil(result([(0, 10)], inTimetable: false))
         XCTAssertEqual(result([(0, 25)], inTimetable: false), .verified, "I was there")
     }
+
+    /// iOS closed the app during class and opens it again when I leave the building.
+    func testLeavingTheBuildingFillsInTheMinutesSinceTheLastSighting() {
+        func until(_ leaving: Double, seen: Double = 10, outside: Double? = nil) -> Date? {
+            UnfinishedClass.presentUntil(leaving: start.adding(minutes: leaving), lastSeen: start.adding(minutes: seen),
+                                         outsideSince: outside.map { start.adding(minutes: $0) }, scheduledEnd: end)
+        }
+        XCTAssertEqual(until(52), start.adding(minutes: 52))
+        XCTAssertEqual(until(20), start.adding(minutes: 20), "left early: no more than that")
+        XCTAssertEqual(until(52, outside: 30), start.adding(minutes: 30), "already gone by then")
+        XCTAssertEqual(until(110), start.adding(minutes: 110))
+        XCTAssertNil(until(111), "too long after to say anything")
+        XCTAssertNil(until(5), "from before the last sighting")
+    }
 }

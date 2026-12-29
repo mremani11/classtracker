@@ -41,6 +41,8 @@ final class TrackingEngine: NSObject {
     private var windowTimer: Timer?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var servicesStarted = false
+    private var launchedAt = Date.distantPast
+    private var launchedByLocation = false
     private(set) var isTrackingContinuously = false
     /// The app started before its saved data could be read (`LocationSetting.migrateIfNeeded`), so the
     /// setting isn't known. Until it is, no location work is started and none is stopped, and nobody may
@@ -77,6 +79,8 @@ final class TrackingEngine: NSObject {
     /// Must run within a few seconds of every launch (Apple DTS), so it does the minimum first.
     func bootstrap(launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) {
         TrackingLog.removeOldPlaces()
+        launchedAt = Date()
+        launchedByLocation = launchOptions?[.location] != nil
 
         // 0. Location is a setting. Decided once for phones that already had location working
         //    (finished the old setup with location allowed); everyone else starts with it off.
@@ -461,8 +465,10 @@ final class TrackingEngine: NSObject {
                                               scheduledStart: occ.start, scheduledEnd: occ.end)
             guard rec.status == .watching else { continue }
 
+            // Only what was seen counts. Classes from before that rule keep the old one: there until the end.
             var leaveUnseen = false
-            if rec.arrival != nil, rec.leftAt == nil, let last = rec.lastInside, !rec.intervals.isEmpty {
+            if let day = ClassOccurrence.calendarDay(ofID: occ.id), day < UnfinishedClass.since,
+               rec.arrival != nil, rec.leftAt == nil, let last = rec.lastInside, !rec.intervals.isEmpty {
                 // Arrival seen, leave never seen: cap at the scheduled end, flag as estimated
                 // (only when the app stopped hearing from you, not when it watched you leave).
                 let watchedToEnd = VisitStore.wasAlive(between: occ.end.addingTimeInterval(-10 * 60), and: occ.watchEnd)
@@ -482,6 +488,38 @@ final class TrackingEngine: NSObject {
             TrackingLog.write("final", ["class": occ.meeting.className, "status": rec.status.rawValue,
                                         "minutes": rec.minutesPresent, "simulated": rec.usedSimulatedLocation])
         }
+    }
+
+    /// iOS says I just left a place. If it had closed the app during class, I was there until now: that fills in the
+    /// minutes since the last sighting. The launch for it may have made the class Unsure already; it's then looked at
+    /// again. True when that changed something.
+    @discardableResult
+    func noteLeft(regionIdentifier: String, at now: Date = .now) -> Bool {
+        let schedule = self.schedule
+        let places = Set(schedule.places.filter { $0.regionIdentifier == regionIdentifier }.map(\.id))
+        let meetings = Set(schedule.meetings.filter { places.contains($0.placeID) }.map(\.id))
+        let completed = VisitStore.all().values.compactMap { record -> VisitRecord? in
+            guard record.status == .watching || record.status == .unverified, meetings.contains(record.meetingID),
+                  record.leftAt == nil, !record.intervals.isEmpty, let last = record.lastInside,
+                  let until = UnfinishedClass.presentUntil(leaving: now, lastSeen: last, outsideSince: record.outsideSince,
+                                                           scheduledEnd: record.scheduledEnd) else { return nil }
+            var record = record
+            record.intervals[record.intervals.count - 1].end = until
+            record.leftAt = until
+            record.status = .watching
+            return record
+        }
+        guard !completed.isEmpty else { return false }
+        VisitStore.putAll(completed)
+        TrackingLog.write("leave.region", ["classes": completed.count])
+        reconcile(now: now)
+        return true
+    }
+
+    /// Whether iOS tells of leaving when it happens. Swiped away, the app hears of it only once I open it again, maybe
+    /// hours later, and that would count time I wasn't there.
+    private var hearsOfLeavingAtOnce: Bool {
+        UIApplication.shared.applicationState == .background && (launchedByLocation || launchedAt.timeIntervalSinceNow < -60)
     }
 
     private static let pushReadingsKey = "pushReadings.v1"
@@ -604,6 +642,7 @@ extension TrackingEngine: CLLocationManagerDelegate {
             guard LocationSetting.isOn else { self.dropLeftoverRegion(region); return }
             TrackingLog.write("region.exit")
             self.beginBackgroundWindow()
+            if self.hearsOfLeavingAtOnce, self.noteLeft(regionIdentifier: region.identifier) { ClassReminders.refresh() }
             self.evaluate(trigger: "exit")
             self.refreshRegions()
         }

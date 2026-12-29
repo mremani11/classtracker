@@ -267,4 +267,61 @@ final class ReconcileTests: XCTestCase {
             XCTAssertNil(mine.first { $0.id == old.id })
         }
     }
+
+    /// A class on this day at 10:00 with one meeting, seen from the start for some minutes and then no more.
+    private func closed(on day: DateComponents, seen minutes: Double) throws -> ClassOccurrence {
+        let calendar = Calendar.current
+        let date = try XCTUnwrap(calendar.date(from: day))
+        let meeting = ClassMeeting(id: "closed", className: "Closed", placeID: "sci", weekday: calendar.component(.weekday, from: date),
+                                   startMinute: 600, endMinute: 650, termStart: .distantPast, termEnd: .distantFuture)
+        let schedule = Schedule(places: [WatchedPlace(id: "sci", name: "Science", kind: .building, latitude: 42, longitude: -71, radius: 150)],
+                                meetings: [meeting])
+        let occ = try XCTUnwrap(schedule.occurrences(on: date).first)
+        let defaults = AppGroup.defaults
+        defaults.set(try JSONEncoder().encode(schedule), forKey: "schedule.v1")
+        for key in ["visits.v1", "heartbeat.v1", "pushReadings.v1"] { defaults.removeObject(forKey: key) }
+        defaults.set(["closed": occ.start.addingTimeInterval(-30 * 86_400).timeIntervalSince1970], forKey: ResultBackfill.meetingsKey)
+        defaults.set(occ.start.timeIntervalSince1970, forKey: ResultBackfill.lastRunKey)
+        LocationSetting.set(true)
+        var record = VisitRecord(occurrenceID: occ.id, meetingID: "closed", scheduledStart: occ.start, scheduledEnd: occ.end)
+        record.arrival = occ.start
+        record.lastInside = occ.start.addingTimeInterval(minutes * 60)
+        record.intervals = [ClassTracker.PresenceInterval(start: occ.start, end: occ.start.addingTimeInterval(minutes * 60))]
+        VisitStore.put(record)
+        return occ
+    }
+
+    func testWhenTheAppIsOpenedAgainMakesNoDifference() throws {
+        for (seen, expected) in [(24.0, VisitRecord.Status.unverified), (25, .verified)] {
+            for hours in [1.0, 20, 47, 100, 500] {
+                let occ = try closed(on: DateComponents(year: 2027, month: 1, day: 5), seen: seen)
+                ResultBackfill.run(now: occ.end.addingTimeInterval(hours * 3600))
+                let record = try XCTUnwrap(VisitStore.get(occ.id))
+                XCTAssertEqual(record.status, expected, "\(seen) min, opened after \(hours) h")
+                XCTAssertEqual(record.minutesPresent, Int(seen), "no minutes are added")
+            }
+        }
+    }
+
+    func testAClassFromBeforeTheRuleIsStillTakenAsThereUntilTheEnd() throws {
+        let occ = try closed(on: DateComponents(year: 2026, month: 12, day: 27), seen: 10)
+        TrackingEngine.shared.reconcile(now: occ.end.addingTimeInterval(20 * 3600))
+        XCTAssertEqual(VisitStore.get(occ.id)?.status, .estimated)
+        XCTAssertEqual(VisitStore.get(occ.id)?.minutesPresent, 50)
+    }
+
+    func testLeavingTheBuildingCompletesAClassTheAppWasClosedIn() throws {
+        let day = DateComponents(year: 2027, month: 1, day: 5), region = "building:sci"
+        for (left, minutes, attended) in [(52.0, 52, true), (65, 55, true), (20, 20, false)] {
+            let occ = try closed(on: day, seen: 10)
+            let time = occ.start.addingTimeInterval(left * 60)
+            TrackingEngine.shared.reconcile(now: time)   // the launch comes first, and may make it Unsure
+            XCTAssertFalse(TrackingEngine.shared.noteLeft(regionIdentifier: "building:other", at: time))
+            XCTAssertTrue(TrackingEngine.shared.noteLeft(regionIdentifier: region, at: time))
+            XCTAssertEqual(VisitStore.get(occ.id)?.minutesPresent, minutes)
+            ResultBackfill.run(now: occ.end.addingTimeInterval(3600))
+            XCTAssertEqual(VisitStore.get(occ.id)?.status, attended ? .verified : .unverified, "left at \(left)")
+            XCTAssertFalse(TrackingEngine.shared.noteLeft(regionIdentifier: region, at: time), "once")
+        }
+    }
 }
