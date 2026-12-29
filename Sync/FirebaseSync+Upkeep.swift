@@ -21,13 +21,26 @@ extension FirebaseSync {
 
     /// Shares my number of classes per day with this Crew when it changed: normally once a day, on the first run.
     /// Call after `publish`, since it says that every class before `due.from` has its result here.
-    func shareDue(_ due: DueClasses) async throws {
+    ///
+    /// Nothing is shared while this phone's clock is wrong, or can't be compared with the server's, nor when what was
+    /// shared before can't be read: the absences in it would be lost. The next reload tries again.
+    /// - Parameter neededSince: absences over by then aren't shared any more (`DueClasses.neededSince`).
+    func shareDue(_ due: DueClasses, neededSince: CalendarDay? = nil) async throws {
         let uid = try await identity()
         guard !isGone, !(lock.withLock { upkeep.isDueRefused }) else { return }
         let saved = savedLock.withLock { store.due(groupID: groupID, memberID: uid) }
+        if let saved, due.following(saved, neededSince: neededSince) == saved { return }
+        guard let time = await server.time(), DueClasses.canTrust(clock(), server: time) else {
+            TrackingLog.write("sync.due_waits", ["group": groupID])
+            return
+        }
         var before = saved
-        if before == nil { before = try await currentMember().due }   // from a phone that forgot
-        let next = due.following(before)
+        if before == nil {   // a phone that forgot
+            // Empty: I'm not in the list there yet. Nil: something I sent to it hasn't arrived.
+            guard let fields = try await server.fields(collection(FirestoreLayout.members).document(uid)), !fields.isEmpty else { return }
+            before = FirestoreLayout.due(Self.plain(fields)[FirestoreLayout.dueField])
+        }
+        let next = due.following(before, neededSince: neededSince)
         let isNew: Bool = savedLock.withLock {
             guard !isGone, next != saved else { return false }
             store.saveDue(next, groupID: groupID, memberID: uid)
@@ -52,9 +65,12 @@ extension FirebaseSync {
 
     /// Deletes my photos here whose week is over for long enough, and once a week what others left behind. The feed
     /// post, its comments and my summary stay, and so does everything on this phone.
+    ///
+    /// Nothing goes on this phone's word alone, since its clock can be wrong: also by the server's time the week must be
+    /// over, and the photo must have arrived there before that. Without the server's time nothing is deleted.
     func deleteOldPhotos(mine: [CrewPhoto]) async {
         guard let uid = try? await identity(), !isGone else { return }
-        let now = clock()
+        let phone = clock()
         let (state, waiting): (PhotoCleanupState, Set<String>) = savedLock.withLock {
             let ids = store.pending(groupID: groupID, memberID: uid).entries.compactMap { write -> String? in
                 switch write.payload {
@@ -65,17 +81,32 @@ extension FirebaseSync {
             }
             return (store.cleanup(groupID: groupID, memberID: uid), Set(ids))
         }
-        let due: [String] = PhotoCleanup.due(mine.map { (sharedID: $0.sharedID, takenAt: $0.takenAt) }, done: state.done,
-                                             waiting: waiting, now: now, calendar: calendar)
-            .filter { FirestoreLayout.isValidDocID($0) && $0.hasPrefix("\(uid)_") }
+        let asked = lock.withLock { upkeep.deleting }
+        func due(_ now: Date) -> [String] {
+            PhotoCleanup.due(mine.map { (sharedID: $0.sharedID, takenAt: $0.takenAt) }, done: state.done.union(asked),
+                             waiting: waiting, now: now, calendar: calendar)
+                .filter { FirestoreLayout.isValidDocID($0) && $0.hasPrefix("\(uid)_") }
+        }
+        guard !due(phone).isEmpty || Self.isTimeToSweep(state, now: phone) else { return }
+        guard let time = await server.time() else { return }
+        let now = min(phone, time)
         let start: [String] = lock.withLock {
-            let new = due.filter { !upkeep.deleting.contains($0) }
+            let new = due(now).filter { !upkeep.deleting.contains($0) }
             upkeep.deleting.formUnion(new)
             return new
         }
-        if !start.isEmpty { TrackingLog.write("sync.old_photos", ["group": groupID, "count": start.count]) }
-        for id in start {
-            let ref = collection(FirestoreLayout.photos).document(id)
+        let before = PhotoCleanup.mineBefore(now, calendar: calendar)
+        for id in start { await deletePhoto(id, ifArrivedBefore: before, uid: uid) }
+        await sweepIfDue(state, uid: uid, now: now)
+    }
+
+    private func deletePhoto(_ id: String, ifArrivedBefore before: Date, uid: String) async {
+        let ref = collection(FirestoreLayout.photos).document(id)
+        switch await arrival(of: ref) {
+        case .unknown: lock.withLock { _ = upkeep.deleting.remove(id) }   // the next reload asks again
+        case .gone: noteCleanup(uid: uid) { $0.done.insert(id) }
+        case .at(let date) where date < before && !isGone:
+            TrackingLog.write("sync.old_photo", ["group": groupID])
             ref.delete { [weak self] error in
                 guard let self else { return }
                 Task {
@@ -85,24 +116,38 @@ extension FirebaseSync {
                     if isDone { self.noteCleanup(uid: uid) { $0.done.insert(id) } }
                 }
             }
+        case .at: break   // sent late: not in this run
         }
-        sweepIfDue(state, uid: uid, now: now)
+    }
+
+    private enum Arrival { case at(Date), gone, unknown }
+
+    /// When a photo reached the server, in the server's time. This phone's copy has that too, once it has arrived.
+    private func arrival(of ref: DocumentReference) async -> Arrival {
+        if let copy = try? await ref.getDocument(source: .cache), copy.exists, !copy.metadata.hasPendingWrites,
+           let date = copy.data().map(Self.plain)?["createdAt"] as? Date { return .at(date) }
+        guard let fields = try? await server.fields(ref) else { return .unknown }
+        if fields.isEmpty { return .gone }
+        return (Self.plain(fields)["createdAt"] as? Date).map(Arrival.at) ?? .unknown
+    }
+
+    private static func isTimeToSweep(_ state: PhotoCleanupState, now: Date) -> Bool {
+        state.lookedAt.map { abs(now.timeIntervalSince($0)) >= 7 * 86_400 } ?? true
     }
 
     /// Photos nobody deleted: of someone who left, or who never opens the app. A look costs one read when there are
-    /// none. Not awaited: publishing goes on.
-    private func sweepIfDue(_ state: PhotoCleanupState, uid: String, now: Date) {
-        if let last = state.lookedAt, abs(now.timeIntervalSince(last)) < 7 * 86_400 { return }
+    /// none.
+    /// - Parameter now: no later than the server's time.
+    private func sweepIfDue(_ state: PhotoCleanupState, uid: String, now: Date) async {
+        guard Self.isTimeToSweep(state, now: now) else { return }
         let isFirst: Bool = lock.withLock {
             guard !upkeep.isSweeping else { return false }
             upkeep.isSweeping = true
             return true
         }
         guard isFirst else { return }
-        Task { [weak self] in
-            await self?.sweep(uid: uid, now: now)
-            self?.lock.withLock { self?.upkeep.isSweeping = false }
-        }
+        await sweep(uid: uid, now: now)
+        lock.withLock { upkeep.isSweeping = false }
     }
 
     private func sweep(uid: String, now: Date) async {

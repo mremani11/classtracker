@@ -27,13 +27,17 @@ extension DueClasses {
         where occ.end > lastRun && (countTestClasses || !occ.meeting.isTest) && addedAt[occ.meeting.id].map({ occ.start >= $0 }) ?? true {
             ids[CalendarDay(occ.start, calendar: calendar), default: []].insert(occ.id)
         }
-        return DueClasses(from: first, zone: calendar.timeZone.identifier,
+        return DueClasses(from: first, zone: sharedZone(calendar),
                           days: (0..<daysAhead).map { ids[first.adding(days: $0)]?.count ?? 0 })
     }
 
+    /// Whose days these are, as my Crews see it. The only place that decides this: a coarser name that keeps the same
+    /// time ("Etc/GMT+5") works too, on friends' phones and in the rules.
+    static func sharedZone(_ calendar: Calendar) -> String { calendar.timeZone.identifier }
+
     /// My timetable is there but can't be read: the app ran, and nobody knows about my classes.
     static func unknown(now: Date, calendar: Calendar) -> DueClasses {
-        DueClasses(from: CalendarDay(now, calendar: calendar), zone: calendar.timeZone.identifier, days: [])
+        DueClasses(from: CalendarDay(now, calendar: calendar), zone: sharedZone(calendar), days: [])
     }
 
     /// What this phone can share now. Nil: it was started before it was first unlocked, so nothing can be read yet.

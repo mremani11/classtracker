@@ -160,6 +160,9 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
         await archive.forgetSongNotice(nil, groupID)
     }
 
+    /// Returns once the server has answered everything sent so far. Offline: not before there is a connection.
+    func waitUntilSent() async { try? await server.waitForQueue(db) }
+
     private var groupRef: DocumentReference { db.collection(FirestoreLayout.groups).document(groupID) }
     func collection(_ name: String) -> CollectionReference { groupRef.collection(name) }
 
@@ -1152,6 +1155,9 @@ struct ServerLookup: Sendable {
             throw error
         }
     }
+
+    /// The server's time. Nil: not known.
+    var time: @Sendable () async -> Date? = { await ServerClock.shared.now() }
 
     /// The rules don't let me read that doc (as opposed to being offline).
     static func isDenied(_ error: Error) -> Bool {

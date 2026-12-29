@@ -169,27 +169,60 @@ final class AppDataModel {
             // Only the newest reload publishes or withdraws, one at a time: an older one doesn't know a
             // mark made or undone since.
             guard let self else { return }
-            let due = CrewFanout.due(mine, at: now)
-            let dueClasses = DueClasses.ofThisPhone(mine: mine, now: now, calendar: calendar)
-            let isNewest = await self.reloads.run(token) {
-                for crew in crews {
-                    do {
-                        let photos = CrewPhotoSharing.photos(in: crew.groupID, records: classPhotos, legacyGroupID: legacyGroupID)
-                        try await crew.publish(CrewFanout.summaries(due, photos: photos))
-                        if knowsMarks { try await crew.withdrawUndoneNotOn(mine: mine) }
-                        // After the results: it says that the days before it are settled.
-                        if let dueClasses { try await crew.shareDue(dueClasses) }
-                        await crew.deleteOldPhotos(mine: photos)
-                    } catch {
-                        TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
-                    }
-                }
-            }
-            guard isNewest else { return }
+            let photos = Dictionary(crews.map {
+                ($0.groupID, CrewPhotoSharing.photos(in: $0.groupID, records: classPhotos, legacyGroupID: legacyGroupID))
+            }, uniquingKeysWith: { a, _ in a })
+            guard await self.share(mine, with: crews, photos: photos, knowsMarks: knowsMarks, terms: terms, token: token, now: now,
+                                   calendar: calendar) else { return }
+            // Not waited for: it can take a while.
+            Task { for crew in crews { await crew.deleteOldPhotos(mine: photos[crew.groupID] ?? []) } }
             self.liveContext = (me, mine, terms, results)
             self.startObserving(sync)
             self.recomputeFromSnapshot(now: now, calendar: calendar)
         }
+    }
+
+    /// Sends every Crew what changed about my classes. Returns true when `token` is still the newest reload.
+    private func share(_ mine: [SessionSummary], with crews: [FirebaseSync], photos: [String: [CrewPhoto]], knowsMarks: Bool,
+                       terms: [TermRange], token: Int, now: Date, calendar: Calendar) async -> Bool {
+        let due = CrewFanout.due(mine, at: now)
+        let dueClasses = DueClasses.ofThisPhone(mine: mine, now: now, calendar: calendar)
+        let neededSince = DueClasses.neededSince(now, terms: terms, calendar: calendar)
+        return await reloads.run(token) {
+            for crew in crews {
+                do {
+                    try await crew.publish(CrewFanout.summaries(due, photos: photos[crew.groupID] ?? []))
+                    if knowsMarks { try await crew.withdrawUndoneNotOn(mine: mine) }
+                    // After the results: it says that the days before it are settled.
+                    if let dueClasses { try await crew.shareDue(dueClasses, neededSince: neededSince) }
+                } catch {
+                    TrackingLog.write("home.publish_failed", ["group": crew.groupID, "err": "\(error)"])
+                }
+            }
+        }
+    }
+
+    /// Only sends what changed about my classes, and returns once it has arrived. For when the app isn't on screen
+    /// (`BackgroundResults`): it starts no listeners, which would read every Crew again.
+    func sendResults(now: Date = .now, calendar: Calendar = .current) async {
+        guard !DataFlags.useFakeData, !TrackingEngine.shared.isSavedDataUnread, let sync = SyncProvider.shared.firebaseSync
+        else { return }
+        guard let uid = try? await sync.identity() else { return }
+        // From here to `share` nothing waits, so no older reload can come after it with less.
+        let token = reloads.begin()
+        let crews = SyncProvider.shared.allSyncs, legacyGroupID = SyncProvider.shared.legacyGroupID
+        let schedule = TrackingEngine.shared.schedule, classPhotos = PhotoStore.shared.photos
+        let records = Array(VisitStore.all().values), saved = resolutions.all(), lostUntil = LostData.until(now: now)
+        let knowsMarks = !TrackingEngine.shared.isScheduleUnreadable
+        let mine = SessionAdapter.summaries(records: records, schedule: schedule, memberID: uid, resolutions: saved,
+                                            countTestClasses: DataFlags.countTestClasses, classPhotos: classPhotos,
+                                            lostUntil: lostUntil, now: now, calendar: calendar)
+        let photos = Dictionary(crews.map {
+            ($0.groupID, CrewPhotoSharing.photos(in: $0.groupID, records: classPhotos, legacyGroupID: legacyGroupID))
+        }, uniquingKeysWith: { a, _ in a })
+        _ = await share(mine, with: crews, photos: photos, knowsMarks: knowsMarks,
+                        terms: SessionAdapter.terms(for: schedule, calendar: calendar), token: token, now: now, calendar: calendar)
+        await sync.waitUntilSent()   // one queue for all Crews
     }
 
     private func startObserving(_ sync: FirebaseSync) {

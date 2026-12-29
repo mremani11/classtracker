@@ -264,12 +264,19 @@ struct PhotoCleanupState: Codable, Equatable {
     var lookedAt: Date?
 }
 
-/// I left this Crew and want my things there deleted. Until that's done I'm still on its list: only members may delete.
+/// I left this Crew, or was removed from it, and want my things there deleted (`CrewLeaving`).
 struct CrewExit: Codable, Equatable {
     var groupID: String
     var memberID: String
     var inviteCode: String
     var leftAt: Date
+}
+
+/// Somebody took me out of this Crew and I haven't been told yet.
+struct CrewRemoval: Codable, Equatable {
+    var groupName: String
+    /// What to delete if I want my things there gone.
+    var exit: CrewExit
 }
 
 /// One Crew this phone is in. The pre-Crews name; same fields and JSON (`ClassSync.CrewMembership`).
@@ -421,11 +428,12 @@ struct CircleStore {
         }
     }
 
-    /// Names of Crews I was removed from, until I've been told.
-    var removedFrom: [String] {
-        get { defaults.stringArray(forKey: Self.removedKey) ?? [] }
+    /// Crews I was removed from, until I've been told.
+    var removedFrom: [CrewRemoval] {
+        get { SavedJSON.read([CrewRemoval].self, key: Self.removedKey, from: defaults) ?? [] }
         nonmutating set {
-            if newValue.isEmpty { defaults.removeObject(forKey: Self.removedKey) } else { defaults.set(newValue, forKey: Self.removedKey) }
+            if newValue.isEmpty { defaults.removeObject(forKey: Self.removedKey) }
+            else if let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: Self.removedKey) }
         }
     }
 

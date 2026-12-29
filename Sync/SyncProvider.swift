@@ -46,8 +46,8 @@ final class SyncProvider {
     /// A Crew whose answer was lost and that turned out to be there (`finishStartedCrew`), until the next one is
     /// made. A joining screen that is still open goes on with it.
     private(set) var finishedCrew: CircleMembership?
-    /// Names of Crews I was removed from and haven't been told about yet, oldest first.
-    private(set) var removedFrom: [String]
+    /// Crews I was removed from and haven't been told about yet, oldest first.
+    private(set) var removedFrom: [CrewRemoval]
 
     private let store: CircleStore
     private let makeCrew: (_ groupName: String, _ displayName: String, _ store: CircleStore) async throws -> CircleMembership
@@ -413,7 +413,7 @@ final class SyncProvider {
         if deletingMyThings { finishLeaving() }
     }
 
-    /// Deletes what I put in Crews I left, where that isn't done yet. Called after leaving, at launch and on
+    /// Deletes what I put in Crews I left or was removed from, where that isn't done yet. Called after leaving, at launch and on
     /// foreground; free when there is none.
     func finishLeaving() {
         guard isFirebaseConfigured, let uid = currentUID() else { return }
@@ -432,9 +432,11 @@ final class SyncProvider {
 
     /// Whoever made the Crew took me off its list. The Crew leaves this phone; my photos and classes stay on it.
     func wasRemoved(from groupID: String) async {
-        guard !leaving.contains(groupID), let crew = crews.crew(groupID) else { return }
+        guard !leaving.contains(groupID), let crew = crews.crew(groupID), let uid = currentUID() else { return }
         TrackingLog.write("circle.was_removed", ["group": groupID])
-        store.removedFrom = removedFrom + [crew.groupName]   // before the Crew goes, so that it's always said
+        let exit = CrewExit(groupID: groupID, memberID: uid, inviteCode: crew.inviteCode, leftAt: .now)
+        // Before the Crew goes, so that it's always said.
+        store.removedFrom = removedFrom + [CrewRemoval(groupName: crew.groupName, exit: exit)]
         removedFrom = store.removedFrom
         await forget(groupID)
     }
@@ -444,6 +446,15 @@ final class SyncProvider {
         guard !removedFrom.isEmpty else { return }
         removedFrom.removeFirst()
         store.removedFrom = removedFrom
+    }
+
+    /// Deletes what I put in a Crew I was removed from. Not when I've joined it again.
+    func deleteThings(after removal: CrewRemoval) {
+        readSavedAgain()
+        let exit = removal.exit
+        guard crews.crew(exit.groupID) == nil else { return }
+        store.exits = store.exits.filter { $0.groupID != exit.groupID } + [exit]
+        finishLeaving()
     }
 
     /// Takes somebody off the list of one of my Crews. Only for whoever made it.

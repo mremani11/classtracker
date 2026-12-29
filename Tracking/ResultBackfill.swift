@@ -109,6 +109,7 @@ enum ResultBackfill {
         VisitStore.putAll(results)
         TrackingLog.write("backfill", ["unsure": results.count, "location": locationOn,
                                        "since": lastRun.timeIntervalSince1970])
+        BackgroundResults.made()
         return results.count
     }
 

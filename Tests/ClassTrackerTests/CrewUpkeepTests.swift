@@ -162,10 +162,18 @@ final class CrewUpkeepTests: XCTestCase {
         (try? await ref(path).getDocument(source: .cache))?.data().map(FirebaseSync.plain)
     }
 
-    private func launch() -> FirebaseSync {
-        let now = self.now, me = self.me
+    private struct Offline: Error {}
+
+    /// - Parameters:
+    ///   - phone: the phone's clock, `server`: the server's (nil: not known).
+    ///   - fields: what the server has at a path like "photos/uidA_old". Throws: it can't be read.
+    private func launch(phone: Date? = nil, server: Date?? = .none,
+                        fields: @escaping @Sendable (String) throws -> [String: Any]? = { _ in ["displayName": "Alex"] }) -> FirebaseSync {
+        let now = phone ?? self.now, me = self.me, time = server ?? self.now
         return FirebaseSync(groupID: groupID, fallbackDisplayName: "Alex", db: db, store: store, calendar: calendar, identity: { me },
-                            server: ServerLookup(waitForQueue: { _ in }, fields: { _ in nil }), now: { now })
+                            server: ServerLookup(waitForQueue: { _ in }, fields: { ref in
+                                try fields("\(ref.parent.collectionID)/\(ref.documentID)")
+                            }, time: { time }), now: { now })
     }
 
     private func due(_ day: Int, _ days: [Int] = [1]) -> DueClasses {
@@ -189,21 +197,77 @@ final class CrewUpkeepTests: XCTestCase {
     }
 
     func testAnAbsenceIsRememberedAlsoByAPhoneThatForgot() async throws {
-        write("members/\(me)", ["displayName": "Alex",
-                                "due": FirestoreLayout.dueFields(DueClasses(from: CalendarDay(year: 2026, month: 12, day: 1), zone: "UTC", days: [1]))])
-        try await launch().shareDue(due(15))
+        try await launch(fields: { _ in
+            ["displayName": "Alex", "due": FirestoreLayout.dueFields(DueClasses(from: CalendarDay(year: 2026, month: 12, day: 1), zone: "UTC", days: [1]))]
+        }).shareDue(due(15))
         let member = await read("members/\(me)")
         XCTAssertEqual(FirestoreLayout.due(member?["due"])?.absences,
                        [.init(first: CalendarDay(year: 2027, month: 1, day: 5), back: CalendarDay(year: 2027, month: 1, day: 15))])
     }
 
+    func testNothingIsSharedWhenWhatWasThereCantBeRead() async throws {
+        do {
+            try await launch(fields: { _ in throw Offline() }).shareDue(due(15))
+            XCTFail("it could be there")
+        } catch is Offline {}
+        try await launch(fields: { _ in nil }).shareDue(due(15))    // something I sent hasn't arrived
+        try await launch(fields: { _ in [:] }).shareDue(due(15))    // I'm not in the list there
+        let member = await read("members/\(me)")
+        XCTAssertNil(member?["due"])
+        XCTAssertNil(store.due(groupID: groupID, memberID: me))
+        try await launch().shareDue(due(15))
+        XCTAssertEqual(store.due(groupID: groupID, memberID: me), due(15))
+    }
+
+    func testAWrongClockSharesNothing() async throws {
+        try await launch().shareDue(due(15))
+        try await launch(phone: now.addingTimeInterval(60 * 86_400)).shareDue(DueClasses(from: CalendarDay(year: 2027, month: 3, day: 16), zone: "UTC", days: []))
+        try await launch(phone: now.addingTimeInterval(-60 * 86_400)).shareDue(DueClasses(from: CalendarDay(year: 2026, month: 11, day: 16), zone: "UTC", days: []))
+        try await launch(server: .some(nil)).shareDue(due(16))
+        XCTAssertEqual(store.due(groupID: groupID, memberID: me), due(15))
+        try await launch().shareDue(due(16))
+        let member = await read("members/\(me)")
+        XCTAssertEqual(FirestoreLayout.due(member?["due"]), due(16))
+    }
+
+    private func photo(_ id: String, takenDaysAgo days: Double) -> CrewPhoto {
+        CrewPhoto(archiveID: id, sessionID: "bio", takenAt: now.addingTimeInterval(-days * 86_400), sharedID: "\(me)_\(id)")
+    }
+
+    func testNothingIsDeletedOnThePhonesWordAlone() async throws {
+        let now = self.now
+        write("photos/\(me)_p", ["memberId": me])
+        let recent: @Sendable (String) throws -> [String: Any]? = { _ in ["createdAt": now.addingTimeInterval(-86_400)] }
+        let old: @Sendable (String) throws -> [String: Any]? = { _ in ["createdAt": now.addingTimeInterval(-20 * 86_400)] }
+        // The phone's clock is two months ahead, so yesterday's photo looks old.
+        await launch(phone: now.addingTimeInterval(60 * 86_400), fields: recent).deleteOldPhotos(mine: [photo("p", takenDaysAgo: 1)])
+        // It was behind when the photo was taken, or the photo was sent late.
+        await launch(fields: recent).deleteOldPhotos(mine: [photo("p", takenDaysAgo: 40)])
+        // The server's time isn't known, or the photo can't be looked up.
+        await launch(server: .some(nil), fields: old).deleteOldPhotos(mine: [photo("p", takenDaysAgo: 20)])
+        await launch(fields: { _ in throw Offline() }).deleteOldPhotos(mine: [photo("p", takenDaysAgo: 20)])
+        let kept = await read("photos/\(me)_p")
+        XCTAssertNotNil(kept)
+        XCTAssertEqual(store.cleanup(groupID: groupID, memberID: me).done, [])
+
+        await launch(fields: old).deleteOldPhotos(mine: [photo("p", takenDaysAgo: 20)])
+        let gone = await read("photos/\(me)_p")
+        XCTAssertNil(gone)
+    }
+
+    func testAPhotoThatIsGoneIsntAskedForAgain() async throws {
+        await launch(fields: { _ in [:] }).deleteOldPhotos(mine: [photo("p", takenDaysAgo: 20)])
+        XCTAssertEqual(store.cleanup(groupID: groupID, memberID: me).done, ["\(me)_p"])
+    }
+
     func testOnlyMyOldPhotosGoAndTheirPostsStay() async throws {
+        let now = self.now
         let old = now.addingTimeInterval(-20 * 86_400), recent = now.addingTimeInterval(-2 * 86_400)
         for id in ["\(me)_old", "\(me)_new", "uidB_old"] {
             write("photos/\(id)", ["memberId": String(id.prefix(4))])
             write("feed/\(id)", ["authorId": String(id.prefix(4))])
         }
-        await launch().deleteOldPhotos(mine: [
+        await launch(fields: { _ in ["createdAt": now.addingTimeInterval(-20 * 86_400)] }).deleteOldPhotos(mine: [
             CrewPhoto(archiveID: "1", sessionID: "bio", takenAt: old, sharedID: "\(me)_old"),
             CrewPhoto(archiveID: "2", sessionID: "bio", takenAt: recent, sharedID: "\(me)_new"),
             CrewPhoto(archiveID: "3", sessionID: "bio", takenAt: old, sharedID: "uidB_old"),
@@ -269,9 +333,67 @@ final class CrewUpkeepTests: XCTestCase {
         XCTAssertNil(provider.crews.crew(groupID))
         XCTAssertNil(store.crews.crew(groupID))
         XCTAssertNil(store.due(groupID: groupID, memberID: me))
-        XCTAssertEqual(provider.removedFrom, ["Flat 4"])
-        XCTAssertEqual(self.provider(Exits(), isDone: true).removedFrom, ["Flat 4"], "said at the next launch too, until I've read it")
+        XCTAssertEqual(provider.removedFrom.map(\.groupName), ["Flat 4"])
+        XCTAssertEqual(self.provider(Exits(), isDone: true).removedFrom.map(\.groupName), ["Flat 4"], "said at the next launch too, until I've read it")
         provider.readRemoval()
         XCTAssertEqual(store.removedFrom, [])
+        XCTAssertEqual(store.exits, [], "nothing is deleted unasked")
+    }
+
+    @MainActor
+    func testAfterBeingRemovedICanDeleteMyThings() async throws {
+        store.membership = CircleMembership(groupID: groupID, groupName: "Flat 4", inviteCode: "ABCDEF")
+        let exits = Exits(), provider = self.provider(exits, isDone: false)
+        await provider.wasRemoved(from: groupID)
+        let removal = try XCTUnwrap(provider.removedFrom.first)
+        provider.readRemoval()   // the notice closes first
+        provider.deleteThings(after: removal)
+        XCTAssertEqual(store.exits, [removal.exit])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let asked = await exits.all
+        XCTAssertEqual(asked, [removal.exit])
+        XCTAssertEqual(store.exits, [removal.exit], "not done: it stays on the list")
+    }
+
+    @MainActor
+    func testNothingGoesFromACrewIveJoinedAgain() async throws {
+        store.membership = CircleMembership(groupID: groupID, groupName: "Flat 4", inviteCode: "ABCDEF")
+        let exit = CrewExit(groupID: groupID, memberID: me, inviteCode: "ABCDEF", leftAt: now)
+        provider(Exits(), isDone: true).deleteThings(after: CrewRemoval(groupName: "Flat 4", exit: exit))
+        XCTAssertEqual(store.exits, [])
+    }
+}
+
+/// The server's time, which a phone's clock can't change.
+final class ServerClockTests: XCTestCase {
+    private actor Asked { var count = 0; func add() -> Int { count += 1; return count } }
+
+    func testTheHeader() {
+        XCTAssertEqual(ServerClock.date(fromHeader: "Tue, 29 Dec 2026 00:28:27 GMT"), Date(timeIntervalSince1970: 1_798_504_107))
+        XCTAssertNil(ServerClock.date(fromHeader: "yesterday"))
+    }
+
+    func testItsAskedUntilThereIsAnAnswerAndThenNotAgain() async throws {
+        let asked = Asked(), then = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock = ServerClock(pause: .zero, ask: { await asked.add() == 1 ? nil : then })
+        let offline = await clock.now()
+        XCTAssertNil(offline)
+        let first = await clock.now()
+        XCTAssertEqual(try XCTUnwrap(first).timeIntervalSince(then), 0, accuracy: 5)
+        let second = await clock.now()
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(second), try XCTUnwrap(first))
+        let count = await asked.count
+        XCTAssertEqual(count, 2)
+    }
+
+    func testWithoutAnAnswerItWaitsBeforeAskingAgain() async {
+        let asked = Asked()
+        let clock = ServerClock(pause: .seconds(60), ask: { _ = await asked.add(); return nil })
+        for _ in 0..<3 {
+            let date = await clock.now()
+            XCTAssertNil(date)
+        }
+        let count = await asked.count
+        XCTAssertEqual(count, 1)
     }
 }

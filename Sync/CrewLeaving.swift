@@ -1,9 +1,12 @@
 import Foundation
 import FirebaseFirestore
 
-/// Deletes what I put in a Crew I left (decision D44). I stay on its list until that's done, because only members may
-/// delete there; my member doc goes last. Whatever stops it (offline, the app closed), it starts again from what's
-/// left the next time (`SyncProvider.finishLeaving`).
+/// Deletes what I put in a Crew I left (decision D44), or that I was removed from. After leaving I stay on its list until
+/// that's done: older rules only let members delete there, so my member doc goes last. Whatever stops it (offline, the
+/// app closed), it starts again from what's left the next time (`SyncProvider.finishLeaving`).
+///
+/// Rules from before 28 December 2026 refuse to delete comments and cancellations, and everything once I'm off the list.
+/// Then the rest goes and this isn't done: it's tried again until newer rules take it.
 enum CrewLeaving {
     /// Where my things are, and the field that says they're mine. The bet and proposals aren't in it: they belong to
     /// everyone in the Crew.
@@ -17,7 +20,7 @@ enum CrewLeaving {
     enum Problem: Error { case stopped }
 
     /// - Parameter isWanted: false once I joined that Crew again. Asked before every step.
-    /// - Returns: whether it's done, also when there is nothing I can do any more.
+    /// - Returns: whether nothing of mine is left there.
     static func run(_ exit: CrewExit, db: Firestore = .firestore(), server: ServerLookup = ServerLookup(),
                     archive: SharedPhotoArchive = .phone, isWanted: @escaping @Sendable () async -> Bool) async -> Bool {
         let group = db.collection(FirestoreLayout.groups).document(exit.groupID)
@@ -28,24 +31,32 @@ enum CrewLeaving {
         do {
             // What I was still sending must arrive first, or it would come after this.
             try await server.waitForQueue(db)
+            var isAllGone = true
             for (name, author) in mine {
-                try await deleteAll(group.collection(name), author: author, exit, archive: archive, isWanted: isWanted)
+                do {
+                    let isGone = try await deleteAll(group.collection(name), author: author, exit, archive: archive, isWanted: isWanted)
+                    isAllGone = isGone && isAllGone
+                } catch let error where ServerLookup.isDenied(error) && name == FirestoreLayout.reactions {
+                    // Members may always. Not one any more: reactions stay, unseen.
+                    guard try await server.fields(me)?.isEmpty == true else { throw error }
+                }
             }
             guard await isWanted() else { return false }
             try await group.collection(FirestoreLayout.signatures).document(exit.memberID).delete()
             guard await isWanted() else { return false }
             try await me.delete()
-            TrackingLog.write("circle.things_deleted", ["group": exit.groupID])
-            return true
+            TrackingLog.write("circle.things_deleted", ["group": exit.groupID, "all": isAllGone])
+            return isAllGone
         } catch {
             TrackingLog.write("circle.leaving_waits", ["group": exit.groupID, "err": "\(error)"])
-            // Removed by somebody in the meantime: then I can't delete anything there any more.
-            return (try? await server.fields(me))?.isEmpty == true
+            return false
         }
     }
 
+    /// False: older rules kept some of it.
     private static func deleteAll(_ all: CollectionReference, author: String, _ exit: CrewExit, archive: SharedPhotoArchive,
-                                  isWanted: @escaping @Sendable () async -> Bool) async throws {
+                                  isWanted: @escaping @Sendable () async -> Bool) async throws -> Bool {
+        var isAllGone = true
         let name = all.collectionID
         let isPhotos = name == FirestoreLayout.photos
         let mine = all.whereField(author, isEqualTo: exit.memberID)
@@ -57,16 +68,17 @@ enum CrewLeaving {
                 do {
                     try await doc.reference.delete()
                 } catch let error where ServerLookup.isDenied(error) && name == FirestoreLayout.comments {
-                    // Older rules: a comment can only be marked as deleted. Nobody sees it then.
+                    // A comment can only be marked as deleted then: nobody sees it meanwhile.
+                    isAllGone = false
                     if doc.data()["deletedAt"] == nil {
                         try await doc.reference.updateData(["deletedAt": Timestamp(date: .now)])
                     }
                 } catch let error where ServerLookup.isDenied(error) && name == FirestoreLayout.cancellations {
-                    // Older rules: a cancelled class stays.
+                    isAllGone = false
                 }
                 if isPhotos { await archive.notShared(doc.documentID, exit.groupID) }
             }
-            guard isPhotos, found.count == photosAtOnce else { return }
+            guard isPhotos, found.count == photosAtOnce else { return isAllGone }
         }
     }
 }
