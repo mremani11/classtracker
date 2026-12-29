@@ -363,6 +363,18 @@ final class ReloadQueueTests: XCTestCase {
         let stillNewest = await first.value
         XCTAssertFalse(stillNewest)
     }
+
+    func testSendingInTheBackgroundStopsNoReload() async {
+        let queue = ReloadQueue()
+        var log: [String] = []
+        let reload = queue.begin()   // still signing in
+        let sent = await queue.add { log.append("send"); return 1 }
+        XCTAssertEqual(sent, 1)
+        XCTAssertTrue(queue.isNewest(reload))
+        let isNewest = await queue.run(reload) { log.append("reload") }
+        XCTAssertTrue(isNewest, "it goes on to listen to the Crew")
+        XCTAssertEqual(log, ["send", "reload"])
+    }
 }
 
 /// Fake data mode through the same calls as real Crews (stage 4's "All").

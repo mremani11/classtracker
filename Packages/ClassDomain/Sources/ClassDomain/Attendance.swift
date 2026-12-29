@@ -186,9 +186,11 @@ extension SessionSummary {
     public var unverifiedDeadline: Date { scheduledEnd.addingTimeInterval(Attendance.unverifiedDeadline) }
 
     /// True while an Unverified session is unresolved and less than 24 h past its scheduled end.
-    /// A class marked "Not on this week" is never pending.
+    /// A class marked "Not on this week" is never pending, and one known only by number not before the middle
+    /// of its day.
     public func isPending(at now: Date) -> Bool {
         status == .unverified && !isResolved && !isCancelled && !notOnThisWeek && now < unverifiedDeadline
+            && (!isUnreported || now >= scheduledStart)
     }
 
     /// The status to show and score at `now`: an unresolved Unverified session becomes Missed
@@ -225,7 +227,7 @@ extension SessionSummary {
     /// (or whatever little the tracker did see), which changes no rank.
     public func scoringState(at now: Date) -> ScoringState {
         if isCancelled || notOnThisWeek { return .cancelled }
-        if isTest { return .test }
+        if isTest || (isUnreported && now < scheduledStart) { return .test }   // its day has yet to come
         if hasClassPhoto { return .counted(attended: true) }
         if isPending(at: now) { return .pending }
         switch effectiveStatus(at: now) {

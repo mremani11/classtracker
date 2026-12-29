@@ -66,6 +66,13 @@ extension GroupSnapshot {
     /// True when the Crew has an Agreement to sign at `now` (in force or coming Monday).
     public func hasAgreement(at now: Date) -> Bool { Bet.hasAgreement(settings(at: now)) }
 
+    /// Whose app hadn't run for 35 days at `date`: they sit out of the bet. Nobody when this phone hasn't heard from the
+    /// server since: their app may have run.
+    public func away(at date: Date) -> Set<String> {
+        if let heardUntil, heardUntil < date { return [] }
+        return Set(members.filter { $0.due?.isAway(at: date) == true }.map(\.id))
+    }
+
     // MARK: Recaps
 
     /// The weekly, monthly or season recap for the period containing `date` (a season recap
@@ -96,7 +103,7 @@ extension GroupSnapshot {
         return Recaps.build(period: period, interval: interval, seasonName: seasonName,
                             memberIDs: group.memberIDs, sessions: summaries, posts: posts,
                             reactions: reactions, comments: comments, agreementText: stakeText,
-                            inTheBet: inTheBet(at: stakeTime), improvement: improvement, terms: terms,
+                            inTheBet: inTheBet(at: stakeTime), away: away(at: stakeTime), improvement: improvement, terms: terms,
                             joined: Badges.joined(members), calendar: calendar, at: now)
     }
 
@@ -145,8 +152,16 @@ extension GroupSnapshot {
         normalise()
     }
 
-    /// Sorts summaries and applies cancellations. Call after loading raw data from a backend.
+    /// Works out which classes nobody reported (`DueClasses`), sorts summaries and applies cancellations. Call after
+    /// loading raw data from a backend.
     public mutating func normalise() {
+        summaries.removeAll(where: \.isUnreported)
+        let reported = summaries, cancellations = self.cancellations, memberIDs = group.memberIDs, since = summariesSince,
+            heardUntil = self.heardUntil
+        summaries += members.flatMap { m in
+            m.due?.unreported(by: m.id, summaries: reported, cancellations: cancellations, memberIDs: memberIDs,
+                              joinedAt: m.joinedAt, since: since, heardUntil: heardUntil) ?? []
+        }
         summaries = Cancellations.apply(cancellations, to: summaries, memberIDs: group.memberIDs).sorted {
             ($0.scheduledStart, $0.memberID, $0.id) < ($1.scheduledStart, $1.memberID, $1.id)
         }

@@ -4,13 +4,16 @@ import ClassDomain
 /// The words on a row of the Board. Pure, so `FairScoringScreenTests` covers them.
 enum BoardWords {
     /// "8 of 9 · 2 notes · 1 off". How the score came about comes first; a streak or the photos only when there is
-    /// nothing else to say.
-    static func row(attended: Int, counted: Int, makeup: ScoreMakeup, notInBet: Bool,
+    /// nothing else to say. `isAway`: their app hasn't run for 35 days (`GroupSnapshot.away`);
+    /// `sitsOut`: and they're in the bet.
+    static func row(attended: Int, counted: Int, makeup: ScoreMakeup, notInBet: Bool, isAway: Bool = false, sitsOut: Bool = false,
                     photos: Int, streak: Int) -> String {
-        var parts = [counted > 0 ? "\(attended) of \(counted)" : "No classes yet"]
+        // Away: nobody knows whether they have classes.
+        var parts = counted > 0 ? ["\(attended) of \(counted)"] : (isAway ? [] : ["No classes yet"])
+        if isAway { parts.append("\(counted > 0 ? "no" : "No") word for \(DueClasses.daysAhead) days") }
         if makeup.notes > 0 { parts.append(makeup.notes == 1 ? "1 note" : "\(makeup.notes) notes") }
         if makeup.off > 0 { parts.append("\(makeup.off) off") }
-        if notInBet { parts.append("not in bet") }
+        if notInBet { parts.append("not in bet") } else if sitsOut { parts.append("sits out") }
         if parts.count == 1, counted > 0 {
             if streak >= 10 {
                 parts.append("\(streak) streak")

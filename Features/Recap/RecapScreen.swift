@@ -450,6 +450,13 @@ struct WinnerView: View {
             if let hook = ReelCopy.onTheHook(story) {
                 onTheHook(hook).padding(.top, 30)
             }
+            if let away = ReelCopy.away(story) {
+                Text(away)
+                    .font(.figtree(.footnote))
+                    .foregroundStyle(Printed.dark(.inkMute))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 24)

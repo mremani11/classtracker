@@ -109,6 +109,7 @@ enum ResultBackfill {
         VisitStore.putAll(results)
         TrackingLog.write("backfill", ["unsure": results.count, "location": locationOn,
                                        "since": lastRun.timeIntervalSince1970])
+        BackgroundResults.made()
         return results.count
     }
 
@@ -138,6 +139,11 @@ enum ResultBackfill {
         return schedule.occurrences(from: walk.first, days: walk.count, calendar: calendar).map {
             TimetableOccurrence(id: $0.id, meetingID: $0.meeting.id, scheduledStart: $0.start, scheduledEnd: $0.end)
         }
+    }
+
+    /// Up to when every finished class has got its result. Nil: it never ran.
+    static var lastRun: Date? {
+        (AppGroup.defaults.object(forKey: lastRunKey) as? Double).map(Date.init(timeIntervalSince1970:))
     }
 
     static func addedAt() -> [String: Date] {

@@ -129,7 +129,7 @@ struct AgreementView: View {
                      now: Date) -> some View {
         if let paper {
             BetPaper(text: paper.text, smallPrint: BetCopy.smallPrint(crew: snapshot.group.name, startsMonday: paper.isComing),
-                     signers: others(snapshot, inForce: !paper.isComing, now: now), sittingOut: sittingOut(snapshot)) {
+                     signers: others(snapshot, inForce: !paper.isComing, now: now), sittingOut: sittingOut(snapshot, now: now)) {
                 if let mine {
                     MySignature(signer: BetSigner(id: mine.memberID, name: social.name(mine.memberID), strokes: mine.strokes))
                 } else {
@@ -162,10 +162,12 @@ struct AgreementView: View {
         }
     }
 
-    private func sittingOut(_ snapshot: GroupSnapshot) -> String? {
-        let signed = snapshot.signers
-        let out = snapshot.group.memberIDs.filter { $0 != social.me?.id && !signed.contains($0) }
-        return BetCopy.sittingOut(out.map { social.name($0) })
+    private func sittingOut(_ snapshot: GroupSnapshot, now: Date) -> String? {
+        let signed = snapshot.signers, away = snapshot.away(at: now)
+        let others = snapshot.group.memberIDs.filter { $0 != social.me?.id }
+        let lines = [BetCopy.sittingOut(others.filter { !signed.contains($0) }.map { social.name($0) }),
+                     BetCopy.away(others.filter { signed.contains($0) && away.contains($0) }.map { social.name($0) })].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private var noBet: some View {

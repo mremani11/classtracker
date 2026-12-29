@@ -13,6 +13,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P27 | Shorter setup: ask for the picture later, reminders at the end of the import, invite after adding classes | First-day work | M | The four weeks of D47 |
 | P4 | Small known faults, below | | S | A free Chair |
 | P28 | Class squares on Me: more room beside the name, so one that just fits doesn't touch the border | Looks | S | Goes with the design tidy-up |
+| P30 | Write "Crew" with a capital everywhere on screen | It is mixed now, in at least 11 places | S | A free Chair |
+| P31 | Try on a real phone: does leaving the building complete a class after iOS closed the app? | Only a phone can show it | S | The next app file |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it

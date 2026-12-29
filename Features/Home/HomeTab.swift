@@ -316,7 +316,7 @@ private struct CrewCards: View {
 
 private extension CrewLook {
     /// Nobody else in it, and no photo to show: known, not still loading.
-    var isJustMe: Bool { snapshot != nil && memberIDs.count == 1 && photos.isEmpty }
+    var isJustMe: Bool { knownMemberCount == 1 && photos.isEmpty }
 }
 
 /// A Crew with nobody else yet: my seat and free ones, instead of photos that aren't there.
