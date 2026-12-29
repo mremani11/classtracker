@@ -144,11 +144,13 @@ public enum Badges {
             .filter { $0.memberID == memberID }
             .sorted { ($0.scheduledStart, $0.id) < ($1.scheduledStart, $1.id) }
         let byClass = Dictionary(grouping: mine, by: \.classID)
+        // Each could be of any class: until its phone says which, no class is known to have been perfect all term.
+        let unnamed = mine.filter(\.isUnreported)
 
         var badges: [Badge] = []
         for (classID, classSessions) in byClass {
             badges += tenStreaks(classID: classID, sessions: classSessions, at: now)
-            badges += fullTerms(classID: classID, sessions: classSessions, terms: terms, at: now)
+            badges += fullTerms(classID: classID, sessions: classSessions + unnamed, terms: terms, at: now)
         }
         badges += perfectWeeks(mine, calendar: calendar, at: now)
         badges += comebacks(mine, calendar: calendar, at: now)
@@ -309,7 +311,7 @@ public enum Badges {
 
     /// True for a class starting before `earlyClassBeforeHour` local time.
     public static func isEarlyClass(_ s: SessionSummary, calendar: Calendar) -> Bool {
-        calendar.component(.hour, from: s.scheduledStart) < earlyClassBeforeHour
+        !s.isUnreported && calendar.component(.hour, from: s.scheduledStart) < earlyClassBeforeHour
     }
 
     /// A member's score per finished week, only for weeks with no pending session (settled).

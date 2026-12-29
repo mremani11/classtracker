@@ -105,7 +105,10 @@ public enum Standings {
     /// in: until an unsure class turns into a miss, or the week is over.
     public static func goodUntil(_ sessions: [SessionSummary], at now: Date, calendar: Calendar) -> Date {
         let weekEnd = Scoring.weekInterval(containing: now, calendar: calendar).end
-        return sessions.reduce(weekEnd) { $1.isPending(at: now) ? min($0, $1.unverifiedDeadline) : $0 }
+        return sessions.reduce(weekEnd) {
+            if $1.isUnreported, now < $1.scheduledEnd { return min($0, $1.scheduledEnd) }   // then it's pending
+            return $1.isPending(at: now) ? min($0, $1.unverifiedDeadline) : $0
+        }
     }
 
     /// Nil when `memberID` isn't on the board.

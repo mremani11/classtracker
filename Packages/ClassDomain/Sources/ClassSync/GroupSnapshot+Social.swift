@@ -87,10 +87,12 @@ extension GroupSnapshot {
         // The stakes as they stood at the end of the period (or now, if it isn't over).
         let stakeTime = min(now, interval.end.addingTimeInterval(-1))
         let stakeText = settings(at: stakeTime).agreement.text
+        let heardIt = heardUntil.map { stakeTime <= $0 } ?? true
+        let away = Set(members.filter { heardIt && $0.due?.isAway(at: stakeTime) == true }.map(\.id))
         return Recaps.build(period: period, interval: interval, seasonName: seasonName,
                             memberIDs: group.memberIDs, sessions: summaries, posts: posts,
                             reactions: reactions, comments: comments, agreementText: stakeText,
-                            inTheBet: inTheBet(at: stakeTime), improvement: improvement, terms: terms,
+                            inTheBet: inTheBet(at: stakeTime), away: away, improvement: improvement, terms: terms,
                             joined: Badges.joined(members), calendar: calendar, at: now)
     }
 
@@ -139,8 +141,16 @@ extension GroupSnapshot {
         normalise()
     }
 
-    /// Sorts summaries and applies cancellations. Call after loading raw data from a backend.
+    /// Works out which classes nobody reported (`DueClasses`), sorts summaries and applies cancellations. Call after
+    /// loading raw data from a backend.
     public mutating func normalise() {
+        summaries.removeAll(where: \.isUnreported)
+        let reported = summaries, cancellations = self.cancellations, memberIDs = group.memberIDs, since = summariesSince,
+            heardUntil = self.heardUntil
+        summaries += members.flatMap { m in
+            m.due?.unreported(by: m.id, summaries: reported, cancellations: cancellations, memberIDs: memberIDs,
+                              joinedAt: m.joinedAt, since: since, heardUntil: heardUntil) ?? []
+        }
         summaries = Cancellations.apply(cancellations, to: summaries, memberIDs: group.memberIDs).sorted {
             ($0.scheduledStart, $0.memberID, $0.id) < ($1.scheduledStart, $1.memberID, $1.id)
         }
