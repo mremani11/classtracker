@@ -151,7 +151,7 @@ enum SessionExplanation {
         switch s.status {
         case .verified:
             return s.meetsHalfRule
-                ? "Location saw you arrive and leave, so this counts as attended. Snap an in-class photo next time for the Verified ✓ seal."
+                ? "Location saw you there for at least half the class, so this counts as attended. Snap an in-class photo next time for the Verified ✓ seal."
                 : "Location saw you for less than half the class, so it doesn't count. An in-class photo would have counted it."
         case .estimated:
             return s.meetsHalfRule
@@ -166,7 +166,10 @@ enum SessionExplanation {
                 return "No photo for this class, so you answered it yourself\(s.resolutionNote.map { ": \"\($0)\"" } ?? ""). It counts as attended."
             }
             if now >= s.unverifiedDeadline {
-                return "No photo and no answer within 24 hours, so this class now counts as Missed. Nothing is posted to your Crew: only the board counts it."
+                // Also for whoever opens the app only now: what was missing, and until when it could be said.
+                let seen = s.minutesPresent > 0 && !s.meetsHalfRule
+                    ? " Location saw you there for \(s.minutesPresent) of \(s.scheduledMinutes) minutes, and it takes at least half." : ""
+                return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed.\(seen) Nothing is posted to your Crew: only the board counts it."
             }
             return "There's no photo from this class. Were you there? Add a note before \(deadline) and it counts as attended; otherwise it becomes Missed."
         case .missed:

@@ -73,6 +73,14 @@ final class CountingAndCommentsPresentationTests: XCTestCase {
             .contains("Nothing is posted"))
     }
 
+    /// Whoever opens the app for the first time after the 24 hours is told why.
+    func testAMissThatCameByItselfSaysWhy() {
+        let text = SessionExplanation.text(for: session(present: 12, status: .unverified), at: later)
+        XCTAssertTrue(text.contains("no answer by"), text)
+        XCTAssertTrue(text.contains("12 of 50 minutes"), text)
+        XCTAssertFalse(SessionExplanation.text(for: session(present: 0, status: .unverified), at: later).contains("Location"))
+    }
+
     // MARK: Comments
 
     private func comment(_ id: String, by author: String, on item: String = "photo:sam_p", replyTo: String? = nil,

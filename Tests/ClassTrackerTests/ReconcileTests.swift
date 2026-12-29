@@ -209,4 +209,62 @@ final class ReconcileTests: XCTestCase {
         XCTAssertNotNil(record.arrival)
         XCTAssertEqual(record.status, .unverified)
     }
+
+    // MARK: Closed by iOS before the record was done
+
+    /// Classes of Monday 4 January 2027 and one of 21 December, opened again on Friday the 8th: too late for the tracker.
+    func testAClassTheAppNeverFinishedGetsItsResultOnce() throws {
+        let calendar = Calendar.current
+        func date(_ year: Int, _ month: Int, _ day: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+        }
+        let monday = try date(2027, 1, 4), friday = try date(2027, 1, 8), before = try date(2026, 12, 21)
+        let ids = ["half", "under", "trip", "photo", "off", "never"]
+        var schedule = Schedule(meetings: ids.map {
+            ClassMeeting(id: $0, className: $0, placeID: "sci", weekday: calendar.component(.weekday, from: monday),
+                         startMinute: 600, endMinute: 650, termStart: .distantPast, termEnd: .distantFuture)
+        })
+        let classes = Dictionary(uniqueKeysWithValues: schedule.occurrences(on: monday).map { ($0.meeting.id, $0) })
+        let old = try XCTUnwrap(schedule.occurrences(on: before).first { $0.meeting.id == "half" })
+        try schedule.markNotOn(try XCTUnwrap(classes["off"]), at: before)
+        let defaults = AppGroup.defaults
+        for locationOn in [true, false] {
+            defaults.set(try JSONEncoder().encode(schedule), forKey: "schedule.v1")
+            for key in ["visits.v1", "heartbeat.v1", "pushReadings.v1"] { defaults.removeObject(forKey: key) }
+            defaults.set(Dictionary(uniqueKeysWithValues: ids.map { ($0, before.addingTimeInterval(-30 * 86_400).timeIntervalSince1970) }),
+                         forKey: ResultBackfill.meetingsKey)
+            // It ran since, and left them.
+            defaults.set(friday.addingTimeInterval(-3600).timeIntervalSince1970, forKey: ResultBackfill.lastRunKey)
+            LocationSetting.set(locationOn)
+            func seen(_ occ: ClassOccurrence, _ minutes: Double, moved: TimeInterval = 0) {
+                let start = occ.start.addingTimeInterval(moved)
+                var record = VisitRecord(occurrenceID: occ.id, meetingID: occ.meeting.id, scheduledStart: start, scheduledEnd: occ.end.addingTimeInterval(moved))
+                record.arrival = start
+                record.intervals = [ClassTracker.PresenceInterval(start: start, end: start.addingTimeInterval(minutes * 60))]
+                VisitStore.put(record)
+            }
+            seen(try XCTUnwrap(classes["half"]), 25)
+            seen(try XCTUnwrap(classes["under"]), 24)
+            seen(try XCTUnwrap(classes["trip"]), 25, moved: -6 * 3600)   // recorded in another time zone
+            seen(try XCTUnwrap(classes["photo"]), 5)
+            seen(try XCTUnwrap(classes["off"]), 50)
+            seen(old, 50)
+
+            XCTAssertEqual(ResultBackfill.run(now: friday), 4, "location \(locationOn)")
+            func status(_ id: String) -> VisitRecord.Status? { classes[id].flatMap { VisitStore.get($0.id)?.status } }
+            XCTAssertEqual(ids.map { status($0) }, [.verified, .unverified, .verified, .unverified, .watching, nil], "location \(locationOn)")
+            XCTAssertEqual(VisitStore.get(old.id)?.status, .watching, "a week that was over by 28 December stays")
+            XCTAssertEqual(ResultBackfill.run(now: friday.addingTimeInterval(60)), 0, "once")
+
+            let photo = PhotoRecord(id: "p", occurrenceID: try XCTUnwrap(classes["photo"]).id, classID: "photo", className: "photo",
+                                    takenAt: try XCTUnwrap(classes["photo"]).start, archiveBytes: 1, shareBytes: 1)
+            let mine = SessionAdapter.summaries(records: Array(VisitStore.all().values), schedule: schedule, memberID: "me", resolutions: [:],
+                                                countTestClasses: false, classPhotos: [photo], now: friday)
+            XCTAssertEqual(Set(mine.map(\.id)).count, mine.count, "nothing twice")
+            func counts(_ id: String) -> ScoringState? { mine.first { $0.classID == id }?.scoringState(at: friday) }
+            XCTAssertEqual(ids.map { counts($0) }, [.counted(attended: true), .counted(attended: false), .counted(attended: true),
+                                             .counted(attended: true), .cancelled, nil])
+            XCTAssertNil(mine.first { $0.id == old.id })
+        }
+    }
 }

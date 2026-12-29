@@ -4,7 +4,8 @@ import ClassDomain
 /// Turns the tracker's `VisitRecord`s into the `SessionSummary`s that scoring, Home and sync use.
 /// Pure: no clock, no storage.
 enum SessionAdapter {
-    /// - Skips records still `watching` (not finished yet), unless a photo already counts the class. Without one they
+    /// - Skips records still `watching` (not finished yet), unless a photo already counts the class. `ResultBackfill`
+    ///   finishes the ones the tracker never did (`UnfinishedClass`), except from weeks before 28 December 2026: those
     ///   count for nothing, on Me neither (`ResultsState.unfinished`).
     /// - Status by raw value (the tracker and the domain share them).
     /// - Class label from the meeting (falls back to "Class"); class id = the timetable class, so
