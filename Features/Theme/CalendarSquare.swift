@@ -175,18 +175,19 @@ struct SquareName: View {
             name(13, inset: 5)
             name(12, inset: 5)
             name(11, inset: 5)
-            words(10.5).padding(.horizontal, 4)
+            // Seven days next to each other: not more lines than words, so a word shrinks and is never broken.
+            words(10.5, lines: min(lines, max(1, text.split(separator: " ").count))).padding(.horizontal, 2)
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func words(_ size: CGFloat) -> some View {
+    private func words(_ size: CGFloat, lines: Int) -> some View {
         Text(text)
             .strikethrough(isStruckOut)
             .font(.figtree(size: size, .semibold, relativeTo: .caption))
             .multilineTextAlignment(.center)
             .lineLimit(lines)
-            .minimumScaleFactor(0.8)
+            .minimumScaleFactor(0.75)
     }
 
     /// As wide as its longest word wants to be, for `ViewThatFits`; drawn in all the width there is.
@@ -199,7 +200,7 @@ struct SquareName: View {
             }
             .frame(height: 0)
             .hidden()
-            words(size).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
+            words(size, lines: lines).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
         }
         .padding(.horizontal, inset)
     }

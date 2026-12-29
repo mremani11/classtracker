@@ -37,6 +37,12 @@ final class FairScoringScreenTests: XCTestCase {
         XCTAssertEqual(size("No classes yet · not in bet", in: size("No classes yet ·").width + 5).height, 2 * line, accuracy: 1)
         // Wider than the row by itself (large text): it wraps, and nothing is cut off.
         XCTAssertGreaterThan(size("No classes yet", in: size("No classes yet").width / 2).height, 1.5 * line)
+        // 177 is what a row leaves for its words on a 375 pt phone.
+        func height(_ words: String) -> CGFloat {
+            UIHostingController(rootView: BoardLine(words: words).font(.figtree(.caption)).fixedSize(horizontal: false, vertical: true))
+                .sizeThatFits(in: CGSize(width: 177, height: 1000)).height
+        }
+        XCTAssertEqual(height("No word for 35 days · sits out"), height("1 of 2"), accuracy: 1)
     }
 
     func testTheRecapCelebratesAPerfectWeek() {

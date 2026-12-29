@@ -710,6 +710,35 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// The safe answer in an alert is ink, so that it doesn't look like the red one (`ThemeAppearance`).
+    func testTheSafeAnswerInAnAlertIsInk() async throws {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let window = show(Theme.background.alert("Leave Lab Rats?", isPresented: .constant(true)) {
+                Button("Leave", role: .destructive) {}
+                Button("Stay", role: .cancel) {}
+            }, style: style)
+            var isShown = false
+            for _ in 0..<50 where !isShown {
+                try await Task.sleep(for: .milliseconds(100))
+                isShown = window.rootViewController?.presentedViewController != nil
+            }
+            try await Task.sleep(for: .seconds(1))   // it springs in
+            let name = style == .dark ? "dark" : "light", image = picture(of: window)
+            hide(window)
+            try keep(image, as: "alert-\(name)")
+            XCTAssertTrue(isShown, "no alert in \(name)")
+            // What is drawn: whichever view iOS takes the colour from.
+            XCTAssertLessThan(Self.pixels(image, like: ThemeToken.accentLine.uiColor, style), 5, "accentLine in the alert, \(name)")
+        }
+    }
+
+    private static func pixels(_ image: UIImage, like color: UIColor, _ style: UIUserInterfaceStyle) -> Int {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        let wanted = [red, green, blue].map { Int($0 * 255) }, all = pixels(image)
+        return (0..<width * height).filter { i in (0..<3).allSatisfy { abs(Int(all[4 * i + $0]) - wanted[$0]) < 14 } }.count
+    }
+
     /// Pixels that differ in a band of the screen (points).
     private static func differentPixels(_ a: UIImage, _ b: UIImage, rows: Range<Int>) -> Int {
         let p = pixels(a), q = pixels(b)

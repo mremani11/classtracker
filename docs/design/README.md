@@ -77,6 +77,7 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 **Tidied up in December 2026** (owner's decision D46). Where a picture differs, this counts:
 
 - **One way back:** the plain arrow (`PlainIconButton`, 44 × 44 pt), also on pages with iOS's own title bar (`.plainBack()`). No circle, no glass, no "Back" next to it. While leaving would lose something, "Cancel" is in its place.
+- **iOS's own questions:** the safe answer ("Cancel", "Stay") is `ink`, so that only the answer that deletes or leaves is red. Set once, in `ThemeAppearance`.
 - **A button that can't be used** isn't faded: a full one gets `raised` with `inkMute` text (4.9 : 1 light, 6.4 : 1 dark); on a coloured card only its outline and words are left, in the card's small-text colour.
 - **One set of badge drawings** (`BadgeSquare`), with the icon colour of `BadgeTone`, at every size.
 
@@ -103,7 +104,7 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 
 **Month:** one square per day. A photo wins; no photo but went is apricot with the mark; only a **fully** missed day is grey. A day with a photo and a miss keeps the photo and gets a small grey ✕ in the corner. Only the user sees their month.
 
-The name keeps 8 pt from the border on each side. A longer name goes to the next line; a long word gets a little less room and then smaller letters, and is never broken in two. All squares in a row are as high as the highest.
+The name keeps 8 pt from the border on each side. A longer name goes to the next line; a long word gets a little less room and then smaller letters, and is never broken in two, also with seven days next to each other. All squares in a row are as high as the highest.
 
 ## Motion
 
@@ -146,7 +147,7 @@ The Crew names are plain text on the photo with a short line under the selected 
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
 ### Board
-[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. **The header now always shows %**, not classes as drawn. The header is 320 pt high, so that both faces are free: names above, numbers below, worn badges one under the other along the outer edges, and the shade no higher than the words need. In a row, the name and the bar share the first line and how the score came about has the second one to itself, so every row is as high as the next. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
+[Board](screens/03-board.jpg): you against the person next to you, then the list, then the bet as a strip of paper. **The header now always shows %**, not classes as drawn. The header is 320 pt high, so that both faces are free: names above, numbers below, worn badges one under the other along the outer edges, and the shade no higher than the words need. In a row, the name and the bar share the first line and how the score came about has the second one to itself, so every row is as high as the next. With very large text those words go under the whole row. Tap someone for [their page](screens/03-friend-page.jpg) (this week only).
 
 ### Me
 [Week](screens/04-me-week.jpg) opens first, [month](screens/04-me-month.jpg) is one tap away.

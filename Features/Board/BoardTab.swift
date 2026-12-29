@@ -258,6 +258,33 @@ private struct BoardRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line
+            // Very large text: next to the picture and the % there is no room for "11 streak" in one piece.
+            if textSize.isAccessibilitySize { words.padding(.leading, 8) }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .padding(.vertical, 5)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            PassingOver(pair: pair, style: .plain, value: { look($0)?.isMe ?? false }) { isMe in
+                RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(isMe ? Theme.accentLine : .clear, lineWidth: 2)
+            }
+            .padding(-2)
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// How the score came about.
+    private var words: some View {
+        PassingOver(pair: pair, alignment: .leading, value: { look($0)?.sub ?? "" }) { words in
+            BoardLine(words: words).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var line: some View {
         HStack(spacing: 12) {
             PassingOver(pair: pair, value: { look($0)?.place ?? "–" }) { place in
                 Text(place)
@@ -280,9 +307,9 @@ private struct BoardRow: View {
                         BoardBar(from: look(pair.from), to: pair.to.flatMap { look($0) })
                     }
                 }
-                PassingOver(pair: pair, alignment: .leading, value: { look($0)?.sub ?? "" }) { words in
-                    BoardLine(words: words).font(.figtree(.caption)).foregroundStyle(Theme.inkMute)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                if !textSize.isAccessibilitySize {
+                    // Half of the gap before the %: "No word for 35 days · sits out" is one line on a 375 pt phone too.
+                    words.padding(.trailing, -6)
                 }
             }
             PassingOver(pair: pair, alignment: .trailing, value: { look($0)?.shown ?? "" }) { shown in
@@ -294,17 +321,6 @@ private struct BoardRow: View {
             }
             .frame(minWidth: 52, alignment: .trailing)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 12)
-        .padding(.vertical, 5)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay {
-            PassingOver(pair: pair, style: .plain, value: { look($0)?.isMe ?? false }) { isMe in
-                RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(isMe ? Theme.accentLine : .clear, lineWidth: 2)
-            }
-            .padding(-2)
-        }
-        .contentShape(Rectangle())
     }
 }
 
