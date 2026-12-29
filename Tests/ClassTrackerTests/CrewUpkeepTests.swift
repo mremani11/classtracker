@@ -28,8 +28,9 @@ final class DueClassesAdapterTests: XCTestCase {
     }
 
     /// Counted on Mon 11 Jan 2027 at noon.
-    private func count(_ schedule: Schedule, mine: [SessionSummary] = [], addedAt: [String: Date] = [:], tests: Bool = false) -> DueClasses {
-        DueClasses.count(schedule, mine: mine, addedAt: addedAt, lastRun: at(1, 11, 12), countTestClasses: tests, calendar: calendar)
+    private func count(_ schedule: Schedule, mine: [SessionSummary] = [], addedAt: [String: Date] = [:], tests: Bool = false,
+                       lastRun: Date? = nil) -> DueClasses {
+        DueClasses.count(schedule, mine: mine, addedAt: addedAt, lastRun: lastRun ?? at(1, 11, 12), countTestClasses: tests, calendar: calendar)
     }
 
     func testANumberForEachDayUntilTheTermEnds() {
@@ -48,6 +49,35 @@ final class DueClassesAdapterTests: XCTestCase {
         XCTAssertEqual(count(Schedule(), mine: [result("bio:20270111", at(1, 11, 10))]).days.first, 1, "deleted since")
         XCTAssertEqual(count(schedule, mine: [result("bio:20270111", at(1, 11, 10), notOn: true)]).days.first, 0)
         XCTAssertEqual(count(schedule, mine: [result("bio:20270104", at(1, 4, 10))]).days.first, 0, "another day's")
+    }
+
+    /// The app is opened just after a class I skipped, and never again.
+    func testAClassCountsUntilItsResultCanBeMade() {
+        let schedule = Schedule(meetings: [meeting("bio", weekday: 2)]), end = at(1, 11, 10).addingTimeInterval(50 * 60)
+        let resultDue = end.addingTimeInterval(Attendance.photoWindowAfter)
+        for (lastRun, number) in [(end, 1), (resultDue.addingTimeInterval(-1), 1), (resultDue, 0)] {
+            let d = count(schedule, lastRun: lastRun)
+            XCTAssertEqual(d.days.first, number, "\(lastRun)")
+            XCTAssertEqual(d.from, CalendarDay(year: 2027, month: 1, day: 11))
+        }
+    }
+
+    func testAlsoWhenThatIsAfterMidnight() {
+        let monday = CalendarDay(year: 2027, month: 1, day: 11), tuesday = CalendarDay(year: 2027, month: 1, day: 12)
+        var late = meeting("late", weekday: 2, hour: 23)
+        // Over at 23:58, and at 0:30 the next day.
+        for endMinute in [23 * 60 + 58, 24 * 60 + 30] {
+            late.endMinute = endMinute
+            let schedule = Schedule(meetings: [meeting("bio", weekday: 2), late, meeting("art", weekday: 3)])
+            let resultDue = at(1, 11).addingTimeInterval(Double(endMinute) * 60 + Attendance.photoWindowAfter)
+            let before = count(schedule, mine: [result("bio:20270111", at(1, 11, 10))], lastRun: resultDue.addingTimeInterval(-60))
+            XCTAssertEqual(before.from, monday)
+            XCTAssertEqual(Array(before.days.prefix(3)), [2, 1, 0], "with the one that has its result")
+            XCTAssertEqual(before.days.count, DueClasses.daysAhead)
+            let after = count(schedule, lastRun: resultDue)
+            XCTAssertEqual(after.from, tuesday)
+            XCTAssertEqual(Array(after.days.prefix(3)), [1, 0, 0])
+        }
     }
 
     func testAClassWithAResultIsNotCountedTwice() {

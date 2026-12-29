@@ -6,8 +6,10 @@ import ClassDomain
 extension DueClasses {
     /// - Off ("Not on this week", a break), test and deleted classes aren't in the timetable's occurrences.
     /// - A class that had started before it was in my timetable never gets a result, so it isn't counted.
-    /// - A class that was over at `lastRun` counts only if it has a result: without one the phone knows that nobody
-    ///   can tell (`LostResults`), or its record isn't finished.
+    /// - A class whose result was due by `lastRun` (`Backfill.resultDue`, a few minutes after its end) counts only if it
+    ///   has one: without it the phone knows that nobody can tell (`LostResults`), or its record isn't finished.
+    /// - Until then it counts, or nobody would if the app stays closed from now on. Just after midnight that can be a
+    ///   class of the day before: then the days start there.
     /// - A class with a result counts, also when it's no longer in the timetable (deleted today, after its photo).
     ///
     /// - Parameters:
@@ -16,17 +18,20 @@ extension DueClasses {
     ///   - lastRun: up to when every finished class has got its result (`ResultBackfill.lastRun`).
     static func count(_ schedule: Schedule, mine: [SessionSummary], addedAt: [String: Date], lastRun: Date, countTestClasses: Bool,
                       calendar: Calendar) -> DueClasses {
-        let first = CalendarDay(lastRun, calendar: calendar)
+        let today = calendar.startOfDay(for: lastRun)
+        let dayBefore = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+        let coming = schedule.occurrences(from: dayBefore, days: daysAhead + 1, calendar: calendar).filter { occ in
+            let due = Backfill.resultDue(for: TimetableOccurrence(id: occ.id, meetingID: occ.meeting.id, scheduledStart: occ.start,
+                                                                  scheduledEnd: occ.end))
+            return due > lastRun && (countTestClasses || !occ.meeting.isTest) && (addedAt[occ.meeting.id].map { occ.start >= $0 } ?? true)
+        }
+        let first = coming.map { CalendarDay($0.start, calendar: calendar) }.reduce(CalendarDay(lastRun, calendar: calendar), min)
         var ids: [CalendarDay: Set<String>] = [:]
         for s in mine where !s.isTest && !s.notOnThisWeek {
             let day = CalendarDay(ofClassID: s.id) ?? CalendarDay(s.scheduledStart, calendar: calendar)
             if first <= day { ids[day, default: []].insert(s.id) }
         }
-        let start = calendar.startOfDay(for: lastRun)
-        for occ in schedule.occurrences(from: start, days: daysAhead, calendar: calendar)
-        where occ.end > lastRun && (countTestClasses || !occ.meeting.isTest) && addedAt[occ.meeting.id].map({ occ.start >= $0 }) ?? true {
-            ids[CalendarDay(occ.start, calendar: calendar), default: []].insert(occ.id)
-        }
+        for occ in coming { ids[CalendarDay(occ.start, calendar: calendar), default: []].insert(occ.id) }
         return DueClasses(from: first, zone: sharedZone(calendar),
                           days: (0..<daysAhead).map { ids[first.adding(days: $0)]?.count ?? 0 })
     }
