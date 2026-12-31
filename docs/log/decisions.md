@@ -4,6 +4,11 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D64 | 2026-12-31 | The calmer app comes in three steps. Step one takes things away and is built now. Steps two (three tabs, Sunday's messages one at a time) and three (shorter first start and timetable check) wait until the owner has used step one for a week | Owner. Taking away fits D47, which stops extras |
+| D63 | 2026-12-31 | The first page says "Welcome to Tendance" with "Go to class with your friends." under it, and keeps its picture | Owner: no taglines |
+| D62 | 2026-12-31 | Badges stay close to how they were: what you wear, what you have and how often, and only the one you're closest to. They show on your picture on the badges page and on your own page when a friend opens it, nowhere else | Owner. They showed in about ten places. The set of D22 stays |
+| D61 | 2026-12-31 | The Board is one list: place, picture, name, percentage. Notes, "off" and "not in the bet" move to the friend's page, still visible to everyone in the Crew. Stories show no score or place | Owner. Changes where D28 to D30 show things, not the rules |
+| D60 | 2026-12-31 | Home shows one Crew at a time, with its name at the top. Tapping it opens the list of your Crews, on Home and on the Board alike, and that is the only way to change Crew. Home says the race in words ("Right behind Jo"), without a percentage | Owner: too much at once, and other Crews were hard to find. Replaces D19, and the Crew swipe on the Board in D20 and D21. Swiping between tabs stays for now |
 | D59 | 2026-12-30 | The picture tour waits up to 60 seconds for the phone's calendar question and allows it; if it never comes, that is a failure. It swipes once: slow is fine, but a page that stands still for 5 seconds while the app answers is a failure that says where | VP, from #69. Slow test computers failed good code, and a second swipe would hide a real fault |
 | D58 | 2026-12-30 | Marked copies of a song (karaoke, tribute, instrumental, piano, lullaby, kids', workout) come after the others, unless you type that kind or the artist who made it. A song simply called "Karaoke" is no copy. Nothing is hidden. The example people's songs stay made up, and Apple is never asked about them | VP, details of D57 |
 | D57 | 2026-12-30 | The song search always searches Apple's real songs, also while example people or fake data are on. Only the automatic tests use made-up songs | Owner: "I want actual songs". It searched seven made-up ones until you joined a Crew |
@@ -42,9 +47,9 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 | D24 | 2026-12-28 | Songs on photos, like the app Latent: real songs, up to 15 seconds of Apple's preview, playing on the photo | Built-in loops were dropped: "the song for this moment" is the point. **Accepted risk:** Apple allows previews only to promote its store. One switch turns the sound off |
 | D23 | 2026-12-28 | Songs never start by themselves during one of your classes, over your own music, or with sound off or VoiceOver on | VP's choice, told to the owner |
 | D22 | 2026-12-25 | Badges are one fixed set, each can be earned many times ("15×") | |
-| D21 | 2026-12-25 | Swiping goes Home · Stories · Board · Me. In Stories only a tap changes the photo | Before, swiping skipped Stories |
-| D20 | 2026-12-25 | Changing Crew on the Board looks clearly different from changing page. Highlights move with the finger everywhere | |
-| D19 | 2026-12-24 | Home shows percentages next to both pictures ("11% behind Jo") | It used to count classes |
+| D21 | 2026-12-25 | Swiping goes Home · Stories · Board · Me. In Stories only a tap changes the photo | Before, swiping skipped Stories. On the Board, D60 |
+| D20 | 2026-12-25 | Changing Crew on the Board looks clearly different from changing page. Highlights move with the finger everywhere | The part about Crews is replaced by D60 |
+| D19 | 2026-12-24 | Home shows percentages next to both pictures ("11% behind Jo") | It used to count classes. Replaced by D60 |
 | D18 | 2026-12-24 | Every action answers with a message, a haptic or a visible wait | |
 | D17 | 2026-12-24 | President, VP, four Chairs, workers. The owner talks only to the VP. The VP reviews and merges when checks are green | [CLAUDE.md](../../CLAUDE.md) |
 | D16 | 2026-12-22 | If everyone in the bet ties, it's on everyone. The app never says "pays" | The bet can be anything. Exception: D28 |
@@ -72,5 +77,4 @@ Before asking the owner again, check here. Ask first about: new Firestore rules,
 |---|---|---|
 | Should sick days be excused by the Crew? | Not until a real Crew asks | 2026-12-21 |
 | Can 1 of 1 beat 19 of 20? | Watch it during the four weeks | 2026-12-28 |
-| "50% behind" or "1 class behind" early in the week? D19 chose percentages | Keep D19, watch it | 2026-12-28 |
 | One challenge overturns a cancellation in a Crew of two | Leave it | 2026-12-21 |

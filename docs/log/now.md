@@ -1,7 +1,7 @@
 # Now
 
 Where the work stands. The VP overwrites this file, never adds to it. 60 lines at most.
-Lasting things belong in the other log files. Updated: 30 Dec 2026.
+Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Goal
 
@@ -9,17 +9,18 @@ Lasting things belong in the other log files. Updated: 30 Dec 2026.
 
 ## Running Chairs
 
-None.
+- Design: the calmer app, step one (D60 to D64, `docs/design/calm`). One branch, `claude/funny-davinci-oh6i9z`, one pull request. Quality reviews it after.
 
 ## Open pull requests
 
-None, besides the one that carries this log.
+None yet: step one opens one.
 
 ## Next step
 
 1. The owner tries the new file: real songs first, then the rest of the phone checklist of 29 December. Faults they report: one Chair per area.
-2. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35.
-3. After that, no extras until four weeks of real use (D47).
+2. Step one of the calmer app: review, green checks, merge, new app file. The owner uses it for a week (D64). It should not replace the 30 December file before the 4 January recap unless the owner wants that.
+3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35.
+4. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show
 

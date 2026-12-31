@@ -4,7 +4,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 ## Being built now
 
-Nothing.
+- The calmer app, step one: Home, Board, Me, badges, friend's page and Stories with less on them (D60 to D64).
 
 ## Built
 
