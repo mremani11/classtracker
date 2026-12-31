@@ -95,7 +95,7 @@ final class SongScreensTests: XCTestCase {
     func testOnlyMadeUpSongsOpenNothing() throws {
         for song in FakeSongSearch.catalogue { XCTAssertNil(SongRow.page(of: PostSong(song)), song.title) }
         let real = try XCTUnwrap(PostSong(id: 1, title: "Front Row", artist: "The Early Birds",
-                                          link: "https://music.apple.com/ca/album/x/1?i=2", preview: nil))
+                                          link: "https://music.apple.com/ca/album/x/1?i=2", preview: nil, start: 0, isExplicit: false))
         XCTAssertEqual(SongRow.page(of: real), real.link)
     }
 

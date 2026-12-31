@@ -265,7 +265,7 @@ final class SongSyncTests: XCTestCase {
         let apple = Apple(now) { _ in (Self.answer([]), 200) }, service = RealSongSearch(apple: client(apple))
         let post = try XCTUnwrap(PostSong(id: 1, title: "Front Row", artist: "The Early Birds",
                                           link: "https://music.apple.com/ca/album/x/1?i=1",
-                                          preview: "https://audio-ssl.itunes.apple.com/a.m4a"))
+                                          preview: "https://audio-ssl.itunes.apple.com/a.m4a", start: 0, isExplicit: false))
         XCTAssertFalse(FakeSongSearch.isMadeUp(post))
         let audio = try await service.audioURL(for: post), fresh = try await service.freshAudioURL(for: post)
         XCTAssertEqual(audio, post.previewLink)
