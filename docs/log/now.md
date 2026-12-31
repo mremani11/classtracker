@@ -12,6 +12,7 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 ## Running Chairs
 
 - Quality: a small pull request so the nightly run uses less Mac time and app downloads last shorter. Must be merged before the repo goes private.
+- Data: P6 and tidier Firestore rules in one set (D72), branch `t3/crew-codes-and-limits`, based on #73. The owner pastes the rules once, at the end.
 
 ## Open pull requests
 

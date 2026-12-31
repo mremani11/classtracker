@@ -4,6 +4,8 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D73 | 2026-12-31 | The repo is private, and public only while tests run | Owner: it isn't finished and won't be open source. Tests on a Mac are only free for public repos |
+| D72 | 2026-12-31 | A Crew's code can change: whoever made the Crew can do it, and it changes by itself when they remove someone. Everything in the Firestore rules gets a type and a size. Test classes never count for a Crew | Owner said yes to one round with one new set of rules. The details are the VP's |
 | D71 | 2026-12-31 | Typing an artist's name finds that artist's songs, not only the few Apple's song search returns. Artist and title in either order puts that song first. Songs found later only go underneath. The Search key repeats the same words only when the last search failed or was cut short | Owner: known artists didn't show up |
 | D70 | 2026-12-31 | Choosing the part of a song has no Earlier and Later buttons: you drag. VoiceOver can still move it | Owner: useless |
 | D69 | 2026-12-31 | While photos are open full screen a sideways swipe does nothing: a tap changes the photo, the ✕ or dragging down closes them. Between tabs, swiping goes Home · Crew · Me | VP, detail of D66. Replaces the order in D21 |
