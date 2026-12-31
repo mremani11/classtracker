@@ -21,7 +21,7 @@ Colours, fonts and icons are the app's own. Nothing new goes into the theme. Ico
 A sheet like "Who sees this photo?" (`bar`, 34 pt corners), at full height. The ✕ or dragging down closes it and changes nothing. The keyboard is up when it opens (not drawn) and goes away when the list is scrolled.
 
 - **Searches by itself** from 2 letters, about a third of a second after the last one, and at once on the keyboard's Search key. Apple allows about 20 searches a minute, so not on every letter. Earlier results stay, at half strength, until the new ones are there; "Searching…" is only for the first.
-- **Order:** Apple's, but karaoke, tribute, instrumental, piano, lullaby, kids' and workout copies come after the other songs, unless that kind was typed ("wonderwall karaoke"). None is left out.
+- **Order:** Apple's, but karaoke, tribute, instrumental, piano, lullaby, kids' and workout copies come after the other songs, unless that kind was typed ("wonderwall karaoke") or the artist who made it ("experience einaudi"). A song simply called "Karaoke" is no copy. None is left out.
 - **A row:** cover 48 pt, title, `E` when explicit, artist. **Tapping the row chooses it** and opens "Choose the part". **The round button only plays** the preview (`play.fill`, `pause.fill`, with a ring for how far it is). One at a time; starting another, choosing or closing stops it.
 - Songs without a preview are left out, unless clips are switched off (section 5).
 

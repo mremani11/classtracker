@@ -72,6 +72,53 @@ final class SongOrderTests: XCTestCase {
         XCTAssertFalse(try isCopy(("Wonderwall (Karaoke Version)", "Zoom Karaoke", "Hits", "Karaoke"), "wonderwall KARAOKE"))
     }
 
+    /// Also when the album repeats the name.
+    func testASongsOwnNameIsNoMark() throws {
+        let songs: [(typed: String, row: Row)] = [
+            ("kes nailah blackman", ("Workout (feat. Nailah Blackman)", "Kes", "Workout (feat. Nailah Blackman) - Single", "Reggae")),
+            ("boomdabash alessandra amoroso", ("Karaoke", "Boomdabash & Alessandra Amoroso", "Karaoke - Single", "Pop")),
+            ("coleman hell", ("Karaoke", "Coleman Hell", "Karaoke - Single", "Pop")),
+            ("crash adams", ("Karaoke", "Crash Adams", "Karaoke - Single", "Pop")),
+        ]
+        for song in songs {
+            XCTAssertFalse(try isCopy(song.row, song.typed), song.typed)
+            XCTAssertFalse(try isCopy(song.row, "song"), "\(song.typed), without the artist")
+        }
+        XCTAssertTrue(try isCopy(("Karaoke (Karaoke Version)", "The Band", "Karaoke - Single", "Pop")))
+        XCTAssertTrue(try isCopy(("Hello", "The Band", "Karaoke - Single", "Pop")))
+        XCTAssertFalse(try isCopy(("All of Me (Tiësto's Birthday Treatment Remix)", "John Legend",
+                                   "Men's Health UK: Ultimate Workout", "Pop")), "an original on a collection")
+    }
+
+    func testAnArtistsOwnRecordingStaysWhenTheArtistWasTyped() throws {
+        let path: Row = ("The Path of the Wind (Instrumental)", "Joe Hisaishi", "My Neighbor Totoro", "Original Score")
+        let loved: Row = ("Someone You Loved (Lewis Capaldi Cover)", "Passenger", "Patchwork", "Pop")
+        let experience: Row = ("Experience (Solo Piano)", "Ludovico Einaudi", "Undiscovered, Vol. 2", "Classical")
+        for (typed, row) in [("path of the wind hisaishi", path), ("passenger someone you loved", loved),
+                             ("experience einaudi", experience), ("Experience by Ludovico Einaudi", experience)] {
+            XCTAssertFalse(try isCopy(row, typed), typed)
+        }
+        for (typed, row) in [("path of the wind", path), ("someone you loved", loved), ("experience", experience),
+                             ("someone you loved lewis capaldi", loved)] {
+            XCTAssertTrue(try isCopy(row, typed), typed)
+        }
+    }
+
+    /// A title that shares a word with a copy's artist, and names only copies have.
+    func testATitleDoesNotNameAnArtist() throws {
+        let copies: [(typed: String, row: Row)] = [
+            ("path of the wind", ("Path of the Wind (Piano Version)", "The Wind Players", "Single", "Classical")),
+            ("path of the wind", ("Path of the Wind (Instrumental)", "Wind & Sea", "Single", "Classical")),
+            ("someone like you", ("Hello (Instrumental)", "You & Me", "Single", "Pop")),
+            ("the hello", ("Hello (Instrumental)", "The Band", "Single", "Pop")),
+            ("hello adele", ("Hello (Instrumental)", "Adele Karaoke", "Single", "Pop")),
+            ("hello players", ("Hello", "Flying Fingers & Piano Tribute Players", "Single", "Pop")),
+            ("hello hits", ("Hello", "Karaoke Hits", "Single", "Pop")),
+            ("wonderwall oasis", ("Wonderwall (In the Style of Oasis)", "The Band", "Single", "Pop")),
+        ]
+        for copy in copies { XCTAssertTrue(try isCopy(copy.row, copy.typed), "\(copy.typed): \(copy.row.artist)") }
+    }
+
     func testWhatFollowsTheName() {
         XCTAssertEqual(SongOrder.addition(to: "Piano Man"), "")
         XCTAssertEqual(SongOrder.addition(to: ""), "")

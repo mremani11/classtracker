@@ -1,8 +1,8 @@
 import Foundation
 
 /// The order of found songs: karaoke, tribute, instrumental, piano, lullaby, kids' and workout copies go behind the
-/// others, unless that kind was typed. Only what is clearly marked as a copy moves; nothing is left out, and within
-/// both groups the order found stays. An ordinary artist's own version has no mark, so it isn't moved.
+/// others, unless that kind or the song's own artist was typed. Only what is clearly marked as a copy moves; nothing
+/// is left out, and within both groups the order found stays. An ordinary artist's own version has no mark, so it isn't moved.
 public enum SongOrder {
     /// A found song with what else is known about it, only to order it.
     public struct Found: Sendable, Hashable {
@@ -23,15 +23,35 @@ public enum SongOrder {
         var first: [Song] = [], last: [Song] = []
         for one in found {
             let marked = kindsMarked(on: one)
-            if marked.isEmpty || !marked.isDisjoint(with: asked) { first.append(one.song) } else { last.append(one.song) }
+            let stays = marked.isEmpty || !marked.isDisjoint(with: asked) || isArtistTyped(typed, of: one)
+            if stays { first.append(one.song) } else { last.append(one.song) }
         }
         return first + last
+    }
+
+    // MARK: The artist
+
+    /// An artist whose name has one of these makes copies, so typing a word of that name keeps nothing in its place.
+    private static let copyArtists = kinds.flatMap(\.inArtist)
+        + ["piano", "cover", "covers", "kids", "hits", "backing", "players"]
+    private static let joiningWords: Set<String> = ["the", "and", "by", "with", "feat", "ft"]
+
+    /// The artist's own marked recording: "experience einaudi" means Ludovico Einaudi's "Experience (Solo Piano)".
+    /// Words of the song's title don't name an artist, and everything typed must belong to this song: otherwise
+    /// another title could look like an artist's name.
+    private static func isArtistTyped(_ typed: String, of found: Found) -> Bool {
+        let artist = words(found.song.artist), title = words(found.song.title)
+        guard !has(artist, copyArtists) else { return false }
+        let rest = typed.split(separator: " ").map(String.init)
+            .filter { !joiningWords.contains($0) && !has(title, [$0]) }
+        return rest.contains { $0.count > 1 } && rest.allSatisfy { has(artist, [$0]) }
     }
 
     // MARK: The marks
 
     /// Whole words, small letters, no accents. A word in the song's own name is no mark ("Piano Man", "Lullaby"):
-    /// of the title only what is in brackets or after a dash counts.
+    /// of the title only what is in brackets or after a dash counts, and in the album no word that the name has
+    /// ("Karaoke - Single").
     private struct Kind {
         /// Typing one of these keeps this kind where it was found.
         var asked: [String]
@@ -68,15 +88,17 @@ public enum SongOrder {
              inTitle: ["kids version", "for kids"],
              inArtist: ["kidz bop", "mini pop kids"], inAlbum: ["kidz bop"]),
         Kind(asked: ["workout", "fitness"],
-             inTitle: ["workout"], inArtist: ["workout"], inAlbum: ["workout"], genres: ["fitness workout"]),
+             inTitle: ["workout"], inArtist: ["workout"], genres: ["fitness workout"]),
     ]
 
     private static func kindsMarked(on found: Found) -> Set<Int> {
-        let title = words(addition(to: found.song.title)), artist = words(found.song.artist)
+        let added = addition(to: found.song.title), name = words(String(found.song.title.dropLast(added.count)))
+        let title = words(added), artist = words(found.song.artist)
         let album = words(found.album), genre = words(found.genre)
         return Set(kinds.indices.filter { i in
             let kind = kinds[i]
-            return has(title, kind.inTitle) || has(artist, kind.inArtist) || has(album, kind.inAlbum)
+            return has(title, kind.inTitle) || has(artist, kind.inArtist)
+                || has(album, kind.inAlbum.filter { !has(name, [$0]) })
                 || kind.genres.contains { " \($0) " == genre }
         })
     }
