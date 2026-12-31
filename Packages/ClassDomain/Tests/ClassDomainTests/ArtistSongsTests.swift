@@ -99,6 +99,20 @@ final class ArtistSongsTests: XCTestCase {
         XCTAssertEqual(ArtistSongs.list(theirs, by: artist, with: few, typed: "morning").map(\.song.id), [11, 12, 1, 2])
     }
 
+    /// "Train Song", with an artist called Train who has other songs with "song" in the title.
+    func testATitleThatStartsWithAnArtistIsNotPushedDown() throws {
+        let titled = try (1...3).map { try song($0, "Lantern Song", "Band \($0)", $0) }
+        let theirs = try [song(11, "Song of Rain", "Lantern", 7), song(12, "Old Song", "Lantern", 7)]
+        for typed in ["lantern song", "lantern so"] {
+            XCTAssertEqual(ArtistSongs.need(titled, typed: typed), .onlyBelow, typed)
+            XCTAssertEqual(ArtistSongs.list(titled: theirs, with: titled, typed: typed, need: .onlyBelow).map(\.song.id), [1, 2, 3, 11, 12], typed)
+        }
+        // Only one of that name: it stays first, and the others found go below the artist's.
+        let few = try [song(5, "Lantern Songs", "Band"), song(1, "Lantern Song", "Band")]
+        XCTAssertEqual(ArtistSongs.need(few, typed: "lantern song"), .artist)
+        XCTAssertEqual(ArtistSongs.list(titled: theirs, with: few, typed: "lantern song", need: .artist).map(\.song.id), [1, 11, 12, 5])
+    }
+
     /// Beats that are named after an artist.
     func testSongsNamedAfterAnArtistDontHideTheArtist() throws {
         let beats = try (1...5).map { try song($0, "Tin Fox (Type)", "Beats", 3) }

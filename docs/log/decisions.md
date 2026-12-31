@@ -4,8 +4,6 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
-| D67 | 2026-12-31 | Choosing the part of a song has no Earlier and Later buttons: you drag. VoiceOver can still move it | Owner: useless |
-| D66 | 2026-12-31 | Typing an artist's name finds that artist's songs, not only the few Apple's song search returns | Owner: known artists didn't show up |
 | D65 | 2026-12-31 | Stories opened from Home show the Crew on Home. At the end, or when it has no photos, they offer a Crew with something new, else one with a photo of yours that this Crew didn't get, else, from a Crew without photos, one that has some. "No photos yet this week" is only said when none of your Crews has any "Your photo is here" opens at your newest photo, and what you just watched isn't offered again. | Detail of D60. The dot for another Crew's recap goes by your own classes: no extra Firestore reads to load last week for every Crew |
 | D64 | 2026-12-31 | The calmer app comes in three steps. Step one takes things away and is built now. Steps two (three tabs, Sunday's messages one at a time) and three (shorter first start and timetable check) wait until the owner has used step one for a week | Owner. Taking away fits D47, which stops extras |
 | D63 | 2026-12-31 | The first page says "Welcome to Tendance" with "Go to class with your friends." under it, and keeps its picture | Owner: no taglines |

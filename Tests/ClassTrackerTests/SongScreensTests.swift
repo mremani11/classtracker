@@ -58,9 +58,26 @@ final class SongScreensTests: XCTestCase {
         model.typed()
         model.searchNow()
         await until("results") { model.state != .searching }
-        model.searchNow()
-        try? await Task.sleep(for: .milliseconds(40))
         XCTAssertEqual(asked.texts, ["song"])
+        model.searchNow()
+        await until("again") { asked.texts == ["song", "song"] }
+        await until("the same") { if case .results(_, areOld: false) = model.state { return true } else { return false } }
+    }
+
+    /// Looking for the artist's songs can have been cut short.
+    func testSearchingAgainAfterNothingAndAfterAFailure() async {
+        let songs = Array(FakeSongSearch.catalogue.filter { $0.previewLink != nil }.prefix(2))
+        for first in [SongSearchError.tooManyRequests(retryIn: 30), nil] {
+            let service = SecondTimeSearch(first: first, then: songs)
+            let model = SongSearchModel(pause: .zero, search: { service })
+            model.text = "ona do laporte"
+            model.searchNow()
+            await until("the first answer") { model.state != .searching }
+            XCTAssertEqual(model.state, first == nil ? .nothing("ona do laporte") : .unavailable)
+            XCTAssertEqual(model.state.canTryAgain, first != nil)
+            model.searchNow()
+            await until("the second") { model.state == .results(songs, areOld: false) }
+        }
     }
 
     func testTheSearchKeyAgainWhileItSearches() async {
@@ -255,6 +272,28 @@ final class SongScreensTests: XCTestCase {
             try image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(style == .dark ? "dark" : "light").jpg"))
         }
     }
+}
+
+/// Fails (or finds nothing) the first time.
+private actor SecondTimeSearch: SongSearching {
+    private let first: SongSearchError?
+    private let then: [Song]
+    private var isAgain = false
+
+    init(first: SongSearchError?, then: [Song]) {
+        self.first = first
+        self.then = then
+    }
+
+    func search(_ text: String) async throws -> [Song] {
+        if isAgain { return then }
+        isAgain = true
+        if let first { throw first }
+        return []
+    }
+    func song(id: Int) async throws -> Song? { nil }
+    func audioURL(for preview: URL) async throws -> URL { preview }
+    func coverData(for artwork: URL) async throws -> Data { throw SongSearchError.unavailable }
 }
 
 /// Finds something at once, and everything a little later.

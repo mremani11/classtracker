@@ -58,15 +58,10 @@ final class SongSearchModel {
         ask(after: pause)
     }
 
-    /// The Search key: at once.
+    /// The Search key: at once. For the same words it searches again: looking for an artist's songs can have been
+    /// cut short, and what was answered is kept, so it costs nothing otherwise.
     func searchNow() {
-        if words == asked {
-            if isSent { return }
-            switch state {
-            case .results(_, areOld: false), .nothing: return
-            default: break
-            }
-        }
+        if words == asked, isSent { return }
         ask(after: nil)
     }
 

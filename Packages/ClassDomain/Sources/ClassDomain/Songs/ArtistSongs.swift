@@ -172,6 +172,14 @@ public enum ArtistSongs {
         return joined([known, songs, found])
     }
 
+    /// An artist and a title were typed, and the artist has it. A song that is itself called what was typed ("Train
+    /// Song") stays above: the artist's name can be a part of its title.
+    public static func list(titled: [SongOrder.Found], with found: [SongOrder.Found], typed: String, need: Need) -> [SongOrder.Found] {
+        if need == .onlyBelow { return joined([found, titled]) }
+        let all = words(typed)
+        return joined([found.filter { !SongOrder.isCopy($0) && name(of: $0) == all }, titled, found])
+    }
+
     /// Several songs are called exactly this: "Hello", "Closer".
     private static func isTitle(_ found: [SongOrder.Found], typed: String) -> Bool {
         if isArtist(found, typed: typed) { return false }
