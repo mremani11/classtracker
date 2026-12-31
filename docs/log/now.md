@@ -11,11 +11,11 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- App: fixes after Quality's first review of #73. "che og ginobili" found nothing after a few searches in one minute, and an artist's songs pushed a real title down ("train song").
+- Quality: second look at #73.
 
 ## Open pull requests
 
-- #73. All checks passed on `2dcd6bb`, before the fixes. It takes `main` in with the fixes.
+- #73, head `212d1c7`, with Quality's findings fixed and `main` merged in. No check has run on it: GitHub refuses to start any (see the questions).
 
 ## Next step
 
@@ -43,4 +43,5 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Questions for the owner
 
-- None that block the work. To choose, about step two: is the corner button on Home fine (D67), is it fine that badges wait until Wednesday behind an unopened recap (D68), and the wording of step two's new texts.
+- **Blocks everything:** the repo went private on 31 Dec and the free test time is used up. Make it public again (free, recommended) or pay (about 90 Mac minutes, $6, for each full test)? Until then nothing is compiled, tested or made into an app file; `main` with #72 has no Build either.
+- To choose, about step two: is the corner button on Home fine (D67), is it fine that badges wait until Wednesday behind an unopened recap (D68), and the wording of step two's new texts.
