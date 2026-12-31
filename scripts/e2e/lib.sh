@@ -174,6 +174,7 @@ ui_test() {
   kill "$watcher" "$cpu_watcher" 2>/dev/null; wait "$watcher" "$cpu_watcher" 2>/dev/null
   grep -o "LOST TAP: .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
   grep -o "LOST FOCUS: .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
+  grep -oE "(SLOW SWIPE|LATE QUESTION): .*" "$OUT/logs/$name.log" | sed 's/^/::warning::/' || true
   lost=$(grep -c "LOST FOCUS: " "$OUT/logs/$name.log" || true)
   if [ "$status" -ne 0 ] || [ "${lost:-0}" -gt 0 ] || [ -n "${CHECK_KEYBOARD_LOG:-}" ]; then
     if found=$(keyboard_log "$name" "$sim" $((SECONDS - began)) "$since"); then readable=true; echo "$found"; else echo "::warning::$found"; fi

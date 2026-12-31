@@ -237,9 +237,10 @@ final class ScreenTourTests: XCTestCase {
     private func swipeThroughThePages(_ t: TendanceApp) -> Bool {
         func shows(_ name: String) -> Bool {
             let names = t.app.buttons.matching(identifier: "crews.pick.\(name)")
-            let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
-            t.seePicked(shown, "\(name) should be the Crew on the Board")
-            return shown.exists && shown.isSelected
+            return t.waitForPage("\(name) should be the Crew on the Board") {
+                let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
+                return shown.exists && shown.isSelected
+            }
         }
         guard t.swipe(next: true, at: 0.3, to: "home") else { return false }
         t.screenshot("swipe-home-next-photo")
@@ -543,20 +544,10 @@ final class ScreenTourTests: XCTestCase {
         guard t.see(more, "Bring in more classes").exists else { return }
         t.tap(more, "Bring in more classes")
         t.tap(t.reading("Google Calendar", as: .button), "Google Calendar")
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
-        if allow.waitForExistence(timeout: 10) {
-            t.screenshot("timetable-import-calendar-question")
-            allow.tap()
-            // It once stayed empty here until it was opened again.
-            if !t.reading("find a Google account").waitForExistence(timeout: 60) {
-                t.screenshot("calendars-stay-empty")
-                print("Your calendars stayed empty for 60 s after allowing it")
-                t.back(from: "the empty calendars")
-                t.tap(t.reading("Google Calendar", as: .button), "Google Calendar, again")
-            }
-        }
+        // The phone is new, so iOS always asks. Without a yes the pages below can't be right: on to the next part.
+        guard t.allow("Allow Full Access", picture: "timetable-import-calendar-question", "the question about my calendars") else { return }
         // This phone only has Apple's own calendars: never shown as Google's.
-        t.see(t.reading("find a Google account"), "that no Google account was found")
+        t.see(t.reading("find a Google account"), timeout: 60, "that no Google account was found")
         t.screenshot("timetable-import-google")
         t.back(from: "Google Calendar")
         t.tap(t.reading("Apple Calendar", as: .button), "Apple Calendar")
