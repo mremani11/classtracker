@@ -15,11 +15,11 @@ None.
 
 ## Open pull requests
 
-- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Neither has been compiled or tested: GitHub refuses to start any check (see the questions).
+- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. The checks were restarted on 31 Dec, after the repo went public again.
 
 ## Next step
 
-1. Once GitHub runs again: re-run the checks on #73 (no push needed), look at the song pictures, merge, app file from `main`. Say what's new from #72 too, with the choices below. Then merge the log branch `t3/log-songs-by-artist` with the features line for #73.
+1. When the checks on #73 pass: look at the song pictures, merge, app file from `main`. Say what's new from #72 too, with the choices below. Then merge the log branch `t3/log-songs-by-artist` with the features line for #73.
 2. P37, step three of the calmer app, waits for the owner's yes.
 3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 4. After that, no extras until four weeks of real use (D47).
@@ -34,6 +34,7 @@ None.
 
 ## Tried and failed
 
+- Private repo: the owner made it private on 31 Dec and GitHub then refused every check, since Mac test time is only free for public repos. Public again the same day, with the owner's yes.
 - Songs from Apple's song search only: it knows a small part of many artists. 31 Dec, region CA: 5 songs by Nettspend, about 180 by looking up the artist. 200 results instead of 25 didn't help there.
 - Made-up songs while example people are on: the song search looked broken to the owner. Fixed in #68.
 - Colouring an alert's safe answer through UIKit's tint: iOS ignored it. Solved with one shared helper, `.questions`.
@@ -43,5 +44,4 @@ None.
 
 ## Questions for the owner
 
-- **Blocks everything:** the repo went private on 31 Dec and the free test time is used up. Make it public again (free, recommended) or pay (about 90 Mac minutes, $6, for each full test)? Until then nothing is compiled, tested or made into an app file; `main` with #72 has no Build either.
 - To choose, about step two: is the corner button on Home fine (D67), is it fine that badges wait until Wednesday behind an unopened recap (D68), and the wording of step two's new texts.
