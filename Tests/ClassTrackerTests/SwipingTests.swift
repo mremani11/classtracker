@@ -339,6 +339,23 @@ final class SwipingTests: XCTestCase {
         XCTAssertTrue(others.moves.isEmpty && others.ends.isEmpty)
     }
 
+    /// Stories once stood still three quarters of the way in: the finger was gone, and its end was never told.
+    func testADragWhoseEndIsNeverToldStillEnds() async throws {
+        let heard = Heard(), finger = listen(heard)
+        var isDown = true
+        finger.isFingerDown = { isDown }
+        finger.follow(.began, moved: CGPoint(x: -320, y: 0), speed: .zero)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(heard.ends.isEmpty, "a finger that rests on the glass still holds the page")
+
+        isDown = false
+        for _ in 0..<250 where heard.ends.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(heard.ends.count, 1)
+        XCTAssertEqual(heard.ends.first?.speed, CGPoint.zero, "let go, not taken over: where it was decides")
+        finger.follow(.ended, moved: CGPoint(x: -320, y: 0), speed: .zero)
+        XCTAssertEqual(heard.ends.count, 1, "told once, also when it comes after all")
+    }
+
     func testWhereAFingerCameDownAndHowFarItWent() {
         var path = FingerPath()
         XCTAssertTrue(path.comesDown(at: CGPoint(x: 350, y: 800)))

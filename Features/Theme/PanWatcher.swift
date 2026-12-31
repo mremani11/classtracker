@@ -65,10 +65,14 @@ struct PanWatcher: UIViewRepresentable {
         /// What the finger moved before the screen did.
         private var slack = CGPoint.zero
         private static let slack: CGFloat = 10
+        /// Whether a finger of this drag is still on the glass, whatever the recognizer says.
+        var isFingerDown: @MainActor () -> Bool = { false }
+        private var watch: Task<Void, Never>?
 
         init(_ watcher: PanWatcher) {
             self.watcher = watcher
             super.init()
+            isFingerDown = { [weak pan] in pan?.isFingerDown ?? false }
             pan.maximumNumberOfTouches = 1
             pan.delegate = self
             pan.addTarget(self, action: #selector(drag))
@@ -100,12 +104,31 @@ struct PanWatcher: UIViewRepresentable {
             isFollowing = true
             // It took a few points to be sure: the screen doesn't jump by those.
             slack = CGPoint(x: min(max(moved.x, -Self.slack), Self.slack), y: min(max(moved.y, -Self.slack), Self.slack))
+            watchTheFinger()
+        }
+
+        /// The end of a drag can stay out though the finger is gone: once the pages stood still where it had left
+        /// them. Then it ends here, from where the finger was last.
+        private func watchTheFinger() {
+            watch?.cancel()
+            watch = Task { [weak self] in
+                while true {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let self, self.isFollowing else { return }
+                    if self.isFingerDown() { continue }
+                    #if DEBUG
+                    NSLog("DRAG WITHOUT AN END: the finger is gone, the recognizer is in state %ld", self.pan.state.rawValue)
+                    #endif
+                    return self.end(self.pan.path.moved, speed: .zero)
+                }
+            }
         }
 
         private func end(_ moved: CGPoint, speed: CGPoint?) {
             isAllowed = false
             guard isFollowing else { return }
             isFollowing = false
+            watch?.cancel()
             watcher.ends(moved, speed)
         }
 
@@ -141,11 +164,19 @@ struct PanWatcher: UIViewRepresentable {
 final class FingerPan: UIPanGestureRecognizer {
     private(set) var path = FingerPath()
     private weak var finger: UITouch?
+    private let down = NSHashTable<UITouch>.weakObjects()
+
+    /// Read from the touches themselves: iOS lets go of one that's over.
+    var isFingerDown: Bool { down.allObjects.contains { $0.phase != .ended && $0.phase != .cancelled } }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         // No other finger is down: a new start, whatever was left.
-        if event.allTouches.map({ $0.count <= touches.count }) ?? true { path.isOver() }
+        if event.allTouches.map({ $0.count <= touches.count }) ?? true {
+            path.isOver()
+            down.removeAllObjects()
+        }
         for touch in touches {
+            down.add(touch)
             if path.comesDown(at: touch.location(in: nil)) { finger = touch }
         }
         super.touchesBegan(touches, with: event)
@@ -167,6 +198,7 @@ final class FingerPan: UIPanGestureRecognizer {
     override func reset() {
         super.reset()
         finger = nil
+        down.removeAllObjects()
         path.isOver()
     }
 
