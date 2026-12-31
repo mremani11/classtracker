@@ -4,6 +4,8 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D71 | 2026-12-31 | Typing an artist's name finds that artist's songs, not only the few Apple's song search returns. Artist and title in either order puts that song first | Owner: known artists didn't show up |
+| D70 | 2026-12-31 | Choosing the part of a song has no Earlier and Later buttons: you drag. VoiceOver can still move it | Owner: useless |
 | D69 | 2026-12-31 | While photos are open full screen a sideways swipe does nothing: a tap changes the photo, the ✕ or dragging down closes them. Between tabs, swiping goes Home · Crew · Me | VP, detail of D66. Replaces the order in D21 |
 | D68 | 2026-12-31 | Last week's recap goes before new badges. Badges wait until it is opened, or until Wednesday. At most one full screen comes up unasked per opening of the app, and a recap you just watched counts as that one; other badges come later, within two weeks. On a very slow connection (last week later than 12 seconds) a badge may come before the recap, never together with it | VP, detail of D66. Someone who never opens the recap sees no new badge before Wednesday |
 | D67 | 2026-12-31 | Home has a small button in the corner of its picture ("Photos", or "2 new") when neither the picture nor the line below it opens the photos. In a Crew without photos this week it is only there when another Crew has something to offer; nothing to offer, or not loaded yet, means no button | VP, details of D65 and D66. Not in the drawings: without a Stories tab there would be no way in. The owner still has to see it |
