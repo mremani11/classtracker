@@ -81,6 +81,9 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - "1 d 23 h left" can break over two lines, and title-bar buttons still fade when they can't be used.
 - Song search: another artist's ordinary cover can stand above the original, because nothing marks it as a copy. Typing the artist too helps. Putting originals first was left out: it would be a guess.
 - Song search: very slow typing can use up the 18 searches a minute; then it says so until the minute is over.
+- Song search: after several quick searches in one minute, looking up the artist is skipped. A little-known song by artist and title can then be missing until the minute is over.
+- Song search: "og ginobili" without its artist isn't found, because Apple doesn't return it. Signs inside a title count as a space, so "fein" doesn't find "FE!N".
+- Song search: on a slow connection an artist's songs can come below the first 25. Rows on screen are never moved.
 - Changing tabs may feel jerky on some phones: not confirmed.
 - Tabs: a quick flick whose end iOS loses can slide back, and the swipe after a stuck one might do nothing (P34).
 - The Crew list can promise another Crew's recap that isn't there, or miss one, when a class was called off in only one of the Crews.

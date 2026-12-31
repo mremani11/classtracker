@@ -11,7 +11,7 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- Quality: second look at #73.
+- App: one small fix on #73 (the Search key must not stop a playing preview). Quality's second look at `212d1c7`: ready once a run has passed.
 
 ## Open pull requests
 
