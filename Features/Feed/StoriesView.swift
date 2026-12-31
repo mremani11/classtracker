@@ -16,6 +16,8 @@ struct StoriesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whose photos; nil: all my Crews. Changes when I go on to another Crew at the end.
     @State private var crewID: String?
+    /// The Crews watched before this one, since Stories opened.
+    @State private var been: Set<String> = []
     /// Fixed when it opens, so photos becoming seen don't reorder anyone.
     @State private var run: StoryRun
     @State private var commenting: StoryPhoto?
@@ -73,7 +75,7 @@ struct StoriesView: View {
             if let photo {
                 playing(photo)
             } else {
-                StoriesDone(crewID: crewID, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: close,
+                StoriesDone(crewID: crewID, been: been, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: close,
                             back: run.people.isEmpty ? nil : { go { $0.back() } }, watch: watch,
                             playRecap: playRecap)
             }
@@ -157,6 +159,7 @@ struct StoriesView: View {
     }
 
     private func watch(_ id: String) {
+        if let crewID { been.insert(crewID) }
         crewID = id
         run = Self.makeRun(crewID: id, start: nil)
     }
@@ -483,6 +486,8 @@ private struct Shares: Layout {
 /// After the last photo, or when nobody has posted: one sentence and what's next.
 struct StoriesDone: View {
     var crewID: String?
+    /// The Crews watched before this one.
+    var been: Set<String> = []
     var isEmpty: Bool
     /// Nothing yet, but a Crew is still on its way.
     var isLoading = false
@@ -494,7 +499,8 @@ struct StoriesDone: View {
 
     var body: some View {
         let now = Date()
-        let next = CrewScreens.crews(now: now).first { $0.id != crewID && $0.unseen > 0 }
+        let crews = CrewScreens.crews(now: now).map { Stories.CrewPhotos(crewID: $0.id, photos: $0.snapshot == nil ? nil : $0.photos) }
+        let next = Stories.nextCrew(after: crewID, been: been, crews: crews, seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID)
         let recap = lastWeek(now: now)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -515,7 +521,7 @@ struct StoriesDone: View {
                     .padding(.bottom, -8)
                 }
                 HStack(alignment: .top) {
-                    Text(sentence).font(.figtree(size: 16, relativeTo: .callout)).foregroundStyle(Theme.inkMute)
+                    Text(sentence(crews)).font(.figtree(size: 16, relativeTo: .callout)).foregroundStyle(Theme.inkMute)
                         .padding(.top, 11)
                     Spacer(minLength: 8)
                     Button(action: close) {
@@ -527,11 +533,12 @@ struct StoriesDone: View {
                     .buttonStyle(.pressable)
                     .accessibilityLabel("Close")
                 }
-                if let next, let photo = next.photos.first {
-                    Button { watch(next.id) } label: { nextCard(next, photo: photo) }
+                if let next {
+                    let name = CrewScreens.crewName(next.crewID)
+                    Button { watch(next.crewID) } label: { nextCard(next, name: name, now: now) }
                         .buttonStyle(.pressable)
-                        .accessibilityLabel("\(next.name), \(next.unseen) new")
-                    Button("Watch \(next.name)") { watch(next.id) }
+                        .accessibilityLabel("\(name), \(spoken(next.reason))")
+                    Button("Watch \(name)") { watch(next.crewID) }
                         .buttonStyle(PrimaryButtonStyle())
                 }
                 if let recap {
@@ -549,8 +556,9 @@ struct StoriesDone: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private var sentence: String {
+    private func sentence(_ crews: [Stories.CrewPhotos]) -> String {
         if isLoading { return "Getting your Crews’ photos…" }
+        if isEmpty, let crewID, !Stories.nobodyPosted(crews) { return "No photos in \(CrewScreens.crewName(crewID)) yet this week." }
         if isEmpty { return "No photos yet this week. They show up here when someone posts from class." }
         return crewID.map { "You’ve seen everything from \(CrewScreens.crewName($0))." } ?? "You’ve seen everything from this week."
     }
@@ -563,14 +571,29 @@ struct StoriesDone: View {
         return social.recap(.week, containing: week.start, at: now).flatMap { $0.hasActivity ? $0 : nil }
     }
 
-    private func nextCard(_ crew: CrewLook, photo: StoryPhoto) -> some View {
+    private func spoken(_ reason: Stories.NextCrew.Reason) -> String {
+        switch reason {
+        case .new(let count): return "\(count) new"
+        case .mine(let count): return count == 1 ? "Your photo is here" : "Your photos are here"
+        case .photos(let count): return "\(count) \(count == 1 ? "photo" : "photos") this week"
+        }
+    }
+
+    /// "3 new from Jo, Sam"; without anything new, why it's offered.
+    private func line(_ next: Stories.NextCrew, now: Date) -> String {
+        guard case .new = next.reason, let crew = CrewScreens.crew(next.crewID, now: now) else { return spoken(next.reason) }
         let people = Stories.people(crew.photos, seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID)
             .filter(\.hasUnseen).map { crew.memberName($0.memberID) }
         let names = people.count > 3 ? "\(people.prefix(2).joined(separator: ", ")) and \(people.count - 2) more"
             : people.joined(separator: ", ")
+        return "\(spoken(next.reason)) from \(names)"
+    }
+
+    private func nextCard(_ next: Stories.NextCrew, name: String, now: Date) -> some View {
+        let photo = next.photo
         return VStack(alignment: .leading, spacing: 4) {
-            Text(crew.name).titleFont(size: 32, relativeTo: .title)
-            Text("\(crew.unseen) new from \(names)").font(.figtree(.footnote))
+            Text(name).titleFont(size: 32, relativeTo: .title)
+            Text(line(next, now: now)).font(.figtree(.footnote))
         }
         .foregroundStyle(.white)
         .padding(20)
@@ -578,7 +601,7 @@ struct StoriesDone: View {
         .photoScrim(.bottom, fade: 80)
         .frame(maxWidth: .infinity, minHeight: 380, alignment: .bottomLeading)
         .background {
-            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: crew.id, crop: .home,
+            SharedPhotoView(photoID: photo.photoID, label: CrewScreens.label(photo), crewID: next.crewID, crop: .home,
                             sharpUpTo: SharedPhotoView.fullScreen)
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))

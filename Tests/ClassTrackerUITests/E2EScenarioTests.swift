@@ -276,7 +276,14 @@ final class E2EScenarioTests: XCTestCase {
         let a = TendanceApp(self, step: "7-A")
         a.launch()
         a.closeNewBadgeIfShown()
+        // Home remembers Roomies from phase 5, and Stories opened from there show that Crew only (D60). It never got
+        // the photo: Stories say so, and lead to the Crew that has it.
+        a.seeCrew(E2E.crewB)
         a.openTab("Stories")
+        a.see(a.reading("No photos in \(E2E.crewB) yet this week"), "Stories of Roomies, which has no photos")
+        a.see(a.reading(E2E.crewA, "Your photo is here"), timeout: 60, "the way to my photo in Lab Rats")
+        a.screenshot("stories-roomies-offers-lab-rats")
+        a.tap(a.button("Watch \(E2E.crewA)"), "Watch Lab Rats")
         a.see(a.reading(E2E.caption), "my photo in Stories")
         a.screenshot("stories-my-photo")
         a.tap(a.element("stories.delete"), "Delete photo")

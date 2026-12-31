@@ -543,6 +543,10 @@ final class TendanceApp {
 
     /// This Crew is the one shown now.
     func seeCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        // Right after a launch Home may not be drawn yet, and asking for the label of nothing ends the test.
+        guard element("crews.switcher").waitForExistence(timeout: 30) else {
+            return XCTFail("The Crew's name isn't at the top", file: file, line: line)
+        }
         let deadline = Date().addingTimeInterval(10)
         while !crewName.label.hasPrefix(name), Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertTrue(crewName.label.hasPrefix(name), "\(name) should now be the Crew shown, not “\(crewName.label)”", file: file, line: line)

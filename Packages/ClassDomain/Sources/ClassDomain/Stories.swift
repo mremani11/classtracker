@@ -182,6 +182,67 @@ public enum Stories {
         return (best, !today.isEmpty)
     }
 
+    /// A Crew's photos of this week. Nil: it hasn't loaded, which is never "none".
+    public struct CrewPhotos: Sendable, Hashable {
+        public var crewID: String
+        public var photos: [StoryPhoto]?
+
+        public init(crewID: String, photos: [StoryPhoto]?) {
+            self.crewID = crewID
+            self.photos = photos
+        }
+    }
+
+    /// The Crew that Stories offer after the last photo, or when the one I'm in has none.
+    public struct NextCrew: Sendable, Hashable {
+        public enum Reason: Sendable, Hashable {
+            /// Friends' photos I haven't seen.
+            case new(Int)
+            /// Photos of mine that the Crew I'm in didn't get.
+            case mine(Int)
+            /// The Crew I'm in has no photos, this one does.
+            case photos(Int)
+        }
+
+        public var crewID: String
+        public var reason: Reason
+        /// The newest photo the reason is about.
+        public var photo: StoryPhoto
+    }
+
+    /// Stories opened from Home show one Crew (decision D60). So that my own photo can always be found, they don't
+    /// only offer a Crew with something new, but also one with a photo of mine that isn't here.
+    ///
+    /// - Parameters:
+    ///   - shown: the Crew I'm in; nil: all of them, so nothing of mine is elsewhere.
+    ///   - been: the Crews already watched since Stories opened. Without something new they aren't offered again,
+    ///     or two Crews would offer each other for ever.
+    public static func nextCrew(after shown: String?, been: Set<String> = [], crews: [CrewPhotos], seen: Set<String>,
+                                me: String?) -> NextCrew? {
+        let others = crews.filter { $0.crewID != shown }
+        for crew in others {
+            let new = unseen(crew.photos ?? [], seen: seen, me: me)
+            if let first = new.first { return NextCrew(crewID: crew.crewID, reason: .new(new.count), photo: first) }
+        }
+        guard let shown, let here = crews.first(where: { $0.crewID == shown })?.photos else { return nil }
+        let left = others.filter { !been.contains($0.crewID) }
+        let known = Set(crews.filter { $0.crewID == shown || been.contains($0.crewID) }.flatMap { $0.photos ?? [] }.map(\.id))
+        for crew in left {
+            let mine = (crew.photos ?? []).filter { $0.memberID == me && !known.contains($0.id) }
+            if let first = mine.first { return NextCrew(crewID: crew.crewID, reason: .mine(mine.count), photo: first) }
+        }
+        guard here.isEmpty else { return nil }
+        for crew in left {
+            if let photos = crew.photos, let first = photos.first {
+                return NextCrew(crewID: crew.crewID, reason: .photos(photos.count), photo: first)
+            }
+        }
+        return nil
+    }
+
+    /// Whether "no photos this week" is true of all my Crews: each has loaded, and none has one.
+    public static func nobodyPosted(_ crews: [CrewPhotos]) -> Bool { crews.allSatisfy { $0.photos?.isEmpty == true } }
+
     /// Which people to draw along the top when there are more than fit: `limit` of them, with the one
     /// being watched among them.
     public static func window(count: Int, around index: Int, limit: Int) -> Range<Int> {

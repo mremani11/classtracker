@@ -156,6 +156,54 @@ final class StoriesTests: XCTestCase {
         XCTAssertNil(Stories.mostReacted([], reactions: [:], at: monday, calendar: newYork))
     }
 
+    private func crew(_ id: String, _ items: [FeedItem]?) -> Stories.CrewPhotos {
+        Stories.CrewPhotos(crewID: id, photos: items.map { Stories.photos([(crewID: id, items: $0)]) })
+    }
+
+    /// The two-phone test, phase 7: Home remembers Roomies, and my photo is only in Lab Rats.
+    func testMyPhotoInAnotherCrewIsOffered() {
+        let crews = [crew("lab", [post("me", 1)]), crew("roomies", [])]
+        let next = Stories.nextCrew(after: "roomies", crews: crews, seen: [], me: "me")
+        XCTAssertEqual(next?.crewID, "lab")
+        XCTAssertEqual(next?.reason, .mine(1))
+        XCTAssertFalse(Stories.nobodyPosted(crews), "never \"no photos this week\" while a Crew has one")
+
+        let busy = [crew("lab", [post("me", 1)]), crew("roomies", [post("jo", 2)])]
+        XCTAssertEqual(Stories.nextCrew(after: "roomies", crews: busy, seen: [key("jo", 2)], me: "me")?.reason, .mine(1),
+                       "also when the Crew I'm in has photos")
+        let both = [crew("lab", [post("me", 1, id: "in-lab")]), crew("roomies", [post("me", 1, id: "in-roomies")])]
+        XCTAssertNil(Stories.nextCrew(after: "roomies", crews: both, seen: [], me: "me"), "the same photo is here already")
+        XCTAssertNil(Stories.nextCrew(after: nil, crews: crews, seen: [], me: "me"), "all Crews were shown")
+    }
+
+    func testSomethingNewIsOfferedFirst() {
+        let crews = [crew("a", [post("me", 1)]), crew("b", [post("jo", 2), post("jo", 3)]), crew("c", [])]
+        let next = Stories.nextCrew(after: "c", crews: crews, seen: [], me: "me")
+        XCTAssertEqual(next?.crewID, "b")
+        XCTAssertEqual(next?.reason, .new(2))
+        XCTAssertEqual(next?.photo.photoID, "jo-3")
+        XCTAssertEqual(Stories.nextCrew(after: "c", been: ["b"], crews: crews, seen: [], me: "me")?.reason, .new(2),
+                       "new ones came in since")
+    }
+
+    func testAnEmptyCrewOffersOneWithPhotosAndNeverInCircles() {
+        let seen: Set<String> = [key("jo", 2)]
+        let crews = [crew("a", [post("jo", 2)]), crew("b", [])]
+        XCTAssertEqual(Stories.nextCrew(after: "b", crews: crews, seen: seen, me: "me")?.reason, .photos(1))
+        XCTAssertNil(Stories.nextCrew(after: "a", crews: crews, seen: seen, me: "me"), "seen, and nothing of mine")
+
+        let mine = [crew("a", [post("me", 1)]), crew("b", [post("me", 2)])]
+        XCTAssertEqual(Stories.nextCrew(after: "b", crews: mine, seen: [], me: "me")?.crewID, "a")
+        XCTAssertNil(Stories.nextCrew(after: "a", been: ["a", "b"], crews: mine, seen: [], me: "me"))
+    }
+
+    func testACrewThatHasntLoadedIsntEmpty() {
+        XCTAssertTrue(Stories.nobodyPosted([crew("a", []), crew("b", [])]))
+        XCTAssertFalse(Stories.nobodyPosted([crew("a", []), crew("b", nil)]))
+        XCTAssertNil(Stories.nextCrew(after: "a", crews: [crew("a", nil), crew("b", [post("me", 1)])], seen: [], me: "me"),
+                     "it may have the photo itself")
+    }
+
     func testWindowKeepsTheCurrentPersonInside() {
         XCTAssertEqual(Stories.window(count: 4, around: 3, limit: 6), 0..<4)
         XCTAssertEqual(Stories.window(count: 20, around: 0, limit: 6), 0..<6)
