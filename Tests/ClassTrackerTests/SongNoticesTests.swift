@@ -45,12 +45,13 @@ final class SongNoticesTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: SongNotices.key))
     }
 
-    func testFakeDataNeverAsksApple() {
+    /// Only `UITestHooks` changes it: with example people on, "Add a song" once found made-up songs only.
+    func testTheSearchIsRealWithAndWithoutFakeData() {
         let was = UserDefaults.standard.object(forKey: DataFlags.useFakeDataKey)
         defer { UserDefaults.standard.set(was, forKey: DataFlags.useFakeDataKey) }
-        DataFlags.useFakeData = true
-        XCTAssertTrue(SongSearch.current is FakeSongSearch)
-        DataFlags.useFakeData = false
-        XCTAssertTrue(SongSearch.current is AppleSongSearch)
+        for fake in [true, false] {
+            DataFlags.useFakeData = fake
+            XCTAssertTrue(SongSearch.current is RealSongSearch, "fake data: \(fake)")
+        }
     }
 }

@@ -212,7 +212,67 @@ final class SongSyncTests: XCTestCase {
         }
     }
 
+    /// `SongOrder` has the rule; here that the search uses it, with the album and the genre of the answer.
+    func testCopiesComeAfterTheOthers() async throws {
+        let apple = Apple(now) { _ in
+            (Self.answer([Self.row(1, #","primaryGenreName":"Karaoke""#), Self.row(2, #","collectionName":"Lullaby Renditions of Band""#),
+                          Self.row(3, #","collectionName":"Album","primaryGenreName":"Pop""#), Self.row(4)]), 200)
+        }
+        let service = client(apple)
+        let plain = try await service.search("song"), karaoke = try await service.search("song karaoke")
+        XCTAssertEqual(plain.map(\.id), [3, 4, 1, 2])
+        XCTAssertEqual(karaoke.map(\.id), [1, 3, 4, 2])
+        let one = try await service.song(id: 2)
+        XCTAssertEqual(one?.id, 2)
+    }
+
     // MARK: Made up
+
+    /// The app's search: real songs from Apple, and nothing about a made-up one ever goes there.
+    func testAppleIsAskedForEverySongButTheMadeUpOnes() async throws {
+        let more = Self.preview + #","artworkUrl100":"https://is1-ssl.mzstatic.com/a/100x100bb.jpg""#
+        let apple = Apple(now) { url in
+            url.host == "itunes.apple.com" ? (Self.answer([Self.row(10, more)]), 200) : (Data([7]), 200)
+        }
+        let service = RealSongSearch(apple: client(apple))
+        for song in FakeSongSearch.catalogue {
+            XCTAssertTrue(FakeSongSearch.isMadeUp(PostSong(song)))
+            for artwork in [song.artwork, song.largeArtwork].compactMap({ $0 }) {
+                let cover = try await service.coverData(for: artwork)
+                XCTAssertEqual(cover.prefix(2), Data("BM".utf8), song.title)
+            }
+            let file = try await service.audioURL(for: PostSong(song))
+            XCTAssertEqual(file?.isFileURL, song.previewLink == nil ? nil : true, song.title)
+            let again = try await service.song(id: song.id)
+            XCTAssertNil(again)
+        }
+        XCTAssertEqual(apple.asked, [])
+
+        let found = try await service.search("front row")
+        XCTAssertEqual(found.map(\.id), [10], "typing a made-up song's name finds real ones")
+        let real = try XCTUnwrap(found.first), post = PostSong(real)
+        XCTAssertFalse(FakeSongSearch.isMadeUp(post))
+        let audio = try await service.audioURL(for: post), fresh = try await service.freshAudioURL(for: post)
+        XCTAssertEqual(audio, real.previewLink)
+        XCTAssertEqual(fresh, real.previewLink)
+        let cover = try await service.coverData(for: try XCTUnwrap(post.artwork))
+        XCTAssertEqual(cover, Data([7]))
+        XCTAssertEqual(apple.asked.map(\.path), ["/search", "/lookup", "/a/150x150bb.jpg"])
+    }
+
+    /// A shared post with a made-up song's number or name stays what its links say.
+    func testAPostIsMadeUpOnlyByItsLinks() async throws {
+        let apple = Apple(now) { _ in (Self.answer([]), 200) }, service = RealSongSearch(apple: client(apple))
+        let post = try XCTUnwrap(PostSong(id: 1, title: "Front Row", artist: "The Early Birds",
+                                          link: "https://music.apple.com/ca/album/x/1?i=1",
+                                          preview: "https://audio-ssl.itunes.apple.com/a.m4a", start: 0, isExplicit: false))
+        XCTAssertFalse(FakeSongSearch.isMadeUp(post))
+        let audio = try await service.audioURL(for: post), fresh = try await service.freshAudioURL(for: post)
+        XCTAssertEqual(audio, post.previewLink)
+        XCTAssertNil(fresh, "no made-up tone in the place of a real song")
+        let stored = try JSONDecoder().decode(PostSong.self, from: JSONEncoder().encode(FakeSongSearch.seeded(0)))
+        XCTAssertTrue(FakeSongSearch.isMadeUp(stored), "also after it was stored")
+    }
 
     func testTheMadeUpSearchNeedsNoNetwork() async throws {
         let fake = FakeSongSearch()
