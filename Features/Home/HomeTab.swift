@@ -249,9 +249,12 @@ struct HomeLook {
             alreadyIn: alreadyIn ?? [], newBadge: badge, news: news, next: next, race: race)
 
         let seen = preview == .caughtUp ? nil : SeenPhotosStore.shared.seen
+        // What the photos of this Crew would offer, opened from here.
+        let offer = crew.flatMap { Stories.nextCrew(after: $0.id, crews: crews.map(\.weekPhotos), seen: SeenPhotosStore.shared.seen, me: me) }
         let photosButton = HomePhotosButton.decide(
-            photos: crew?.photos.count ?? 0, new: seen.map { Stories.unseen(crew?.photos ?? [], seen: $0, me: me).count } ?? 0,
-            frame: frame.opens, lineOpensThem: { if case .alreadyIn = spot { return true } else { return false } }())
+            photos: crew?.weekPhotos.photos?.count, new: seen.map { Stories.unseen(crew?.photos ?? [], seen: $0, me: me).count } ?? 0,
+            frame: frame.opens, lineOpensThem: { if case .alreadyIn = spot { return true } else { return false } }(),
+            offersAnother: offer != nil)
 
         return HomeLook(crew: crew, words: .make(moment, classOn: classOn.map { classWords($0) }, room: room(of: moment, calendar: calendar),
                                                  now: now, calendar: calendar),

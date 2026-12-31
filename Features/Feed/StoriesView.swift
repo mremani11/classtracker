@@ -502,7 +502,7 @@ struct StoriesDone: View {
 
     var body: some View {
         let now = Date()
-        let crews = CrewScreens.crews(now: now).map { Stories.CrewPhotos(crewID: $0.id, photos: $0.snapshot == nil ? nil : $0.photos) }
+        let crews = CrewScreens.crews(now: now).map(\.weekPhotos)
         let next = Stories.nextCrew(after: crewID, watched: watched, crews: crews, seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID)
         let recap = lastWeek(now: now)
         ScrollView {
@@ -609,4 +609,9 @@ struct StoriesDone: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
     }
+}
+
+extension CrewLook {
+    /// For what Stories offer next, on their last page and on Home. Not loaded is never "none".
+    var weekPhotos: Stories.CrewPhotos { Stories.CrewPhotos(crewID: id, photos: snapshot == nil ? nil : photos) }
 }

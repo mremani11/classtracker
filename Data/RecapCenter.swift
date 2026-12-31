@@ -43,12 +43,19 @@ final class RecapCenter {
     init(defaults: UserDefaults = .standard, pages: WeekPageStore? = nil) {
         self.defaults = defaults
         self.pages = pages ?? .shared
-        // Back after a weekend in the background, what's in memory is as old as the saved copy.
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil,
                                                queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.settling.restart() }
+            MainActor.assumeIsolated { self?.cameBack() }
         }
     }
+
+    /// Back from the background: what's in memory is as old as the saved copy.
+    func cameBack() { settling.restart() }
+
+    /// Real Crews' classes come in bit by bit; made-up ones are never old. Replaceable for tests.
+    @ObservationIgnored var comesInBitByBit: @MainActor () -> Bool = RecapCenter.liveComesInBitByBit
+
+    static func liveComesInBitByBit() -> Bool { !SocialModel.shared.isFake }
 
     private func key(_ groupID: String) -> String { "recap.seenWeekStart.\(groupID)" }
 
@@ -64,6 +71,7 @@ final class RecapCenter {
     func check(now: Date = .now) {
         YearbookCenter.shared.check(now: now)
         isSettling = false
+        nextLook?.cancel()   // this is that look, or a newer one
         let social = SocialModel.shared
         if DataFlags.showsExamples {   // nobody's week: nothing to celebrate
             change { $0.update(crewID: nil, lastWeek: Recaps.lastFinishedWeek(before: now, calendar: social.calendar), recap: nil, seen: nil,
@@ -76,8 +84,8 @@ final class RecapCenter {
         let snapshot = social.snapshot.flatMap { social.inGroup && $0.group.id == crewID && $0.loaded == .all ? $0 : nil }
         let recap = snapshot == nil ? nil : social.recap(.week, containing: lastWeek.start, at: now)
         let hasActivity = recap?.hasActivity ?? false
-        // Also when this week's recap was already watched: the page is saved after it. Fake data is never old.
-        let wait = social.isFake || !hasActivity ? nil
+        // Also when this week's recap was already watched: the page is saved after it.
+        let wait = !comesInBitByBit() || !hasActivity ? nil
             : settling.wait(crewID: crewID ?? "", version: social.revision, at: now)
         change {
             $0.update(crewID: crewID, lastWeek: lastWeek, recap: recap,
@@ -85,7 +93,6 @@ final class RecapCenter {
         }
         if let wait {
             isSettling = true
-            nextLook?.cancel()
             nextLook = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(wait + 0.05))
                 if !Task.isCancelled { self?.check() }

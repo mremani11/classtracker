@@ -110,13 +110,15 @@ final class ScreenRenderTests: XCTestCase {
 
     /// The way to the photos in the corner of the frame, beside the camera.
     func testTheWayToThePhotosOnHome() throws {
-        func frame(_ button: HomePhotosButton) -> some View {
-            HomeFrameView(frame: .camera(occurrenceID: "bio", label: "BIO 201"), crewName: "Lab Rats", height: 440, now: .now, ask: {},
+        func frame(_ button: HomePhotosButton, _ what: HomeFrame = .camera(occurrenceID: "bio", label: "BIO 201")) -> some View {
+            HomeFrameView(frame: what, crewName: "Lab Rats", height: 440, now: .now, ask: {},
                           openRecap: { _ in }, openPhoto: { _ in }, photosButton: button)
                 .padding(16).frame(maxHeight: .infinity).background(Theme.background)
         }
         try shoot("home-corner-new") { frame(.new(2)) }
         try shoot("home-corner-photos") { frame(.photos) }
+        // No photo here, but another Crew has one.
+        try shoot("home-corner-empty") { frame(.photos, .empty(words: "This week’s first photo goes here")) }
         try shoot("home-corner-large", dark: true, light: false) { frame(.new(2)).dynamicTypeSize(.accessibility3) }
     }
 

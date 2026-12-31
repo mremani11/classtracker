@@ -35,8 +35,8 @@ Unreadable is never the same as empty: nothing may be saved over it.
 ## Moving between the pages
 
 - `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, or Stories down. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
-- There are three pages: Home, Crew (`BoardTab` in code, `AppTab.board`) and Me. They are kept as they were left (`KeptPage`) and are in the window only while they can be seen.
-- **Photos (`StoriesView`) have no tab.** They lie over the page they were opened from (`TabRouter.openStories`), without the bar, and are made afresh each time. Closing shows that page again. Home always has a way to them: the frame, the line below it, else a button in the frame's corner (`HomePhotosButton`).
+- There are three pages: Home, Crew (`BoardTab` in code, `TabRouter.Tab.board`) and Me. They are kept as they were left (`KeptPage`) and are in the window only while they can be seen.
+- **Photos (`StoriesView`) have no tab.** They lie over the page they were opened from (`TabRouter.openStories`), without the bar, and are made afresh each time. Closing shows that page again. While the Crew on Home has photos, Home always has a way to them: the frame, the line below it, else a button in the frame's corner (`HomePhotosButton`). Without one the button is there only if they would offer another Crew (`Stories.nextCrew`).
 - **Stories count as watched only once they have come to rest** (`Swiping.landed`). Closed before that, no photo is seen and no conversation is loaded.
 - What comes by itself (a new badge, full screen or as a card) waits while Stories are on the screen (`ScreenTurn`, `BadgeCenter.standAside`).
 - **Last week's recap goes before new badges, and one opening of the app has at most one full screen nobody asked for** (`OpeningTurn`, `RecapCenter.goesFirst`). A recap that was watched was that one. Badges without room stay new (`BadgeShelf.NewOnes.later`) and come up the next time the app opens; nothing extra is saved for it.

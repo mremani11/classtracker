@@ -37,6 +37,7 @@ final class JoinTests: XCTestCase {
         badges.finish()
         badges.shelf = BadgeCenter.liveShelf
         badges.recapWaits = BadgeCenter.liveRecapWaits
+        recaps.comesInBitByBit = RecapCenter.liveComesInBitByBit
         badges.cameBack()
         TabRouter.shared.stories = nil
         TabRouter.shared.select(.home)
@@ -63,8 +64,11 @@ final class JoinTests: XCTestCase {
 
     private var open: UIViewController? { window?.rootViewController?.presentedViewController }
 
-    /// A recap that waits goes first, on any day of the week: on Home it's gone by Wednesday.
-    private func useTheRealRecap() { badges.recapWaits = { _ in RecapCenter.shared.onHome() != nil } }
+    /// This week's Monday, 10 in the morning.
+    private var monday: Date { Recaps.lastFinishedWeek(before: .now, calendar: social.calendar).end.addingTimeInterval(10 * 3600) }
+
+    /// The app's own rule, as on Monday whatever day the tests run: by Wednesday a recap no longer goes first.
+    private func useTheRealRecap() { badges.recapWaits = { [monday = self.monday] _ in BadgeCenter.liveRecapWaits(at: monday) } }
 
     /// I leave the app and come back.
     private func openAgain() {
@@ -77,12 +81,43 @@ final class JoinTests: XCTestCase {
     }
 
     /// One badge, earned just now.
-    private func earnABadge() -> ClassDomain.Badge {
-        let badge = ClassDomain.Badge(kind: .comeback, classID: "", classLabel: "", earnedAt: .now.addingTimeInterval(-60),
-                                      periodStart: .now.addingTimeInterval(-86_400))
+    private func earnABadge(at earnedAt: Date = .now.addingTimeInterval(-60)) -> ClassDomain.Badge {
+        let badge = ClassDomain.Badge(kind: .comeback, classID: "", classLabel: "", earnedAt: earnedAt,
+                                      periodStart: earnedAt.addingTimeInterval(-86_400))
         badges.shelf = { [badge] }
         badges.lookAgain()
         return badge
+    }
+
+    // MARK: The recap goes first
+
+    /// The app's own rule (`RecapCenter.goesFirst`), with the clock in hand: no badge while last week is still coming
+    /// in, none on Monday with a recap I haven't watched, and on Wednesday it comes, in the same opening of the app.
+    func testTheRecapGoesFirstUntilWednesday() {
+        badges.recapWaits = BadgeCenter.liveRecapWaits
+        recaps.comesInBitByBit = { true }   // as with a real Crew
+        let monday = self.monday
+        recaps.check(now: monday.addingTimeInterval(7 * 86_400))   // lets go of the one the made-up Crew has at once
+        recaps.cameBack()
+        let settled = monday.addingTimeInterval(RecapSettling.quiet + 1), wednesday = monday.addingTimeInterval(2 * 86_400)
+        let badge = earnABadge(at: monday.addingTimeInterval(-86_400))
+
+        recaps.check(now: monday)
+        XCTAssertNil(recaps.onHome(now: monday), "more of last week may be coming in")
+        XCTAssertTrue(recaps.goesFirst(at: monday))
+        badges.look(now: monday)
+        XCTAssertTrue(badges.isDue && badges.showing.isEmpty && badges.againCard.isEmpty, "no badge before we know")
+
+        recaps.check(now: settled)
+        XCTAssertNotNil(recaps.onHome(now: settled))
+        XCTAssertTrue(recaps.goesFirst(at: settled))
+        badges.look(now: settled)
+        XCTAssertTrue(badges.isDue && badges.showing.isEmpty && badges.againCard.isEmpty, "the recap waits")
+
+        XCTAssertNotNil(recaps.onHome(now: wednesday), "never watched")
+        XCTAssertFalse(recaps.goesFirst(at: wednesday), "but no longer on Home")
+        badges.look(now: wednesday)
+        XCTAssertEqual(badges.showing, [badge])
     }
 
     // MARK: A Monday

@@ -278,13 +278,17 @@ final class E2EScenarioTests: XCTestCase {
         let a = TendanceApp(self, step: "7-A")
         a.launch()
         a.closeNewBadgeIfShown()
-        // Home remembers Roomies from phase 5. It never got the photo: Home says so, and has nothing to open.
+        // Home remembers Roomies from phase 5. It never got the photo: Home says so, and its photos lead to the Crew
+        // that has it (D65).
         a.seeCrew(E2E.crewB)
         a.see(a.reading("Your photo of \(E2E.className)", "Sent to \(E2E.crewA), not to \(E2E.crewB)"), timeout: 60, "Home in Roomies, which has no photos")
-        XCTAssertFalse(a.element("home.photos").exists, "Roomies has no photos to open")
-        a.screenshot("home-roomies-nothing-to-open")
-        a.pickCrew(E2E.crewA)
-        a.openPhotos(with: a.reading(E2E.caption, as: .button), "my photo on Home in Lab Rats")
+        let way = a.see(a.element("home.photos"), timeout: 60, "the way to the photos in Roomies, which has none itself")
+        a.screenshot("home-roomies-way-to-photos")
+        a.tap(way, "the way to the photos in Roomies")
+        a.see(a.reading("No photos in \(E2E.crewB) yet this week"), "the photos of Roomies, which has none")
+        a.see(a.reading(E2E.crewA, "Your photo is here"), timeout: 60, "the way to my photo in Lab Rats")
+        a.screenshot("stories-roomies-offers-lab-rats")
+        a.tap(a.button("Watch \(E2E.crewA)"), "Watch Lab Rats")
         a.see(a.reading(E2E.caption), "my photo in Stories")
         a.screenshot("stories-my-photo")
         a.tap(a.element("stories.delete"), "Delete photo")
@@ -298,7 +302,10 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("stories-after-deleting")
         a.tap(a.button("Close"), "Stories' close button")
         a.seePicked(a.element("tab.home"), "Closed without a photo left, they should leave me on Home")
+        a.seeCrew(E2E.crewB)
+        a.seeGone(a.element("home.photos"), "the way to the photos, with none left in any Crew")
 
+        a.pickCrew(E2E.crewA)
         a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Lab Rats, which no longer has the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must be gone from Lab Rats")
         a.openTab("Me")

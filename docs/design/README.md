@@ -138,7 +138,7 @@ Pictures: [class on](calm/home-on-dark.jpg), [between classes](calm/home-between
 - The list of Crews: two faces, the name, and what's new or "You’re here"; the dot is only on Crews with something new.
 
 ### Stories and comments
-[Stories](calm/story-dark.jpg): one friend after another, not one class after another. Tap right for next, left for back; the ✕ or dragging down closes them, a sideways swipe does nothing. They open from Home and from a friend's page; when neither the photo nor the line on Home opens them, a small pill in the frame's corner does ("2 new", "Photos"; below the frame with very large text). The pictures don't show that pill.
+[Stories](calm/story-dark.jpg): one friend after another, not one class after another. Tap right for next, left for back; the ✕ or dragging down closes them, a sideways swipe does nothing. They open from Home and from a friend's page; when neither the photo nor the line on Home opens them, a small pill in the frame's corner does ("2 new", "Photos"; below the frame with very large text). In a Crew without photos it's there only when another Crew has something to offer. The pictures don't show that pill.
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
 ### Crew

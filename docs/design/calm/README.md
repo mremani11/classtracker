@@ -23,7 +23,7 @@ It is built in three steps. Steps one and two are built (D66). **Step three is n
 - The bar has three tabs, an icon with its word below: Home, Crew, Me. The page "Board" is called "Crew".
 - Photos open full screen from Home (`home-*`, `story`), with a ✕ and no bar.
 - Sunday's messages come one at a time (`home-sunday`): the recap first, then at most one new badge each time the app opens.
-- Not in the pictures: a small pill in the corner of Home's frame that opens the photos, only when nothing else on Home does. With the camera or the recap in the frame there was no other way to them.
+- Not in the pictures: a small pill in the corner of Home's frame that opens the photos, only when nothing else on Home does, and in a Crew without photos only when another Crew has something to offer. With the camera or the recap in the frame there was no other way to them.
 
 ## Step three, not approved yet
 

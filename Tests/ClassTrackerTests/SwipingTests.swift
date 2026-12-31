@@ -139,7 +139,8 @@ final class SwipingTests: XCTestCase {
     /// Home, Crew, Me and back, with a finger. Photos aren't a page: no swipe goes there.
     func testThroughThePagesAndBack() async throws {
         router.select(.home)
-        for (x, tab) in [(-300.0, TabRouter.Tab.board), (-300, .me), (-300, .me), (300, .board), (300, .home), (300, .home)] {
+        let steps: [(x: CGFloat, tab: TabRouter.Tab)] = [(-300, .board), (-300, .me), (-300, .me), (300, .board), (300, .home), (300, .home)]
+        for (x, tab) in steps {
             swipe(x)
             XCTAssertEqual(router.tab, tab)
             XCTAssertNil(router.stories)
