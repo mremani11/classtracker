@@ -879,7 +879,7 @@ message to show. They work the same with real and with fake data.
 
 | Call | For |
 | --- | --- |
-| `SongSearch.current` | The search to use, `search(_:early:)`: always Apple's real songs, also with fake data; only UI tests search made-up ones. Copies (karaoke, piano, lullaby…) come last (`SongOrder`). An artist's songs take up to 5 more requests (9 when nothing was found yet); `early` gets the first answer meanwhile. Wait 0.35 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
+| `SongSearch.current` | The search to use, `search(_:early:)`: always Apple's real songs, also with fake data; only UI tests search made-up ones. Copies (karaoke, piano, lullaby…) come last (`SongOrder`). An artist's songs take up to 5 more requests (9 when nothing was found yet); `early` gets the first answer meanwhile, and `isCutShort` says that searching again may find more. Wait 0.35 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
 | `PostSong(_:start:previewLength:)`, `SongClip.latestStart(previewLength:)` | The picked song and part. Pass the length the player measured |
 | `FeedItem.song`, `PostSong.clip(previewLength:)` | The label, the link (`link`) and what plays |
 | `SongSearch.current.audioURL(for:)`, `.freshAudioURL(for:)` | What the player opens for a post's song; nil = only the label. If it won't play, ask the second once |

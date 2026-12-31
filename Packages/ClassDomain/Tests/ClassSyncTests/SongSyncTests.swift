@@ -254,7 +254,7 @@ final class SongSyncTests: XCTestCase {
 
     func testAnArtistsSongsAreFoundByName() async throws {
         let apple = ona(), early = Early()
-        let songs = try await client(apple).search("ona") { await early.add($0) }
+        let songs = try await client(apple).search("ona") { await early.add($0) }.songs
         XCTAssertEqual(songs.map(\.id), [71, 72, 1, 2])
         let first = await early.songs
         XCTAssertEqual(first.map { $0.map(\.id) }, [[1, 2]], "in case the rest takes long")
@@ -265,7 +265,7 @@ final class SongSyncTests: XCTestCase {
     func testAnArtistWithATitleIsFoundWhenTheSearchFindsNothing() async throws {
         for (typed, most) in [("ona do laporte", 4), ("Do Laporte ona", 5), ("do laporte by Ona", 5)] {
             let apple = ona(), early = Early()
-            let songs = try await client(apple).search(typed) { await early.add($0) }
+            let songs = try await client(apple).search(typed) { await early.add($0) }.songs
             XCTAssertEqual(songs.map(\.id), [72], typed)
             XCTAssertLessThanOrEqual(apple.asked.count, most, typed)
             let first = await early.songs
@@ -295,12 +295,14 @@ final class SongSyncTests: XCTestCase {
         let apple = ona(), search = client(apple)
         let used = RequestBudget.limit - AppleSongSearch.keptForSearches
         for n in 0..<used { _ = try await search.song(id: 1000 + n) }
-        let few = try await search.search("ona")
-        XCTAssertEqual(few.map(\.id), [1, 2])
+        let few = try await search.search("ona") { _ in }
+        XCTAssertEqual(few.songs.map(\.id), [1, 2])
+        XCTAssertTrue(few.isCutShort)
         XCTAssertEqual(apple.asked.count, used + 1, "no artist is looked for")
         apple.wait(61)
-        let all = try await search.search("ona")
-        XCTAssertEqual(all.map(\.id), [71, 72, 1, 2])
+        let all = try await search.search("ona") { _ in }
+        XCTAssertEqual(all.songs.map(\.id), [71, 72, 1, 2])
+        XCTAssertFalse(all.isCutShort)
         XCTAssertEqual(apple.asked.count, used + 3)
     }
 

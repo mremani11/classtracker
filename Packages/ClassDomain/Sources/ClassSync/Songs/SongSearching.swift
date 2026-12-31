@@ -13,7 +13,7 @@ public protocol SongSearching: Sendable {
 
     /// The same, when the best answer takes more than one request (the songs of an artist). `early` gets what the
     /// first one found, if anything: show that when the rest takes long. It isn't called when that is all there is.
-    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song]
+    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs
 
     /// One song by Apple's id as it is now; nil when this phone's region doesn't have it.
     func song(id: Int) async throws -> Song?
@@ -27,9 +27,21 @@ public protocol SongSearching: Sendable {
     func coverData(for artwork: URL) async throws -> Data
 }
 
+/// What a search came to.
+public struct FoundSongs: Sendable, Hashable {
+    public var songs: [Song]
+    /// Looking for the artist's songs ended early, so the same search again may find more.
+    public var isCutShort: Bool
+
+    public init(_ songs: [Song], isCutShort: Bool = false) {
+        self.songs = songs
+        self.isCutShort = isCutShort
+    }
+}
+
 extension SongSearching {
-    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song] {
-        try await search(text)
+    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs {
+        FoundSongs(try await search(text))
     }
 
     /// What a player opens for the song on a post. Nil: only the label (no preview, or clips are turned off).

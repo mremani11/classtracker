@@ -47,16 +47,17 @@ public actor AppleSongSearch: SongSearching {
         self.fetch = fetch
     }
 
-    public func search(_ text: String) async throws -> [Song] { try await search(text) { _ in } }
+    public func search(_ text: String) async throws -> [Song] { try await search(text) { _ in }.songs }
 
-    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song] {
+    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs {
         let term = Self.term(text)
-        guard !term.isEmpty else { return [] }
+        guard !term.isEmpty else { return FoundSongs([]) }
         let found = try await ask("search", Self.query(term, "song", Self.maxResults)).songs
         let need = ArtistSongs.need(found, typed: term), ordinary = SongOrder.copiesLast(found, typed: term)
-        guard need != .nothing else { return ordinary }
+        guard need != .nothing else { return FoundSongs(ordinary) }
         if !ordinary.isEmpty { await early(ordinary) }
-        return SongOrder.copiesLast(try await addingArtist(to: found, need, typed: term), typed: term)
+        let all = try await addingArtist(to: found, need, typed: term)
+        return FoundSongs(SongOrder.copiesLast(all.songs, typed: term), isCutShort: all.isCutShort)
     }
 
     /// Looking further, for one search.
@@ -89,7 +90,8 @@ public actor AppleSongSearch: SongSearching {
 
     /// With the songs of the artist that was typed. One request after the other, so typing on stops them. When one
     /// fails, what was found stays; when that is nothing, the failure is thrown, since there may well be songs.
-    private func addingArtist(to found: [SongOrder.Found], _ need: ArtistSongs.Need, typed: String) async throws -> [SongOrder.Found] {
+    private func addingArtist(to found: [SongOrder.Found], _ need: ArtistSongs.Need,
+                              typed: String) async throws -> (songs: [SongOrder.Found], isCutShort: Bool) {
         var looked: Set<Int> = [], others: [SongOrder.Found] = [], lookup = Lookup(isAll: found.isEmpty, since: now())
         let known = ArtistSongs.artist(in: found, typed: typed)
         var names = Array(ArtistSongs.names(in: typed).prefix(need == .artist ? 3 : 1))
@@ -107,7 +109,7 @@ public actor AppleSongSearch: SongSearching {
             guard let match = candidate, need == .artist || match.isExact, looked.insert(match.artist.id).inserted else { continue }
             let query = [("id", "\(match.artist.id)"), ("entity", "song"), ("limit", "\(Self.maxArtistSongs)")]
             guard let songs = try await further("lookup", query, &lookup)?.songs, !songs.isEmpty else { continue }
-            if match.rest.isEmpty { return ArtistSongs.list(songs, by: match.artist, with: found, typed: typed) }
+            if match.rest.isEmpty { return (ArtistSongs.list(songs, by: match.artist, with: found, typed: typed), false) }
             // The whole text or the search itself led to this artist, so without the title theirs are still of use.
             if name == typed, match.isExact { others = ArtistSongs.tidied(songs, by: match.artist) }
             var titled = ArtistSongs.titled(match.rest, in: songs, by: match.artist)
@@ -115,11 +117,11 @@ public actor AppleSongSearch: SongSearching {
                 let newest = try await further("lookup", query + [("sort", "recent")], &lookup)?.songs ?? []
                 titled = ArtistSongs.titled(match.rest, in: newest, by: match.artist)
             }
-            if !titled.isEmpty { return ArtistSongs.list(titled: titled, with: found, typed: typed, need: need) }
+            if !titled.isEmpty { return (ArtistSongs.list(titled: titled, with: found, typed: typed, need: need), false) }
         }
         let all = ArtistSongs.joined([found, others])
         if all.isEmpty, let failure = lookup.failure { throw failure }
-        return all
+        return (all, lookup.failure != nil)
     }
 
     public func song(id: Int) async throws -> Song? {

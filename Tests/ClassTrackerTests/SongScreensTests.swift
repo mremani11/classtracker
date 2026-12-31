@@ -59,25 +59,73 @@ final class SongScreensTests: XCTestCase {
         model.searchNow()
         await until("results") { model.state != .searching }
         XCTAssertEqual(asked.texts, ["song"])
-        model.searchNow()
-        await until("again") { asked.texts == ["song", "song"] }
-        await until("the same") { if case .results(_, areOld: false) = model.state { return true } else { return false } }
+        let results = model.state
+        model.searchNow()   // only to put the keyboard away
+        XCTAssertEqual(model.state, results)
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(model.state, results)
+        XCTAssertEqual(asked.texts, ["song"], "that search had finished")
     }
 
-    /// Looking for the artist's songs can have been cut short.
-    func testSearchingAgainAfterNothingAndAfterAFailure() async {
+    func testTheSearchKeyAfterNothingAndAfterAFailure() async {
         let songs = Array(FakeSongSearch.catalogue.filter { $0.previewLink != nil }.prefix(2))
-        for first in [SongSearchError.tooManyRequests(retryIn: 30), nil] {
-            let service = SecondTimeSearch(first: first, then: songs)
-            let model = SongSearchModel(pause: .zero, search: { service })
-            model.text = "ona do laporte"
-            model.searchNow()
-            await until("the first answer") { model.state != .searching }
-            XCTAssertEqual(model.state, first == nil ? .nothing("ona do laporte") : .unavailable)
-            XCTAssertEqual(model.state.canTryAgain, first != nil)
-            model.searchNow()
-            await until("the second") { model.state == .results(songs, areOld: false) }
-        }
+        let busy = InTurnSearch([.failure(.tooManyRequests(retryIn: 30)), .success(FoundSongs(songs))])
+        let model = SongSearchModel(pause: .zero, search: { busy })
+        model.text = "ona do laporte"
+        model.searchNow()
+        await until("the failure") { model.state == .unavailable }
+        model.searchNow()
+        await until("the songs") { model.state == .results(songs, areOld: false) }
+
+        let nothing = InTurnSearch([.success(FoundSongs([])), .success(FoundSongs(songs))])
+        let other = SongSearchModel(pause: .zero, search: { nothing })
+        other.text = "zzz"
+        other.searchNow()
+        await until("nothing") { other.state == .nothing("zzz") }
+        other.searchNow()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(other.state, .nothing("zzz"), "it had looked everywhere")
+    }
+
+    /// Looking for the artist's songs was cut short: the Search key looks again, and the list stays where it is.
+    func testTheSearchKeyAfterALookupCutShort() async {
+        let songs = Array(FakeSongSearch.catalogue.filter { $0.previewLink != nil }.prefix(3))
+        let service = InTurnSearch([.success(FoundSongs([songs[0]], isCutShort: true)), .failure(.offline),
+                                    .success(FoundSongs([songs[1], songs[0], songs[2]])), .success(FoundSongs([]))])
+        let model = SongSearchModel(pause: .zero, patience: .seconds(30), search: { service })
+        model.text = "ona"
+        model.searchNow()
+        let first = SongSearchModel.State.results([songs[0]], areOld: false)
+        await until("the first song") { model.state == first }
+
+        model.searchNow()
+        XCTAssertEqual(model.state, first, "not dimmed")
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(model.state, first, "a failure takes nothing away")
+
+        model.searchNow()
+        XCTAssertEqual(model.state, first)
+        await until("more") { model.state != first }
+        let all = SongSearchModel.State.results([songs[0], songs[1], songs[2]], areOld: false)
+        XCTAssertEqual(model.state, all, "only under it")
+        XCTAssertTrue(all.onlyAdds(to: first), "a preview plays on")
+
+        model.searchNow()
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(model.state, all)
+        let left = await service.answers.count
+        XCTAssertEqual(left, 1, "that one had finished")
+    }
+
+    /// Songs without a preview aren't shown, but there may be others.
+    func testNoUsableSongsYetIsNotNoSongs() async throws {
+        let song = try XCTUnwrap(FakeSongSearch.catalogue.first { $0.previewLink == nil })
+        let service = InTurnSearch([.success(FoundSongs([song], isCutShort: true))])
+        let model = SongSearchModel(needsPreview: true, pause: .zero, search: { service })
+        model.text = "ona"
+        model.searchNow()
+        await until("the answer") { model.state != .searching }
+        XCTAssertEqual(model.state, .unavailable)
     }
 
     func testTheSearchKeyAgainWhileItSearches() async {
@@ -274,22 +322,18 @@ final class SongScreensTests: XCTestCase {
     }
 }
 
-/// Fails (or finds nothing) the first time.
-private actor SecondTimeSearch: SongSearching {
-    private let first: SongSearchError?
-    private let then: [Song]
-    private var isAgain = false
+/// One answer after the other. The first ones of a search come early, too.
+private actor InTurnSearch: SongSearching {
+    private(set) var answers: [Result<FoundSongs, SongSearchError>]
 
-    init(first: SongSearchError?, then: [Song]) {
-        self.first = first
-        self.then = then
-    }
+    init(_ answers: [Result<FoundSongs, SongSearchError>]) { self.answers = answers }
 
-    func search(_ text: String) async throws -> [Song] {
-        if isAgain { return then }
-        isAgain = true
-        if let first { throw first }
-        return []
+    func search(_ text: String) async throws -> [Song] { try await search(text) { _ in }.songs }
+    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs {
+        guard !answers.isEmpty else { throw SongSearchError.unavailable }
+        let next = try answers.removeFirst().get()
+        await early(Array(next.songs.prefix(1)))
+        return next
     }
     func song(id: Int) async throws -> Song? { nil }
     func audioURL(for preview: URL) async throws -> URL { preview }
@@ -303,10 +347,10 @@ private struct TwoStepSearch: SongSearching {
     var after: Duration
 
     func search(_ text: String) async throws -> [Song] { all }
-    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song] {
+    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs {
         await early(first)
         try await Task.sleep(for: after)
-        return all
+        return FoundSongs(all)
     }
     func song(id: Int) async throws -> Song? { nil }
     func audioURL(for preview: URL) async throws -> URL { preview }

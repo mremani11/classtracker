@@ -14,7 +14,7 @@ public struct RealSongSearch: SongSearching {
 
     public func search(_ text: String) async throws -> [Song] { try await apple.search(text) }
 
-    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song] {
+    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs {
         try await apple.search(text, early: early)
     }
 

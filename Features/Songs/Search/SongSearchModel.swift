@@ -24,6 +24,8 @@ final class SongSearchModel {
     @ObservationIgnored private var asked = ""
     /// The search is under way, not waiting for a pause in typing.
     @ObservationIgnored private var isSent = false
+    /// More songs may be found when the same is searched again.
+    @ObservationIgnored private var isCutShort = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private let search: @MainActor () -> any SongSearching
     @ObservationIgnored private let pause: Duration
@@ -58,10 +60,15 @@ final class SongSearchModel {
         ask(after: pause)
     }
 
-    /// The Search key: at once. For the same words it searches again: looking for an artist's songs can have been
-    /// cut short, and what was answered is kept, so it costs nothing otherwise.
+    /// The Search key: at once. For the same words only when the last search failed or was cut short.
     func searchNow() {
-        if words == asked, isSent { return }
+        if words == asked {
+            if isSent { return }
+            switch state {
+            case .results(_, areOld: false), .nothing: if !isCutShort { return }
+            default: break
+            }
+        }
         ask(after: nil)
     }
 
@@ -72,13 +79,19 @@ final class SongSearchModel {
         early?.cancel()
         shown = []
         isSent = false
-        let words = self.words
+        isCutShort = false
+        let words = self.words, isSame = words == asked
         asked = words
         guard words.count >= Self.fewestLetters else {
             state = .empty
             return
         }
-        if case .results(let songs, _) = state { state = .results(songs, areOld: true) } else { state = .searching }
+        if case .results(let songs, let areOld) = state {
+            // The same words again: the list stays as it is, more only goes under it.
+            if isSame, !areOld { shown = songs } else { state = .results(songs, areOld: true) }
+        } else {
+            state = .searching
+        }
         work = Task {
             if let pause { try? await Task.sleep(for: pause) }
             guard !Task.isCancelled else { return }
@@ -88,7 +101,9 @@ final class SongSearchModel {
             guard !Task.isCancelled else { return }
             isSent = false
             early?.cancel()
-            if let next { state = next }
+            guard let next else { return }
+            isCutShort = next.isCutShort
+            state = next.state
         }
     }
 
@@ -97,7 +112,7 @@ final class SongSearchModel {
     /// The first songs are there; better ones may follow.
     private func hold(_ songs: [Song]) {
         let songs = usable(songs)
-        guard !Task.isCancelled, !songs.isEmpty else { return }
+        guard !Task.isCancelled, shown.isEmpty, !songs.isEmpty else { return }
         early = Task {
             try? await Task.sleep(for: patience)
             guard !Task.isCancelled else { return }
@@ -106,18 +121,27 @@ final class SongSearchModel {
         }
     }
 
+    private struct Ended {
+        var state: State
+        var isCutShort: Bool
+    }
+
     /// Nil: typing went on.
-    private func answer(to words: String) async -> State? {
+    private func answer(to words: String) async -> Ended? {
         do {
-            let found = usable(try await search().search(words, early: { [weak self] in await self?.hold($0) }))
+            let all = try await search().search(words, early: { [weak self] in await self?.hold($0) })
+            let found = usable(all.songs)
             let there = Set(shown.map(\.id)), songs = shown + found.filter { !there.contains($0.id) }
-            return songs.isEmpty ? .nothing(words) : .results(songs, areOld: false)
-        } catch SongSearchError.offline {
-            return .offline
+            if songs.isEmpty { return Ended(state: all.isCutShort ? .unavailable : .nothing(words), isCutShort: all.isCutShort) }
+            return Ended(state: .results(songs, areOld: false), isCutShort: all.isCutShort)
         } catch is CancellationError {
             return nil
+        } catch where !shown.isEmpty {
+            return Ended(state: .results(shown, areOld: false), isCutShort: true)
+        } catch SongSearchError.offline {
+            return Ended(state: .offline, isCutShort: true)
         } catch {
-            return .unavailable
+            return Ended(state: .unavailable, isCutShort: true)
         }
     }
 }
