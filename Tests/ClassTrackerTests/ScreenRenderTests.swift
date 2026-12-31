@@ -584,7 +584,8 @@ final class ScreenRenderTests: XCTestCase {
     /// was still read out: the app opens, the tabs are made, one is tapped, screens open, data comes in.
     func testOnlyTheTabOnScreenIsInTheWindow() async throws {
         router.select(.home)
-        let window = show(MainTabView(), style: .dark)
+        // The largest text: at the normal size Home fits the screen, and there's no place in it to lose.
+        let window = show(MainTabView().dynamicTypeSize(.accessibility5), style: .dark)
         defer { hide(window) }
         func navigations(_ controller: UIViewController?) -> [UINavigationController] {
             guard let controller else { return [] }
@@ -609,6 +610,10 @@ final class ScreenRenderTests: XCTestCase {
         let home = try page("home")
         let list = try XCTUnwrap(Self.scrollViews(in: home.view).first { $0.frame.height > 500 })
         list.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+        try await settle()
+        let furthest = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+        XCTAssertGreaterThan(furthest, 120, "Home must be long enough to scroll that far")
+        XCTAssertEqual(list.contentOffset.y, 120, accuracy: 1, "scrolled, before anything else opens")
 
         router.select(.me)
         try await settle()
