@@ -208,6 +208,12 @@ public enum Stories {
         public var reason: Reason
         /// The newest photo the reason is about.
         public var photo: StoryPhoto
+
+        /// Where its Stories open: at my photo when that's what was offered (I come last in them), else as always.
+        public var start: StoryRun.Start? {
+            if case .mine = reason { return .photo(photo.id) }
+            return nil
+        }
     }
 
     /// Stories opened from Home show one Crew (decision D60). So that my own photo can always be found, they don't
@@ -215,9 +221,9 @@ public enum Stories {
     ///
     /// - Parameters:
     ///   - shown: the Crew I'm in; nil: all of them, so nothing of mine is elsewhere.
-    ///   - been: the Crews already watched since Stories opened. Without something new they aren't offered again,
-    ///     or two Crews would offer each other for ever.
-    public static func nextCrew(after shown: String?, been: Set<String> = [], crews: [CrewPhotos], seen: Set<String>,
+    ///   - watched: the photos (`StoryPhoto.id`) of the Stories before these, since they opened, whichever Crews they
+    ///     were of. A Crew isn't offered for them again, or two Crews would offer each other for ever.
+    public static func nextCrew(after shown: String?, watched: Set<String> = [], crews: [CrewPhotos], seen: Set<String>,
                                 me: String?) -> NextCrew? {
         let others = crews.filter { $0.crewID != shown }
         for crew in others {
@@ -225,15 +231,14 @@ public enum Stories {
             if let first = new.first { return NextCrew(crewID: crew.crewID, reason: .new(new.count), photo: first) }
         }
         guard let shown, let here = crews.first(where: { $0.crewID == shown })?.photos else { return nil }
-        let left = others.filter { !been.contains($0.crewID) }
-        let known = Set(crews.filter { $0.crewID == shown || been.contains($0.crewID) }.flatMap { $0.photos ?? [] }.map(\.id))
-        for crew in left {
+        let known = watched.union(here.map(\.id))
+        for crew in others {
             let mine = (crew.photos ?? []).filter { $0.memberID == me && !known.contains($0.id) }
             if let first = mine.first { return NextCrew(crewID: crew.crewID, reason: .mine(mine.count), photo: first) }
         }
         guard here.isEmpty else { return nil }
-        for crew in left {
-            if let photos = crew.photos, let first = photos.first {
+        for crew in others {
+            if let photos = crew.photos, let first = photos.first(where: { !known.contains($0.id) }) {
                 return NextCrew(crewID: crew.crewID, reason: .photos(photos.count), photo: first)
             }
         }
@@ -293,6 +298,16 @@ public struct StoryRun: Sendable, Hashable {
     /// The photo with this `StoryPhoto.id`; nil when it isn't in here (any more).
     public func photo(_ id: String) -> StoryPhoto? {
         people.lazy.flatMap(\.photos).first { $0.id == id }
+    }
+
+    /// The `StoryPhoto.id` of every photo in here.
+    public var photoIDs: Set<String> { Set(people.flatMap(\.photos).map(\.id)) }
+
+    /// The Crews' posts changed. With photos in here only the deleted ones go (`keep(in:)`), so nothing moves under
+    /// the person watching. Without any, it starts with what has come in since.
+    public mutating func follow(_ posts: [String: Set<String>], orStart fresh: () -> StoryRun) {
+        keep(in: posts)
+        if people.isEmpty { self = fresh() }
     }
 
     /// Drops the photos that were deleted while I'm watching (`StoryPhoto.kept(in:)`). If the one on screen

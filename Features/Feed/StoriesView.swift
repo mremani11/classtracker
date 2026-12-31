@@ -16,8 +16,8 @@ struct StoriesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whose photos; nil: all my Crews. Changes when I go on to another Crew at the end.
     @State private var crewID: String?
-    /// The Crews watched before this one, since Stories opened.
-    @State private var been: Set<String> = []
+    /// The photos of the Stories before these, since they opened (`StoryPhoto.id`).
+    @State private var watched: Set<String> = []
     /// Fixed when it opens, so photos becoming seen don't reorder anyone.
     @State private var run: StoryRun
     @State private var commenting: StoryPhoto?
@@ -75,7 +75,7 @@ struct StoriesView: View {
             if let photo {
                 playing(photo)
             } else {
-                StoriesDone(crewID: crewID, been: been, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: close,
+                StoriesDone(crewID: crewID, watched: watched, isEmpty: run.people.isEmpty, isLoading: run.people.isEmpty && waiting > 0, close: close,
                             back: run.people.isEmpty ? nil : { go { $0.back() } }, watch: watch,
                             playRecap: playRecap)
             }
@@ -100,8 +100,11 @@ struct StoriesView: View {
         .onChange(of: waiting) { _, _ in
             if run.people.isEmpty { run = Self.makeRun(crewID: crewID, start: request.start) }
         }
-        // Deleted, by me or by a friend, also while it's on screen: on to the next one.
-        .onChange(of: CrewScreens.postIDs) { _, posts in run.keep(in: posts) }
+        // Deleted, by me or by a friend, also while it's on screen: on to the next one. Without any photo: the first
+        // that comes in.
+        .onChange(of: CrewScreens.postIDs) { _, posts in
+            run.follow(posts) { Self.makeRun(crewID: crewID, start: request.start) }
+        }
         // Heard late, the photo can have taken the finger of a swipe for a tap: only the swipe counts.
         .onChange(of: swiping.dragEndedAt) { _, _ in
             if let tap = lastTap, Date.now.timeIntervalSince(tap.at) < 0.15 { run = tap.before }
@@ -158,10 +161,10 @@ struct StoriesView: View {
         if let id = social.selectedCrewID { RecapCenter.shared.open(RecapTurn.Card(crewID: id, recap: recap), fromStories: true) }
     }
 
-    private func watch(_ id: String) {
-        if let crewID { been.insert(crewID) }
-        crewID = id
-        run = Self.makeRun(crewID: id, start: nil)
+    private func watch(_ next: Stories.NextCrew) {
+        watched.formUnion(run.photoIDs)
+        crewID = next.crewID
+        run = Self.makeRun(crewID: next.crewID, start: next.start)
     }
 
     private func go(_ move: (inout StoryRun) -> Void) {
@@ -486,21 +489,21 @@ private struct Shares: Layout {
 /// After the last photo, or when nobody has posted: one sentence and what's next.
 struct StoriesDone: View {
     var crewID: String?
-    /// The Crews watched before this one.
-    var been: Set<String> = []
+    /// The photos of the Stories before these (`StoryPhoto.id`).
+    var watched: Set<String> = []
     var isEmpty: Bool
     /// Nothing yet, but a Crew is still on its way.
     var isLoading = false
     var close: () -> Void
     /// To the photo I came from; nil when there was none.
     var back: (() -> Void)?
-    var watch: (String) -> Void
+    var watch: (Stories.NextCrew) -> Void
     var playRecap: (Recap) -> Void
 
     var body: some View {
         let now = Date()
         let crews = CrewScreens.crews(now: now).map { Stories.CrewPhotos(crewID: $0.id, photos: $0.snapshot == nil ? nil : $0.photos) }
-        let next = Stories.nextCrew(after: crewID, been: been, crews: crews, seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID)
+        let next = Stories.nextCrew(after: crewID, watched: watched, crews: crews, seen: SeenPhotosStore.shared.seen, me: CrewScreens.myID)
         let recap = lastWeek(now: now)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -535,10 +538,10 @@ struct StoriesDone: View {
                 }
                 if let next {
                     let name = CrewScreens.crewName(next.crewID)
-                    Button { watch(next.crewID) } label: { nextCard(next, name: name, now: now) }
+                    Button { watch(next) } label: { nextCard(next, name: name, now: now) }
                         .buttonStyle(.pressable)
                         .accessibilityLabel("\(name), \(spoken(next.reason))")
-                    Button("Watch \(name)") { watch(next.crewID) }
+                    Button("Watch \(name)") { watch(next) }
                         .buttonStyle(PrimaryButtonStyle())
                 }
                 if let recap {

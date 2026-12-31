@@ -182,7 +182,7 @@ final class StoriesTests: XCTestCase {
         XCTAssertEqual(next?.crewID, "b")
         XCTAssertEqual(next?.reason, .new(2))
         XCTAssertEqual(next?.photo.photoID, "jo-3")
-        XCTAssertEqual(Stories.nextCrew(after: "c", been: ["b"], crews: crews, seen: [], me: "me")?.reason, .new(2),
+        XCTAssertEqual(Stories.nextCrew(after: "c", watched: [key("jo", 2), key("jo", 3)], crews: crews, seen: [], me: "me")?.reason, .new(2),
                        "new ones came in since")
     }
 
@@ -194,7 +194,56 @@ final class StoriesTests: XCTestCase {
 
         let mine = [crew("a", [post("me", 1)]), crew("b", [post("me", 2)])]
         XCTAssertEqual(Stories.nextCrew(after: "b", crews: mine, seen: [], me: "me")?.crewID, "a")
-        XCTAssertNil(Stories.nextCrew(after: "a", been: ["a", "b"], crews: mine, seen: [], me: "me"))
+        XCTAssertNil(Stories.nextCrew(after: "a", watched: [key("me", 2)], crews: mine, seen: [], me: "me"))
+    }
+
+    func testMyPhotoOpensAtMyPhotoAndTheOthersAsAlways() throws {
+        let lab = [post("jo", 1), post("me", 2), post("me", 3)]
+        let seen: Set<String> = [key("jo", 1)]
+        let next = try XCTUnwrap(Stories.nextCrew(after: "b", crews: [crew("a", lab), crew("b", [])], seen: seen, me: "me"))
+        XCTAssertEqual(next.reason, .mine(2))
+        let people = Stories.people(photos(lab), seen: seen, me: "me")
+        XCTAssertEqual(StoryRun(people: people, start: next.start).current?.id, next.photo.id, "the one on the card, not Jo's")
+        XCTAssertEqual(next.photo.photoID, "me-3")
+
+        let new = Stories.nextCrew(after: "b", crews: [crew("a", lab), crew("b", [])], seen: [], me: "me")
+        XCTAssertEqual(new?.reason, .new(1))
+        XCTAssertNil(new?.start)
+        let friends = Stories.nextCrew(after: "b", crews: [crew("a", [post("jo", 1)]), crew("b", [])], seen: seen, me: "me")
+        XCTAssertEqual(friends?.reason, .photos(1))
+        XCTAssertNil(friends?.start)
+    }
+
+    /// Opened from the Board or Me, Stories are of all my Crews; then on to one with something new.
+    func testWhatIWatchedAmongAllCrewsIsntOfferedAgain() {
+        let all = StoryRun(people: Stories.people(photos([post("me", 1), post("jo", 2)]), seen: [], me: "me"))
+        XCTAssertEqual(all.photoIDs, [key("me", 1), key("jo", 2)])
+        let seen: Set<String> = [key("jo", 2), key("ria", 3)]
+        var crews = [crew("a", [post("me", 1)]), crew("b", [post("jo", 2), post("ria", 3)])]
+        XCTAssertNil(Stories.nextCrew(after: "b", watched: all.photoIDs, crews: crews, seen: seen, me: "me"))
+        crews.append(crew("c", [post("me", 4)]))
+        XCTAssertEqual(Stories.nextCrew(after: "b", watched: all.photoIDs, crews: crews, seen: seen, me: "me")?.crewID, "c",
+                       "one that hadn't loaded then wasn't watched")
+    }
+
+    func testEmptyStoriesPickUpWhatComesInAndOthersStayAsTheyAre() {
+        func run(_ items: [FeedItem]) -> StoryRun { StoryRun(people: Stories.people(photos(items), seen: [], me: "me")) }
+        func posts(_ items: [FeedItem]) -> [String: Set<String>] { ["a": Set(items.map(\.id))] }
+        let jo = post("jo", 1), ria = post("ria", 2)
+
+        var empty = run([])
+        empty.follow(posts([])) { run([]) }
+        XCTAssertTrue(empty.isDone)
+        empty.follow(posts([jo])) { run([jo]) }
+        XCTAssertEqual(empty.current?.photoID, "jo-1")
+
+        var watching = empty
+        watching.follow(posts([jo, ria])) { run([jo, ria]) }
+        XCTAssertEqual(watching, empty, "a new photo moves nothing")
+        watching.next()
+        let atTheEnd = watching
+        watching.follow(posts([jo, ria])) { run([jo, ria]) }
+        XCTAssertEqual(watching, atTheEnd, "nor at the end")
     }
 
     func testACrewThatHasntLoadedIsntEmpty() {
