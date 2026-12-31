@@ -9,11 +9,16 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Running Chairs
 
-- Design: the calmer app, step one (D60 to D64, `docs/design/calm`). One branch, `claude/funny-davinci-oh6i9z`, one pull request. Quality reviews it after.
+None. Later commits on #71 change only this log, so the check results to wait for are those of its newest commit. Quality said yes to #71 at `5d623d1` (31 Dec), once all checks are green. It read the code only. Phases 4 to 8 of the two-phone test haven't run with the new Home yet.
+
+Small points from it, for `planned.md` on merge:
+- A quick flick whose end iOS loses can slide back; the swipe after a stuck one might do nothing (P34). Look for `DRAG WITHOUT AN END` in the light log: the safety net stepped in.
+- The Crew list can promise another Crew's recap that isn't there, or miss one, when a class was called off in only one of the Crews.
+- \"New bet, from Monday\" stays on Home for the rest of that week, also after opening it.
 
 ## Open pull requests
 
-None yet: step one opens one.
+- #71, the calmer app, step one (D60 to D64, `docs/design/calm`), branch `claude/funny-davinci-oh6i9z`, head `5d623d1` (31 Dec, 04:51 UTC), checks running. On `486740b` four checks failed: old wording in the tests, a stuck swipe to Stories (P34, a safety net is in, cause unknown) and a test that scrolled a page that was too short. After green and Quality's yes: merge.
 
 ## Next step
 
