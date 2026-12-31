@@ -43,11 +43,11 @@ struct SongRow: View {
     }
 
     static func open(_ song: PostSong) {
-        if let page = page(of: song, search: SongSearch.current) { UIApplication.shared.open(page) }
+        if let page = page(of: song) { UIApplication.shared.open(page) }
     }
 
     /// Nil: a made-up song, whose page leads nowhere.
-    static func page(of song: PostSong, search: any SongSearching) -> URL? { search is FakeSongSearch ? nil : song.link }
+    static func page(of song: PostSong) -> URL? { FakeSongSearch.isMadeUp(song) ? nil : song.link }
 
     private var link: some View {
         HStack(spacing: 3) {

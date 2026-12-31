@@ -506,8 +506,6 @@ final class SongPlayerTests: XCTestCase {
     // MARK: The sheet
 
     func testANewSearchStopsThePreview() async throws {
-        DataFlags.useFakeData = true   // no covers from the network
-        defer { UserDefaults.standard.removeObject(forKey: DataFlags.useFakeDataKey) }
         let model = SongSearchModel(needsPreview: true, pause: .zero, search: { FakeSongSearch() })
         let preview = control()
         let sheet = SongSheet(model: model, previewClip: preview) { _ in }

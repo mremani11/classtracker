@@ -87,10 +87,16 @@ final class SongScreensTests: XCTestCase {
         XCTAssertEqual(model.state, .nothing("papr lantrens"))
     }
 
-    func testMadeUpSongsOpenNothing() {
-        let song = PostSong(FakeSongSearch.catalogue[0])
-        XCTAssertNil(SongRow.page(of: song, search: FakeSongSearch()))
-        XCTAssertEqual(SongRow.page(of: song, search: CountingSearch()), song.link)
+    func testTheWaitAfterTyping() {
+        XCTAssertEqual(SongSearchModel.typingPause, .milliseconds(350))
+    }
+
+    /// Fake data is on here: a real song opens its page all the same.
+    func testOnlyMadeUpSongsOpenNothing() throws {
+        for song in FakeSongSearch.catalogue { XCTAssertNil(SongRow.page(of: PostSong(song)), song.title) }
+        let real = try XCTUnwrap(PostSong(id: 1, title: "Front Row", artist: "The Early Birds",
+                                          link: "https://music.apple.com/ca/album/x/1?i=2", preview: nil))
+        XCTAssertEqual(SongRow.page(of: real), real.link)
     }
 
     func testSongsWithoutAPreviewAreOnlyThereWithClipsOff() async {

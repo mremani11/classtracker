@@ -42,8 +42,9 @@ public actor AppleSongSearch: SongSearching {
         guard !term.isEmpty else { return [] }
         let key = "\(country)|\(term.lowercased())"
         if let old = kept[key], abs(now().timeIntervalSince(old.at)) < Self.keepsAnswersFor { return old.songs }
-        let songs = try await load("search", [("term", term), ("media", "music"), ("entity", "song"),
+        let found = try await load("search", [("term", term), ("media", "music"), ("entity", "song"),
                                               ("limit", "\(Self.maxResults)")])
+        let songs = SongOrder.copiesLast(found, typed: term)
         if kept.count >= Self.maxKeptAnswers, let oldest = kept.min(by: { $0.value.at < $1.value.at })?.key {
             kept[oldest] = nil
         }
@@ -53,7 +54,7 @@ public actor AppleSongSearch: SongSearching {
 
     public func song(id: Int) async throws -> Song? {
         guard id > 0 else { return nil }
-        return try await load("lookup", [("id", "\(id)"), ("entity", "song")]).first { $0.id == id }
+        return try await load("lookup", [("id", "\(id)"), ("entity", "song")]).first { $0.song.id == id }?.song
     }
 
     public func audioURL(for preview: URL) async throws -> URL {
@@ -94,15 +95,15 @@ public actor AppleSongSearch: SongSearching {
         return code
     }
 
-    private func load(_ path: String, _ query: [(String, String)]) async throws -> [Song] {
+    private func load(_ path: String, _ query: [(String, String)]) async throws -> [SongOrder.Found] {
         let country = self.country
         guard let url = Self.url(path, query + [("country", country)]) else { throw SongSearchError.unavailable }
         if let wait = budget.take(at: now()) { throw SongSearchError.tooManyRequests(retryIn: wait) }
         let answer = try await get(url)
         switch answer.status {
         case 200:
-            guard let songs = Self.songs(in: answer.data) else { throw SongSearchError.unavailable }
-            return songs
+            guard let found = Self.found(in: answer.data) else { throw SongSearchError.unavailable }
+            return found
         case 400 where country != Self.defaultRegion:   // no store there
             refusedRegions.insert(country)
             return try await load(path, query)
@@ -132,14 +133,14 @@ public actor AppleSongSearch: SongSearching {
     // MARK: Reading the answer
 
     /// Nil when it isn't an answer at all. Anything in it that isn't a whole song is skipped.
-    static func songs(in data: Data) -> [Song]? {
-        (try? JSONDecoder().decode(Answer.self, from: data))?.results.compactMap(\.song)
+    static func found(in data: Data) -> [SongOrder.Found]? {
+        (try? JSONDecoder().decode(Answer.self, from: data))?.results.compactMap(\.found)
     }
 
     private struct Answer: Decodable { var results: [Row] }
 
     private struct Row: Decodable {
-        let song: Song?
+        let found: SongOrder.Found?
 
         private struct Fields: Decodable {
             var kind: String?
@@ -150,16 +151,19 @@ public actor AppleSongSearch: SongSearching {
             var previewUrl: String?
             var artworkUrl100: String?
             var trackExplicitness: String?
+            var collectionName: String?
+            var primaryGenreName: String?
         }
 
         init(from decoder: Decoder) throws {
             guard let f = try? Fields(from: decoder), f.kind == "song" else {
-                song = nil
+                found = nil
                 return
             }
-            song = Song(id: f.trackId, title: f.trackName, artist: f.artistName, link: f.trackViewUrl,
-                        preview: f.previewUrl, artwork: f.artworkUrl100,
-                        isExplicit: f.trackExplicitness == "explicit", isClean: f.trackExplicitness == "cleaned")
+            let song = Song(id: f.trackId, title: f.trackName, artist: f.artistName, link: f.trackViewUrl,
+                            preview: f.previewUrl, artwork: f.artworkUrl100,
+                            isExplicit: f.trackExplicitness == "explicit", isClean: f.trackExplicitness == "cleaned")
+            found = song.map { SongOrder.Found(song: $0, album: f.collectionName, genre: f.primaryGenreName) }
         }
     }
 }

@@ -31,8 +31,10 @@ final class SongSearchModel {
     let needsPreview: Bool
 
     static let fewestLetters = 2
+    /// Typing has paused when no letter came for this long.
+    nonisolated static let typingPause = Duration.milliseconds(350)
 
-    init(needsPreview: Bool = SongPlayback.isOn, pause: Duration = .milliseconds(500),
+    init(needsPreview: Bool = SongPlayback.isOn, pause: Duration = SongSearchModel.typingPause,
          search: @escaping @MainActor () -> any SongSearching = { SongSearch.current }) {
         self.needsPreview = needsPreview
         self.pause = pause

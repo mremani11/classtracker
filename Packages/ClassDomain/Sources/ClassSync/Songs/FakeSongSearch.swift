@@ -1,7 +1,8 @@
 import Foundation
 import ClassDomain
 
-/// Made-up songs with a made-up tone: no real music or covers, no network. For fake data, previews and tests.
+/// Made-up songs with a made-up tone: no real music or covers, no network. The app never finds
+/// these in a search: they are on the example people's photos, in previews and in tests.
 public struct FakeSongSearch: SongSearching {
     /// Thrown by every search and look-up, to see how a screen says it.
     public var failure: SongSearchError?
@@ -22,6 +23,9 @@ public struct FakeSongSearch: SongSearching {
 
     /// Its preview is only 12 seconds.
     static let shortID = 4
+
+    /// Its page leads nowhere, so it must not be opened.
+    public static func isMadeUp(_ song: PostSong) -> Bool { catalogue.contains { $0.link == song.link } }
 
     /// The song on a seeded photo, by number.
     static func seeded(_ n: Int) -> PostSong {

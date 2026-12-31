@@ -117,6 +117,7 @@ Owner's decision, December 2026. When posting a photo you may add a real song an
 - Search, covers and 30-second previews come from Apple. The part is 15 seconds of the preview (all of it when the preview is shorter).
 - **Stories:** the part starts by itself with its photo and repeats. It stops on the next photo, on leaving and in the background. **Home:** silent until tapped.
 - **It never gets in the way of real life:** the silent switch is respected, music you're already playing is never interrupted, turning the sound off is remembered, and nothing starts by itself while one of your classes is on.
+- The search always finds real songs, also before you are in a Crew and while example people are shown. The example people's own songs are made up. Marked copies of a song, like karaoke or piano versions, come after the others unless you type that word.
 - The label on the photo opens the song in Apple Music.
 - If the song can't go along, the photo is still posted, and the app says so.
 - Clips can be switched off. Then the label stays, without sound.

@@ -4,17 +4,17 @@ import ClassSync
 
 /// Which song search the app uses. Always ask `current`.
 enum SongSearch {
-    /// Made-up songs with fake data and in the UI tests, else Apple's.
+    /// Always Apple's real songs, also while example people or fake data are on; only the UI tests search made-up ones.
     static var current: any SongSearching {
         #if DEBUG
-        if UITestHooks.isActive { return fake }
+        if UITestHooks.isActive { return FakeSongSearch() }
         #endif
-        return DataFlags.useFakeData ? fake : apple
+        return real
     }
 
-    private static let fake = FakeSongSearch()
-    private static let apple = AppleSongSearch(region: { Locale.current.region?.identifier },
-                                               fetch: fetch(with: URLSession(configuration: configuration())))
+    private static let real = RealSongSearch(apple: AppleSongSearch(
+        region: { Locale.current.region?.identifier },
+        fetch: fetch(with: URLSession(configuration: configuration()))))
 
     /// Loads through `session` and stops as soon as an answer is longer than allowed, whatever length it claims.
     static func fetch(with session: URLSession) -> AppleSongSearch.Fetch {

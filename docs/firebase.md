@@ -267,8 +267,8 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/SyncProvider.swift` | Which sync to use; one `FirebaseSync` per Crew; Crew state for the UI |
 | `Sync/CrewListenerPlan.swift` | Pure: full vs light listener sets and their time bounds |
 | `ClassSync/PendingWrites.swift` | Pure: writes the server hasn't answered yet, and what to do with a refused one |
-| `ClassDomain/Songs/` | Pure: the song on a post, which part plays, which links are taken, and the switch that turns clips off (`SongPlayback.isOn`) |
-| `ClassSync/Songs/` | Song search: the protocol, Apple's (limits, regions, reading answers) and a made-up one with a made-up tone |
+| `ClassDomain/Songs/` | Pure: the song on a post, which part plays, which links are taken, the order of found songs, and the switch that turns clips off (`SongPlayback.isOn`) |
+| `ClassSync/Songs/` | Song search: the protocol, Apple's (limits, regions, reading answers), a made-up one with a made-up tone, and `RealSongSearch`, the app's: it asks Apple, except for the made-up songs, which it knows by their exact links |
 | `Sync/Songs/SongSearch.swift` | Which search to use, and the network session for Apple's |
 | `Data/SongNotices.swift` | Photos that reached a Crew without their song, until a screen has said it |
 | `Data/ReloadQueue.swift` | Pure: overlapping reloads publish in order, only the newest does |
@@ -879,11 +879,11 @@ message to show. They work the same with real and with fake data.
 
 | Call | For |
 | --- | --- |
-| `SongSearch.current` | The search to use, `search(_:)`: Apple's, or made-up songs with fake data and in UI tests. Wait 0.4 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
+| `SongSearch.current` | The search to use, `search(_:)`: always Apple's real songs, also with fake data; only UI tests search made-up ones. Copies (karaoke, piano, lullaby…) come last (`SongOrder`). Wait 0.35 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
 | `PostSong(_:start:previewLength:)`, `SongClip.latestStart(previewLength:)` | The picked song and part. Pass the length the player measured |
 | `FeedItem.song`, `PostSong.clip(previewLength:)` | The label, the link (`link`) and what plays |
 | `SongSearch.current.audioURL(for:)`, `.freshAudioURL(for:)` | What the player opens for a post's song; nil = only the label. If it won't play, ask the second once |
-| `SongSearch.current.coverData(for:)` | The picture for `Song.artwork`, `.largeArtwork` and `PostSong.artwork`. Not `AsyncImage`: with fake data nothing may contact Apple |
+| `SongSearch.current.coverData(for:)` | The picture for `Song.artwork`, `.largeArtwork` and `PostSong.artwork`. Not `AsyncImage`: Apple is never asked for a made-up song on an example person's photo |
 | `SongNotices.shared.posts`, `.said(_:)` | Photos that arrived without their song, one entry per photo with its Crew ids. Say it with `PhotoPosting.doneWithoutSong(_:)` ("Posted to Lab Rats, without the song"), then call `said`. Deleting the photo or leaving the Crew removes its entry |
 
 **Stage 7 (timetable)**

@@ -2,11 +2,12 @@ import Foundation
 import ClassDomain
 
 /// Finding songs for a photo post. `AppleSongSearch` asks Apple's free iTunes Search API; `FakeSongSearch` makes
-/// them up, for fake data, previews and tests.
+/// them up, for the example people, previews and tests; `RealSongSearch` is the app's: Apple's songs, and the made-up
+/// ones where they already are.
 public protocol SongSearching: Sendable {
     /// Songs for what was typed, best first; empty when there are none or nothing was typed. Throws
     /// `SongSearchError`, or `CancellationError` when the calling task was cancelled (typing went on): show
-    /// nothing for that. Wait until typing pauses (about 0.4 s) before asking: only some 20 requests a minute
+    /// nothing for that. Wait until typing pauses (about 0.35 s) before asking: only some 20 requests a minute
     /// are allowed.
     func search(_ text: String) async throws -> [Song]
 
@@ -14,11 +15,11 @@ public protocol SongSearching: Sendable {
     func song(id: Int) async throws -> Song?
 
     /// What a player opens for a preview link: the link itself, or in the fake a made-up tone on this phone.
-    /// Always go through this, so fake data never contacts Apple.
+    /// Always go through this, so Apple is never asked for a made-up song.
     func audioURL(for preview: URL) async throws -> URL
 
     /// The picture behind `Song.artwork`, `.largeArtwork` or `PostSong.artwork`, for `UIImage(data:)`. Always load
-    /// covers with this (not `AsyncImage`), so fake data never contacts Apple. Any error: draw no cover.
+    /// covers with this (not `AsyncImage`), so Apple is never asked for a made-up one. Any error: draw no cover.
     func coverData(for artwork: URL) async throws -> Data
 }
 
