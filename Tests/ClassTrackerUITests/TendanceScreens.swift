@@ -658,7 +658,7 @@ final class TendanceApp {
 
     // MARK: The camera
 
-    /// Opens the camera with the "Snap" button and takes the picture; ends on the post step.
+    /// Opens the camera on Home and takes the picture; ends on the post step.
     func takePhoto() {
         tap(element("home.camera"), "the camera on Home")
         let shutter = see(element("camera.shutter"), "the camera's shutter")

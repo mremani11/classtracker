@@ -26,15 +26,28 @@ struct NewsDot: View {
 
 @MainActor
 extension CrewLook {
-    /// What this Crew has for me: new photos, and a question that waits for my answer. A Crew whose bet and season
-    /// were never opened on this phone says nothing about those (`GroupSnapshot.loaded`).
+    /// What this Crew has for me: new photos, last week's recap, and a question that waits for my answer. A Crew whose bet
+    /// and season were never opened on this phone says nothing about those (`GroupSnapshot.loaded`).
     func news(now: Date) -> CrewNews {
         let me = CrewScreens.myID
         let knowsBet = snapshot?.loaded.contains(.bet) == true
         let bet = knowsBet && snapshot?.isWaiting(.agreement, for: me, at: now) == true
         return CrewNews(newPhotos: FakePreview.home == .caughtUp ? 0 : unseen,
                         asksMe: !VoteCard.waiting(in: self, now: now).isEmpty || bet || SeasonChange.waitsForMe(snapshot, now: now),
-                        knowsQuestions: knowsBet)
+                        knowsQuestions: knowsBet, recapWaits: recapWaits(now: now))
+    }
+}
+
+@MainActor
+private extension CrewLook {
+    func recapWaits(now: Date) -> Bool {
+        let social = SocialModel.shared
+        // Made-up Crews only in the state that shows it.
+        if social.isFake { return FakePreview.home == .recap }
+        guard let me = CrewScreens.myID, snapshot != nil else { return false }
+        return CrewNews.recapWaits(lastWeek: Recaps.lastFinishedWeek(before: now, calendar: social.calendar),
+                                   mine: Array(AppDataModel.shared.mySessions.values), joinedAt: snapshot?.member(me)?.joinedAt,
+                                   watched: RecapCenter.shared.lastWatched(crewID: id), at: now)
     }
 }
 

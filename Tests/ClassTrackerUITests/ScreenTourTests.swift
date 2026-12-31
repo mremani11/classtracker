@@ -579,9 +579,20 @@ final class ScreenTourTests: XCTestCase {
 
     @MainActor
     private func recap(_ t: TendanceApp) {
-        t.see(t.reading("recap", "is ready", as: .button), "last week's recap on Home")
+        t.see(t.element("home.recap"), "last week's recap on Home")
         t.screenshot("home-recap")
-        t.reading("recap", "is ready", as: .button).tap()
+        // The recap of a Crew that isn't on screen: its name and the list say so, and picking it shows it.
+        let shown = t.crewName.label.contains("Lab Rats") ? "Lab Rats" : "Front Row Club"
+        let other = shown == "Lab Rats" ? "Front Row Club" : "Lab Rats"
+        t.openCrewList()
+        XCTAssertTrue(t.element("crews.pick.\(other)").label.contains("Last week’s recap"),
+                      "The list says “\(t.element("crews.pick.\(other)").label)”")
+        t.screenshot("home-recap-crew-list")
+        t.tap(t.element("crews.pick.\(other)"), above: false, "\(other) in the list of Crews")
+        t.seeCrew(other)
+        t.see(t.element("home.recap"), "the recap of \(other) on Home")
+        t.pickCrew(shown)
+        t.element("home.recap").tap()
         let page = t.button("This week’s page")
         let next = t.button("Next")
         XCTAssertTrue(next.waitForExistence(timeout: 15) || page.exists, "The recap didn't open")
@@ -604,13 +615,13 @@ final class ScreenTourTests: XCTestCase {
 
         // Again, and from its end to the Board: it closes and the tab changes in one step.
         t.scrollToTop()
-        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home, again")
+        t.tap(t.element("home.recap"), "last week's recap on Home, again")
         for _ in 0..<8 where !page.waitForExistence(timeout: 2) { next.tap() }
         t.tap(page, "the weekly page's button")
         t.tap(t.button("See the board"), "See the board")
         t.seeGone(t.button("See the board"), "the recap, after See the board")
         XCTAssertTrue(t.element("tab.board").isSelected, "It should be on the Board")
-        let me = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS ', you,'")).firstMatch
+        let me = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS ', You,'")).firstMatch
         t.see(me, "my row on the Board")
         t.screenshot("board-from-the-recap")
     }
@@ -641,7 +652,7 @@ final class ScreenTourTests: XCTestCase {
 
         t.openTab("Home")
         t.scrollToTop()
-        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home")
+        t.tap(t.element("home.recap"), "last week's recap on Home")
         let page = t.button("This week’s page")
         for _ in 0..<8 where !page.waitForExistence(timeout: 2) { t.button("Next").tap() }
         t.tap(page, "the weekly page's button")

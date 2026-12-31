@@ -315,9 +315,7 @@ final class E2EScenarioTests: XCTestCase {
         b.screenshot("stories-photo-gone")
         b.tap(b.button("Close"), "Stories' close button")
         b.openTab("Board")
-        let ana = b.boardRow(E2E.studentA)
-        b.see(ana, "Ana's row on the Board")
-        XCTAssertTrue(ana.label.contains("1 of 1"), "Ana still went (\(ana.label))")
+        let ana = b.seeCounted(E2E.studentA)   // still "Number 1, Ana, 100%"
         b.tap(ana, "Ana's row on the Board")
         b.see(b.reading(E2E.className, "went"), "the class on Ana's page")
         XCTAssertFalse(b.reading(E2E.className, "with a photo").exists, "Her page must not show the photo")

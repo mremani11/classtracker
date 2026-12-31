@@ -193,7 +193,7 @@ struct HomeLook {
         let timetable = FirstDay.timetable(now: now)
         let recap = waiting.flatMap { card -> RecapTurn.Card? in
             guard crews.contains(where: { $0.id == card.crewID }) else { return nil }
-            return preview == .recap || (preview == .automatic && HomeFrame.isFresh(card, now: now)) ? card : nil
+            return preview == .recap || (preview == .automatic && RecapTurn.isOnHome(weekEnd: card.recap.interval.end, at: now)) ? card : nil
         }
 
         let day = DateInterval(start: calendar.startOfDay(for: now), duration: 86_400)

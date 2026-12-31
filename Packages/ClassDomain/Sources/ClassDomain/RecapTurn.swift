@@ -39,6 +39,9 @@ public struct RecapTurn: Sendable, Hashable {
 
     public init() {}
 
+    /// How long after its week the recap stays on Home, for when I didn't watch it: then the new week is what counts.
+    public static func isOnHome(weekEnd: Date, at now: Date) -> Bool { now < weekEnd.addingTimeInterval(2 * 86_400) }
+
     /// What the phone knows now.
     /// - Parameters:
     ///   - crewID: the Crew on screen; nil: none.

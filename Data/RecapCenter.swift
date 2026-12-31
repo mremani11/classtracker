@@ -52,8 +52,11 @@ final class RecapCenter {
 
     /// Watched already, or a later one.
     func hasWatched(_ weekStart: Date, crewID: String) -> Bool {
-        (defaults.object(forKey: key(crewID)) as? Date).map { $0 >= weekStart } ?? false
+        lastWatched(crewID: crewID).map { $0 >= weekStart } ?? false
     }
+
+    /// The start of the latest week whose recap I watched there.
+    func lastWatched(crewID: String) -> Date? { defaults.object(forKey: key(crewID)) as? Date }
 
     /// Call when the circle's snapshot changes or the app comes to the foreground.
     func check(now: Date = .now) {
@@ -75,7 +78,7 @@ final class RecapCenter {
             : settling.wait(crewID: crewID ?? "", version: social.revision, at: now)
         change {
             $0.update(crewID: crewID, lastWeek: lastWeek, recap: recap,
-                      seen: crewID.flatMap { defaults.object(forKey: key($0)) as? Date }, isSettled: wait == nil)
+                      seen: crewID.flatMap { lastWatched(crewID: $0) }, isSettled: wait == nil)
         }
         if let wait {
             nextLook?.cancel()

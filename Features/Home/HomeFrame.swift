@@ -27,13 +27,6 @@ enum HomeFrame {
         var place: PhotoPlace? = nil
     }
 
-    /// How long after its week the recap stays on Home, for when I didn't watch it: the new week is what counts then.
-    static let recapStays: TimeInterval = 2 * 86_400
-
-    static func isFresh(_ card: RecapTurn.Card, now: Date) -> Bool {
-        now < card.recap.interval.end.addingTimeInterval(recapStays)
-    }
-
     var isAsking: Bool { if case .ask = self { return true } else { return false } }
 
     /// - Parameters:

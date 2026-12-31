@@ -286,6 +286,36 @@ final class CalmHomeTests: XCTestCase {
         XCTAssertEqual(CrewNews(newPhotos: 1, asksMe: false, knowsQuestions: false).words(isShown: false), "1 new photo")
     }
 
+    func testARecapThatWaitsInAnotherCrewIsSaid() {
+        let recap = CrewNews(newPhotos: 0, asksMe: false, knowsQuestions: false, recapWaits: true)
+        XCTAssertTrue(CrewNews.showsDot(["a": CrewNews(newPhotos: 0, asksMe: false), "b": recap], shown: "a"))
+        XCTAssertEqual(recap.words(isShown: false), "Last week’s recap")
+        XCTAssertEqual(CrewNews(newPhotos: 1, asksMe: false, recapWaits: true).words(isShown: false), "Last week’s recap, 1 new photo")
+        XCTAssertEqual(CrewNews(newPhotos: 0, asksMe: true, recapWaits: true).words(isShown: false),
+                       "Has a question for you, last week’s recap")
+    }
+
+    /// The phone has only this week of a Crew that isn't on screen: my own classes tell that there is a recap.
+    func testWhetherAnotherCrewHasARecap() {
+        let lastWeek = DateInterval(start: at(2026, 9, 7), end: at(2026, 9, 14)), monday = at(2026, 9, 14, 9)
+        func mine(_ start: Date, _ status: SessionStatus = .verified) -> SessionSummary {
+            SessionSummary(id: "s", memberID: "me", classID: "bio", classLabel: "BIO 201", scheduledStart: start,
+                           scheduledEnd: start.addingTimeInterval(3600), minutesPresent: 60, status: status)
+        }
+        func waits(_ sessions: [SessionSummary], joinedAt: Date? = nil, watched: Date? = nil, at now: Date) -> Bool {
+            CrewNews.recapWaits(lastWeek: lastWeek, mine: sessions, joinedAt: joinedAt, watched: watched, at: now)
+        }
+        let tuesday = mine(at(2026, 9, 8, 9))
+        XCTAssertTrue(waits([tuesday], at: monday))
+        XCTAssertTrue(waits([mine(at(2026, 9, 8, 9), .missed)], at: monday), "a missed class counts too")
+        XCTAssertTrue(waits([tuesday], watched: at(2026, 8, 31), at: monday), "I watched the one before")
+        XCTAssertFalse(waits([tuesday], watched: lastWeek.start, at: monday))
+        XCTAssertFalse(waits([tuesday], at: at(2026, 9, 16, 9)), "from Wednesday on Home doesn't have it either")
+        XCTAssertFalse(waits([tuesday], joinedAt: at(2026, 9, 10), at: monday), "I wasn't in the Crew yet")
+        XCTAssertFalse(waits([mine(at(2026, 9, 14, 8))], at: monday), "this week's class")
+        XCTAssertFalse(waits([], at: monday))
+    }
+
     /// Before the update Home could be on "All", which is no Crew at all.
     func testThereIsAlwaysOneCrew() {
         XCTAssertEqual(ShownCrew.decide(saved: nil, mine: ["a", "b"]), "a")

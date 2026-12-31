@@ -176,8 +176,8 @@ final class HomeFrameTests: XCTestCase {
         let jo = try photo("jo", hoursAgo: 1), recap = card(endedDaysAgo: 1)
         guard case .recap(let shown) = frame(.weekIsOver(week: 2), crew([jo]), recap: recap) else { return XCTFail("recap") }
         XCTAssertEqual(shown.crewID, "a")
-        XCTAssertTrue(HomeFrame.isFresh(recap, now: now))
-        XCTAssertFalse(HomeFrame.isFresh(card(endedDaysAgo: 3), now: now), "by Wednesday the new week counts")
+        XCTAssertTrue(RecapTurn.isOnHome(weekEnd: recap.recap.interval.end, at: now))
+        XCTAssertFalse(RecapTurn.isOnHome(weekEnd: card(endedDaysAgo: 3).recap.interval.end, at: now), "by Wednesday the new week counts")
     }
 
     func testUnseenPhotosThenCaughtUp() throws {

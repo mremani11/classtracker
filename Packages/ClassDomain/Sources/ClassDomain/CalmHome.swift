@@ -328,25 +328,40 @@ public struct CrewNews: Sendable, Hashable {
     public var asksMe: Bool
     /// False: this phone hasn't loaded the Crew's bet and season, so a question there may be missing here.
     public var knowsQuestions: Bool
+    /// Last week's recap, which I haven't watched. Home only has the one of the Crew on screen.
+    public var recapWaits: Bool
 
-    public init(newPhotos: Int, asksMe: Bool, knowsQuestions: Bool = true) {
+    public init(newPhotos: Int, asksMe: Bool, knowsQuestions: Bool = true, recapWaits: Bool = false) {
         self.newPhotos = newPhotos
         self.asksMe = asksMe
         self.knowsQuestions = knowsQuestions
+        self.recapWaits = recapWaits
     }
 
-    public var isEmpty: Bool { newPhotos == 0 && !asksMe }
+    public var isEmpty: Bool { newPhotos == 0 && !asksMe && !recapWaits }
 
-    /// "2 new photos". Of the Crew on screen the list only says that it is.
+    /// Whether a Crew that isn't on screen has a recap for me. This phone only loads this week of it, so this goes by
+    /// what I know myself: a class of mine that counted last week, while I was in that Crew, makes a recap. When only
+    /// the others had classes it can't be known here.
+    /// - Parameters:
+    ///   - mine: my own classes.
+    ///   - joinedAt: when I joined that Crew; nil: not known, as for somebody who was always there.
+    ///   - watched: the start of the latest week whose recap I watched there.
+    public static func recapWaits(lastWeek: DateInterval, mine: [SessionSummary], joinedAt: Date?, watched: Date?, at now: Date) -> Bool {
+        guard RecapTurn.isOnHome(weekEnd: lastWeek.end, at: now), watched.map({ $0 < lastWeek.start }) ?? true else { return false }
+        let since = max(joinedAt ?? .distantPast, lastWeek.start)
+        return mine.contains { since <= $0.scheduledStart && $0.scheduledStart < lastWeek.end && $0.scoringState(at: now).isCounted }
+    }
+
+    /// "Last week’s recap, 2 new photos". Of the Crew on screen the list only says that it is.
     public func words(isShown: Bool) -> String {
         if isShown { return "You’re here" }
-        let photos = newPhotos == 0 ? nil : (newPhotos == 1 ? "1 new photo" : "\(newPhotos) new photos")
-        switch (asksMe, photos) {
-        case (true, let photos?): return "Has a question for you, \(photos)"
-        case (true, nil): return "Has a question for you"
-        case (false, let photos?): return photos
-        case (false, nil): return knowsQuestions ? "Nothing new" : "No new photos"
-        }
+        if isEmpty { return knowsQuestions ? "Nothing new" : "No new photos" }
+        var words: [String] = []
+        if asksMe { words.append("Has a question for you") }
+        if recapWaits { words.append(asksMe ? "last week’s recap" : "Last week’s recap") }
+        if newPhotos > 0 { words.append(newPhotos == 1 ? "1 new photo" : "\(newPhotos) new photos") }
+        return words.joined(separator: ", ")
     }
 
     /// The dot means **another** Crew has something. What the one on screen has is on screen.
