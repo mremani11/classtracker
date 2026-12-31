@@ -107,7 +107,7 @@ struct LocationSettingView: View {
                 noteText("If no prompt appears, open the iPhone's Settings, find Tendance, tap Location and pick Always.")
                 OpenSettingsButton()
             case .notPrecise:
-                noteText("Turn on Precise Location for Tendance in the iPhone's Settings. Class zones don't work without it.")
+                noteText("Turn on Precise Location for Tendance in the iPhone's Settings. The app can't tell which building you're in without it.")
                 OpenSettingsButton()
             }
         }

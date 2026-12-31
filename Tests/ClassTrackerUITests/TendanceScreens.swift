@@ -505,7 +505,7 @@ final class TendanceApp {
     private func pagePlace() -> String {
         let close = element("stories.close")
         let mark = close.exists ? close
-            : everything.matching(NSPredicate(format: "identifier == 'me.settings' OR identifier BEGINSWITH 'crews.pick.'")).firstMatch
+            : everything.matching(NSPredicate(format: "identifier IN {'me.settings', 'home.title', 'board.line'}")).firstMatch
         // In one go: asking for the frame of something that has just gone fails the test.
         guard mark.exists, let seen = try? mark.snapshot() else { return "an unknown place" }
         return String(format: "%@ x %.1f", seen.identifier, Double(seen.frame.minX))
@@ -517,29 +517,53 @@ final class TendanceApp {
         return line.waitForExistence(timeout: 10) ? line.label : ""
     }
 
-    /// Picks a Crew by its name on the photo (Home and the Board).
-    func pickCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        let names = everything.matching(identifier: "crews.pick.\(name)")
-        XCTAssertTrue(names.firstMatch.waitForExistence(timeout: 30), "\(name) isn't at the top", file: file, line: line)
-        // The other tab's names can still be in the tree.
-        let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
-        if !shown.isHittable { scrollToTop() }
-        tap(shown, "\(name) at the top", file: file, line: line)
-        seePicked(shown, "\(name) should now be the Crew shown", file: file, line: line)
+    /// The name of the Crew that's shown, as a button: on the Board, and on Home for somebody with several Crews.
+    /// The other tab's button can still be in the tree.
+    var crewName: XCUIElement {
+        let names = everything.matching(identifier: "crews.switcher")
+        return names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
     }
 
-    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, you, 100%, 1 of 1, 1 photo", or
-    /// "No place yet, Ana, No classes yet".
+    /// Picks a Crew from the list behind the name (Home and the Board).
+    func pickCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        openCrewList(file: file, line: line)
+        let row = element("crews.pick.\(name)")
+        tap(row, above: false, "\(name) in the list of Crews", file: file, line: line)
+        seeGone(row, "the list of Crews", file: file, line: line)
+        seeCrew(name, file: file, line: line)
+    }
+
+    func openCrewList(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(everything.matching(identifier: "crews.switcher").firstMatch.waitForExistence(timeout: 30),
+                      "The Crew's name isn't at the top", file: file, line: line)
+        if !crewName.isHittable { scrollToTop() }
+        tap(crewName, "the Crew's name", file: file, line: line)
+        see(reading("Your Crews"), above: false, "the list of Crews", file: file, line: line)
+    }
+
+    /// This Crew is the one shown now.
+    func seeCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        // Right after a launch Home may not be drawn yet, and asking for the label of nothing ends the test.
+        guard element("crews.switcher").waitForExistence(timeout: 30) else {
+            return XCTFail("The Crew's name isn't at the top", file: file, line: line)
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while !crewName.label.hasPrefix(name), Date() < deadline { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertTrue(crewName.label.hasPrefix(name), "\(name) should now be the Crew shown, not “\(crewName.label)”", file: file, line: line)
+    }
+
+    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, 100%" ("You" for me), or
+    /// "No place yet, Ana".
     func boardRow(_ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS %@", ", \(name)")).firstMatch
     }
 
-    /// Their row on the Board, once it says they went to their one class.
+    /// Their row on the Board, once it says they went to their one class (and so have a place).
     @discardableResult
     func seeCounted(_ name: String) -> XCUIElement {
         let row = boardRow(name)
         see(row, "\(name)'s row on the Board")
-        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '1 of 1'"), object: row)
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'Number' AND label ENDSWITH ', 100%'"), object: row)
         XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Board doesn't say \(name) went (\(row.label))")
         return row
     }
@@ -638,9 +662,9 @@ final class TendanceApp {
 
     // MARK: The camera
 
-    /// Opens the camera with the "Snap" button and takes the picture; ends on the post step.
+    /// Opens the camera on Home and takes the picture; ends on the post step.
     func takePhoto() {
-        tap(button("Snap \(E2E.className)"), above: false, "the Snap button")
+        tap(element("home.camera"), "the camera on Home")
         let shutter = see(element("camera.shutter"), "the camera's shutter")
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: shutter)
         XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 15), .completed, "The shutter never became enabled")
@@ -659,7 +683,7 @@ final class TendanceApp {
 
     /// From the Board to the bet on its paper.
     func openBet(_ strip: String) {
-        tap(reading(strip, as: .button), "the bet's strip of paper on the Board")
+        tap(reading(strip, as: .button), "the bet's note on the Board")
     }
 
     /// Draws a zigzag with a finger, signs with it and says yes to "Sign it for good?".

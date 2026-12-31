@@ -56,38 +56,25 @@ struct FriendPageView: View {
         let week = Scoring.weekInterval(containing: now, calendar: calendar)
         let classes = ClassCalendar.classes(sessions: crew.sessions.filter { $0.memberID == member.id }, planned: [], in: week, at: now)
             .filter { $0.mark != .unsure && $0.mark != .upcoming }
-        let score = ClassCalendar.score(classes)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 18) {
-                back
-                WornBadgesAvatar(memberID: member.id, name: member.displayName, size: 64)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(member.displayName).titleFont(.title2).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
-                    let courses = CrewCopy.courses(classes)
-                    if !courses.isEmpty {
-                        Text(courses).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
-                    }
-                }
-            }
-            .frame(minHeight: 52)
-            .padding(.top, 5)   // the upper badge sticks out
-            VStack(alignment: .leading, spacing: 0) {
-                Text(CrewCopy.week(went: score.went, counted: score.counted, left: 0, showsLeft: false))
-                    .titleFont(size: 25, relativeTo: .title2)
-                    .foregroundStyle(Theme.ink)
-                    .frame(minHeight: 52)
-                Text(gap(member, crew: crew))
-                    .font(.figtree(.subheadline, .semibold))
-                    .foregroundStyle(Theme.accentLine)
-            }
-            .padding(.leading, 4)
-            .padding(.top, 20)
+        return VStack(spacing: 0) {
+            back.frame(maxWidth: .infinity, alignment: .leading)
+            WornBadgesAvatar(memberID: member.id, name: member.displayName, size: 104)
+                .padding(.top, 6)
+            Text(member.displayName)
+                .titleFont(size: 34, relativeTo: .largeTitle)
+                .foregroundStyle(Theme.ink)
+                .padding(.top, 16)
+                .accessibilityAddTraits(.isHeader)
+            Text(place(member, crew: crew))
+                .font(.figtree(size: 17, relativeTo: .body))
+                .foregroundStyle(Theme.inkSoft)
+                .padding(.top, 2)
             WeekGrid(days: ClassCalendar.weekDays(of: week, classes: classes, calendar: calendar), classes: classes,
                      today: calendar.startOfDay(for: now), calendar: calendar) { c in
                 square(c, crew: crew)
             }
-            .padding(.top, 16)
-            FriendLines(lines: classes.compactMap { CrewCopy.friendLine($0, name: member.displayName, now: now) })
+            .padding(.top, 26)
+            details(member, crew: crew, classes: classes, now: now)
             if crew.snapshot?.loaded.contains(.bet) == true {
                 // The whole history is only here for the Crew on screen.
                 StatsLine(stats: MeStats.make(memberID: member.id, crew: crew, now: now, calendar: calendar))
@@ -96,8 +83,39 @@ struct FriendPageView: View {
             badges(member, crew: crew, now: now)
                 .padding(.top, 22)
         }
+        .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
+    }
+
+    /// "1st in Lab Rats this week".
+    private func place(_ member: Member, crew: CrewLook) -> String {
+        guard let entry = crew.board.first(where: { $0.memberID == member.id }), !entry.sitsOut, entry.score.countedCount > 0 else {
+            return "No place in \(crew.name) this week"
+        }
+        return "\(CrewCopy.ordinal(entry.rank)) in \(crew.name) this week"
+    }
+
+    /// What their percentage is made of and what they said, quietly under their week.
+    private func details(_ member: Member, crew: CrewLook, classes: [CalendarClass], now: Date) -> some View {
+        let courses = CrewCopy.courses(classes)
+        let ofYou = gap(member, crew: crew)
+        let said = classes.compactMap { CrewCopy.friendLine($0, name: member.displayName, now: now) }
+        return VStack(alignment: .leading, spacing: 6) {
+            BoardLine(words: BoardWords.week(of: member.id, in: crew, now: now, calendar: social.calendar))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("friend.week")
+            if !ofYou.isEmpty { Text(ofYou) }
+            if !courses.isEmpty { Text(courses) }
+            // "Tuesday’s ECON: “phone died, I was there”".
+            ForEach(said, id: \.self) { Text($0).lineLimit(3) }
+        }
+        .font(.figtree(.subheadline))
+        .foregroundStyle(Theme.inkSoft)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.top, 22)
     }
 
     /// "11% ahead of you", from their side.
@@ -149,37 +167,6 @@ struct FriendPageView: View {
             earned.first { $0.kind == kind } ?? BadgeTally(kind: kind, times: 0)
         }
         if !shown.isEmpty { BadgeRow(badges: shown) }
-    }
-}
-
-/// "Tuesday’s ECON: “phone died, I was there”", under a friend's week. Nothing when the squares say it all.
-private struct FriendLines: View {
-    var lines: [String]
-
-    var body: some View {
-        if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(lines, id: \.self) { Text($0).lineLimit(3) }
-            }
-            .font(.figtree(.footnote))
-            .foregroundStyle(Theme.inkMute)
-            .padding(.horizontal, 4)
-            .padding(.top, 14)
-        }
-    }
-}
-
-/// A 44 pt round button on `raised` with a line icon (Settings).
-struct RoundIcon: View {
-    var icon: SVGIcon
-    var lineWidth: CGFloat = 2
-
-    var body: some View {
-        icon.stroked(size: 22, lineWidth: lineWidth)
-            .foregroundStyle(Theme.ink)
-            .frame(width: 44, height: 44)
-            .background(Theme.raised, in: Circle())
-            .contentShape(Circle())
     }
 }
 

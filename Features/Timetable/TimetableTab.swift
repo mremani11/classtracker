@@ -77,7 +77,7 @@ private struct TimetableList: View {
             // Places only matter with location on, which most people never turn on.
             if LocationSetting.isOn || !places.isEmpty {
                 placesSection
-                trackerSection
+                if TestScreens.areShown() { trackerSection }
             }
         }
         .themedList()
@@ -137,7 +137,7 @@ private struct TimetableList: View {
         }
         .sheet(item: $addingRing) { choice in
             let kind = choice.kind
-            PlacePickerView(title: kind == .homeRing ? "Home ring" : "Campus ring", initial: nil,
+            PlacePickerView(title: kind == .homeRing ? "Your home" : "Your campus", initial: nil,
                             defaultName: kind == .homeRing ? "Home" : "Campus",
                             defaultRadius: kind == .homeRing ? TimetableConversion.defaultHomeRadius
                                                              : TimetableConversion.defaultCampusRadius,
@@ -225,21 +225,21 @@ private struct TimetableList: View {
                 }
             }
             if !places.contains(where: { $0.kind == .homeRing }) {
-                Button("Add home ring…") { addingRing = RingChoice(kind: .homeRing) }
+                Button("Add your home…") { addingRing = RingChoice(kind: .homeRing) }
             }
             if !places.contains(where: { $0.kind == .campusRing }) {
-                Button("Add campus ring…") { addingRing = RingChoice(kind: .campusRing) }
+                Button("Add your campus…") { addingRing = RingChoice(kind: .campusRing) }
             }
         } header: {
             Text("Places")
         } footer: {
-            Text("Adding home is optional. It only helps the app wake up a little earlier before class, and your home location never leaves this phone. Without it, entering a class building or the campus ring (~600 m) still works. A building used by a class can't be deleted.")
+            Text("Adding home is optional. It only helps the app wake up a little earlier before class, and your home location never leaves this phone. Without it, arriving at a class building or on campus still works. A building used by a class can't be deleted.")
         }
         .cardRows()
     }
 
     private var trackerSection: some View {
-        Section("Tracker") {
+        Section("For testing") {
             Text(trackerSummary).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
             Button("Re-send timetable to tracker") {
                 push(done: "Timetable sent to the tracker")
@@ -383,8 +383,8 @@ private struct PlaceRow: View {
     private var kindName: String {
         switch place.kind {
         case .building: return "Building"
-        case .homeRing: return "Home ring"
-        case .campusRing: return "Campus ring"
+        case .homeRing: return "Home"
+        case .campusRing: return "Campus"
         case .gym: return "Gym"
         }
     }

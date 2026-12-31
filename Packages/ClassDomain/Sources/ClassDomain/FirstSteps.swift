@@ -102,53 +102,6 @@ public struct TimetableReading: Sendable, Hashable {
     }
 }
 
-/// The one thing an empty Home asks for (docs/PRODUCT.md, "Home"): join a Crew, add your classes, invite that
-/// Crew, then take the first photo. Never two at once.
-public enum FirstStep: Sendable, Hashable {
-    /// I'm in no Crew: the people on screen are examples.
-    case join
-    /// A class is on and has no photo yet. The Snap button is there, so this asks for nothing else.
-    case classIsOn(label: String)
-    /// `newTerm`: there were classes, their term is over.
-    case addClasses(newTerm: Bool)
-    case invite(crewID: String)
-    /// Nothing to do until then.
-    case nextClass(PlannedClass)
-    /// Nothing is known to come up.
-    case wait
-
-    /// One of the Crews on screen.
-    public struct Crew: Sendable, Hashable {
-        public var id: String
-        /// 1: just me. 0: a phone without a connection that never got the list, so nobody can say.
-        public var memberCount: Int
-        /// I sent the invite or copied the code, on this phone.
-        public var isInviteSent: Bool
-
-        public init(id: String, memberCount: Int, isInviteSent: Bool) {
-            self.id = id
-            self.memberCount = memberCount
-            self.isInviteSent = isInviteSent
-        }
-    }
-
-    /// - Parameters:
-    ///   - isExample: the Crews on screen are made up, as I'm in none.
-    ///   - classOn: the class the Snap button is up for.
-    ///   - crews: those on screen, all loaded: all of mine, or the one picked. Then the step is that Crew's.
-    public static func decide(isExample: Bool = false, timetable: TimetableState, classOn: String?, crews: [Crew]) -> FirstStep {
-        if isExample { return .join }
-        if let classOn { return .classIsOn(label: classOn) }
-        if timetable.needsClasses { return .addClasses(newTerm: timetable == .over) }
-        // With a friend in any of them there is someone to see the photo. An invite that's on its way is up to them.
-        if crews.allSatisfy({ $0.memberCount == 1 }), let crew = crews.first(where: { !$0.isInviteSent }) {
-            return .invite(crewID: crew.id)
-        }
-        if case .has(let next?) = timetable { return .nextClass(next) }
-        return .wait
-    }
-}
-
 extension CrewStanding {
     /// My place, for "#2". Nil: none yet, as no class of mine counts this week or there is nobody to be ahead of.
     public var place: Int? { mine.countedCount == 0 || neighbor == nil ? nil : rank }
@@ -220,5 +173,19 @@ private extension BadgeShelf.Progress {
         case .classes(let done, let of), .inClass(_, let done, let of): return (done, of)
         case .nextMonth: return nil
         }
+    }
+}
+
+extension BadgeShelf {
+    /// The one badge I don't have and am closest to: the badges page shows only that one (decision D62). With no
+    /// progress anywhere it's the first in the row. Nil: I have them all.
+    public var closest: Goal? {
+        var best: (goal: Goal, part: Double)?
+        for goal in stillToGet {
+            guard let (done, of) = goal.progress?.count, done > 0, of > 0 else { continue }
+            let part = Double(done) / Double(of)
+            if part > best?.part ?? 0 { best = (goal, part) }
+        }
+        return best?.goal ?? stillToGet.first
     }
 }

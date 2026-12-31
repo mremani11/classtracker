@@ -121,6 +121,29 @@ final class PhotoFirstTests: XCTestCase {
         XCTAssertEqual(on, [.notAlways], "with location on, problems are reported as before")
     }
 
+    /// Home's one line waits for the person: it never waits for something that passes by itself.
+    func testHomeOnlySaysWhatReallyStopsLocation() {
+        XCTAssertFalse(HealthCheck.locationNeedsHome([]))
+        XCTAssertFalse(HealthCheck.locationNeedsHome([.lowPowerMode, .signingExpiresSoon]))
+        XCTAssertFalse(HealthCheck.locationNeedsHome([.backgroundRefreshOff, .lowPowerMode]), "Low Power Mode switches it off")
+        for problem in [HealthCheck.Problem.notAlways, .notPrecise, .backgroundRefreshOff] {
+            XCTAssertTrue(HealthCheck.locationNeedsHome([problem]), "\(problem)")
+        }
+        XCTAssertTrue(HealthCheck.locationNeedsHome([.notAlways, .lowPowerMode]))
+    }
+
+    func testHomeWarnsAboutSideStoreWhenNoNotificationCan() {
+        XCTAssertTrue(HealthCheck.saysSigningOnHome([.signingExpiresSoon], notificationsReach: false))
+        XCTAssertFalse(HealthCheck.saysSigningOnHome([.signingExpiresSoon], notificationsReach: true))
+        XCTAssertFalse(HealthCheck.saysSigningOnHome([.signingExpiresSoon], notificationsReach: nil))
+        XCTAssertFalse(HealthCheck.saysSigningOnHome([.notAlways], notificationsReach: false))
+        XCTAssertFalse(NotificationReach.reaches(.denied, showsSomewhere: true))
+        XCTAssertFalse(NotificationReach.reaches(.notDetermined, showsSomewhere: true))
+        XCTAssertFalse(NotificationReach.reaches(.authorized, showsSomewhere: false), "every kind is switched off")
+        XCTAssertTrue(NotificationReach.reaches(.authorized, showsSomewhere: true))
+        XCTAssertTrue(NotificationReach.reaches(.provisional, showsSomewhere: true))
+    }
+
     // MARK: Backfill glue
 
     func testBackfillWalksEveryDayOfTheGap() {

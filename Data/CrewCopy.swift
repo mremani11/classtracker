@@ -5,9 +5,6 @@ import ClassDomain
 enum CrewCopy {
     // MARK: The gap
 
-    /// "Jo in BIO 201"; "Jo, in class" while the class isn't known.
-    static func place(_ name: String, course: String?) -> String { course.map { "\(name) in \($0)" } ?? "\(name), in class" }
-
     /// On a Crew card and in the list of Crews, in the Board's own numbers: "11% behind Jo", "Level with Jo".
     ///
     /// - Parameter levelWith: how many have the same % as me; more than one: "Level with Jo and 2 more".
@@ -25,13 +22,6 @@ enum CrewCopy {
         case .ahead: return points == 0 ? "Just ahead of \(name)" : "\(points)% ahead of \(name)"
         case .level, nil: return "Level with \(name)" + (levelWith > 1 ? " and \(levelWith - 1) more" : "")
         }
-    }
-
-    /// On one Crew's wide card: "You’re 11% behind Jo".
-    static func you(_ standing: CrewStanding?, name: String, levelWith: Int = 1) -> String {
-        let text = short(standing, name: name, levelWith: levelWith)
-        guard let standing, let theirs = standing.neighbor, standing.mine.countedCount > 0, theirs.countedCount > 0 else { return text }
-        return "You’re \(text.prefix(1).lowercased())\(text.dropFirst())"
     }
 
     /// Everyone's % as shown on a board: "89%" and "100%". Those who would show the same number without being
@@ -57,38 +47,6 @@ enum CrewCopy {
     }
 
     // MARK: The Board
-
-    /// Under the two photos: "ECON at 13:00 ties it", "2 left this week".
-    ///
-    /// - Parameters:
-    ///   - nextClass: my next class this week and when it is ("at 13:00", "on Friday").
-    ///   - left: my classes left this week.
-    static func duelNote(_ standing: CrewStanding, nextClass: (label: String, when: String)?, left: Int) -> String {
-        guard let neighbor = standing.neighbor else { return "" }
-        guard standing.gap != nil else { return "Nobody has a class counted yet" }
-        switch standing.gap {
-        case .behind:
-            guard let nextClass, let does = Standings.nextClass(for: standing.mine, against: neighbor) else { return leftNote(left) }
-            return "\(nextClass.label) \(nextClass.when) \(does == .ties ? "ties it" : "puts you ahead")"
-        case .ahead:
-            return leftNote(left)
-        case .level, nil:
-            return left == 0 ? "All level" : "All level, \(left) left"
-        }
-    }
-
-    static func leftNote(_ left: Int) -> String { left == 0 ? "No classes left this week" : "\(left) left this week" }
-
-    /// Under "Jo just went one class ahead of you": the next chance, if there is one.
-    static func passedNote(_ next: (label: String, when: String, does: Standings.NextClass)?, left: Int) -> String {
-        if let next { return "\(next.label) \(next.when) \(next.does == .ties ? "ties it back up" : "puts you back ahead")" }
-        return left == 0 ? "" : leftNote(left)
-    }
-
-    /// "at 13:00" today, "on Friday" later.
-    static func when(_ date: Date, now: Date, calendar: Calendar) -> String {
-        calendar.isDate(date, inSameDayAs: now) ? "at \(time(date))" : "on \(weekday(date))"
-    }
 
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
     static func weekday(_ date: Date) -> String { date.formatted(.dateTime.weekday(.wide)) }
@@ -130,22 +88,25 @@ enum CrewCopy {
 
     // MARK: Me
 
-    /// "8 of 9 this week"; with a class picked "7 of 7, 4 left".
+    /// Under "This week" on Me: "8 of 9 classes so far"; with a class picked "7 of 7 classes, 4 left". Empty when
+    /// the timetable can't be read: the page says so itself.
     static func week(went: Int, counted: Int, left: Int, showsLeft: Bool, hasUnknown: Bool = false, isUnread: Bool = false) -> String {
-        if counted == 0, left == 0, isUnread { return "This week" }
-        if showsLeft, left > 0 { return "\(went) of \(counted), \(left) left" }
+        if counted == 0, left == 0, isUnread { return "" }
+        if showsLeft, left > 0 { return "\(went) of \(classes(counted)), \(left) left" }
         if counted == 0, hasUnknown { return "No classes counted yet" }
-        if counted == 0 { return left > 0 ? "\(left) \(left == 1 ? "class" : "classes") this week" : "No classes this week" }
-        return "\(went) of \(counted) this week"
+        if counted == 0 { return left > 0 ? "\(classes(left)) to go" : "No classes this week" }
+        return "\(went) of \(classes(counted)) so far"
     }
 
-    /// "20 of 23 this month", "No classes in May".
+    /// Under the month's name: "20 of 23 classes so far", "No classes in May".
     static func month(went: Int, counted: Int, isThisMonth: Bool, name: String, hasUnknown: Bool = false,
                       isUnread: Bool = false) -> String {
-        if counted == 0, isUnread { return isThisMonth ? "This month" : name }
+        if counted == 0, isUnread { return "" }
         return counted == 0 ? (isThisMonth ? "No classes counted yet" : "No classes \(hasUnknown ? "counted " : "")in \(name)")
-            : "\(went) of \(counted) \(isThisMonth ? "this month" : "in \(name)")"
+            : "\(went) of \(classes(counted))\(isThisMonth ? " so far" : "")"
     }
+
+    private static func classes(_ n: Int) -> String { n == 1 ? "1 class" : "\(n) classes" }
 
     /// "BIO, CHEM, STAT": my courses, the busiest first as they come up in the week.
     static func courses(_ classes: [CalendarClass], limit: Int = 5) -> String {
@@ -165,39 +126,6 @@ enum CrewCopy {
         guard c.mark == .off else { return nil }
         let verb = c.end > now ? "is" : "was"
         return c.isCancelled ? "\(which) \(verb) cancelled" : "\(name) changed it: \(which) \(verb) off"
-    }
-
-    // MARK: The recap on Home
-
-    /// "Jo wins. Oscar’s on the hook". The same winners, and the same "nobody" and "everyone tied", as the
-    /// recap it opens (`ReelCopy`).
-    static func recapTitle(_ recap: Recap, names: [String: String], me: String?) -> String {
-        func name(_ id: String) -> String { id == me ? "You" : (names[id] ?? "Someone") }
-        let winners: String
-        let crowned = recap.crowned.filter { $0 == me } + recap.crowned.filter { $0 != me }
-        let stake = recap.stake
-        if let stake, ReelCopy.everyoneTied(stake), recap.leaderboard.allSatisfy({ stake.inTheBet.contains($0.memberID) }) {
-            return "Everyone tied. You’re all on the hook"
-        }
-        switch crowned.count {
-        case 0: winners = stake?.onTheHook.isEmpty == false ? "Nobody wins the week." : "Nobody wins the week"
-        case 1: winners = crowned[0] == me ? "You win." : "\(name(crowned[0])) wins."
-        case 2: winners = "\(name(crowned[0])) and \(name(crowned[1])) win."
-        default: winners = "\(crowned.count) of you win."
-        }
-        if stake?.isPerfect == true { return "\(winners) Nobody’s on the hook" }
-        guard let stake, !stake.onTheHook.isEmpty else { return winners }
-        let hook = stake.onTheHook
-        if hook.count > 1 { return "\(winners) \(hook.count) on the hook" }
-        return hook[0] == me ? "\(winners) You’re on the hook" : "\(winners) \(name(hook[0]))’s on the hook"
-    }
-
-    /// "You came 2nd · 89%". In a week nobody went there are no places, and it says what the recap says.
-    static func recapSub(_ recap: Recap, me: String?) -> String {
-        guard let mine = recap.leaderboard.first(where: { $0.memberID == me }), mine.score.countedCount > 0
-        else { return "Tap to watch last week" }
-        guard ReelCopy.someoneShowedUp(recap) else { return "A fresh week starts now" }
-        return "You came \(ordinal(mine.rank)) · \(percent(mine.score))"
     }
 
     static func ordinal(_ n: Int) -> String {

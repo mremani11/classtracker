@@ -68,15 +68,3 @@ extension View {
         }
     }
 }
-
-extension EnvironmentValues {
-    /// Where the Crew names over the photo end, from the top of the screen. 0: no names.
-    var crewNamesBottom: CGFloat {
-        get { self[CrewNamesBottomKey.self] }
-        set { self[CrewNamesBottomKey.self] = newValue }
-    }
-}
-
-private struct CrewNamesBottomKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
-}

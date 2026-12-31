@@ -161,7 +161,7 @@ struct ClassEditorView: View {
                                                          in: buildings.map(\.watchedPlace)) {
             newPlace = nil
             draft.placeID = match.id
-            placeNote = "Within 30 m of \(match.name), so this class shares that building's zone."
+            placeNote = "Within 30 m of \(match.name), so the app uses that building for this class too."
         } else {
             let new = WatchedPlace(id: UUID().uuidString, name: place.name, kind: .building,
                                    latitude: place.latitude, longitude: place.longitude, radius: place.radius)

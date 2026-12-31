@@ -34,7 +34,7 @@ Unreadable is never the same as empty: nothing may be saved over it.
 
 ## Moving between the pages
 
-- `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, a Crew on the Board, Stories down, or Home's photo. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
+- `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, or Stories down. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
 - Home, the Board and Me are kept as they were left (`KeptPage`) and are in the window only while they can be seen. Stories are made afresh each time.
 - **Stories count as watched only once they have come to rest** (`Swiping.landed`). Dragged in and let go, no photo is seen and no conversation is loaded.
 - What comes by itself (a new badge, full screen or as a card) waits while Stories are on the screen or being swiped in (`ScreenTurn`, `BadgeCenter.standAside`).

@@ -42,7 +42,7 @@ struct NameAndPhotoView: View {
             } header: {
                 Text("Name")
             } footer: {
-                Text(SocialModel.shared.isFake ? "Fake data is on, so you still show as \(Self.shownName) for now."
+                Text(SocialModel.shared.isFake ? "You’re looking at example people, so you still show as \(Self.shownName) for now."
                                                : "What your friends see, in every Crew.")
             }
             .cardRows()

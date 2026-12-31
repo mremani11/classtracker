@@ -6,10 +6,6 @@ final class FirstStepsTests: XCTestCase {
     private let bio = PlannedClass(id: "bio:20260908", classID: "bio", classLabel: "BIO 201",
                                    scheduledStart: at(2026, 9, 8, 9), scheduledEnd: at(2026, 9, 8, 10))
 
-    private func crew(_ id: String, _ members: Int, sent: Bool = false) -> FirstStep.Crew {
-        FirstStep.Crew(id: id, memberCount: members, isInviteSent: sent)
-    }
-
     // MARK: The timetable
 
     func testATimetableThatCantBeReadIsNeverEmpty() {
@@ -82,59 +78,6 @@ final class FirstStepsTests: XCTestCase {
         let test = reading([.init(lastDay: today, isTest: true)])
         XCTAssertEqual(state(test), .none)
         XCTAssertEqual(state(test, countsTests: true), .has(next: nil))
-    }
-
-    // MARK: The step
-
-    func testWithExamplePeopleItIsAlwaysACrew() {
-        for timetable in [TimetableState.none, .over, .unknown, .has(next: bio)] {
-            for classOn in [nil, "BIO 201"] {
-                XCTAssertEqual(FirstStep.decide(isExample: true, timetable: timetable, classOn: classOn, crews: [crew("a", 1), crew("b", 5)]), .join)
-            }
-        }
-    }
-
-    /// One Crew picked: only that one is on screen.
-    func testThePickedCrewsOwnStep() {
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 1)]), .invite(crewID: "a"))
-    }
-
-    func testClassesThenInviteThenPhoto() {
-        XCTAssertEqual(FirstStep.decide(timetable: .none, classOn: nil, crews: [crew("a", 1)]), .addClasses(newTerm: false))
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 1)]), .invite(crewID: "a"))
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 1, sent: true)]), .nextClass(bio))
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 4)]), .nextClass(bio))
-    }
-
-    func testANewTerm() {
-        XCTAssertEqual(FirstStep.decide(timetable: .over, classOn: nil, crews: [crew("a", 4)]), .addClasses(newTerm: true))
-    }
-
-    /// The Snap button is up: no second button next to it.
-    func testAClassThatIsOnComesFirst() {
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: nil), classOn: "BIO 201", crews: [crew("a", 1)]), .classIsOn(label: "BIO 201"))
-    }
-
-    func testWithCompanyInOneCrewNobodyIsToldToInvite() {
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 1), crew("b", 2)]), .nextClass(bio))
-    }
-
-    func testAloneInSeveralTheFirstWithoutAnInvite() {
-        let crews = [crew("a", 1, sent: true), crew("b", 1), crew("c", 1)]
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: crews), .invite(crewID: "b"))
-    }
-
-    func testAnUnreadableTimetableStillInvites() {
-        XCTAssertEqual(FirstStep.decide(timetable: .unknown, classOn: nil, crews: [crew("a", 1)]), .invite(crewID: "a"))
-        XCTAssertEqual(FirstStep.decide(timetable: .unknown, classOn: nil, crews: [crew("a", 3)]), .wait)
-    }
-
-    func testAListOfMembersThatNeverCameIsntAnEmptyCrew() {
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: bio), classOn: nil, crews: [crew("a", 0)]), .nextClass(bio))
-    }
-
-    func testNothingComingUp() {
-        XCTAssertEqual(FirstStep.decide(timetable: .has(next: nil), classOn: nil, crews: [crew("a", 3)]), .wait)
     }
 
     // MARK: A place

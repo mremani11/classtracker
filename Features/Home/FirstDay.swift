@@ -5,7 +5,7 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// The first day: what this phone knows, for the rules in `FirstStep`, `TimetableState` and `Unlocks`.
+/// The first day: what this phone knows, for the rules in `HomeMoment`, `TimetableState` and `Unlocks`.
 @MainActor
 enum FirstDay {
     /// - Parameter lookingAhead: also find the next class (a walk through the term when none is near).
@@ -57,22 +57,6 @@ enum FirstDay {
         return reading().fix
     }
 
-    /// The step for an empty Home.
-    ///
-    /// - Parameters:
-    ///   - crews: those on screen, all loaded.
-    ///   - classOn: the class on the Snap button.
-    static func step(crews: [CrewLook], classOn: String?, now: Date) -> FirstStep {
-        let isFake = SocialModel.shared.isFake
-        // A state picked in Debug settings is there to be looked at.
-        return FirstStep.decide(isExample: AppDataModel.shared.showsExamples && FakePreview.home == .automatic,
-                                timetable: timetable(now: now), classOn: classOn,
-                                crews: crews.map {
-                                    FirstStep.Crew(id: $0.id, memberCount: $0.knownMemberCount,
-                                                   isInviteSent: !isFake && InvitesSent.shared.crewIDs.contains($0.id))
-                                })
-    }
-
     // MARK: Me
 
     /// My percentage and streaks are worth showing. False while they load: then they fade in.
@@ -80,6 +64,16 @@ enum FirstDay {
         guard !FakePreview.home.isFirstDay, let me = CrewScreens.myID ?? AppDataModel.shared.stats?.me.id else { return false }
         return Unlocks.numbers(memberID: me, sessions: crew?.sessions ?? [], at: now)
             || Unlocks.numbers(memberID: AppDataModel.shared.stats?.me.id ?? me, sessions: Array(AppDataModel.shared.mySessions.values), at: now)
+    }
+
+    /// Whether a class of mine ever counted. Nil while nobody can say: my results or the Crew haven't loaded yet.
+    static func hasCounted(crew: CrewLook?, now: Date) -> Bool? {
+        if FakePreview.home.isFirstDay { return false }
+        if showsNumbers(crew: crew, now: now) { return true }
+        let results = AppDataModel.shared.results
+        guard results.isLoaded, results.lostUntil == nil, let snapshot = crew?.snapshot, snapshot.summariesSince == nil,
+              snapshot.heardUntil == nil else { return nil }
+        return false
     }
 
     /// The badges on Me. Nil while they load.
@@ -120,44 +114,8 @@ final class InvitesSent {
     }
 }
 
-/// The words on an empty Home and an empty week on Me.
-struct FirstStepWords: Equatable {
-    var kicker = ""
-    var title: String
-    var sub: String
-    var button: String?
-
-    static let noCrew = FirstStepWords(title: "You’re not in a Crew yet", sub: "Your friends’ photos and the board live there.",
-                                       button: "Join or start a Crew")
-
-    /// - Parameter crews: those on screen, by id.
-    static func make(_ step: FirstStep, crews: [(id: String, name: String)], now: Date, calendar: Calendar) -> FirstStepWords {
-        switch step {
-        case .join: return noCrew
-        case .classIsOn(let label):
-            return FirstStepWords(kicker: "Happening now", title: "\(label) is on", sub: "Nobody has posted yet this week. Be the first.")
-        case .addClasses(newTerm: false):
-            return FirstStepWords(kicker: "First things first", title: "When are you in class?",
-                                  sub: crews.count == 1 ? "So \(crews[0].name) knows when to look for you."
-                                      : "So your Crews know when to look for you.",
-                                  button: "Add my classes")
-        case .addClasses(newTerm: true):
-            return FirstStepWords(kicker: "New term", title: "Your old classes are over",
-                                  sub: "Bring in the new ones and you’re back in it.", button: "Add my classes")
-        case .invite(let id):
-            let name = crews.first { $0.id == id }?.name ?? "your Crew"
-            return FirstStepWords(kicker: "Just you in \(name)", title: "It’s quiet in here", sub: "A race needs two. Save your friends a seat.",
-                                  button: "Invite friends to \(name)")
-        case .nextClass(let next):
-            let isThisWeek = Scoring.weekInterval(containing: now, calendar: calendar).contains(next.scheduledStart)
-            return FirstStepWords(kicker: "Next up", title: "\(next.classLabel), \(when(next.scheduledStart, now: now, calendar: calendar))",
-                                  sub: isThisWeek ? "The first photo of the week goes right here. Make it yours."
-                                      : "Until then, enjoy the quiet. Your first photo goes right here.")
-        case .wait:
-            return FirstStepWords(kicker: "This week", title: "No photos yet this week", sub: "The first one from class shows up here.")
-        }
-    }
-
+/// Times and an empty week in words, without SwiftUI or state so every sentence can be tested.
+enum FirstStepWords {
     /// "today at 13:00", "tomorrow at 9:00", "on Monday at 9:00", or the day when it's a week or more away.
     static func when(_ date: Date, now: Date, calendar: Calendar) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0

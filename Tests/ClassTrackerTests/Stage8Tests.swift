@@ -222,7 +222,10 @@ final class Stage8CopyTests: XCTestCase {
         }
         let old = now.addingTimeInterval(-9 * 86_400)
         XCTAssertEqual(BadgeWords.note(row(1, now), now: now, calendar: calendar), "New today")
-        XCTAssertNil(BadgeWords.note(row(3, old), now: now, calendar: calendar), "the count is on the badge")
+        XCTAssertEqual(BadgeWords.note(row(3, old), now: now, calendar: calendar), "3 times")
+        XCTAssertEqual(BadgeWords.note(row(1, old), now: now, calendar: calendar), "Once")
+        XCTAssertEqual(BadgeWords.next(.init(kind: .photoStreak, progress: .classes(done: 4, of: 10))), "Nearly there")
+        XCTAssertEqual(BadgeWords.next(.init(kind: .photoStreak, progress: .classes(done: 0, of: 10))), "Next one")
         XCTAssertEqual(BadgeWords.count(15), "15×")
         XCTAssertNil(BadgeWords.count(1))
         XCTAssertNil(BadgeWords.count(0))

@@ -139,15 +139,6 @@ final class WordsThatLeadSomewhereTests: XCTestCase {
         XCTAssertEqual(BetCopy.heading(" "), "Whoever goes to class least", "an empty page asks for the rest")
         XCTAssertEqual(BetCopy.heading(BetCopy.ideas[0].text), BetCopy.line)
     }
-
-    func testWhatIsUnderTheClock() {
-        func at(_ y: CGFloat) -> PhotoUnderStatusBar { .init(photo: CGRect(x: 0, y: y, width: 402, height: 452)) }
-        XCTAssertEqual(at(0), .atRest)
-        XCTAssertEqual(at(80), .atRest, "pulled down")
-        XCTAssertEqual(at(-20), .scrolled)
-        XCTAssertEqual(at(-380), .scrolled)
-        XCTAssertEqual(at(-420), .gone)
-    }
 }
 
 /// Someone who has never been in a Crew and never opened Debug settings: the fake data is there by itself.

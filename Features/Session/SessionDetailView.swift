@@ -71,9 +71,9 @@ struct SessionDetailView: View {
 
             Section {
                 if locationOn {
-                    LabeledContent("Present", value: "\(s.minutesPresent) min")
-                    LabeledContent("Scheduled", value: "\(s.scheduledMinutes) min")
-                    LabeledContent("Presence", value: "\(Int(s.presencePercent.rounded())) %")
+                    LabeledContent("In class", value: "\(s.minutesPresent) min")
+                    LabeledContent("Class lasts", value: "\(s.scheduledMinutes) min")
+                    LabeledContent("You were there for", value: "\(Int(s.presencePercent.rounded()))%")
                 }
                 LabeledContent("Counts as", value: countsAs(s, now: now))
                 if !s.notOnThisWeek { LabeledContent("Proof", value: proofText(s)) }

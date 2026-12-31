@@ -1,7 +1,7 @@
 # Now
 
 Where the work stands. The VP overwrites this file, never adds to it. 60 lines at most.
-Lasting things belong in the other log files. Updated: 30 Dec 2026.
+Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Goal
 
@@ -13,16 +13,18 @@ None.
 
 ## Open pull requests
 
-None, besides the one that carries this log.
+- None after #71, the calmer app, step one (D60 to D65). All seven checks passed on `993110b`, the last commit with code; Quality: ready. The commit after it only changes this log. New app file: `ClassTracker-ipa` of build run 52912629677.
 
 ## Next step
 
 1. The owner tries the new file: real songs first, then the rest of the phone checklist of 29 December. Faults they report: one Chair per area.
-2. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35.
-3. After that, no extras until four weeks of real use (D47).
+2. The owner uses step one of the calmer app for a week, then decides about P36 (D64). Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
+3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P40.
+4. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show
 
+- Calmer app: camera from Home's button, VoiceOver order, Reduce Motion, tab swipes on a busy phone, pulling the Crew list, the signing line with notifications off, updating with real data, a photo that arrives while empty Stories are open.
 - Real songs: search, sound, covers, the Apple Music link. The automatic tests use made-up songs.
 - Alerts arriving on time, location over a whole locked class, sending in the background.
 - P31: leaving the building completes a class after iOS closed the app.

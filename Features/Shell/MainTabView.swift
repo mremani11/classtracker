@@ -66,10 +66,11 @@ struct MainTabView: View {
             .onChange(of: geo.size.width, initial: true) { _, width in swiping.width = width }
             .onChange(of: geo.size.height + geo.safeAreaInsets.top + inset, initial: true) { _, height in swiping.height = height }
             .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown))
+            .environment(\.classOn, gate.occurrence)
             .overlay(alignment: .bottom) {
                 if !swiping.isBarAway {   // hiding it would leave it there for VoiceOver
                     VStack(spacing: SnapButton.gap) {
-                        if let occurrence = gate.occurrence {
+                        if snapShown, let occurrence = gate.occurrence {
                             SnapButton(className: occurrence.meeting.className) { camera.show(occurrenceID: occurrence.id) }
                                 .transition(.opacity)
                         }
@@ -150,7 +151,8 @@ struct MainTabView: View {
 
     private var snapRoom: CGFloat { snapShown ? SnapButton.height + SnapButton.gap : 0 }
 
-    private var snapShown: Bool { gate.occurrence != nil }
+    /// Not on Home, whose own round button does the same (decision D60).
+    private var snapShown: Bool { gate.occurrence != nil && router.tab != .home }
 
     private func refreshGate() {
         let now = CheckInStatus.current()

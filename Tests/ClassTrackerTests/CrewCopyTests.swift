@@ -20,23 +20,23 @@ final class CrewCopyTests: XCTestCase {
         try XCTUnwrap(Standings.standing(of: mine.memberID, in: Scoring.rank([mine, theirs])))
     }
 
-    /// A Crew card: the Board's own percentages.
-    func testTheGapOnACrewCard() throws {
-        func card(_ mine: (Int, Int), _ jo: (Int, Int), levelWith: Int = 1) throws -> [String] {
+    /// Under my week on Me: the Board's own percentages.
+    func testTheGap() throws {
+        func gap(_ mine: (Int, Int), _ jo: (Int, Int), levelWith: Int = 1) throws -> String {
             let s = try standing(line("me", mine.0, mine.1), line("jo", jo.0, jo.1))
-            return [CrewCopy.short(s, name: "Jo", levelWith: levelWith), CrewCopy.you(s, name: "Jo", levelWith: levelWith)]
+            return CrewCopy.short(s, name: "Jo", levelWith: levelWith)
         }
-        XCTAssertEqual(try card((8, 9), (9, 9)), ["11% behind Jo", "You’re 11% behind Jo"])
-        XCTAssertEqual(try card((4, 5), (5, 6)), ["3% behind Jo", "You’re 3% behind Jo"], "80% and 83%, as shown")
-        XCTAssertEqual(try card((9, 9), (7, 9)), ["22% ahead of Jo", "You’re 22% ahead of Jo"])
-        XCTAssertEqual(try card((8, 9), (8, 9)), ["Level with Jo", "You’re level with Jo"])
-        XCTAssertEqual(try card((4, 8), (3, 6), levelWith: 3), ["Level with Jo and 2 more", "You’re level with Jo and 2 more"])
-        XCTAssertEqual(try card((8, 9), (17, 19)), ["Just behind Jo", "You’re just behind Jo"], "both 89%")
-        XCTAssertEqual(try card((17, 19), (8, 9)), ["Just ahead of Jo", "You’re just ahead of Jo"])
-        XCTAssertEqual(try card((0, 0), (0, 0)), ["No classes yet", "No classes yet"])
-        XCTAssertEqual(try card((0, 0), (2, 2)), ["No class counted for you yet", "No class counted for you yet"])
-        XCTAssertEqual(try card((2, 2), (0, 0)), ["Jo has no classes yet", "Jo has no classes yet"])
-        XCTAssertEqual(CrewCopy.you(nil, name: ""), "Just you so far")
+        XCTAssertEqual(try gap((8, 9), (9, 9)), "11% behind Jo")
+        XCTAssertEqual(try gap((4, 5), (5, 6)), "3% behind Jo", "80% and 83%, as shown")
+        XCTAssertEqual(try gap((9, 9), (7, 9)), "22% ahead of Jo")
+        XCTAssertEqual(try gap((8, 9), (8, 9)), "Level with Jo")
+        XCTAssertEqual(try gap((4, 8), (3, 6), levelWith: 3), "Level with Jo and 2 more")
+        XCTAssertEqual(try gap((8, 9), (17, 19)), "Just behind Jo", "both 89%")
+        XCTAssertEqual(try gap((17, 19), (8, 9)), "Just ahead of Jo")
+        XCTAssertEqual(try gap((0, 0), (0, 0)), "No classes yet")
+        XCTAssertEqual(try gap((0, 0), (2, 2)), "No class counted for you yet")
+        XCTAssertEqual(try gap((2, 2), (0, 0)), "Jo has no classes yet")
+        XCTAssertEqual(CrewCopy.short(nil, name: ""), "Just you so far")
     }
 
     /// One rule for the rows, the cards and the head to head.
@@ -77,36 +77,9 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(look([line("me", 1, 2)]).gapText, "Just you so far")
     }
 
-    func testTheNoteBetweenTheTwoPhotos() throws {
-        let next = (label: "ECON", when: "at 13:00")
-        let behind = try standing(line("me", 8, 9), line("jo", 9, 10))
-        XCTAssertEqual(CrewCopy.duelNote(behind, nextClass: next, left: 2), "ECON at 13:00 ties it")
-        XCTAssertEqual(CrewCopy.duelNote(behind, nextClass: nil, left: 0), "No classes left this week")
-        let perfect = try standing(line("me", 8, 9), line("jo", 9, 9))
-        XCTAssertEqual(perfect.gap, .behind(1))
-        XCTAssertEqual(CrewCopy.duelNote(perfect, nextClass: next, left: 2), "2 left this week", "no class ties 9 of 9")
-        XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 8, 9), line("priya", 10, 12)), nextClass: next, left: 2),
-                       "2 left this week", "ahead, by %")
-        XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 9, 9), line("jo", 7, 9)), nextClass: next, left: 2), "2 left this week")
-        XCTAssertEqual(CrewCopy.duelNote(try standing(line("me", 0, 0), line("jo", 0, 0)), nextClass: next, left: 2),
-                       "Nobody has a class counted yet")
-    }
-
-    func testTheNoteWhenSomeonePassesMe() {
-        XCTAssertEqual(CrewCopy.passedNote((label: "ECON 101", when: "at 13:00", does: .ties), left: 2), "ECON 101 at 13:00 ties it back up")
-        XCTAssertEqual(CrewCopy.passedNote((label: "ECON 101", when: "at 13:00", does: .passes), left: 2), "ECON 101 at 13:00 puts you back ahead")
-        XCTAssertEqual(CrewCopy.passedNote(nil, left: 2), "2 left this week")
-        XCTAssertEqual(CrewCopy.passedNote(nil, left: 0), "")
-    }
-
-    func testAPhotoWhoseClassIsntKnown() {
-        XCTAssertEqual(CrewCopy.place("Jo", course: "BIO 201"), "Jo in BIO 201")
-        XCTAssertEqual(CrewCopy.place("Jo", course: nil), "Jo, in class")
-    }
-
     func testTheMonthHeadline() {
-        XCTAssertEqual(CrewCopy.month(went: 20, counted: 23, isThisMonth: true, name: "May"), "20 of 23 this month")
-        XCTAssertEqual(CrewCopy.month(went: 20, counted: 23, isThisMonth: false, name: "May"), "20 of 23 in May")
+        XCTAssertEqual(CrewCopy.month(went: 20, counted: 23, isThisMonth: true, name: "May"), "20 of 23 classes so far")
+        XCTAssertEqual(CrewCopy.month(went: 20, counted: 23, isThisMonth: false, name: "May"), "20 of 23 classes")
         XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: true, name: "May"), "No classes counted yet")
         XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May"), "No classes in May")
     }
@@ -139,15 +112,16 @@ final class CrewCopyTests: XCTestCase {
     }
 
     func testTheWeekHeadline() {
-        XCTAssertEqual(CrewCopy.week(went: 8, counted: 9, left: 3, showsLeft: false), "8 of 9 this week")
-        XCTAssertEqual(CrewCopy.week(went: 7, counted: 7, left: 4, showsLeft: true), "7 of 7, 4 left")
-        XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 5, showsLeft: false), "5 classes this week")
+        XCTAssertEqual(CrewCopy.week(went: 8, counted: 9, left: 3, showsLeft: false), "8 of 9 classes so far")
+        XCTAssertEqual(CrewCopy.week(went: 1, counted: 1, left: 0, showsLeft: false), "1 of 1 class so far")
+        XCTAssertEqual(CrewCopy.week(went: 7, counted: 7, left: 4, showsLeft: true), "7 of 7 classes, 4 left")
+        XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 5, showsLeft: false), "5 classes to go")
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 0, showsLeft: false), "No classes this week")
         XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 2, showsLeft: false, hasUnknown: true), "No classes counted yet")
-        XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 0, showsLeft: false, isUnread: true), "This week",
+        XCTAssertEqual(CrewCopy.week(went: 0, counted: 0, left: 0, showsLeft: false, isUnread: true), "",
                        "the timetable can't be opened: there may be classes")
-        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: true, name: "May", isUnread: true), "This month")
-        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May", isUnread: true), "May")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: true, name: "May", isUnread: true), "")
+        XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May", isUnread: true), "")
         XCTAssertEqual(CrewCopy.month(went: 0, counted: 0, isThisMonth: false, name: "May", hasUnknown: true), "No classes counted in May")
     }
 
@@ -159,42 +133,22 @@ final class CrewCopyTests: XCTestCase {
         XCTAssertEqual(CrewCopy.courses(["A", "B", "C", "D"].map { item($0) }, limit: 2), "A, B +2")
     }
 
-    func testRecapWords() {
-        func recap(_ winners: [String], hook: [String], mine: Int) -> Recap {
-            Recap(period: .week, interval: DateInterval(start: now, duration: 7 * 86_400),
-                  leaderboard: Scoring.rank([line("me", mine, 9), line("jo", 9, 9), line("oscar", 3, 9)]), winners: winners,
-                  stake: hook.isEmpty ? nil : .init(text: "coffee", inTheBet: [], onTheHook: hook), isFinal: true)
-        }
-        let names = ["jo": "Jo", "oscar": "Oscar", "me": "Maya"]
-        XCTAssertEqual(CrewCopy.recapTitle(recap(["jo"], hook: ["oscar"], mine: 8), names: names, me: "me"),
-                       "Jo wins. Oscar’s on the hook")
-        XCTAssertEqual(CrewCopy.recapTitle(recap(["me"], hook: [], mine: 8), names: names, me: "me"), "You win.")
-        XCTAssertEqual(CrewCopy.recapTitle(recap(["me", "jo"], hook: ["me"], mine: 9), names: names, me: "me"),
-                       "You and Jo win. You’re on the hook")
-        // As the recap it opens: a tie puts the bet on everyone in it, and nobody wins a week nobody went.
-        var tied = recap(["me", "jo"], hook: ["jo", "me"], mine: 9)
-        tied.stake?.inTheBet = ["me", "jo"]
-        XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "You and Jo win. 2 on the hook", "Oscar isn't in the bet")
-        tied.leaderboard = Scoring.rank([line("me", 9, 9), line("jo", 9, 9)])
-        XCTAssertEqual(CrewCopy.recapTitle(tied, names: names, me: "me"), "Everyone tied. You’re all on the hook")
-        var nobody = recap(["jo"], hook: ["jo"], mine: 0)
-        nobody.leaderboard = Scoring.rank([line("me", 0, 9), line("jo", 0, 9)])
-        XCTAssertEqual(CrewCopy.recapTitle(nobody, names: names, me: "me"), "Nobody wins the week. Jo’s on the hook")
-        XCTAssertEqual(CrewCopy.recapSub(nobody, me: "me"), "A fresh week starts now", "no 1st place at 0%")
-        XCTAssertEqual(CrewCopy.recapSub(recap(["jo"], hook: [], mine: 8), me: "me"), "You came 2nd · 89%")
+    func testPlaces() {
         XCTAssertEqual([1, 2, 3, 4, 11, 12, 21, 22].map(CrewCopy.ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "21st", "22nd"])
     }
 }
 
-/// Which state the top of Home is in, and what this phone remembers as seen.
+/// What the one big thing on Home is, and what this phone remembers as seen. Which moment it is comes from
+/// ClassDomain (`HomeMoment`).
 @MainActor
-final class HomeTopTests: XCTestCase {
+final class HomeFrameTests: XCTestCase {
     private let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
         return c
     }()
     private let now = Date(timeIntervalSince1970: 1_768_298_400)
+    private let dayDone = HomeMoment.dayIsDone(.init(went: 1, classes: 1, unanswered: 0))
 
     private func crew(_ photos: [StoryPhoto], loaded: Bool = true) -> CrewLook {
         let group = FriendGroup(id: "a", name: "Lab Rats", memberIDs: ["me", "jo"], agreement: "")
@@ -208,30 +162,61 @@ final class HomeTopTests: XCTestCase {
         return try XCTUnwrap(StoryPhoto(crewID: "a", item: item))
     }
 
-    private func top(_ crews: [CrewLook], recap: RecapTurn.Card? = nil, seen: Set<String> = []) -> HomeTop {
-        HomeTop.decide(crews: crews, photos: crews.flatMap(\.photos), recap: recap, seen: seen, me: "me", now: now, calendar: calendar)
+    private func card(endedDaysAgo days: Double) -> RecapTurn.Card {
+        let week = DateInterval(start: now.addingTimeInterval(-(days + 7) * 86_400), duration: 7 * 86_400)
+        return .init(crewID: "a", recap: Recap(period: .week, interval: week, leaderboard: [], winners: [], isFinal: true))
     }
 
-    func testTheRecapComesFirstThenUnseenThenCaughtUp() throws {
+    private func frame(_ moment: HomeMoment, _ crew: CrewLook?, mine: [HomeFrame.Mine] = [], taken: HomeFrame.Mine? = nil,
+                       recap: RecapTurn.Card? = nil, seen: Set<String>? = []) -> HomeFrame {
+        .decide(moment, crew: crew, classOn: nil, mine: mine, taken: taken, recap: recap, seen: seen, me: "me", now: now, calendar: calendar)
+    }
+
+    func testTheRecapComesFirstAndLeavesAfterTwoDays() throws {
+        let jo = try photo("jo", hoursAgo: 1), recap = card(endedDaysAgo: 1)
+        guard case .recap(let shown) = frame(.weekIsOver(week: 2), crew([jo]), recap: recap) else { return XCTFail("recap") }
+        XCTAssertEqual(shown.crewID, "a")
+        XCTAssertTrue(RecapTurn.isOnHome(weekEnd: recap.recap.interval.end, at: now))
+        XCTAssertFalse(RecapTurn.isOnHome(weekEnd: card(endedDaysAgo: 3).recap.interval.end, at: now), "by Wednesday the new week counts")
+    }
+
+    func testUnseenPhotosThenCaughtUp() throws {
         let jo = try photo("jo", hoursAgo: 1), mine = try photo("me", hoursAgo: 2)
-        let recap = Recap(period: .week, interval: DateInterval(start: now.addingTimeInterval(-8 * 86_400), duration: 7 * 86_400), leaderboard: [], winners: [], isFinal: true)
-        guard case .recap(let card) = top([crew([jo])], recap: .init(crewID: "a", recap: recap)) else { return XCTFail("recap") }
-        XCTAssertEqual(card.crewID, "a")
-        var old = recap
-        old.interval = DateInterval(start: now.addingTimeInterval(-10 * 86_400), duration: 7 * 86_400)
-        guard case .unseen = top([crew([jo])], recap: .init(crewID: "a", recap: old)) else { return XCTFail("by Wednesday the new week counts") }
-        guard case .unseen(let list) = top([crew([jo, mine])], recap: .init(crewID: "another Crew", recap: recap)) else { return XCTFail("unseen") }
-        XCTAssertEqual(list, [jo], "my own photo is never new")
-        guard case .caughtUp(let shown, let isToday) = top([crew([jo, mine])], seen: [jo.id]) else { return XCTFail("caught up") }
-        XCTAssertEqual(shown, jo)
-        XCTAssertTrue(isToday)
+        guard case .photo(let new, new: 1) = frame(.nothingComing, crew([jo, mine])) else { return XCTFail("unseen") }
+        XCTAssertEqual(new, jo, "my own photo is never new")
+        guard case .photo(let old, new: 0) = frame(.nothingComing, crew([jo, mine]), seen: [jo.id]) else { return XCTFail("caught up") }
+        XCTAssertEqual(old, jo)
     }
 
-    func testEmptyStates() {
-        guard case .noCrew = top([]) else { return XCTFail("no Crew") }
-        guard case .loading = top([crew([], loaded: false)]) else { return XCTFail("loading") }
-        guard case .quiet = top([crew([])]) else { return XCTFail("quiet") }
-        guard case .loading = top([crew([]), crew([], loaded: false)]) else { return XCTFail("one Crew is still on its way") }
+    func testTheBetsNoteSaysWhenItStarts() {
+        XCTAssertEqual(BoardWords.betTime(.init(text: "sings", isComing: false, otherText: nil, changesOn: nil)), "The bet, ends Sunday")
+        let later = BoardWords.betTime(.init(text: "sings", isComing: true, otherText: nil, changesOn: now))
+        XCTAssertEqual(later, "The bet, starts \(CrewCopy.weekday(now))")
+    }
+
+    func testNewsOnHome() {
+        XCTAssertEqual(HomeWords.news(.bet(from: now)), "New bet, from \(CrewCopy.weekday(now))")
+        XCTAssertEqual(HomeWords.news(.season(from: nil)), "New season")
+    }
+
+    func testMyPhotosOfTheDay() throws {
+        let jo = try photo("jo", hoursAgo: 1), bio = HomeFrame.Mine(id: "p", label: "BIO 201", shared: nil)
+        guard case .mine(let taken) = frame(.photoIsIn(label: "BIO 201", at: now), crew([jo]), mine: [bio], taken: bio)
+        else { return XCTFail("the one I just took comes before everything") }
+        XCTAssertEqual(taken.map(\.id), ["p"])
+        guard case .photo(_, new: 1) = frame(dayDone, crew([jo]), mine: [bio]) else { return XCTFail("a friend's new photo first") }
+        guard case .mine = frame(dayDone, crew([jo]), mine: [bio], seen: [jo.id]) else { return XCTFail("my day") }
+    }
+
+    func testEmptyStates() throws {
+        guard case .ask = frame(.noCrew, nil) else { return XCTFail("no Crew") }
+        guard case .loading = frame(.nothingComing, nil) else { return XCTFail("my Crews aren't known yet") }
+        guard case .loading = frame(.needsClasses(newTerm: false), crew([], loaded: false)) else { return XCTFail("on its way is not empty") }
+        guard case .empty = frame(.nothingComing, crew([])) else { return XCTFail("nobody posted") }
+        guard case .empty = frame(.unreadable, crew([])) else { return XCTFail("unreadable never asks for classes") }
+        XCTAssertTrue(frame(.needsClasses(newTerm: false), crew([])).isAsking)
+        let jo = try photo("jo", hoursAgo: 1)
+        XCTAssertFalse(frame(.needsClasses(newTerm: false), crew([jo])).isAsking, "a photo comes first, the question goes under it")
     }
 
     func testSeenIsRememberedAndOldEntriesGo() throws {

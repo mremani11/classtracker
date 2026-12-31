@@ -25,7 +25,6 @@ final class StandingTests: XCTestCase {
         XCTAssertEqual(mine.rank, 2)
         XCTAssertEqual(mine.neighbor?.memberID, "jo")
         XCTAssertEqual(mine.gap, .behind(1))
-        XCTAssertTrue(mine.countsClasses)
         let jo = try XCTUnwrap(Standings.standing(of: "jo", in: board))
         XCTAssertEqual(jo.neighbor?.memberID, "me", "on top: the one below")
         XCTAssertEqual(jo.gap, .ahead(1))
@@ -43,41 +42,9 @@ final class StandingTests: XCTestCase {
         XCTAssertEqual(mine.gap, .level)
     }
 
-    func testPercentWhenWeTakeDifferentClasses() throws {
-        func counts(_ mine: ScoreLine, _ theirs: ScoreLine) throws -> Bool {
-            try XCTUnwrap(Standings.standing(of: "me", in: Scoring.rank([mine, theirs]))).countsClasses
-        }
-        XCTAssertFalse(try counts(line("me", 8, 9), line("priya", 10, 12)), "9 classes and 12 can't be compared by counting")
-        XCTAssertTrue(try counts(line("me", 8, 9), line("jo", 9, 10)))
-        XCTAssertFalse(try counts(line("me", 8, 9), line("jo", 8, 8)), "8 and 8 would look level")
-    }
-
     private func went(_ member: String, day: Int, hour: Int, _ present: Bool = true) -> SessionSummary {
         session(newYork.date(byAdding: .day, value: day, to: at(2026, 1, 12, hour))!, present: present ? 50 : 0,
                 status: present ? .verified : .missed, member: member)
-    }
-
-    func testSomeonePassesYou() throws {
-        let now = at(2026, 1, 13, 12)
-        var sessions = [went("me", day: 0, hour: 9), went("me", day: 0, hour: 11, false), went("me", day: 1, hour: 9),
-                        went("jo", day: 0, hour: 9), went("jo", day: 0, hour: 13, false), went("jo", day: 0, hour: 15)]
-        let ids = ["me", "jo"]
-        XCTAssertNil(Standings.overtake(of: "me", memberIDs: ids, sessions: sessions, in: week, at: now), "level")
-        sessions.append(went("jo", day: 1, hour: 10))
-        let passed = try XCTUnwrap(Standings.overtake(of: "me", memberIDs: ids, sessions: sessions, in: week, at: now))
-        XCTAssertEqual(passed.memberID, "jo")
-        XCTAssertEqual(passed.classesAhead, 1)
-        XCTAssertEqual(passed.theirs.attendedCount, 3)
-        XCTAssertNil(Standings.overtake(of: "me", memberIDs: ids, sessions: sessions, in: week, at: at(2026, 1, 13, 15)), "old news")
-        XCTAssertNil(Standings.overtake(of: "me", memberIDs: ["me"], sessions: sessions, in: week, at: now), "left the Crew")
-        sessions.append(went("jo", day: 1, hour: 11))
-        XCTAssertEqual(Standings.overtake(of: "me", memberIDs: ids, sessions: sessions, in: week, at: now)?.id, passed.id,
-                       "already ahead before the newest class: still the same news")
-    }
-
-    func testNobodyPassesYouBeforeYourFirstClass() {
-        let sessions = [went("jo", day: 0, hour: 9)]
-        XCTAssertNil(Standings.overtake(of: "me", memberIDs: ["me", "jo"], sessions: sessions, in: week, at: at(2026, 1, 12, 10)))
     }
 
     func testWeekStreakSkipsBreaksAndForgivesTheRunningWeek() {

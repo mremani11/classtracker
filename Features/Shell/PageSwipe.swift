@@ -9,10 +9,6 @@ enum PageStep: Int {
 
 /// What a swipe moves.
 enum SwipeTarget: Equatable {
-    /// What's under the finger has something of its own that way (Home's photos).
-    case content
-    /// The Board's Crew, in place: the page doesn't move.
-    case crew(String)
     case tab(TabRouter.Tab)
     /// Stories, down over the tab they were opened from.
     case down
@@ -21,20 +17,9 @@ enum SwipeTarget: Equatable {
     /// Nothing that way: the page gives a little and comes back.
     case end
 
-    /// Sideways. In Stories always to the page beside it: only a tap changes the photo.
-    ///
-    /// - Parameters:
-    ///   - tab: the page on screen, Stories included.
-    ///   - contentMoves: what's under the finger still has something that way.
-    ///   - crewIDs: my Crews, in the order of the names on the Board.
-    ///   - crewID: the one on the Board (unknown: the first, as the Board does).
-    static func decide(_ step: PageStep, on tab: TabRouter.Tab, contentMoves: Bool, crewIDs: [String], crewID: String?) -> SwipeTarget {
-        if contentMoves, tab != .stories { return .content }
-        if tab == .board, !crewIDs.isEmpty {
-            let i = (crewID.flatMap(crewIDs.firstIndex(of:)) ?? 0) + step.rawValue
-            if crewIDs.indices.contains(i) { return .crew(crewIDs[i]) }
-        }
-        return TabRouter.Tab(rawValue: tab.rawValue + step.rawValue).map { .tab($0) } ?? .end
+    /// Sideways: always to the page beside it. In Stories only a tap changes the photo.
+    static func decide(_ step: PageStep, on tab: TabRouter.Tab) -> SwipeTarget {
+        TabRouter.Tab(rawValue: tab.rawValue + step.rawValue).map { .tab($0) } ?? .end
     }
 }
 

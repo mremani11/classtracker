@@ -59,9 +59,9 @@ One shared view, the **song row**: a 44 pt pill (cover, title over artist, "Appl
 
 **The whole pill opens the song in Apple Music.** "Apple Music ↗" is a stand-in: see "Apple's rules" below.
 
-**In Stories it is the last line of the header**, under the name. Everything there already makes room for the header through `headerBottom`: the areas for back and next start below it, and so do the selfie, the badge and the messages. So a tap for the next photo can't hit the song. Keep the photo's own rule for the row's two buttons too: a swipe that starts on them changes the page and must not count as a tap (`dragEndedAt`).
+**In Stories a small note in the header now shows and hides this row** (D60); it is there only when the photo has a song. **The row is the last line of the header**, under the name. Everything there already makes room for the header through `headerBottom`: the areas for back and next start below it, and so do the selfie, the badge and the messages. So a tap for the next photo can't hit the song. Keep the photo's own rule for the row's two buttons too: a swipe that starts on them changes the page and must not count as a tap (`dragEndedAt`).
 
-**On Home** it is the last line on the top photo, under "4 minutes ago, verified ✓", also on "All caught up". The rest of the photo still opens Stories; a swipe that starts on the row still changes the photo.
+**No longer on Home** (D60): the photo there opens Stories, where a small note shows the song. What follows was the old Home. It was the last line on the top photo, under "4 minutes ago, verified ✓", also on "All caught up". The rest of the photo still opens Stories; a swipe that starts on the row still changes the photo.
 
 ### The sound button
 

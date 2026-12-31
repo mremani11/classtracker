@@ -40,29 +40,8 @@ public struct BadgeShelf: Sendable, Hashable {
         public var id: BadgeKind { kind }
     }
 
-    /// A badge's place in the collection.
-    public enum Place: Sendable, Hashable, Identifiable {
-        case earned(Earned)
-        case toGet(Goal)
-
-        public var id: BadgeKind {
-            switch self {
-            case .earned(let row): return row.kind
-            case .toGet(let goal): return goal.kind
-            }
-        }
-    }
-
     public var earned: [Earned]
     public var stillToGet: [Goal]
-
-    /// The whole set in its fixed order: earning one fills its place and moves nothing. The teasing one is
-    /// last, and only there once earned.
-    public var collection: [Place] {
-        Self.order.compactMap { kind in
-            earned.first { $0.kind == kind }.map(Place.earned) ?? stillToGet.first { $0.kind == kind }.map(Place.toGet)
-        }
-    }
 
     /// The order on the shelf, as drawn; kinds that aren't drawn come after the drawn ones.
     public static let order: [BadgeKind] = [.perfectWeek, .earlyBird, .comeback, .gettingBetter, .fullMonth, .photoStreak,

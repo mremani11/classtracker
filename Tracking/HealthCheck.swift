@@ -1,6 +1,8 @@
 import Foundation
 import CoreLocation
+import Observation
 import UIKit
+import UserNotifications
 
 /// Runs on every wake. Anything that silently breaks background tracking gets an alert at once
 /// (at most once a day per problem) and a banner in the app.
@@ -11,10 +13,10 @@ import UIKit
 enum HealthCheck {
     enum Problem: String, CaseIterable {
         case notAlways = "Location isn't set to Always, so classes can't be logged in the background."
-        case notPrecise = "Precise Location is off. Class zones don't work without it."
+        case notPrecise = "Precise Location is off. The app can't tell which building you're in without it."
         case backgroundRefreshOff = "Background App Refresh is off for Tendance, so iOS may not wake it."
         case lowPowerMode = "Low Power Mode is on. Tracking may be less reliable until it's off."
-        case signingExpiresSoon = "Tendance's 7-day signing runs out soon. Open SideStore to refresh it."
+        case signingExpiresSoon = "Tendance stops opening soon unless you refresh it in SideStore."
 
         /// About location tracking (everything except the signing warning).
         var isLocation: Bool { self != .signingExpiresSoon }
@@ -37,6 +39,28 @@ enum HealthCheck {
         return problems
     }
 
+    // MARK: What Home says
+
+    /// Home's one line waits for me, so only what really stops location goes there. Low Power Mode passes by itself,
+    /// and so does Background App Refresh while it's on (iOS switches that off with it). Settings shows them all.
+    nonisolated static func locationNeedsHome(_ problems: [Problem]) -> Bool {
+        problems.contains {
+            switch $0 {
+            case .notAlways, .notPrecise: return true
+            case .backgroundRefreshOff: return !problems.contains(.lowPowerMode)
+            case .lowPowerMode, .signingExpiresSoon: return false
+            }
+        }
+    }
+
+    /// The app stops opening soon and the notification about it can't be seen.
+    static var signingNeedsHome: Bool { saysSigningOnHome(current, notificationsReach: NotificationReach.shared.reaches) }
+
+    /// - Parameter notificationsReach: nil while nobody knows. Then the notification does it, as always.
+    nonisolated static func saysSigningOnHome(_ problems: [Problem], notificationsReach: Bool?) -> Bool {
+        problems.contains(.signingExpiresSoon) && notificationsReach == false
+    }
+
     static func run(manager: CLLocationManager) {
         let locationOn = LocationSetting.isOn
         let found = problems(locationOn: locationOn, authorization: manager.authorizationStatus,
@@ -46,6 +70,7 @@ enum HealthCheck {
                              signingExpiry: SigningExpiry.date, now: Date())
 
         current = found
+        NotificationReach.shared.read()
         var fields: [String: Any] = ["problems": found.map { "\($0)" }, "location": locationOn]
         if locationOn {
             fields["regions"] = manager.monitoredRegions.count
@@ -70,6 +95,33 @@ enum HealthCheck {
         guard Date().timeIntervalSince1970 - last > 86_400 else { return false }
         AppGroup.defaults.set(Date().timeIntervalSince1970, forKey: key)
         return true
+    }
+}
+
+/// Whether a notification can be seen, as the iPhone's settings say.
+@MainActor
+@Observable
+final class NotificationReach {
+    static let shared = NotificationReach()
+
+    /// Nil until it was read.
+    private(set) var reaches: Bool?
+
+    func read() {
+        Task {
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            let shown = [settings.alertSetting, settings.lockScreenSetting, settings.notificationCenterSetting]
+            let found = Self.reaches(settings.authorizationStatus, showsSomewhere: shown.contains(.enabled))
+            if found != reaches { reaches = found }
+        }
+    }
+
+    nonisolated static func reaches(_ status: UNAuthorizationStatus, showsSomewhere: Bool) -> Bool {
+        switch status {
+        case .denied, .notDetermined: return false
+        case .authorized, .provisional, .ephemeral: return showsSomewhere
+        @unknown default: return showsSomewhere
+        }
     }
 }
 

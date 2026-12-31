@@ -62,7 +62,7 @@ struct ProposalCard: View {
                 .whileSending(busy)
             }
             if social.isFake && !p.waitingNames.isEmpty {
-                Button("Fake data: make the fake friends agree") {
+                Button("Let the example people agree") {
                     Task { await social.fakeFriendsAccept(proposal.id) }
                 }
                 .font(.figtree(.footnote, .semibold))

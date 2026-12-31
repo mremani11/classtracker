@@ -116,10 +116,10 @@ struct CircleView: View {
 
     private var notSetUpSection: some View {
         Section {
-            Label("Sync not set up", systemImage: "icloud.slash")
+            Label("Crews aren’t ready in this version", systemImage: "icloud.slash")
                 .font(.figtree(.headline))
         } footer: {
-            Text("This build has no Firebase settings, so nothing leaves your phone and your Crew is made-up friends. Once the owner adds the settings (docs/firebase.md in the project) and installs a new build, you can create or join a Crew here.")
+            Text("Nothing leaves your phone, and the friends you see are made up. You can start or join a Crew in a later version.")
         }
         .cardRows()
     }

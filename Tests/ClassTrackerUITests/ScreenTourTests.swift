@@ -32,11 +32,10 @@ final class ScreenTourTests: XCTestCase {
 
         open(t, home: "recap")
         recap(t)
-        for (state, words) in [("caughtUp", "All caught up"), ("passed", "Just happened")] {
-            open(t, home: state)
-            t.see(t.reading(words), "Home, \(words)")
-            t.screenshot("home-\(words)")
-        }
+        open(t, home: "caughtUp")
+        t.see(t.element("home.title"), "Home, all caught up")
+        XCTAssertFalse(t.reading(" new photo", as: .button).exists, "Every photo has been seen")
+        t.screenshot("home-all-caught-up")
 
         open(t, home: "recap", settings: ["debug.fakeSemesterOver": "<true/>"])
         yearbook(t)
@@ -50,8 +49,7 @@ final class ScreenTourTests: XCTestCase {
 
         open(t, home: "newPhoto", settings: ["debug.fakeCrewCount": "<integer>10</integer>"])
         t.screenshot("home-ten-crews")
-        t.tap(t.element("crews.switcher"), "the arrow to the list of Crews")
-        t.see(t.reading("Your crews"), "the list of Crews")
+        t.openCrewList()
         t.screenshot("home-ten-crews-list")
 
         sittingOut(t)
@@ -88,8 +86,13 @@ final class ScreenTourTests: XCTestCase {
         t.openTab("Board")
         t.pickCrew("Front Row Club")
         t.see(t.boardRow("Casey"), "Casey on the Board")
-        XCTAssertTrue(t.boardRow("Casey").label.contains("for 35 days, sits out"), "The Board says “\(t.boardRow("Casey").label)”")
+        XCTAssertTrue(t.boardRow("Casey").label.hasPrefix("No place yet"), "The Board says “\(t.boardRow("Casey").label)”")
         t.screenshot("board-sits-out")
+        t.tap(t.boardRow("Casey"), "Casey on the Board")
+        t.see(t.reading("for 35 days", "sits out"), "why Casey has no place, on Casey's page")
+        t.screenshot("friend-page-sits-out")
+        t.scrollToTop()
+        t.tap(t.button("Back"), "Back to the Board")
         t.scrollToTop()
         t.openBet("The bet")
         t.see(t.reading("Casey sits out: their app"), "why Casey sits out, on the bet")
@@ -129,10 +132,11 @@ final class ScreenTourTests: XCTestCase {
     /// Home and Me with nothing in them yet: one next step each.
     @MainActor
     private func firstDay(_ t: TendanceApp) {
-        for (state, button) in [("firstClasses", "Add my classes"), ("firstInvite", "Invite friends to")] {
+        for (state, words) in [("firstClasses", "Add my classes"), ("firstInvite", "is just you. Invite someone")] {
             open(t, home: state)
             t.see(t.element("home.empty"), "Home on the first day, \(state)")
-            t.see(t.reading(button, as: .button), button)
+            let step = t.see(t.element("home.step"), "the next step on the first day, \(state)")
+            XCTAssertTrue(step.label.contains(words), "The next step is “\(step.label)”")
             t.screenshot("first-day-\(state)")
         }
         open(t, home: "firstPhoto")
@@ -220,43 +224,34 @@ final class ScreenTourTests: XCTestCase {
 
     @MainActor
     private func homeScreens(_ t: TendanceApp) {
-        t.see(t.element("crews.pick.All"), "Home")
+        t.see(t.element("home.title"), "Home")
+        t.see(t.element("home.photo"), "the photo on Home")
         Thread.sleep(forTimeInterval: 2)
-        t.screenshot("home-all")
+        t.screenshot("home")
         t.scrollToEnd()
-        t.screenshot("home-all-end")
+        t.screenshot("home-end")
         t.scrollToTop()
         t.pickCrew("Lab Rats")
-        t.screenshot("home-one-crew")
-        t.pickCrew("All")
+        t.screenshot("home-other-crew")
     }
 
-    /// Home's photos, then Home, Stories, the Board's Crews, Me and all the way back. Stops at the first swipe that
-    /// doesn't get where it should.
+    /// Home, Stories, the Board, Me and all the way back. Stops at the first swipe that doesn't get where it should.
+    /// The Crew stays the one picked on Home: only the list changes it.
     @MainActor
     private func swipeThroughThePages(_ t: TendanceApp) -> Bool {
         func shows(_ name: String) -> Bool {
-            let names = t.app.buttons.matching(identifier: "crews.pick.\(name)")
-            return t.waitForPage("\(name) should be the Crew on the Board") {
-                let shown = names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
-                return shown.exists && shown.isSelected
-            }
+            t.waitForPage("\(name) should be the Crew on the Board") { t.crewName.exists && t.crewName.label.hasPrefix(name) }
         }
-        guard t.swipe(next: true, at: 0.3, to: "home") else { return false }
-        t.screenshot("swipe-home-next-photo")
-        t.scrollToEnd()
         guard t.swipe(next: true, to: "stories") else { return false }
         t.screenshot("swipe-stories")
         tapThroughStories(t)
-        // Lab Rats was picked on Home before, and is the last of the two.
+        // Lab Rats was picked on Home before.
         guard t.swipe(next: true, to: "board"), shows("Lab Rats") else { return false }
         XCTAssertFalse(t.element("stories.close").exists, "Stories must be gone while the Board is on screen")
         guard t.swipe(next: true, to: "me") else { return false }
         t.screenshot("swipe-me")
-        XCTAssertFalse(t.element("crews.pick.Lab Rats").exists, "Home and the Board must be gone while Me is on screen, for VoiceOver too")
-        guard t.swipe(next: false, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), shows("Front Row Club") else { return false }
-        t.screenshot("swipe-board-other-crew")
-        guard t.swipe(next: true, to: "board"), shows("Lab Rats"), t.swipe(next: false, to: "board"), shows("Front Row Club"),
+        XCTAssertFalse(t.element("crews.switcher").exists, "Home and the Board must be gone while Me is on screen, for VoiceOver too")
+        guard t.swipe(next: false, to: "board"), shows("Lab Rats"),
               t.swipe(next: false, to: "stories"), t.swipe(next: false, to: "home") else { return false }
         t.screenshot("swipe-back-home")
         return true
@@ -265,7 +260,7 @@ final class ScreenTourTests: XCTestCase {
     /// A tap changes the photo; a finger that goes sideways and comes back doesn't.
     @MainActor
     private func tapThroughStories(_ t: TendanceApp) {
-        XCTAssertFalse(t.element("crews.pick.All").exists, "Home must be gone behind Stories")
+        XCTAssertFalse(t.element("home.title").exists, "Home must be gone behind Stories")
         let first = t.storyPlace
         XCTAssertNotEqual(first, "", "Stories should say which photo is on")
         t.drag(from: CGVector(dx: 0.6, dy: 0.5), to: CGVector(dx: 0.4, dy: 0.5), velocity: .slow)
@@ -294,7 +289,7 @@ final class ScreenTourTests: XCTestCase {
 
         t.openTab("Stories")
         t.see(t.element("feed.comments"), "Stories")
-        XCTAssertFalse(t.element("crews.pick.All").exists, "Home must be gone behind Stories")
+        XCTAssertFalse(t.element("home.title").exists, "Home must be gone behind Stories")
         t.drag(from: CGVector(dx: 0.5, dy: 0.4), to: CGVector(dx: 0.5, dy: 0.46), velocity: .slow)
         XCTAssertTrue(t.element("feed.comments").exists, "Let go early, Stories stay")
         t.drag(from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.8))
@@ -310,14 +305,15 @@ final class ScreenTourTests: XCTestCase {
         t.seePicked(t.element("tab.me"), "Dragged down, Stories go back to Me")
         t.openTab("Home")
 
-        // A friend's face starts at that friend.
-        let face = t.app.buttons.matching(NSPredicate(
-            format: "(label ENDSWITH ', new photos' OR label ENDSWITH ', photos seen') AND NOT identifier BEGINSWITH 'crews.pick'")).firstMatch
-        t.see(face, "a friend with photos")
-        let friend = face.label.components(separatedBy: ",")[0]
-        t.tap(face, "a friend with photos")
-        let comments = t.see(t.element("feed.comments"), "Stories, from a friend's face")
-        XCTAssertTrue(comments.label.contains("\(friend)’s photo"), "Stories should start at \(friend), not at “\(comments.label)”")
+        // The photo on Home opens Stories at that photo: "2 new photos. Jo, BIO 201, 5 min ago. “…”".
+        let photo = t.see(t.element("home.photo"), "the photo on Home")
+        let parts = photo.label.components(separatedBy: ". ")
+        let words = parts[0].contains(" new photo") && parts.count > 1 ? parts[1] : parts[0]
+        let start = words.components(separatedBy: ", ").prefix(2).joined(separator: ", ")
+        t.tap(photo, "the photo on Home")
+        t.see(t.element("feed.comments"), "Stories, from the photo on Home")
+        t.seeGone(t.element("home.title"), "Home, behind Stories")
+        t.see(t.reading(start), "Stories at the photo that was tapped, \(start)")
         t.tap(t.element("stories.close"), "Stories' close button")
         t.seeGone(t.element("feed.comments"), "Stories, closed")
     }
@@ -338,8 +334,9 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("comments-posted")
         t.tap(t.element("comments.done"), "the comments' close button")
         // Every second photo or so has a song.
-        for _ in 0..<6 where !t.element("song.link").waitForExistence(timeout: 2) { t.element("stories.next").tap() }
-        t.see(t.element("song.link"), "a photo with a song")
+        for _ in 0..<6 where !t.element("song.note").waitForExistence(timeout: 2) { t.element("stories.next").tap() }
+        t.tap(t.element("song.note"), "the note on a photo with a song")
+        t.see(t.element("song.link"), "the song, with the way to Apple Music")
         t.screenshot("stories-song")
         let place = t.storyPlace
         t.tap(t.element("song.sound"), "the song's sound button")
@@ -361,7 +358,7 @@ final class ScreenTourTests: XCTestCase {
         t.scrollToEnd()
         t.screenshot("board-end")
         t.scrollToTop()
-        let friend = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND NOT label CONTAINS ', you,'")).firstMatch
+        let friend = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND NOT label CONTAINS ', You'")).firstMatch
         t.tap(friend, "a friend on the Board")
         t.see(t.button("Back"), "a friend's page")
         t.screenshot("friend-page")
@@ -582,9 +579,20 @@ final class ScreenTourTests: XCTestCase {
 
     @MainActor
     private func recap(_ t: TendanceApp) {
-        t.see(t.reading("recap", "is ready", as: .button), "last week's recap on Home")
+        t.see(t.element("home.recap"), "last week's recap on Home")
         t.screenshot("home-recap")
-        t.reading("recap", "is ready", as: .button).tap()
+        // The recap of a Crew that isn't on screen: its name and the list say so, and picking it shows it.
+        let shown = t.crewName.label.contains("Lab Rats") ? "Lab Rats" : "Front Row Club"
+        let other = shown == "Lab Rats" ? "Front Row Club" : "Lab Rats"
+        t.openCrewList()
+        XCTAssertTrue(t.element("crews.pick.\(other)").label.contains("Last week’s recap"),
+                      "The list says “\(t.element("crews.pick.\(other)").label)”")
+        t.screenshot("home-recap-crew-list")
+        t.tap(t.element("crews.pick.\(other)"), above: false, "\(other) in the list of Crews")
+        t.seeCrew(other)
+        t.see(t.element("home.recap"), "the recap of \(other) on Home")
+        t.pickCrew(shown)
+        t.element("home.recap").tap()
         let page = t.button("This week’s page")
         let next = t.button("Next")
         XCTAssertTrue(next.waitForExistence(timeout: 15) || page.exists, "The recap didn't open")
@@ -607,13 +615,13 @@ final class ScreenTourTests: XCTestCase {
 
         // Again, and from its end to the Board: it closes and the tab changes in one step.
         t.scrollToTop()
-        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home, again")
+        t.tap(t.element("home.recap"), "last week's recap on Home, again")
         for _ in 0..<8 where !page.waitForExistence(timeout: 2) { next.tap() }
         t.tap(page, "the weekly page's button")
         t.tap(t.button("See the board"), "See the board")
         t.seeGone(t.button("See the board"), "the recap, after See the board")
         XCTAssertTrue(t.element("tab.board").isSelected, "It should be on the Board")
-        let me = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS ', you,'")).firstMatch
+        let me = t.app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS ', You,'")).firstMatch
         t.see(me, "my row on the Board")
         t.screenshot("board-from-the-recap")
     }
@@ -644,7 +652,7 @@ final class ScreenTourTests: XCTestCase {
 
         t.openTab("Home")
         t.scrollToTop()
-        t.tap(t.reading("recap", "is ready", as: .button), "last week's recap on Home")
+        t.tap(t.element("home.recap"), "last week's recap on Home")
         let page = t.button("This week’s page")
         for _ in 0..<8 where !page.waitForExistence(timeout: 2) { t.button("Next").tap() }
         t.tap(page, "the weekly page's button")
@@ -695,7 +703,13 @@ final class ScreenTourTests: XCTestCase {
     @MainActor
     private func camera(_ t: TendanceApp) {
         open(t, home: "newPhoto", classInProgress: true)
-        t.see(t.element("home.snap"), above: false, "the Snap button")
+        // The camera is on Home itself; the other tabs have the floating button.
+        t.openTab("Board")
+        t.see(t.element("home.snap"), above: false, "the Snap button on the Board")
+        t.screenshot("board-class-is-on")
+        t.openTab("Home")
+        t.see(t.element("home.camera"), "the camera on Home")
+        t.seeGone(t.element("home.snap"), "the Snap button, on Home")
         t.screenshot("home-class-is-on")
         t.takePhoto()
         t.screenshot("camera-post")

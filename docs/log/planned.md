@@ -8,6 +8,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 
 | # | What | Why | Size | Waiting for |
 |---|---|---|---|---|
+| P36 | Calmer app, step two: three tabs, photos open from Home, Sunday's messages one at a time ([drawings](../design/calm/README.md)) | Less to learn | M | A week with step one, then the owner's yes (D64) |
+| P37 | Calmer app, step three: shorter first start, one question at a time when checking a timetable, a shorter Settings list | First-day work. Would replace P27 | L | The owner's yes after step two (D64) |
 | P3 | "You can miss 2 more" per course, only for yourself | Useful without a Crew | M | The four weeks of D47, and a design |
 | P26 | Stop sending minutes in class to friends' phones: nothing shows or scores them any more | Privacy | S | Everyone on the new version |
 | P27 | Shorter setup: ask for the picture later, reminders at the end of the import, invite after adding classes | First-day work | M | The four weeks of D47 |
@@ -16,8 +18,11 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P31 | Try on a real phone: does leaving the building complete a class after iOS closed the app? | Only a phone can show it | S | The owner, with the app file of 29 December |
 | P32 | Watch the building with Apple's newer way (`CLMonitor`): the current one is on its way out from iOS 27.3 | Keeps working | M | A free Chair |
 | P33 | Old wording in `docs/HANDOFF.md` and a comment in `DueClassesAdapter.swift` about unfinished classes | They describe the old rule | S | A free Chair |
-| P34 | Find out why Stories once stopped three quarters of the way in after a swipe, as if the finger were still down: test builds write down when a drag begins and ends | Once, in the simulator; cause unknown | S | The App Chair |
+| P34 | Find out why Stories once stopped three quarters of the way in after a swipe, as if the finger were still down: test builds write down when a drag begins and ends | Twice, in the simulator (again on 31 Dec). A safety net is in (#71); the cause in iOS is still unknown | S | The App Chair |
 | P35 | Tests: after a swipe, wait for the old page to go; call a page stuck after 10 seconds, not 5, and look once more first; give fixed waits more room; perhaps fail the two-phone test on a question from iOS it doesn't expect | Slow test computers still fail good code | S | The Quality Chair |
+| P38 | When a Crew's photos can't be read, say so instead of "No photos yet this week": `FirebaseSync` now hands on an empty list | Unreadable is never empty | S | The Data Chair |
+| P39 | "Your photos are here" starts at your oldest photo not watched yet, not the newest | The older ones are only a tap back | S | A free Chair |
+| P40 | Pictures of the new Stories card at the largest text size and on a small iPhone | Not covered yet | S | The Quality Chair |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it
@@ -77,6 +82,10 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - Song search: another artist's ordinary cover can stand above the original, because nothing marks it as a copy. Typing the artist too helps. Putting originals first was left out: it would be a guess.
 - Song search: very slow typing can use up the 18 searches a minute; then it says so until the minute is over.
 - Changing tabs may feel jerky on some phones: not confirmed.
+- Tabs: a quick flick whose end iOS loses can slide back, and the swipe after a stuck one might do nothing (P34).
+- The Crew list can promise another Crew's recap that isn't there, or miss one, when a class was called off in only one of the Crews.
+- "New bet, from Monday" stays on Home for the rest of that week, also after opening it. It is what `PRODUCT.md` says; perhaps not what we want.
+- Stories that are open and empty can miss a photo from a phone whose clock is ahead, until reopened.
 
 ## Ideas we said no to
 

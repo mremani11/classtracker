@@ -105,10 +105,10 @@ private struct WelcomePage: View {
         JoinPage(problem: model.problem) {
             WelcomeSeats().padding(.top, 25)
             Spacer(minLength: 32)
-            JoinTitle(text: "Go to class with your friends", size: 42)
+            JoinTitle(text: "Welcome to Tendance", size: 42)
                 .accessibilityIdentifier("welcome.title")
-            JoinText(text: model.actions.isConnected ? "Take a photo in class. Only your crew sees it."
-                     : "This test build isn’t connected, so you can’t join a crew with it. The friends inside are made up.")
+            JoinText(text: model.actions.isConnected ? "Go to class with your friends."
+                     : "Go to class with your friends. You can’t join a Crew in this version, so the friends inside are made up.")
                 .padding(.top, 10)
                 .padding(.bottom, 16)
         } buttons: {

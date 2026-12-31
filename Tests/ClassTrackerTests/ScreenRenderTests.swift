@@ -30,7 +30,6 @@ final class ScreenRenderTests: XCTestCase {
         }
         SocialModel.shared.restartFakeCrews()
         router.select(.home)
-        router.pickOnHome(nil)
         SeenPhotosStore.shared.forgetAll()
         SyncProvider.shared.selectFake("circle-1")
     }
@@ -54,10 +53,10 @@ final class ScreenRenderTests: XCTestCase {
         preview(.automatic)
         try shoot("home") { MainTabView() }
         preview(.newPhoto)
-        router.pickOnHome("circle-2")
+        router.pick("circle-2")
         try shoot("home-lab-rats") { MainTabView() }
-        router.pickOnHome(nil)
-        for state in [FakePreview.Home.newPhoto, .caughtUp, .passed, .recap] {
+        router.pick("circle-1")
+        for state in [FakePreview.Home.newPhoto, .caughtUp, .recap] {
             preview(state)
             try shoot("home-\(state.rawValue)", dark: true, light: false) { MainTabView() }
         }
@@ -69,7 +68,7 @@ final class ScreenRenderTests: XCTestCase {
         try shoot("home-ten", dark: true, light: false) { MainTabView() }
         let crews = CrewScreens.crews(now: .now)
         try shoot("home-ten-list", dark: true, light: false) {
-            CrewListSheet(crews: crews, showsAll: true, selected: nil, pick: { _ in }).background(Theme.bar)
+            CrewListSheet(crews: crews, shown: "circle-1", now: .now, pick: { _ in }, join: {}).background(Theme.bar)
         }
     }
 
@@ -89,20 +88,23 @@ final class ScreenRenderTests: XCTestCase {
         try shoot("first-day-ten") { MainTabView() }
 
         // States the made-up Crews don't get to.
-        let now = Date(), crews = [(id: "a", name: "Lab Rats")]
-        func card(_ words: FirstStepWords, _ art: FirstStepCard.Art) -> some View {
-            FirstStepCard(words: words, art: art).frame(maxHeight: .infinity, alignment: .top).background(Theme.background).ignoresSafeArea()
+        let now = Date()
+        func frame(_ frame: HomeFrame) -> some View {
+            HomeFrameView(frame: frame, crewName: "Lab Rats", height: 440, now: now, ask: {}, openRecap: { _ in }, openPhoto: { _ in })
+                .padding(16).frame(maxHeight: .infinity).background(Theme.background)
         }
-        try shoot("first-day-no-crew", dark: true, light: false) { card(.noCrew, .freeSeats) }
-        let steps: [(String, FirstStep)] = [("class-is-on", .classIsOn(label: "BIO 201")), ("new-term", .addClasses(newTerm: true)), ("wait", .wait)]
-        for (name, step) in steps {
-            try shoot("first-day-\(name)", dark: true, light: false) {
-                card(.make(step, crews: crews, now: now, calendar: .current), .init(step))
-            }
-        }
-        let close = BadgeShelf.Goal(kind: .perfectWeek, progress: .classes(done: 3, of: 4))
-        try shoot("badge-close") {
-            BadgeShelfEntry(entry: .close(close), badges: []) {}.padding(16).frame(maxHeight: .infinity).background(Theme.background)
+        try shoot("first-day-no-crew", dark: true, light: false) { frame(.ask(button: "Join or start a Crew")) }
+    }
+
+    /// The one thing Home is for while a class is on.
+    func testHomeWhileAClassIsOn() throws {
+        let start = Date().addingTimeInterval(-600)
+        let meeting = ClassMeeting(id: "bio#r0#d3", className: "BIO 201", placeID: "sci", weekday: 3, startMinute: 600,
+                                   endMinute: 650, termStart: .distantPast, termEnd: .distantFuture)
+        let on = ClassOccurrence(meeting: meeting, start: start, end: start.addingTimeInterval(3000))
+        try shoot("home-class-on") { HomeTab().environment(\.classOn, on) }
+        try shoot("home-class-on-large", dark: true, light: false) {
+            HomeTab().environment(\.classOn, on).dynamicTypeSize(.accessibility3)
         }
     }
 
@@ -351,13 +353,13 @@ final class ScreenRenderTests: XCTestCase {
         await FakeMoments.noteAndChange()
         try shoot("friend-note") { NavigationStack { FriendPageView(route: FriendRoute(memberID: "sam", crewID: "circle-1")) } }
         await FakeMoments.aloneInSecondCrew()
-        router.pickOnHome("circle-2")
+        router.pick("circle-2")
         try shoot("home-alone") { MainTabView() }
         router.openBoard(crewID: "circle-2")
         try shoot("board-alone", dark: true, light: false) { MainTabView() }
         let crews = CrewScreens.crews(now: .now)
         try shoot("list-alone", dark: true, light: false) {
-            CrewListSheet(crews: crews, showsAll: true, selected: nil, pick: { _ in }).background(Theme.bar)
+            CrewListSheet(crews: crews, shown: "circle-1", now: .now, pick: { _ in }, join: {}).background(Theme.bar)
         }
     }
 
@@ -377,7 +379,7 @@ final class ScreenRenderTests: XCTestCase {
         // The one on top of Home.
         for other in CrewScreens.crew("circle-2", now: .now)?.photos ?? [] where other.id != photo.id { SeenPhotosStore.shared.mark(other.id) }
         preview(.newPhoto)
-        router.pickOnHome("circle-2")
+        router.pick("circle-2")
         try await shootLoaded("home-badge") { MainTabView() }
         try await shootLoaded("stories-badge", light: false) { StoriesView(request: .init(crewID: "circle-2", start: .photo(photo.id))) }
         let badged = try XCTUnwrap(CrewScreens.current(photo, in: "circle-2"))
@@ -522,10 +524,8 @@ final class ScreenRenderTests: XCTestCase {
         try shootDrag("half-stories-down", CGPoint(x: 0, y: 10), CGPoint(x: 0, y: 300))
         router.stories = nil
         router.openBoard(crewID: "circle-1")
-        for (name, x) in [("quarter", -100), ("half", -201), ("three-quarters", -300)] {
-            try shootDrag("\(name)-board-crews", left, CGPoint(x: CGFloat(x), y: 0))
-        }
-        XCTAssertEqual(swiping.boardCrewID, "circle-1")
+        try shootDrag("half-board-me", left, CGPoint(x: -200, y: 0))
+        XCTAssertEqual(router.homeCrewID, "circle-1", "a swipe never changes the Crew")
         try shootDrag("half-board-stories", right, CGPoint(x: 200, y: 0))
     }
 
@@ -546,7 +546,7 @@ final class ScreenRenderTests: XCTestCase {
         let field = try XCTUnwrap(fields(window).first, "the reason's field")
 
         let router = TabRouter(myCrewIDs: { ["a", "b"] })
-        let swiping = Swiping(router: router, crewIDs: { ["a", "b"] }, selectedCrewID: { "a" }, selectCrew: { _ in })
+        let swiping = Swiping(router: router)
         swiping.width = 400
         func type(_ text: String) async throws {
             XCTAssertTrue(field.becomeFirstResponder())
@@ -577,15 +577,15 @@ final class ScreenRenderTests: XCTestCase {
         try await type(" there")
         XCTAssertTrue(swiping.begin(toTheLeft))
         swiping.move(0)
-        XCTAssertTrue(swiping.isMovingCrews)
-        try await expectDone("Saw him there", "a swipe to the next Crew")
+        try await expectDone("Saw him there", "a swipe from the Board")
     }
 
     /// Only the tab on screen is in the window, through everything that happened on the phone where a hidden tab
     /// was still read out: the app opens, the tabs are made, one is tapped, screens open, data comes in.
     func testOnlyTheTabOnScreenIsInTheWindow() async throws {
         router.select(.home)
-        let window = show(MainTabView(), style: .dark)
+        // The largest text: at the normal size Home fits the screen, and there's no place in it to lose.
+        let window = show(MainTabView().dynamicTypeSize(.accessibility5), style: .dark)
         defer { hide(window) }
         func navigations(_ controller: UIViewController?) -> [UINavigationController] {
             guard let controller else { return [] }
@@ -610,6 +610,10 @@ final class ScreenRenderTests: XCTestCase {
         let home = try page("home")
         let list = try XCTUnwrap(Self.scrollViews(in: home.view).first { $0.frame.height > 500 })
         list.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+        try await settle()
+        let furthest = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+        XCTAssertGreaterThan(furthest, 120, "Home must be long enough to scroll that far")
+        XCTAssertEqual(list.contentOffset.y, 120, accuracy: 1, "scrolled, before anything else opens")
 
         router.select(.me)
         try await settle()

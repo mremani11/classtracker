@@ -156,6 +156,103 @@ final class StoriesTests: XCTestCase {
         XCTAssertNil(Stories.mostReacted([], reactions: [:], at: monday, calendar: newYork))
     }
 
+    private func crew(_ id: String, _ items: [FeedItem]?) -> Stories.CrewPhotos {
+        Stories.CrewPhotos(crewID: id, photos: items.map { Stories.photos([(crewID: id, items: $0)]) })
+    }
+
+    /// The two-phone test, phase 7: Home remembers Roomies, and my photo is only in Lab Rats.
+    func testMyPhotoInAnotherCrewIsOffered() {
+        let crews = [crew("lab", [post("me", 1)]), crew("roomies", [])]
+        let next = Stories.nextCrew(after: "roomies", crews: crews, seen: [], me: "me")
+        XCTAssertEqual(next?.crewID, "lab")
+        XCTAssertEqual(next?.reason, .mine(1))
+        XCTAssertFalse(Stories.nobodyPosted(crews), "never \"no photos this week\" while a Crew has one")
+
+        let busy = [crew("lab", [post("me", 1)]), crew("roomies", [post("jo", 2)])]
+        XCTAssertEqual(Stories.nextCrew(after: "roomies", crews: busy, seen: [key("jo", 2)], me: "me")?.reason, .mine(1),
+                       "also when the Crew I'm in has photos")
+        let both = [crew("lab", [post("me", 1, id: "in-lab")]), crew("roomies", [post("me", 1, id: "in-roomies")])]
+        XCTAssertNil(Stories.nextCrew(after: "roomies", crews: both, seen: [], me: "me"), "the same photo is here already")
+        XCTAssertNil(Stories.nextCrew(after: nil, crews: crews, seen: [], me: "me"), "all Crews were shown")
+    }
+
+    func testSomethingNewIsOfferedFirst() {
+        let crews = [crew("a", [post("me", 1)]), crew("b", [post("jo", 2), post("jo", 3)]), crew("c", [])]
+        let next = Stories.nextCrew(after: "c", crews: crews, seen: [], me: "me")
+        XCTAssertEqual(next?.crewID, "b")
+        XCTAssertEqual(next?.reason, .new(2))
+        XCTAssertEqual(next?.photo.photoID, "jo-3")
+        XCTAssertEqual(Stories.nextCrew(after: "c", watched: [key("jo", 2), key("jo", 3)], crews: crews, seen: [], me: "me")?.reason, .new(2),
+                       "new ones came in since")
+    }
+
+    func testAnEmptyCrewOffersOneWithPhotosAndNeverInCircles() {
+        let seen: Set<String> = [key("jo", 2)]
+        let crews = [crew("a", [post("jo", 2)]), crew("b", [])]
+        XCTAssertEqual(Stories.nextCrew(after: "b", crews: crews, seen: seen, me: "me")?.reason, .photos(1))
+        XCTAssertNil(Stories.nextCrew(after: "a", crews: crews, seen: seen, me: "me"), "seen, and nothing of mine")
+
+        let mine = [crew("a", [post("me", 1)]), crew("b", [post("me", 2)])]
+        XCTAssertEqual(Stories.nextCrew(after: "b", crews: mine, seen: [], me: "me")?.crewID, "a")
+        XCTAssertNil(Stories.nextCrew(after: "a", watched: [key("me", 2)], crews: mine, seen: [], me: "me"))
+    }
+
+    func testMyPhotoOpensAtMyPhotoAndTheOthersAsAlways() throws {
+        let lab = [post("jo", 1), post("me", 2), post("me", 3)]
+        let seen: Set<String> = [key("jo", 1)]
+        let next = try XCTUnwrap(Stories.nextCrew(after: "b", crews: [crew("a", lab), crew("b", [])], seen: seen, me: "me"))
+        XCTAssertEqual(next.reason, .mine(2))
+        let people = Stories.people(photos(lab), seen: seen, me: "me")
+        XCTAssertEqual(StoryRun(people: people, start: next.start).current?.id, next.photo.id, "the one on the card, not Jo's")
+        XCTAssertEqual(next.photo.photoID, "me-3")
+
+        let new = Stories.nextCrew(after: "b", crews: [crew("a", lab), crew("b", [])], seen: [], me: "me")
+        XCTAssertEqual(new?.reason, .new(1))
+        XCTAssertNil(new?.start)
+        let friends = Stories.nextCrew(after: "b", crews: [crew("a", [post("jo", 1)]), crew("b", [])], seen: seen, me: "me")
+        XCTAssertEqual(friends?.reason, .photos(1))
+        XCTAssertNil(friends?.start)
+    }
+
+    /// Opened from the Board or Me, Stories are of all my Crews; then on to one with something new.
+    func testWhatIWatchedAmongAllCrewsIsntOfferedAgain() {
+        let all = StoryRun(people: Stories.people(photos([post("me", 1), post("jo", 2)]), seen: [], me: "me"))
+        XCTAssertEqual(all.photoIDs, [key("me", 1), key("jo", 2)])
+        let seen: Set<String> = [key("jo", 2), key("ria", 3)]
+        var crews = [crew("a", [post("me", 1)]), crew("b", [post("jo", 2), post("ria", 3)])]
+        XCTAssertNil(Stories.nextCrew(after: "b", watched: all.photoIDs, crews: crews, seen: seen, me: "me"))
+        crews.append(crew("c", [post("me", 4)]))
+        XCTAssertEqual(Stories.nextCrew(after: "b", watched: all.photoIDs, crews: crews, seen: seen, me: "me")?.crewID, "c",
+                       "one that hadn't loaded then wasn't watched")
+    }
+
+    func testEmptyStoriesPickUpWhatComesInAndOthersStayAsTheyAre() {
+        func run(_ items: [FeedItem]) -> StoryRun { StoryRun(people: Stories.people(photos(items), seen: [], me: "me")) }
+        func posts(_ items: [FeedItem]) -> [String: Set<String>] { ["a": Set(items.map(\.id))] }
+        let jo = post("jo", 1), ria = post("ria", 2)
+
+        var empty = run([])
+        empty.follow(posts([])) { run([]) }
+        XCTAssertTrue(empty.isDone)
+        empty.follow(posts([jo])) { run([jo]) }
+        XCTAssertEqual(empty.current?.photoID, "jo-1")
+
+        var watching = empty
+        watching.follow(posts([jo, ria])) { run([jo, ria]) }
+        XCTAssertEqual(watching, empty, "a new photo moves nothing")
+        watching.next()
+        let atTheEnd = watching
+        watching.follow(posts([jo, ria])) { run([jo, ria]) }
+        XCTAssertEqual(watching, atTheEnd, "nor at the end")
+    }
+
+    func testACrewThatHasntLoadedIsntEmpty() {
+        XCTAssertTrue(Stories.nobodyPosted([crew("a", []), crew("b", [])]))
+        XCTAssertFalse(Stories.nobodyPosted([crew("a", []), crew("b", nil)]))
+        XCTAssertNil(Stories.nextCrew(after: "a", crews: [crew("a", nil), crew("b", [post("me", 1)])], seen: [], me: "me"),
+                     "it may have the photo itself")
+    }
+
     func testWindowKeepsTheCurrentPersonInside() {
         XCTAssertEqual(Stories.window(count: 4, around: 3, limit: 6), 0..<4)
         XCTAssertEqual(Stories.window(count: 20, around: 0, limit: 6), 0..<6)

@@ -10,10 +10,6 @@ final class Stage4FixTests: XCTestCase {
         FeedItem(id: FeedItem.photoID(id), memberID: member, createdAt: date, kind: .photo(photoID: id, sessionID: session, caption: "hi"))
     }
 
-    private func line(_ id: String, _ attended: Int, _ counted: Int) -> ScoreLine {
-        ScoreLine(memberID: id, attendedCount: attended, countedCount: counted)
-    }
-
     private func planned(_ id: String, _ start: Date, notOn: Bool = false) -> PlannedClass {
         PlannedClass(id: id, classID: "bio", classLabel: "BIO 201", scheduledStart: start,
                      scheduledEnd: start.adding(minutes: 50), notOnThisWeek: notOn)
@@ -65,23 +61,6 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertFalse(fresh.isVerified(session: result("bio:1", start, photo: "p", notOn: true)))
         let loose = try XCTUnwrap(StoryPhoto(crewID: "a", item: post("jo", start, id: "p", session: nil)))
         XCTAssertFalse(loose.isVerified(session: nil), "not from a class: nothing to verify")
-    }
-
-    // MARK: What the next class does
-
-    func testTheNextClassTiesOnlyWhenItReallyDoes() {
-        XCTAssertNil(Standings.nextClass(for: line("me", 8, 9), against: line("jo", 9, 9)), "nothing catches someone who missed none")
-        XCTAssertEqual(Standings.nextClass(for: line("me", 8, 9), against: line("jo", 9, 10)), .ties)
-        XCTAssertEqual(Standings.nextClass(for: line("me", 3, 5), against: line("jo", 5, 8)), .passes, "4 of 6 is more than 5 of 8")
-        XCTAssertEqual(Standings.nextClass(for: line("me", 0, 0), against: line("jo", 2, 2)), .ties)
-        XCTAssertNil(Standings.nextClass(for: line("me", 7, 9), against: line("jo", 9, 11)), "two classes behind")
-        XCTAssertNil(Standings.nextClass(for: line("me", 9, 9), against: line("jo", 8, 9)), "already ahead")
-    }
-
-    func testCountsOrPercentIsAboutTheTwoPeople() {
-        XCTAssertTrue(Standings.readsInClasses(line("me", 8, 9), line("jo", 9, 10)))
-        XCTAssertFalse(Standings.readsInClasses(line("me", 8, 9), line("priya", 10, 12)))
-        XCTAssertFalse(Standings.readsInClasses(line("me", 8, 9), line("jo", 8, 8)))
     }
 
     // MARK: When a board has to be made again
