@@ -11,7 +11,7 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-None.
+- Quality: a review of the whole project for the owner, findings to the VP only. No branch, no pull request.
 
 ## Open pull requests
 
@@ -19,7 +19,7 @@ None.
 
 ## Next step
 
-1. When the checks on #73 pass: look at the song pictures, merge, app file from `main`. Say what's new from #72 too, with the choices below. Then merge the log branch `t3/log-songs-by-artist` with the features line for #73.
+1. When the checks on #73 pass: look at the song pictures, merge, app file from `main`. Say what's new from #72 too, with the choices below. Then make the repo private again: the owner doesn't want it seen yet. Then merge the log branch `t3/log-songs-by-artist` with the features line for #73.
 2. P37, step three of the calmer app, waits for the owner's yes.
 3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 4. After that, no extras until four weeks of real use (D47).
