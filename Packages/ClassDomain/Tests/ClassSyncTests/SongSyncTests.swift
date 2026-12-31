@@ -304,22 +304,45 @@ final class SongSyncTests: XCTestCase {
         XCTAssertEqual(apple.asked.count, used + 3)
     }
 
-    /// The artist's songs were kept from a search before; the request for the whole text is refused.
-    func testKeptAnswersAreUsedWhenARequestIsRefused() async throws {
-        for status in [nil, 403, 500] as [Int?] {
-            let apple = ona { $0.absoluteString.contains("term=ona%20do") && $0.absoluteString.contains("musicArtist") ? status : nil }
+    /// Typing on after an artist's name: their songs are kept, so only the search itself is asked.
+    func testTypingOnAfterAnArtistNeedsOneRequest() async throws {
+        let apple = ona(), search = client(apple)
+        _ = try await search.search("ona")
+        while apple.asked.count < RequestBudget.limit - 1 { _ = try await search.song(id: 1000) }
+        let songs = try await search.search("ona do laporte")
+        XCTAssertEqual(songs.map(\.id), [72])
+        XCTAssertEqual(apple.asked.count, RequestBudget.limit)
+    }
+
+    /// The first word is an artist whose songs can't be loaded, or not any more; the last one's are kept.
+    func testKeptAnswersAreUsedAfterAFailure() async throws {
+        for isFull in [false, true] {
+            let apple = Apple(now) { url in
+                let query = Self.query(url)
+                if query["id"] == "5" { return (Data(), 500) }
+                if url.path == "/lookup" {
+                    return (Self.answer(query["id"] == "7" ? [Self.row(73, title: "Bea Blue", by: "Ona", 7)] : []), 200)
+                }
+                guard query["entity"] == "musicArtist" else { return (Self.answer([]), 200) }
+                switch query["term"] {
+                case "bea": return (Self.answer([#"{"wrapperType":"artist","artistName":"Bea","artistId":5}"#]), 200)
+                case "ona": return (Self.answer([#"{"wrapperType":"artist","artistName":"Ona","artistId":7}"#]), 200)
+                default: return (Self.answer([]), 200)
+                }
+            }
             let search = client(apple)
             _ = try await search.search("ona")
-            while status == nil, apple.asked.count < RequestBudget.limit - 1 { _ = try await search.song(id: 1000) }
-            let songs = try await search.search("ona do laporte")
-            XCTAssertEqual(songs.map(\.id), [72], "\(status ?? 0)")
+            await assertThrows(.unavailable) { _ = try await search.search("bea") }
+            while isFull, apple.asked.count < RequestBudget.limit - 1 { _ = try await search.song(id: 1000) }
+            let songs = try await search.search("bea blue ona")
+            XCTAssertEqual(songs.map(\.id), [73], isFull ? "refused" : "failed")
         }
     }
 
     /// Several searches in the same minute, then one that Apple's song search has nothing for.
     func testASearchThatFindsNothingMayAskMore() async throws {
         let apple = ona(), search = client(apple)
-        for n in 0..<11 { _ = try await search.song(id: 1000 + n) }
+        for n in 0..<14 { _ = try await search.song(id: 1000 + n) }
         let songs = try await search.search("ona do laporte")
         XCTAssertEqual(songs.map(\.id), [72])
     }

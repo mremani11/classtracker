@@ -25,10 +25,8 @@ public actor AppleSongSearch: SongSearching {
     /// Requests one search may need on top of the first, to find the songs of an artist. When the first found
     /// nothing it goes on to the end, at most 9: three names, each with an artist and two lists of songs.
     static let maxExtraRequests = 5
-    /// Left alone by those, so that searching itself goes on.
+    /// Left alone by those, so that searching itself goes on. Not when the first request found nothing.
     static let keptForSearches = 9
-    /// The same when the first request found nothing.
-    static let keptWhenNothingIsFound = 3
     /// No further request after so many seconds.
     static let maxLookupTime: TimeInterval = 6
     /// The longest answer taken. 25 songs are about 50 KB, a large cover at most about 200 KB.
@@ -82,7 +80,7 @@ public actor AppleSongSearch: SongSearching {
         }
         lookup.asked += 1
         do {
-            return try await ask(path, query, leaving: lookup.isAll ? Self.keptWhenNothingIsFound : Self.keptForSearches)
+            return try await ask(path, query, leaving: lookup.isAll ? 0 : Self.keptForSearches)
         } catch let error as SongSearchError {
             lookup.failure = error
             return nil
@@ -93,11 +91,17 @@ public actor AppleSongSearch: SongSearching {
     /// fails, what was found stays; when that is nothing, the failure is thrown, since there may well be songs.
     private func addingArtist(to found: [SongOrder.Found], _ need: ArtistSongs.Need, typed: String) async throws -> [SongOrder.Found] {
         var looked: Set<Int> = [], others: [SongOrder.Found] = [], lookup = Lookup(isAll: found.isEmpty, since: now())
-        let names = ArtistSongs.names(in: typed).prefix(need == .artist ? 3 : 1)
-        for (n, name) in names.enumerated() {
-            var candidate = n == 0 ? ArtistSongs.artist(in: found, typed: typed) : nil
+        let known = ArtistSongs.artist(in: found, typed: typed)
+        var names = Array(ArtistSongs.names(in: typed).prefix(need == .artist ? 3 : 1))
+        if known == nil {
+            // First the ones already asked: after "che", typing on to "che og ginobili" needs one request, not four.
+            let asked = Set(names.filter { keptAnswer("search", Self.artistQuery($0)) != nil })
+            names = names.filter { asked.contains($0) } + names.filter { !asked.contains($0) }
+        }
+        for name in names {
+            var candidate = name == typed ? known : nil
             if candidate == nil {
-                let answer = try await further("search", Self.query(name, "musicArtist", Self.maxArtists), &lookup)
+                let answer = try await further("search", Self.artistQuery(name), &lookup)
                 candidate = ArtistSongs.artist(in: answer?.artists ?? [], typed: typed)
             }
             guard let match = candidate, need == .artist || match.isExact, looked.insert(match.artist.id).inserted else { continue }
@@ -105,7 +109,7 @@ public actor AppleSongSearch: SongSearching {
             guard let songs = try await further("lookup", query, &lookup)?.songs, !songs.isEmpty else { continue }
             if match.rest.isEmpty { return ArtistSongs.list(songs, by: match.artist, with: found, typed: typed) }
             // The whole text or the search itself led to this artist, so without the title theirs are still of use.
-            if n == 0, match.isExact { others = ArtistSongs.tidied(songs, by: match.artist) }
+            if name == typed, match.isExact { others = ArtistSongs.tidied(songs, by: match.artist) }
             var titled = ArtistSongs.titled(match.rest, in: songs, by: match.artist)
             if titled.isEmpty, songs.count >= Self.maxArtistSongs * 9 / 10 {   // there are more: the newest
                 let newest = try await further("lookup", query + [("sort", "recent")], &lookup)?.songs ?? []
@@ -164,6 +168,8 @@ public actor AppleSongSearch: SongSearching {
     private static func query(_ term: String, _ entity: String, _ limit: Int) -> [(String, String)] {
         [("term", term), ("media", "music"), ("entity", entity), ("limit", "\(limit)")]
     }
+
+    private static func artistQuery(_ name: String) -> [(String, String)] { query(name, "musicArtist", maxArtists) }
 
     private func key(_ path: String, _ query: [(String, String)]) -> URL? {
         Self.url(path, query.map { ($0.0, $0.1.lowercased()) } + [("country", country)])
