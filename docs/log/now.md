@@ -9,28 +9,22 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Running Chairs
 
-Design (31 Dec 06:03 UTC): three fixes from Quality's look at `d26b183` on #71. "Your photo is here" opens at your photo; Stories that opened empty pick up photos that arrive; a photo you just watched isn't offered again. One push. Then a short look by Quality at only that change.
-Why: the two-phone test failed at phase 7-A on `982a07d`. Home remembered Roomies, so Stories showed a Crew without photos and gave no way to the Crew that had one. The photo itself was safe. Fixed in `d26b183` (D65); Quality: ready once green. Phases 7 and 8 haven't passed with the new Home yet.
-
-Small points from it, for `planned.md` on merge:
-- A quick flick whose end iOS loses can slide back; the swipe after a stuck one might do nothing (P34). Look for `DRAG WITHOUT AN END` in the light log: the safety net stepped in.
-- The Crew list can promise another Crew's recap that isn't there, or miss one, when a class was called off in only one of the Crews.
-- "New bet, from Monday" stays on Home for the rest of that week, also after opening it.
-- For the Data Chair, older than #71: when a Crew's photos can't be read, `FirebaseSync` hands on an empty list, so Stories can say "No photos yet this week". Breaks the rule that unreadable is never empty.
+None.
 
 ## Open pull requests
 
-- #71, the calmer app, step one (D60 to D64, `docs/design/calm`), branch `claude/funny-davinci-oh6i9z`, checks running again after the fix `d26b183`. On `486740b` four checks failed: old wording in the tests, a stuck swipe to Stories (P34, a safety net is in, cause unknown) and a test that scrolled a page that was too short. After green and Quality's yes: merge.
+- None after #71, the calmer app, step one (D60 to D65). All seven checks passed on `993110b`, the last commit with code; Quality: ready. The commit after it only changes this log. New app file: `ClassTracker-ipa` of build run 52912629677.
 
 ## Next step
 
 1. The owner tries the new file: real songs first, then the rest of the phone checklist of 29 December. Faults they report: one Chair per area.
-2. Step one of the calmer app: review, green checks, merge, new app file. The owner uses it for a week (D64). It should not replace the 30 December file before the 4 January recap unless the owner wants that.
-3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35.
+2. The owner uses step one of the calmer app for a week, then decides about P36 (D64). Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
+3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P40.
 4. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show
 
+- Calmer app: camera from Home's button, VoiceOver order, Reduce Motion, tab swipes on a busy phone, pulling the Crew list, the signing line with notifications off, updating with real data, a photo that arrives while empty Stories are open.
 - Real songs: search, sound, covers, the Apple Music link. The automatic tests use made-up songs.
 - Alerts arriving on time, location over a whole locked class, sending in the background.
 - P31: leaving the building completes a class after iOS closed the app.
