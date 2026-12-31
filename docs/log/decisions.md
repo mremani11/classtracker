@@ -4,6 +4,9 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D59 | 2026-12-30 | The picture tour waits up to 60 seconds for the phone's calendar question and allows it; if it never comes, that is a failure. It swipes once: slow is fine, but a page that stands still for 5 seconds while the app answers is a failure that says where | VP, from #69. Slow test computers failed good code, and a second swipe would hide a real fault |
+| D58 | 2026-12-30 | Marked copies of a song (karaoke, tribute, instrumental, piano, lullaby, kids', workout) come after the others, unless you type that kind or the artist who made it. A song simply called "Karaoke" is no copy. Nothing is hidden. The example people's songs stay made up, and Apple is never asked about them | VP, details of D57 |
+| D57 | 2026-12-30 | The song search always searches Apple's real songs, also while example people or fake data are on. Only the automatic tests use made-up songs | Owner: "I want actual songs". It searched seven made-up ones until you joined a Crew |
 | D56 | 2026-12-29 | A shared photo is only deleted when the server's clock also says it's old. A phone with a wrong clock or unreadable data shares no counts. Someone who was removed is told, and can still delete their own things. The app always says why someone sits out | VP, from the review of #61. Details of D41 to D45 |
 | D55 | 2026-12-29 | Every class on Me opens the same card, right under its row; a photo opens from the card. One back arrow, one set of badges, and a button that can't be used is neutral, never faded. In iOS's own questions only the answer that deletes or leaves is red | VP, details of D46 |
 | D54 | 2026-12-29 | A photo in Stories is seen after a second on the screen, or sooner when you tap on, react or comment. Seasons are only in Settings, not on the bet's page | VP, details of D46 |

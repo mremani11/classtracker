@@ -39,6 +39,7 @@ Nothing.
 | **Recap** | Weekly reel, winner, weekly page | 2026-12-22 | #23 |
 | | Yearbook at the end of a semester | 2026-12-24 | #33 |
 | **Songs** | Song on a photo: search, choose the part, hear it in Stories and on Home | 2026-12-28 | #48, #49, #51 |
+| | The search always finds real songs, also before you are in a Crew; marked copies come last | 2026-12-30 | #68 |
 | **First day** | Empty Home shows one next step; badges, yearbook and season wait until they are useful; test screens hidden | 2026-12-28 | #55 |
 | **Badges** | Badge shelf, wear up to 3, put one on a photo | 2026-12-22 | #23 |
 | | Earn the same badge again, with a count | 2026-12-26 | #42 |
