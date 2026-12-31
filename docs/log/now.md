@@ -11,7 +11,7 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- Quality: a review of the whole project for the owner, findings to the VP only. No branch, no pull request.
+- Quality: a small pull request so the nightly run uses less Mac time and app downloads last shorter. Must be merged before the repo goes private.
 
 ## Open pull requests
 
