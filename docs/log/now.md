@@ -9,8 +9,9 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Running Chairs
 
-Design (fresh, 31 Dec 05:55 UTC): on #71 the two-phone test failed at phase 7-A on `982a07d`, "Can't see my photo in Stories". Phases 1 to 6 and the other six checks passed. Find the cause, app or test, and fix it.
-Quality said yes to #71 at `5d623d1` from the code only; the fix needs a new look by Quality. Phase 8 hasn't run with the new Home yet.
+Quality (fresh, 31 Dec 05:58 UTC): second look at `d26b183` on #71, code only.
+Why: the two-phone test failed at phase 7-A on `982a07d`. Home remembered Roomies, so Stories showed Roomies, which had no photos, and gave no way to the Crew that did. The photo itself was safe. Fixed in `d26b183` (D65); the VP read the diff, no fault found. Phases 7 and 8 haven't passed with the new Home yet.
+Design's fix is handed back; follow-ups within the hour can go to the same Chair.
 
 Small points from it, for `planned.md` on merge:
 - A quick flick whose end iOS loses can slide back; the swipe after a stuck one might do nothing (P34). Look for `DRAG WITHOUT AN END` in the light log: the safety net stepped in.
@@ -19,7 +20,7 @@ Small points from it, for `planned.md` on merge:
 
 ## Open pull requests
 
-- #71, the calmer app, step one (D60 to D64, `docs/design/calm`), branch `claude/funny-davinci-oh6i9z`, checks red on the two-phone test (see above). On `486740b` four checks failed: old wording in the tests, a stuck swipe to Stories (P34, a safety net is in, cause unknown) and a test that scrolled a page that was too short. After green and Quality's yes: merge.
+- #71, the calmer app, step one (D60 to D64, `docs/design/calm`), branch `claude/funny-davinci-oh6i9z`, checks running again after the fix `d26b183`. On `486740b` four checks failed: old wording in the tests, a stuck swipe to Stories (P34, a safety net is in, cause unknown) and a test that scrolled a page that was too short. After green and Quality's yes: merge.
 
 ## Next step
 
