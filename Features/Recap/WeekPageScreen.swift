@@ -45,7 +45,7 @@ struct WeekPageScreen: View {
         YearbookCenter.shared.entry(crewID: page.crewID, week: DateInterval(start: page.weekStart, end: max(page.weekStart, page.weekEnd)))
     }
 
-    /// "See the yearbook" is drawn here; until the semester is over and there is one, the board takes its place.
+    /// "See the yearbook" is drawn here; until the semester is over and there is one, the Crew page takes its place.
     private var buttons: some View {
         HStack(spacing: 10) {
             if let shareImage {
@@ -54,7 +54,7 @@ struct WeekPageScreen: View {
                 }
                 .buttonStyle(WidePillStyle(fill: Printed.pageInk, text: Printed.page))
             }
-            Button(finishedBook == nil ? "See the board" : "See the yearbook") {
+            Button(finishedBook == nil ? "See the Crew" : "See the yearbook") {
                 if let book = finishedBook { yearbook = book } else { onSeeBoard() }
             }
             .buttonStyle(WidePillStyle(fill: .clear, text: Printed.pageInk, outline: Printed.pageInk))

@@ -17,7 +17,7 @@ struct RecapScreen: View {
     /// Keeps following the Crew on screen (not for a story made by hand).
     private let isLive: Bool
     var onClose: () -> Void
-    /// "See the board" on the weekly page: close and show the Board.
+    /// "See the Crew" on the weekly page: close and show the Crew page.
     var onSeeBoard: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

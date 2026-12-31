@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import Observation
 
-/// Moving between the pages, Home · Stories · Board · Me, with the pages under the finger (`PageDrag`), and
-/// Stories up and down over the tab they were opened from.
+/// Moving between the pages, Home · Crew · Me, with the pages under the finger (`PageDrag`), and Stories up and
+/// down over the page under them.
 @MainActor
 @Observable
 final class Swiping {
@@ -21,8 +21,6 @@ final class Swiping {
     /// The page a swipe leaves and the one it goes to, until they have settled.
     private var swiped: Set<TabRouter.Tab> = []
 
-    /// Stories that are dragged in from the side, or on their way out: drawn, but not the open ones.
-    private var passingStories: TabRouter.StoriesRequest?
     /// The Stories that were brought up. Others that are open still wait below the screen (`rise`).
     private var risen: UUID?
     /// How far they are down, 0 (they fill the screen) … 1 (gone).
@@ -61,18 +59,13 @@ final class Swiping {
     /// don't fill the screen. Never another: coming into the window is appearing, and screens do things when they
     /// appear.
     func isInWindow(_ tab: TabRouter.Tab) -> Bool {
-        tab == router.shown || (isMovingTabs && swiped.contains(tab)) || (areStoriesOver && tab == router.tab)
+        (tab == router.tab && (router.stories == nil || areStoriesOver)) || (isMovingTabs && swiped.contains(tab))
     }
 
-    /// How many pages to the right of the one on screen. Stories hang over the tab they were opened from.
-    func place(of tab: TabRouter.Tab) -> Int {
-        areStoriesOver && tab == router.tab ? 0 : tab.rawValue - router.shown.rawValue
-    }
+    /// How many pages to the right of the one on screen.
+    func place(of tab: TabRouter.Tab) -> Int { tab.rawValue - router.tab.rawValue }
 
-    /// The Stories to draw: the open ones, or the ones a swipe moves.
-    var storiesDrawn: TabRouter.StoriesRequest? { router.stories ?? passingStories }
-
-    /// The open Stories are on their way up or down over the tab they were opened from.
+    /// The open Stories are on their way up or down over the tab under them.
     var areStoriesOver: Bool { router.stories.map { $0.id != risen || isMovingDown } ?? false }
 
     /// How far down they are, 0…1; nil: they aren't over it.
@@ -81,8 +74,8 @@ final class Swiping {
         return router.stories?.id == risen ? drop : 1
     }
 
-    /// Where the bar's highlight is, in icons from the left.
-    var barPosition: CGFloat { PageRow.highlight(shown: router.shown, under: router.tab, shift: tabShift, drop: storiesDrop) }
+    /// Where the bar's highlight is, in tabs from the left. Stories aren't one: it stays where they go back to.
+    var barPosition: CGFloat { PageRow.highlight(on: router.tab, shift: tabShift) }
 
     func add(_ zone: SwipeZone.Marker) { zones.add(zone) }
 
@@ -111,7 +104,6 @@ final class Swiping {
             isMovingDown = true
             isMovingTabs = false
             tabShift = 0
-            passingStories = nil
         } completion: {
             if turn == self.turn { self.settle() }
         }
@@ -143,19 +135,20 @@ final class Swiping {
 
     /// False: not a swipe between pages. Nothing moves yet: something else can still get the finger.
     func begin(_ start: PanStart) -> Bool {
-        let shown = router.shown
-        guard !isClosing, start.isSideways || shown == .stories, !hasOpenedScreen(shown), !start.isOnPushedScreen,
+        // Stories can be open over a friend's page, so what their tab has opened doesn't matter to them.
+        let isInStories = router.stories != nil
+        guard !isClosing, start.isSideways || isInStories, isInStories || !hasOpenedScreen(router.tab), !start.isOnPushedScreen,
               !start.isInTextField else { return false }
         let step = PageStep(finger: start.way.x)
         guard !zones.allObjects.contains(where: { start.isInside($0) }) else { return false }
-        guard start.isSideways else {
-            // Up or slanting on a photo: taken, so that letting go isn't a tap. A list scrolls with it.
+        guard !isInStories else {
+            // Down closes them. Any other way on a photo is taken, so that letting go isn't a tap; a list scrolls.
             guard start.isDown ? !start.isOnScrolledList : !start.isOnList else { return false }
             drag = Drag(page: PageDrag(step: step, hasPage: false), target: start.isDown ? .down : .nothing)
             return true
         }
         guard !start.isOnSidewaysScroller else { return false }
-        let target = SwipeTarget.decide(step, on: shown)
+        let target = SwipeTarget.decide(step, on: router.tab)
         drag = Drag(page: PageDrag(step: step, hasPage: target != .end), target: target)
         return true
     }
@@ -189,18 +182,8 @@ final class Swiping {
             bringBar()
             drop = 0
             isMovingDown = false
-            swiped = [router.shown]
-            if case .tab(let next) = drag.target {
-                swiped.insert(next)
-                if next == .stories {
-                    // Afresh, but not while the last ones are still on their way out.
-                    let coming = passingStories ?? router.newStories()
-                    passingStories = coming
-                    risen = coming.id
-                } else if router.stories != nil {
-                    risen = router.stories?.id
-                }
-            }
+            swiped = [router.tab]
+            if case .tab(let next) = drag.target { swiped.insert(next) }
             isMovingTabs = true
         }
     }
@@ -217,20 +200,10 @@ final class Swiping {
         if drag.target == .nothing { return }
         // The new page becomes the one on screen and the shift goes to 0 together: the pages glide there.
         withAnimation(glide) {
-            if lands { land(drag) }
+            if lands, case .tab(let tab) = drag.target { router.select(tab) }
             shift(drag.target, to: 0)
         } completion: {
             if turn == self.turn { self.settle() }
-        }
-    }
-
-    private func land(_ drag: Drag) {
-        switch drag.target {
-        case .tab(.stories): router.stories = passingStories
-        case .tab(let tab):
-            if let leaving = router.stories { passingStories = leaving }
-            router.select(tab)
-        case .down, .nothing, .end: break
         }
     }
 
@@ -249,7 +222,6 @@ final class Swiping {
         if router.stories == nil {
             bringBar()
         } else if !isBarAway {
-            // Only now: its highlight has been seen to arrive.
             withAnimation(.snappy(duration: 0.25)) { isBarAway = true }
         }
         isMovingTabs = false
@@ -257,7 +229,6 @@ final class Swiping {
         isMovingDown = false
         isClosing = false
         drop = 0
-        passingStories = nil
         risen = router.stories?.id
         landed = risen
     }
@@ -311,7 +282,7 @@ struct SideBySide: ViewModifier {
 
     func body(content: Content) -> some View {
         let pose = PageRow.pose(place: swiping.place(of: tab), shift: swiping.tabShift, reduceMotion: reduceMotion)
-        let isDrawn = swiping.isInWindow(tab), isShown = tab == TabRouter.shared.shown
+        let isDrawn = swiping.isInWindow(tab), isShown = TabRouter.shared.isOnScreen(tab)
         content
             // A page that's being dragged in is up to date too.
             .environment(\.isPageOnScreen, isAroundOnScreen && isDrawn)

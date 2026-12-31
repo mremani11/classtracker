@@ -24,8 +24,8 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 1. **Class starts.** Your phone reminds you, on the Lock Screen or as a notification.
 2. **Take a photo** with the in-app camera, with a one-line caption. That counts as going.
-3. **Your Crew sees it** in Stories, reacts and comments.
-4. **The board updates**: you see your rank and the gap to the person just above you.
+3. **Your Crew sees it** full screen from Home, reacts and comments.
+4. **The Crew page updates**: you see your rank and the gap to the person just above you.
 5. **Sunday night: the weekly recap.** Winner crowned, best photos, comebacks, new badges, and a new page in the yearbook. The feed wipes and a new week starts.
 
 ## How a class counts
@@ -37,7 +37,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 | No photo, you add a note | Attended | The note |
 | Location is turned on and saw you there | Attended | That you went |
 | No photo and nothing else yet | Unsure: the app asks "Were you there?", resolve within 24 h | Nothing until resolved |
-| You didn't go | Missed | **Nothing is posted.** The board shows it. |
+| You didn't go | Missed | **Nothing is posted.** The Crew page shows it. |
 | Field trip (see below) | Missed | Your field trip photos |
 | "Not on this week" | Doesn't count for or against you | That you changed it |
 
@@ -54,7 +54,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - It can be turned on in Settings. Then classes count without a photo.
 - The app reads it only around class: from 45 minutes before (so that it's awake when class starts) until 5 minutes after. What it reads before the last 10 minutes is dropped unread. The rest of the day iOS itself watches the places in the timetable and only tells the app "reached" or "left"; without that nothing would wake the app before a class. Outside that it reads location only right after a tap that asks for it (the arrow on the map for a place, "Use my current location" for a test class), also with the setting off; that reading isn't kept. The Location screen says exactly this.
 - **Location says Missed only about a class it really followed:** readings from start to end, never more than 15 minutes apart. Seen leaving isn't enough: you may have come back unseen. Without those readings, what it did see decides: half the class or more counts. Anything else is Unsure and the app asks. A reading too inaccurate to tell whether you were there says nothing. The price of not following you all day: get there more than 45 minutes early, or stay in one building through a long gap between classes, and nothing may wake the app, so the class can end Unsure although you were there. A photo or a note counts it. With "While Using" instead of "Always" that happens more often, and a class you really missed can then end Unsure as well: nobody was looking.
-- **Not knowing is not Missed.** While your results are loading or when saved ones can't be read, a class shows as "not counted" on Me and doesn't count on your phone. A photo of it still counts. If saved results were lost, you can still say you were there, or that it was cancelled, for 24 hours after the class. After that the board keeps what it already had, and that can be a miss. A class the Crew knew only by number stops counting there too as soon as your app runs again. A lost class never earns you a badge for a perfect or better week, month or term; badges you had stay.
+- **Not knowing is not Missed.** While your results are loading or when saved ones can't be read, a class shows as "not counted" on Me and doesn't count on your phone. A photo of it still counts. If saved results were lost, you can still say you were there, or that it was cancelled, for 24 hours after the class. After that the Crew page keeps what it already had, and that can be a miss. A class the Crew knew only by number stops counting there too as soon as your app runs again. A lost class never earns you a badge for a perfect or better week, month or term; badges you had stay.
 - **An app that was closed hides no miss** (owner's decision, December 2026). A class the app was following and never finished, because iOS closed it, counts when location saw you there for at least half of it, whenever you open the app again. Two sightings up to 15 minutes apart count as there in between. When iOS wakes the app because you leave the building, up to an hour after class, you count as there until then; that needs location on "Always", and doesn't work if you swiped the app away. Nobody is taken as there until the end any more just because the app stopped. Otherwise the usual rule goes: no photo or answer within 24 hours is Missed, also for a week that's already past. Open the app later than that and the class itself says why. Weeks that were over by 28 December 2026 stay as they were ("not counted").
 - It keeps when it checked and when you were in class, not where you were: no coordinate or place is saved or written in the diagnostics log. Turning location off also clears what the log had from it. The places you set stay.
 - **Where you were never leaves the phone.** Friends see whether you went, never a map, place or coordinates. The number of minutes in class is sent to your Crews too, because older versions of the app score with it; no screen shows a friend's minutes.
@@ -92,16 +92,16 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - **Whoever goes to class least is on the hook**, by percentage. If the lowest are tied, it's on all of them; if everyone in the bet ties, it's on everyone. Two exceptions (owner's decisions, December 2026):
   - **A perfect week** for everyone in the bet: nobody is on the hook, and the recap celebrates it.
   - **No class that counted that week: you sit out.** You're not on the hook, can't win, and aren't part of a tie. With fewer than two people left, nobody is on the hook.
-  - **An app that hasn't run for 35 days: you sit out** until it runs again, because nobody knows about your classes any more. The recap, the Board and the bet's paper say that this is why.
+  - **An app that hasn't run for 35 days: you sit out** until it runs again, because nobody knows about your classes any more. The recap, the Crew page and the bet's paper say that this is why.
 - The app never says "pays" itself: the bet may have nothing to do with money.
-- **Members who sign it are "in the bet"**. Non-signers still appear on the board, just not in the bet.
+- **Members who sign it are "in the bet"**. Non-signers still appear on the Crew page, just not in the bet.
 - Changes need everyone in the bet to agree and take effect the following Monday.
 - Cancellations: if a class is cancelled you can post it so it doesn't count. Anyone can challenge within 48 h and the Crew votes, at the bottom of Home, until you voted and went on. It shows who has voted, never which way.
 
 ## The feed
 
 - **This week only.** It wipes every Sunday night; your own photos stay in your private calendar (week and month view). Friends only see your current week.
-- **Stories, one friend after another**, not one class after another: Crew members may not share classes.
+- **Photos, one friend after another**, not one class after another: Crew members may not share classes.
 - **Chronological.** No algorithm in the live feed.
 - **Posts:** in-class photos with a one-line caption (max 10 words), plus a few system posts (streak milestones, cancellations, bet changes, new member). **Missed classes are not posted.**
 - **Reactions:** quick emoji, and teasing ones like 😂 are fine. You chose to be in the Crew.
@@ -115,7 +115,7 @@ Owner's decision, December 2026. When posting a photo you may add a real song an
 
 - **Always optional.** A post without a song takes exactly as many taps as before.
 - Search, covers and 30-second previews come from Apple. The part is 15 seconds of the preview (all of it when the preview is shorter).
-- **Stories:** the part starts by itself with its photo and repeats. It stops on the next photo, on leaving and in the background. **Home:** no song; the photo opens Stories, where it plays.
+- **Full screen:** the part starts by itself with its photo and repeats. It stops on the next photo, when the photos close, while something else covers them and in the background. **Home:** no song; tap the photo and it plays full screen.
 - **It never gets in the way of real life:** the silent switch is respected, music you're already playing is never interrupted, turning the sound off is remembered, and nothing starts by itself while one of your classes is on.
 - The search always finds real songs, also before you are in a Crew and while example people are shown. The example people's own songs are made up. Marked copies of a song, like karaoke or piano versions, come after the others unless you type that word or the name of the artist who made them.
 - The label on the photo opens the song in Apple Music.
@@ -126,17 +126,17 @@ Owner's decision, December 2026. When posting a photo you may add a real song an
 
 The recap is the moment people screenshot and share, and it gives the weekly wipe a send-off.
 
-- **Weekly reel (Sunday night):** full screen, tap through the best photo from Monday to Friday, ending on the winner and who the bet is on. Photos are picked by reactions and comments, which is the only place engagement ranking exists; nobody sees "most engaged" labels.
+- **Weekly reel (Sunday night):** full screen, tap through the best photo from Monday to Friday, ending on the winner and who the bet is on. It waits in Home's frame until you open it, and it goes first: see "One thing at a time". Photos are picked by reactions and comments, which is the only place engagement ranking exists; nobody sees "most engaged" labels.
 - **Weekly yearbook page:** every Sunday adds one page with the photo of the week, the winner and a few awards.
 - **The yearbook (end of semester):** all of it together. A cover, class awards for everyone, your own page with your numbers, every class you went to or missed, field trips, and notes from friends. This matters for keeping people over the summer break.
 - **Monthly recap:** the same idea as the weekly one, bigger. In the earlier plan; not drawn yet.
 
 ## Motivation
 
-- **The gap, not the rank.** Home says it in words, without a number: "Right behind Jo in Lab Rats" (D60). The percentages are on the Board, and "11% behind Jo" on a friend's page and on Me.
+- **The gap, not the rank.** Home says it in words, without a number: "Right behind Jo in Lab Rats" (D60). The percentages are on the Crew page, and "11% behind Jo" on a friend's page and on Me.
 - **Comebacks.** Missing isn't the end: the next class attended after a miss earns comeback credit and a **Comeback badge**.
 - **Streaks** per class, with "Best: 14 · back at it Thursday?" after a break.
-- **Badges are rare, earned and visible to the Crew.** They show on your badges page, and on your own page when a friend opens it, nowhere else in the everyday screens (D62). A new one can go on your profile or on the photo that earned it. The set of badges is fixed, and each can be earned again and again: "15×" says how often (25 classes in a row are two times 10 in a row). The badges page shows the ones you have and the one you're closest to, with what's left to do. The first of a kind gets a full screen, one earned again only a small card with the new count. Teasing ones are never something to aim for and never celebrated. You choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week (every one of your classes that week, not just one course), 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
+- **Badges are rare, earned and visible to the Crew.** They show on your badges page, and on your own page when a friend opens it, nowhere else in the everyday screens (D62). A new one can go on your profile or on the photo that earned it. The set of badges is fixed, and each can be earned again and again: "15×" says how often (25 classes in a row are two times 10 in a row). The badges page shows the ones you have and the one you're closest to, with what's left to do. The first of a kind gets a full screen, one earned again only a small card with the new count (when they come: "One thing at a time"). Teasing ones are never something to aim for and never celebrated. You choose which ones to wear on your profile picture (up to 3 proposed). Examples: Perfect Week (every one of your classes that week, not just one course), 8 a.m. Warrior, Getting Better (most improved), Comeback. Light teasing badges are allowed in Crews, for example "Sleep-in Specialist" for missed 8 a.m.s.
 - Weekly, monthly and season boards. The weekly one is loud; the season one is calmer.
 
 ## Notifications
@@ -173,8 +173,8 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 ## Platform and system
 
 - **iPhone.** Frame 402 × 874 pt. The app also supports iOS 17.
-- **Tabs (four, icons only):** Home · Stories · Board · Me. The camera is **not** a tab; while a class is on and has no photo yet, Home itself is the camera button, and the other tabs have a "Snap BIO 201" button just above the bar.
-- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Stories · Board · Me, in the order of the bar. In Stories a swipe always leaves for the page beside it; only a tap changes the photo, and dragging down closes it. A swipe never changes the Crew: the list behind its name does (D60).
+- **Tabs (three, an icon with its word):** Home · Crew · Me (D66). Photos have no tab: they open full screen from Home. The camera isn't a tab either; while a class is on and has no photo yet, Home itself is the camera button, and the other two pages have a "Snap BIO 201" button just above the bar.
+- **Swipe or tap** (owner's decision, December 2026): sideways goes Home · Crew · Me, in the order of the bar. While photos are open full screen a sideways swipe does nothing: a tap changes the photo, and the ✕ or dragging down closes them. A swipe never changes the Crew: the list behind its name does (D60).
 - **Every action answers** (owner's decision, December 2026): a short message with a haptic when something worked or didn't, and something to see while it's under way.
 
 ## Visual style
@@ -192,19 +192,28 @@ The chosen screens live on the design canvas, page "Chosen design": https://clau
 
 **Home** (D60; pictures in `docs/design/calm`). One Crew at a time. From top to bottom: the Crew's name, a headline and a line about your classes, one big photo or the camera, and one line. No friends row, Crew cards, percentages or badges.
 
-- **The Crew's name** opens the list of your Crews. An orange dot on it means another Crew has something new; the list says which one and what: a question that waits for you, last week's recap, or new photos. The recap is said there for as long as Home would show it: until you watched it, on Monday and Tuesday. The phone only loads this week of a Crew that isn't on screen, so it goes by your own classes: if none of yours counted last week, it can't know and doesn't say it. "Nothing new" is only said of a Crew whose bet and season have loaded; otherwise it's "No new photos". With one Crew there's no name on Home. "Start or join a Crew" is at the end of the list, behind "…" on the Board and in Settings. Choosing a Crew changes Home and the Board. A Crew you're no longer in gives way to the first one you have.
-- **The frame** is the first of these that applies: the camera while a class is on (the round button is orange only then); your photo of it, with where it is ("Sent to Lab Rats", "Sent to Lab Rats, not to Roomies", or "Saved on this iPhone" when no Crew has it); the recap of last week; the newest photo you haven't seen ("3 new"); your own photos, when the day is done; the photo with the most reactions; words where the first photo will be. A photo opens Stories.
+- **The Crew's name** opens the list of your Crews. An orange dot on it means another Crew has something new; the list says which one and what: a question that waits for you, last week's recap, or new photos. The recap is said there for as long as Home would show it: until you watched it, on Monday and Tuesday. The phone only loads this week of a Crew that isn't on screen, so it goes by your own classes: if none of yours counted last week, it can't know and doesn't say it. "Nothing new" is only said of a Crew whose bet and season have loaded; otherwise it's "No new photos". With one Crew there's no name on Home. "Start or join a Crew" is at the end of the list, behind "…" on the Crew page and in Settings. Choosing a Crew changes Home and the Crew page. A Crew you're no longer in gives way to the first one you have.
+- **The frame** is the first of these that applies: the camera while a class is on (the round button is orange only then); your photo of it, with where it is ("Sent to Lab Rats", "Sent to Lab Rats, not to Roomies", or "Saved on this iPhone" when no Crew has it); the recap of last week; the newest photo you haven't seen ("3 new"); your own photos, when the day is done; the photo with the most reactions; words where the first photo will be. A photo opens the Crew's photos full screen.
+- **A button in the corner of the frame** opens the photos when nothing else on Home does: "2 new", or "Photos" when you have seen them all. So it's there while the frame shows the camera or the recap, and over your own photo only when there is something new. Not when the line below already opens them ("Jo and Priya are already in"). In a Crew without a photo this week it's only there when the photos would offer another Crew, so that a photo you sent only to that one can be found.
 - **The line below** is a question when one waits, one after another: a cancelled class to vote on, a change to the bet, a change to the season, an app that has to be refreshed in SideStore (only when notifications can't tell you, because they are off), missing classes, a location problem. Low Power Mode never stands there: it passes by itself and is only said in Settings. Otherwise it's who is already in this class, a badge you just earned, the invite, a new bet or season that everyone agreed to ("New bet, from Monday"; during the week it was agreed in, for the Crew on screen only), tomorrow's first class, or how you stand. That is in words, never a number and never mocking: ahead, right behind somebody, level, further back, just you, or no class counted yet.
 
 An empty Home always has exactly one next step: join or start a Crew → add your classes (also when every term is over) → invite your Crew, while you're alone in the one shown and haven't sent the invite → your next class and when it is. While the people on screen are examples, the line always says so and leads to joining a Crew. While a class is on, the camera is the step. Classes that start later count as a timetable; classes you deleted don't count as an old term. When friends' photos are up but your classes are missing, the line asks for them. If the timetable can't be read, Home says so and nothing asks for classes; "Try again" on Me reads it again, or opens the Timetable screen that can mend it.
 
-**Stories.** Tap through one friend after another; a swipe goes to Home or the Board. A photo is seen once you looked at it: a second on the screen, or sooner when you tap on, react or comment. Swiped past or closed before that, it stays new, on Home, in the list of Crews and in the order of Stories. Opened from Home they show the Crew on Home. At the end, or when that Crew has no photos, they offer another Crew: one with something new, else one with a photo of yours that this one didn't get, else, from a Crew without photos, one that has some. "No photos yet this week" is only said when none of your Crews has any. On the photo: who, when, their words, two quick reactions and the comments. No score or place. A photo with a song has a small note; tapping it shows the song, its sound button and the way to Apple Music.
+**One thing at a time** (D66). Opening the app never sets off a row of full screens nobody asked for. In this order:
+
+1. **Last week's recap.** It waits in Home's frame until you open it, through Tuesday. As long as it waits, or last week is still coming in, no new badge comes up, not even the small card. On a very slow connection, when last week arrives later than the 12 seconds the app waits at most, a badge may come before the recap, but never together with it.
+2. **One new badge, full screen.** At most one each time you open the app, and none right after you watched the recap. The next one comes the next time you open the app, for two weeks after it was earned; of many at once only the newest three wait like that. One that never got its turn is still on your badges page.
+3. **The small card** for badges earned again only waits for the recap.
+
+Votes, the bet and the season are never a screen of their own: they're questions in Home's line, one after another.
+
+**Photos (Stories).** They open full screen, without the bar: from Home's photo, the button in its corner or the line below it, and from a friend's page. The ✕ or dragging down closes them, and you're back where you were. When Home's Crew has no photos this week and no other Crew has something to offer, Home has no way in. Tap through one friend after another. A photo is seen once you looked at it: a second on the screen, or sooner when you tap on, react or comment. Swiped past or closed before that, it stays new, on Home, in the list of Crews and in their order. Opened from Home they show the Crew on Home. At the end, or when that Crew has no photos, they offer another Crew: one with something new, else one with a photo of yours that this one didn't get, else, from a Crew without photos, one that has some. "No photos yet this week" is only said when none of your Crews has any. On the photo: who, when, their words, two quick reactions and the comments. No score or place. A photo with a song has a small note; tapping it shows the song, its sound button and the way to Apple Music.
 
 **Comments.** The photo on top, reactions with the faces of who reacted, then the comments. The composer shows "6/10"; after you comment it becomes "You've commented · Edit".
 
 **Camera.** One full view with a small selfie in the corner. **No countdown, no "late" label, no retake counter.** The caption is typed on the photo. Below it: All crews, or one button per Crew; with three or more Crews it becomes "All crews" and "Choose crews" with a tick list.
 
-**Board.** The Crew's name (opens the list of Crews), one short line, then one list: place, picture, name, percentage. You're in it once; your own row opens Me. The same percentage is the same place; minutes in class never break a tie. Without a class that counted there's a dash instead of a place. The line under the name says when a season change waits for your OK, and leads to it. Below the list hangs the bet, as a paper note; one that hasn't started says when it does.
+**Crew.** The page that used to be called Board. The Crew's name (opens the list of Crews), one short line, then one list: place, picture, name, percentage. You're in it once; your own row opens Me. The same percentage is the same place; minutes in class never break a tie. Without a class that counted there's a dash instead of a place. The line under the name says when a season change waits for your OK, and leads to it. Below the list hangs the bet, as a paper note; one that hasn't started says when it does.
 
 **A friend's page.** Their week in photos, with the badges they wear. Under it, quietly, how their percentage came about: "8 of 9 · 2 notes · 1 off" (classes counted by a note, classes marked "Not on this week"), whether they sit out or aren't in the bet, how far ahead or behind they are, and what they wrote. The same about yourself is on Me.
 
@@ -214,7 +223,7 @@ An empty Home always has exactly one next step: join or start a Crew → add you
 
 Things come in when they're useful: percentage and streaks from the first class that counts (a miss too), badges once you have one or one is at least half way (and two classes in), the yearbook when a season is finished. A week without classes says when the next one is; only someone without a timetable is asked for one.
 
-**Settings.** A plain list. Location is one line, off by default. "Season" comes in with your first class, or when a friend proposes one. It is the only place for seasons: the current one, changing it, and answering a proposal. Home and the Board say when one waits for your OK, and lead there; "Badges" opens your badges at any time. When the app has to be refreshed in SideStore, one line on top says so (a notification comes too, and Home says it when notifications are off). Hold the version at the bottom for two seconds to show or hide the test screens. They stay in sight while fake data was switched on by hand, test classes count, or a test class is saved.
+**Settings.** A plain list. Location is one line, off by default. "Season" comes in with your first class, or when a friend proposes one. It is the only place for seasons: the current one, changing it, and answering a proposal. Home and the Crew page say when one waits for your OK, and lead there; "Badges" opens your badges at any time. When the app has to be refreshed in SideStore, one line on top says so (a notification comes too, and Home says it when notifications are off). Hold the version at the bottom for two seconds to show or hide the test screens. They stay in sight while fake data was switched on by hand, test classes count, or a test class is saved.
 
 **Outside the app.** Lock Screen card when a class starts, a widget with the latest photo, and widgets for who made it today and your rank.
 

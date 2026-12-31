@@ -3,7 +3,7 @@
 What the app should look like, for whoever builds it. Read in this order:
 
 1. `docs/PRODUCT.md`: what the app is and its rules.
-2. This file: the look, and one picture per screen. **For Home, the list of Crews, the Board, a friend's page, Me, your badges and Stories the pictures in [calm](calm/README.md) count**, not the ones in `screens/` (D60 to D64).
+2. This file: the look, and one picture per screen. **For Home, the list of Crews, the Crew page, a friend's page, Me, your badges and Stories the pictures in [calm](calm/README.md) count**, not the ones in `screens/` (D60 to D64).
 3. `docs/BUILD-PLAN.md`: what the code does today, what has to change, and in what order.
 
 | Folder | What's in it |
@@ -40,13 +40,13 @@ One accent, the same in light and dark. Only the background changes.
 | `ink` | `F2ECE4` | `2A1B14` | Main text |
 | `inkSoft` | `D9CFC3` | `4B382D` | Secondary text |
 | `inkMute` | `B3A99D` | `6B5648` | Small labels |
-| `inkFaint` | `8F8070` | `86725F` | Inactive tab icons only, not text |
+| `inkFaint` | `8F8070` | `86725F` | Empty circles to tick, controls that can't be used. Not text |
 | `missed` | `3C3D41` | `D8D9DD` | A missed class |
 | `onMissed` | `C3C4C9` | `55575E` | The ✕ and text on it |
 | `gold` | `E3B567` | `E3B567` | Field trips only (text on it: `2A1C04`), and the winner's ring |
 
 - **Apricot means "you showed up" or "do this now".** Don't use it for decoration.
-- **The selected tab is neutral** (`raised` behind it, `ink` icon), not apricot.
+- **The selected tab is neutral** (`raised` behind it, `ink` icon and word; the others `inkMute`), not apricot.
 - **Missed is grey, never red and never a class colour.** Nothing about a miss looks like punishment.
 - **Never colour alone.** Every status also has a shape: photo, logo mark, ✕, ? or an outline.
 - Text over photos is white on a dark gradient (up to 80% black at the bottom), in both modes. Photos on Home, stories, reel and camera look the same in light and dark.
@@ -71,7 +71,7 @@ Usual sizes: screen title 38, photo caption 29, section title 24 to 25, card tit
 - Side margin 16 to 20 pt. Gaps between cards 10 pt.
 - Corners: photo header 34 (bottom only), sheets 34 (top only), cards 24, calendar squares about 16 to 18, buttons and the tab bar are full pills.
 - Primary button 52 pt high. Every tap target at least 44 × 44 pt.
-- Tab bar: floating pill, 60 pt high, 24 pt from the bottom, four icons without labels (give each a VoiceOver label): **Home, Stories, Board, Me**.
+- Tab bar: floating pill, 66 pt high, 24 pt from the bottom, three icons with their word below: **Home, Crew, Me** (D66). The word grows with the text size up to the second accessibility size, and the bar with it. "Snap BIO 201" keeps 14 pt above it.
 - No drop shadows except on paper things (the bet, polaroids).
 
 **Tidied up in December 2026** (owner's decision D46). Where a picture differs, this counts:
@@ -116,12 +116,12 @@ Decided by the owner in December 2026, after trying the app on a phone. The pict
 
 - **Message pill** (`Feedback`): clear of the fixed buttons (above the tab bar and Snap; under the ✕ and the bin in Stories and comments), the colours of the question cards (`ink` behind, `background` text), an apricot ✓ or a plain "!", at most a few words, gone after about 2 seconds (longer for a problem). With a haptic and read out by VoiceOver. Slides in; fades with Reduce Motion. A mistake in a field stays next to that field instead.
 - **Pressed:** everything tappable dims to 70% and shrinks to 97% (`.pressable`); it only dims with Reduce Motion.
-- **One way to say it:** percentages in the Board's rows, on Me and on a friend's page. Two people who would show the same number without being level get a decimal (88.9% and 89.5%).
+- **One way to say it:** percentages in the Crew page's rows, on Me and on a friend's page. Two people who would show the same number without being level get a decimal (88.9% and 89.5%).
 - **Waiting:** the button that started it shows a spinner or says so ("Saving…"), and can't be tapped twice.
-- **Sideways:** Home · Stories · Board · Me follow the finger. What has its own sideways move keeps it: the faces and badges in the comments, for instance. The first and last page give a little and come back.
-- **Stories:** opened by a tap they come up from below over the tab; dragged down they follow the finger, shrink a little and show that tab. Past 140 pt or with a flick they close, else they go back. A photo changes with a tap only, never with a drag, whichever way. In the light look the clock is hidden (not on an iPhone SE, where the pages would jump): it would be black on black.
-- **From Crew to Crew:** only through the list behind the Crew's name, on Home and on the Board. A swipe never does it.
-- **One highlight that glides:** the bar's follows the finger from icon to icon and lights up each one it passes; a tap glides it too. It arrives on Stories before the bar slips away, and the bar is back as soon as a finger moves Stories. The line under a Crew name in the comments glides too, and so does the filling of "how often" and of the bet ideas.
+- **Sideways:** Home · Crew · Me follow the finger. What has its own sideways move keeps it: the faces and badges in the comments, for instance. The first and last page give a little and come back.
+- **Photos full screen (Stories):** they come up from below over the page, without the bar; dragged down they follow the finger, shrink a little and show that page. A sideways swipe does nothing. Past 140 pt or with a flick they close, else they go back. A photo changes with a tap only, never with a drag, whichever way. In the light look the clock is hidden (not on an iPhone SE, where the pages would jump): it would be black on black.
+- **From Crew to Crew:** only through the list behind the Crew's name, on Home and on the Crew page. A swipe never does it.
+- **One highlight that glides:** the bar's follows the finger from icon to icon and lights up each one it passes; a tap glides it too. The bar slips away when photos open, and is back as soon as a finger drags them down. The line under a Crew name in the comments glides too, and so does the filling of "how often" and of the bet ideas.
 - **Reduce Motion:** pages, Stories and highlights fade instead of sliding, and words fade in their place.
 
 ## Screens
@@ -138,11 +138,11 @@ Pictures: [class on](calm/home-on-dark.jpg), [between classes](calm/home-between
 - The list of Crews: two faces, the name, and what's new or "You’re here"; the dot is only on Crews with something new.
 
 ### Stories and comments
-[Stories](calm/story-dark.jpg): one friend after another, not one class after another. Tap right for next, left for back; a sideways swipe leaves Stories.
+[Stories](calm/story-dark.jpg): one friend after another, not one class after another. Tap right for next, left for back; the ✕ or dragging down closes them, a sideways swipe does nothing. They open from Home and from a friend's page; when neither the photo nor the line on Home opens them, a small pill in the frame's corner does ("2 new", "Photos"; below the frame with very large text). In a Crew without photos it's there only when another Crew has something to offer. The pictures don't show that pill.
 [Comments](screens/02-comments.jpg) → [typing](screens/02-comments-typing.jpg) (shows 6/10 words) → [done](screens/02-comments-done.jpg) ("You've commented · Edit").
 
-### Board
-[Board](calm/crew-dark.jpg): the Crew's name, one line, one list (place, picture 46, name, percentage), then the bet as a paper note. Your row is on `raised`. No bars and no head to head. With very large text the pictures in the list go. Tap someone for [their page](calm/friend-dark.jpg): this week in photos, the badges they wear, then the details in small `inkSoft` text.
+### Crew
+[Crew](calm/crew-dark.jpg): the Crew's name, one line, one list (place, picture 46, name, percentage), then the bet as a paper note. Your row is on `raised`. No bars and no head to head. With very large text the pictures in the list go. Tap someone for [their page](calm/friend-dark.jpg): this week in photos, the badges they wear, then the details in small `inkSoft` text.
 
 ### Me
 [Week](calm/me-dark.jpg) opens first: the title, one count, the week, then rows for timetable, badges and yearbook. The [month](screens/04-me-month.jpg) is one tap away, beside the count.
@@ -172,7 +172,8 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 
 - **Your badges:** your picture with what you wear, the ones you have, and the one you're closest to with its progress. Tapping one wears it, and the page says so. The other missing ones aren't listed (D62). The teasing badge is only there once earned, last.
 - **How often:** "15×" in a small `ink` pill on the badge's top right corner, on your badges page and on a friend's page. Nothing for one earned once. VoiceOver: "Perfect week, 15 times". Not on the badges on a picture: too small to read there. With very large text the row on a friend's page goes two by two.
-- **Earned again:** a card in the message pill's colours at the top for about 4 seconds ("Perfect week again. That's 15×"), one card however many came. A tap opens your badges. No confetti, no full screen. Never over Stories: it leaves when they come in, and one not seen yet waits until they're gone.
+- **One at a time** (D66): at most one full screen each time the app opens, and only after last week's recap. The rest come the next times, or are simply on your badges page.
+- **Earned again:** a card in the message pill's colours at the top for about 4 seconds ("Perfect week again. That's 15×"), one card however many came. A tap opens your badges. No confetti, no full screen. Never over Stories: it leaves when they open, and one not seen yet waits until they're gone.
 
 [Settings](screens/11-settings.jpg), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
 
@@ -186,7 +187,7 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 [Lock Screen](screens/14-lock-screen.jpg), [photo widget](screens/14-widget-photo.jpg), [Crew and rank widgets](screens/14-widget-crew-rank.jpg).
 
 ### Light mode
-Home, Board, Me and Stories: the `-light` pictures in [calm](calm/README.md). [Me month](screens/20-light-me-month.jpg), [posting](screens/20-light-camera-post.jpg). Other screens weren't drawn in light: use the light column of the colour table.
+Home, Crew, Me and Stories: the `-light` pictures in [calm](calm/README.md). [Me month](screens/20-light-me-month.jpg), [posting](screens/20-light-camera-post.jpg). Other screens weren't drawn in light: use the light column of the colour table.
 
 ### Welcome, invite and join
 The idea: **the logo is a seat.** The bar is the chair and the dot is a person. A free seat has a dashed circle where the dot goes; taking the seat puts your picture there and completes the logo. No illustrated people.

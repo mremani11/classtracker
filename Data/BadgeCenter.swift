@@ -9,9 +9,9 @@ import ClassSync
 /// small card with the new count. The rule is `BadgeShelf.newOnes` (pure, tested); this remembers on the
 /// phone which badges were already on the shelf.
 ///
-/// It comes by itself, so only when nothing else is on screen (`ScreenTurn`). A recap waiting on Home is no
-/// reason to wait. If the camera has to open meanwhile, the badge hasn't been seen and comes back after. The same
-/// for Stories, from the moment a swipe brings them in.
+/// It comes by itself, so only when nothing else is on screen (`ScreenTurn`), after a recap that waits on Home, and at
+/// most one full screen each time the app is opened (`OpeningTurn`, pure, tested). If the camera has to open meanwhile,
+/// the badge hasn't been seen and comes back after. The same for Stories.
 @MainActor
 @Observable
 final class BadgeCenter {
@@ -24,7 +24,7 @@ final class BadgeCenter {
     /// What the small card shows now; empty: no card.
     var againCard: [BadgeShelf.Again] { showing.isEmpty ? again : [] }
     /// It's time to look for new ones: once each time the app comes to the front, and when the recap or the
-    /// camera was in the way.
+    /// camera was in the way. It stays so while a recap waits on Home.
     private(set) var isDue = true
 
     /// The badges on my shelf; nil while they aren't known: before the Crew on screen is all here a cancelled
@@ -62,6 +62,11 @@ final class BadgeCenter {
                          isOnline: connection.currentPath.status == .satisfied)
     }
 
+    /// Last week's recap goes first. Replaceable for tests.
+    @ObservationIgnored var recapWaits: @MainActor (Date) -> Bool = BadgeCenter.liveRecapWaits
+
+    static func liveRecapWaits(at now: Date) -> Bool { RecapCenter.shared.goesFirst(at: now) }
+
     private static let connection: NWPathMonitor = {
         let monitor = NWPathMonitor()
         monitor.start(queue: DispatchQueue(label: "badges.connection"))
@@ -70,6 +75,7 @@ final class BadgeCenter {
 
     private let defaults: UserDefaults
     @ObservationIgnored private var settling = RecapSettling()
+    @ObservationIgnored private var opening = OpeningTurn()
     @ObservationIgnored private var shownKey = ""
     @ObservationIgnored private var againWasSeen = false
     /// The look whose badges are on screen or waiting: it counts as done once they've all been seen.
@@ -84,8 +90,14 @@ final class BadgeCenter {
         }
     }
 
-    /// Back from the background: what's in memory is as old as the saved copy.
-    func cameBack() { settling.restart() }
+    /// Back from the background: what's in memory is as old as the saved copy, and there's room for one full screen again.
+    func cameBack() {
+        settling.restart()
+        opening.openedAgain()
+    }
+
+    /// I watched the recap: no badge comes straight after it.
+    func sawTheRecap() { opening.sawAFullScreen() }
 
     /// Real and fake badges are remembered apart.
     static func key(fake: Bool) -> String { fake ? "badges.seen.v1.fake" : "badges.seen.v1" }
@@ -110,6 +122,7 @@ final class BadgeCenter {
         }
         let crew = self.crew()
         if crew.isLive, settling.wait(crewID: crew.id, version: crew.version, at: now) != nil { return }
+        guard opening.newBadges(recapWaits: recapWaits(now)) != nil else { return }
         RecapCenter.shared.giveUp()
         isDue = false
         check(badges, fake: AppDataModel.shared.isFake, crewID: crew.id, newestJoin: crew.newestJoin,
@@ -138,11 +151,13 @@ final class BadgeCenter {
         let last = BadgeShelf.LastLook(inThisCrew: looked[crewID].map(Date.init(timeIntervalSince1970:)),
                                        anywhere: looked.values.max().map(Date.init(timeIntervalSince1970:)), newestJoin: newestJoin,
                                        inAnotherZone: lastZone.map { $0 != zone.identifier } ?? false)
-        let new = BadgeShelf.newOnes(badges, seen: seen, last: last, at: now)
+        // Those there's no room for in this opening stay new and come in a later one.
+        let room = opening.newBadges(recapWaits: false) ?? 0
+        let new = BadgeShelf.newOnes(badges, seen: seen, last: last, fullScreens: room, at: now)
         showing = new.first
         again = new.again
         againWasSeen = false
-        openLook = (fake, crewID, now, zone.identifier, isFresh)
+        openLook = (fake, crewID, now, zone.identifier, isFresh && new.countsAsALook)
         // What gets a moment is remembered only once it has been seen (`finish`, `againCameUp`).
         remember(BadgeShelf.seenWithoutAMoment(badges, new: new, at: now))
         closeLook()
@@ -191,6 +206,7 @@ final class BadgeCenter {
         guard !showing.isEmpty else { return }
         remember(showing)
         showing = []
+        opening.sawAFullScreen()
         closeLook()
     }
 

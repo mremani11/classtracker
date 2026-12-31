@@ -10,14 +10,14 @@ enum PageStep: Int {
 /// What a swipe moves.
 enum SwipeTarget: Equatable {
     case tab(TabRouter.Tab)
-    /// Stories, down over the tab they were opened from.
+    /// Stories, down over the tab under them.
     case down
-    /// Neither sideways nor down in Stories: nothing moves, and it's no tap either.
+    /// Any other way in Stories: nothing moves, and it's no tap either.
     case nothing
     /// Nothing that way: the page gives a little and comes back.
     case end
 
-    /// Sideways: always to the page beside it. In Stories only a tap changes the photo.
+    /// Sideways: always to the page beside it.
     static func decide(_ step: PageStep, on tab: TabRouter.Tab) -> SwipeTarget {
         TabRouter.Tab(rawValue: tab.rawValue + step.rawValue).map { .tab($0) } ?? .end
     }
@@ -34,14 +34,9 @@ enum PageRow {
         return reduceMotion ? (0, Double(max(0, 1 - abs(x)))) : (x, 1)
     }
 
-    /// The bar's highlight, in icons from the left.
-    /// - Parameters:
-    ///   - under: the tab Stories go back to.
-    ///   - drop: how far Stories are down over that tab (0…1); nil: they aren't over it.
-    static func highlight(shown: TabRouter.Tab, under: TabRouter.Tab, shift: CGFloat, drop: CGFloat?) -> CGFloat {
-        let here = CGFloat(shown.rawValue)
-        if let drop { return here + (CGFloat(under.rawValue) - here) * drop }
-        return min(CGFloat(TabRouter.Tab.allCases.count - 1), max(0, here - shift))
+    /// The bar's highlight, in tabs from the left.
+    static func highlight(on tab: TabRouter.Tab, shift: CGFloat) -> CGFloat {
+        min(CGFloat(TabRouter.Tab.allCases.count - 1), max(0, CGFloat(tab.rawValue) - shift))
     }
 }
 

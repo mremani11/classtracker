@@ -446,8 +446,26 @@ final class TendanceApp {
 
     func openTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         tap(element("tab.\(label.lowercased())"), above: false, "the \(label) tab", file: file, line: line)
-        // The bar shows it has arrived, and only then makes room.
-        if label == "Stories" { seeGone(element("tab.home"), "the tab bar, over Stories", file: file, line: line) }
+    }
+
+    /// Opens the photos from Home, the way it has at that moment: the photo in the frame, or the button in its corner.
+    func openPhotos(file: StaticString = #filePath, line: UInt = #line) {
+        let ways = everything.matching(NSPredicate(format: "identifier IN {'home.photo', 'home.photos', 'home.mine'}"))
+        openPhotos(with: ways.firstMatch, "the way to the photos on Home", file: file, line: line)
+    }
+
+    func openPhotos(with way: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(way, what, file: file, line: line)
+        // The bar goes once they fill the screen.
+        seeGone(element("tab.home"), "the tab bar, over the photos", file: file, line: line)
+        see(element("stories.close"), above: false, "the photos' ✕", file: file, line: line)
+    }
+
+    /// With the ✕, back to this tab.
+    func closePhotos(to tab: String = "home", file: StaticString = #filePath, line: UInt = #line) {
+        tap(element("stories.close"), above: false, "the photos' ✕", file: file, line: line)
+        seeGone(element("stories.close"), "the photos, closed", file: file, line: line)
+        seePicked(element("tab.\(tab)"), "Closed, the photos should leave me on \(tab)", file: file, line: line)
     }
 
     /// One finger over the screen, between two points of it (0…1).
@@ -464,8 +482,6 @@ final class TendanceApp {
         drag(from: CGVector(dx: next ? 0.9 : 0.1, dy: y), to: CGVector(dx: next ? 0.1 : 0.9, dy: y))
         let close = element("stories.close")
         return waitForPage("The swipe should end on \(tab)", file: file, line: line) {
-            // Stories fill the screen: the bar goes once they're at rest.
-            if tab == "stories" { return !self.element("tab.home").exists && close.exists }
             let icon = self.element("tab.\(tab)")
             return icon.exists && icon.isSelected && !close.exists
         }
@@ -517,14 +533,14 @@ final class TendanceApp {
         return line.waitForExistence(timeout: 10) ? line.label : ""
     }
 
-    /// The name of the Crew that's shown, as a button: on the Board, and on Home for somebody with several Crews.
+    /// The name of the Crew that's shown, as a button: on the Crew page, and on Home for somebody with several Crews.
     /// The other tab's button can still be in the tree.
     var crewName: XCUIElement {
         let names = everything.matching(identifier: "crews.switcher")
         return names.allElementsBoundByIndex.first { $0.isHittable } ?? names.firstMatch
     }
 
-    /// Picks a Crew from the list behind the name (Home and the Board).
+    /// Picks a Crew from the list behind the name (Home and the Crew page).
     func pickCrew(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
         openCrewList(file: file, line: line)
         let row = element("crews.pick.\(name)")
@@ -552,19 +568,19 @@ final class TendanceApp {
         XCTAssertTrue(crewName.label.hasPrefix(name), "\(name) should now be the Crew shown, not “\(crewName.label)”", file: file, line: line)
     }
 
-    /// Someone's row on the Board. Its words are read as one: "Number 1, Ana, 100%" ("You" for me), or
+    /// Someone's row on the Crew page. Its words are read as one: "Number 1, Ana, 100%" ("You" for me), or
     /// "No place yet, Ana".
     func boardRow(_ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "(label BEGINSWITH 'Number' OR label BEGINSWITH 'No place yet') AND label CONTAINS %@", ", \(name)")).firstMatch
     }
 
-    /// Their row on the Board, once it says they went to their one class (and so have a place).
+    /// Their row on the Crew page, once it says they went to their one class (and so have a place).
     @discardableResult
     func seeCounted(_ name: String) -> XCUIElement {
         let row = boardRow(name)
-        see(row, "\(name)'s row on the Board")
+        see(row, "\(name)'s row on the Crew page")
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH 'Number' AND label ENDSWITH ', 100%'"), object: row)
-        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Board doesn't say \(name) went (\(row.label))")
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 60), .completed, "The Crew page doesn't say \(name) went (\(row.label))")
         return row
     }
 
@@ -681,9 +697,9 @@ final class TendanceApp {
 
     // MARK: The bet
 
-    /// From the Board to the bet on its paper.
+    /// From the Crew page to the bet on its paper.
     func openBet(_ strip: String) {
-        tap(reading(strip, as: .button), "the bet's note on the Board")
+        tap(reading(strip, as: .button), "the bet's note on the Crew page")
     }
 
     /// Draws a zigzag with a finger, signs with it and says yes to "Sign it for good?".

@@ -227,7 +227,7 @@ struct CircleView: View {
         } header: {
             Text("Your Crews (\(crews.crews.count))")
         } footer: {
-            Text("Tap a Crew to see its code and members here, and to show it on the Board and in the bet. Your classes count in every Crew; a photo goes only to the Crews you pick.")
+            Text("Tap a Crew to see its code and members here, and to show it on Crew and in the bet. Your classes count in every Crew; a photo goes only to the Crews you pick.")
         }
         .cardRows()
     }

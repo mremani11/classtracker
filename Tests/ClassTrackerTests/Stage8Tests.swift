@@ -344,11 +344,15 @@ final class Stage8StoreTests: XCTestCase {
         XCTAssertEqual(relaunched.showing.map(\.kind), [.comeback])
         relaunched.finish()
         XCTAssertTrue(relaunched.showing.isEmpty)
+        relaunched.check(first + [badge(.fullMonth, daysAgo: 0)], fake: false, now: now)
+        XCTAssertTrue(relaunched.showing.isEmpty, "one full screen each time the app is opened")
+        relaunched.cameBack()
         relaunched.check(first, fake: false, now: now)
         XCTAssertTrue(relaunched.showing.isEmpty)
         relaunched.check(first + [badge(.fullMonth, daysAgo: 0)], fake: false, now: now)
         XCTAssertEqual(relaunched.showing.map(\.kind), [.fullMonth])
         relaunched.finish()
+        relaunched.cameBack()
         relaunched.check(first, fake: true, now: now)
         XCTAssertEqual(relaunched.showing.count, 1, "fake badges are remembered apart")
     }
@@ -366,6 +370,7 @@ final class Stage8StoreTests: XCTestCase {
             center.check([badge], fake: false, now: end.addingTimeInterval(60))
             XCTAssertEqual(center.showing, [badge])
             center.finish()
+            center.cameBack()
             center.check([badge], fake: false, now: end.addingTimeInterval(120))
             XCTAssertTrue(center.showing.isEmpty, "once")
         }
@@ -398,8 +403,35 @@ final class Stage8StoreTests: XCTestCase {
         center.againCameUp()
         center.standAside()
         XCTAssertTrue(center.againCard.isEmpty)
+        center.cameBack()
         center.check(new, fake: false, now: now)
         XCTAssertTrue(center.showing.isEmpty && center.againCard.isEmpty, "seen once is seen")
+    }
+
+    /// Sunday's three new kinds: one each time the app is opened, also after a restart. The Crew's own ones too: they
+    /// are only news compared with the last look.
+    func testNewKindsComeOneAnOpening() {
+        let defaults = UserDefaults(suiteName: "Stage8-\(UUID().uuidString)")!
+        let now = Date(timeIntervalSince1970: 1_797_000_000), hour = 3600.0
+        let kinds: [BadgeKind] = [.perfectWeek, .fullHouse, .gettingBetter]
+        let earned = kinds.enumerated().map { i, kind in
+            ClassDomain.Badge(kind: kind, classID: "", classLabel: "", earnedAt: now.addingTimeInterval(-Double(i) * 60),
+                              periodStart: now.addingTimeInterval(-7 * 86_400))
+        }
+        defaults.set([String](), forKey: BadgeCenter.key(fake: false))
+        defaults.set(["lab": now.addingTimeInterval(-86_400).timeIntervalSince1970], forKey: BadgeCenter.lookedKey(fake: false))
+        for (i, kind) in kinds.enumerated() {
+            // Three days between the openings: longer than a badge takes to settle.
+            let at = now.addingTimeInterval(Double(i) * 72 * hour + 60), center = BadgeCenter(defaults: defaults)
+            center.check(earned, fake: false, crewID: "lab", now: at)
+            XCTAssertEqual(center.showing.map(\.kind), [kind])
+            center.finish()
+            center.check(earned, fake: false, crewID: "lab", now: at.addingTimeInterval(hour))
+            XCTAssertTrue(center.showing.isEmpty && center.againCard.isEmpty, "the others wait")
+        }
+        let last = BadgeCenter(defaults: defaults)
+        last.check(earned, fake: false, crewID: "lab", now: now.addingTimeInterval(9 * 24 * hour))
+        XCTAssertTrue(last.showing.isEmpty && last.againCard.isEmpty)
     }
 
     /// The last look is kept for each Crew, and only once everything it found has been seen.
@@ -494,6 +526,7 @@ final class Stage8FakeDataTests: XCTestCase {
             var crew = BadgeCenter.ShelfCrew(id: "c", version: 1, isLive: true), shelf: [ClassDomain.Badge] = []
             center.crew = { crew }
             center.shelf = { shelf }
+            center.recapWaits = { _ in false }
             func open(_ at: Date) {
                 center.cameBack()
                 center.lookAgain()

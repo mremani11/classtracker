@@ -168,6 +168,7 @@ final class ExamplesTests: XCTestCase {
 
     private func center() -> BadgeCenter {
         let badges = BadgeCenter(defaults: UserDefaults(suiteName: "Examples-\(UUID().uuidString)")!)
+        badges.recapWaits = { _ in false }   // another day's test
         badges.shelf = { [ClassDomain.Badge(kind: .comeback, classID: "", classLabel: "", earnedAt: .now.addingTimeInterval(-60),
                                             periodStart: .now.addingTimeInterval(-86_400))] }
         return badges

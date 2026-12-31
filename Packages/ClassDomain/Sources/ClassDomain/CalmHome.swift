@@ -370,6 +370,37 @@ public struct CrewNews: Sendable, Hashable {
     }
 }
 
+/// The button in the corner of Home's frame that opens the photos of the Crew on screen. Photos have no tab, so
+/// Home has a way to them whenever there are any; this one is only there when nothing else on it is. Also when this Crew has none but
+/// another one has something to offer (`Stories.nextCrew`, D65): a photo of mine that only the other got is found there.
+public enum HomePhotosButton: Sendable, Hashable {
+    /// How many of my friends' photos I haven't seen.
+    case new(Int)
+    /// Seen, or only mine, or none here but some in another Crew.
+    case photos
+
+    /// What the frame opens.
+    public enum Frame: Sendable, Hashable {
+        /// A friend's photo: the way to all of them.
+        case friends
+        /// A photo of mine in this Crew. Mine come last, so what's new wouldn't be found from there.
+        case mine
+        /// The camera, the recap, or nothing.
+        case other
+    }
+
+    /// - Parameters:
+    ///   - photos: how many the Crew has this week, mine too. Nil: it hasn't loaded, which is never "none".
+    ///   - lineOpensThem: "Jo and Priya are already in" is under the frame.
+    ///   - offersAnother: opened without a photo, they would offer another Crew.
+    public static func decide(photos: Int?, new: Int, frame: Frame, lineOpensThem: Bool, offersAnother: Bool) -> HomePhotosButton? {
+        guard let photos, frame != .friends, !lineOpensThem else { return nil }
+        guard photos > 0 else { return offersAnother ? .photos : nil }
+        if new > 0 { return .new(new) }
+        return frame == .mine ? nil : .photos
+    }
+}
+
 /// Which Crew Home and the Board show. Always one: "All" is gone, and a Crew I left can't be shown.
 public enum ShownCrew {
     public static func decide(saved: String?, mine: [String]) -> String? {

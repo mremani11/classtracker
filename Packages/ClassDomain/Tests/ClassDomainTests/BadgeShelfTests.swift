@@ -116,6 +116,45 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertEqual(first(many, seen: []).count, 3)
     }
 
+    /// One full screen an opening: the others stay new until theirs, also when I earn one of them again meanwhile.
+    func testWhatHasNoRoomComesLater() {
+        let kinds: [BadgeKind] = [.comeback, .perfectWeek, .fullMonth]
+        var earned = kinds.map { weekly($0, weeksAgo: 2) }, seen: Set<String> = [], shown: [Badge] = []
+        for opening in 0..<4 {
+            if opening == 1 {
+                let waiting = kinds.filter { kind in !shown.contains { $0.kind == kind } }
+                earned += waiting.map { weekly($0, weeksAgo: 1) }
+            }
+            let none = BadgeShelf.newOnes(earned, seen: seen, last: yesterday, fullScreens: 0, at: now)
+            XCTAssertEqual(none.first, [], "the recap was this opening's")
+            XCTAssertEqual(none.later.count, 3 - shown.count)
+            let new = BadgeShelf.newOnes(earned, seen: seen, last: yesterday, fullScreens: 1, at: now)
+            XCTAssertEqual(new.first.count, opening < 3 ? 1 : 0)
+            XCTAssertEqual(new.again, [], "a first one doesn't turn into a repeat by waiting")
+            shown += new.first
+            seen.formUnion((BadgeShelf.seenWithoutAMoment(earned, new: new, at: now) + new.first).map(\.id))
+        }
+        XCTAssertEqual(Set(shown.map(\.kind)), Set(kinds), "nothing got lost")
+    }
+
+    /// The very first look celebrates one. If that one has to wait, it's still only that one next time.
+    func testTheFirstLookCanWaitToo() {
+        let earned = [weekly(.comeback, weeksAgo: 1), weekly(.perfectWeek, weeksAgo: 1)]
+        let new = BadgeShelf.newOnes(earned, seen: nil, fullScreens: 0, at: now)
+        XCTAssertEqual(new.first, [])
+        XCTAssertEqual(new.later.count, 1)
+        let seen = Set(BadgeShelf.seenWithoutAMoment(earned, new: new, at: now).map(\.id))
+        XCTAssertEqual(first(earned, seen: seen), new.later)
+    }
+
+    /// A Crew's badge is news compared with the last look, so that look stays the last one while it waits.
+    func testALookThatPutsACrewsBadgeOffDoesntCount() {
+        let better = weekly(.gettingBetter, weeksAgo: 1), comeback = weekly(.comeback, weeksAgo: 1)
+        XCTAssertFalse(BadgeShelf.NewOnes(first: [comeback], later: [better]).countsAsALook)
+        XCTAssertTrue(BadgeShelf.NewOnes(first: [better], later: [comeback]).countsAsALook)
+        XCTAssertTrue(BadgeShelf.NewOnes().countsAsALook)
+    }
+
     func testEarningOneAgainSaysTheNewCount() {
         let fifteen = (1...15).map { weekly(.perfectWeek, weeksAgo: Double($0)) }
         let old = Set(fifteen.dropFirst().map(\.id))

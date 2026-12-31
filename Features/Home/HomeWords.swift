@@ -20,7 +20,7 @@ struct HomeWords: Equatable {
     static func make(_ moment: HomeMoment, classOn: ClassOn? = nil, room: String = "", now: Date, calendar: Calendar) -> HomeWords {
         switch moment {
         case .noCrew:
-            return HomeWords(title: "You’re not in a Crew yet", line: "Your friends’ photos and the board live there.")
+            return HomeWords(title: "You’re not in a Crew yet", line: "Your friends’ photos live there.")
         case .classIsOn(let label):
             return HomeWords(title: "\(label) is on", line: classOn.map { line($0, now: now) } ?? "")
         case .photoIsIn(let label, let at):

@@ -159,7 +159,7 @@ final class SocialPresentationTests: XCTestCase {
 
     func testAgreementCopyForTheBet() {
         XCTAssertEqual(AgreementCopy.myBetStatus(signature: nil, now: now),
-                       "You're not in the bet. You still show on the board.")
+                       "You're not in the bet. You still show in the Crew.")
         let monday = Proposals.effectiveDate(agreedAt: now, calendar: calendar)
         let pending = AgreementSignature(memberID: "alex", signedAt: now, effectiveFrom: monday)
         XCTAssertTrue(AgreementCopy.myBetStatus(signature: pending, now: now).hasPrefix("You're in from "))

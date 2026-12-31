@@ -224,7 +224,7 @@ enum BetCopy {
 
     /// Under the paper of someone who hasn't signed.
     static func beforeSigning(startingOn monday: Date) -> String {
-        "Sign now and you’re in from \(AgreementCopy.day(monday)). Not signing is fine: you still show on the board."
+        "Sign now and you’re in from \(AgreementCopy.day(monday)). Not signing is fine: you still show in the Crew."
     }
 
     /// The text on the paper changed while someone who hasn't signed was looking at it.

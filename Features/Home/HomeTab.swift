@@ -80,7 +80,8 @@ struct HomeTab: View {
                     .accessibilityIdentifier("home.line")
                 HomeFrameView(frame: look.frame, crewName: look.crew?.name ?? "", height: height(room, look: look, hasName: hasName), now: now,
                               ask: { ask(look) }, openRecap: { recaps.open($0) },
-                              openPhoto: { router.openStories(crewID: router.homeCrewID, start: .photo($0.id)) })
+                              openPhoto: { router.openStories(crewID: router.homeCrewID, start: .photo($0.id)) },
+                              photosButton: look.photosButton, openPhotos: { router.openStories(crewID: router.homeCrewID) })
                     .padding(.top, 18)
                     .padding(.horizontal, -6)
                 spot(look, now: now)
@@ -184,6 +185,8 @@ struct HomeLook {
     var spot: HomeSpot
     var vote: Cancellation?
     var race: Race
+    /// The way to the Crew's photos, when the frame and the line aren't one.
+    var photosButton: HomePhotosButton?
 
     static func make(crews: [CrewLook], shown: String?, classOn: ClassOccurrence?, recap waiting: RecapTurn.Card?, votes: VoteTurn,
                      now: Date, calendar: Calendar) -> HomeLook {
@@ -245,9 +248,18 @@ struct HomeLook {
             invite: HomeSpot.invite(crewID: crew?.id, memberCount: crew?.knownMemberCount ?? 0, isInvited: invited),
             alreadyIn: alreadyIn ?? [], newBadge: badge, news: news, next: next, race: race)
 
+        let seen = preview == .caughtUp ? nil : SeenPhotosStore.shared.seen
+        // What the photos of this Crew would offer, opened from here.
+        let offer = crew.flatMap { Stories.nextCrew(after: $0.id, crews: crews.map(\.weekPhotos), seen: SeenPhotosStore.shared.seen, me: me) }
+        let photosButton = HomePhotosButton.decide(
+            photos: crew?.weekPhotos.photos?.count, new: seen.map { Stories.unseen(crew?.photos ?? [], seen: $0, me: me).count } ?? 0,
+            frame: frame.opens, lineOpensThem: { if case .alreadyIn = spot { return true } else { return false } }(),
+            offersAnother: offer != nil)
+
         return HomeLook(crew: crew, words: .make(moment, classOn: classOn.map { classWords($0) }, room: room(of: moment, calendar: calendar),
                                                  now: now, calendar: calendar),
-                        frame: frame, spot: spot, vote: spot == .vote ? vote : nil, race: race)
+                        frame: frame, spot: spot, vote: spot == .vote ? vote : nil, race: race,
+                        photosButton: photosButton)
     }
 
     private static var social: SocialModel { SocialModel.shared }

@@ -110,7 +110,7 @@ public struct BadgeShelf: Sendable, Hashable {
 
     /// Older badges never get a moment (a new phone, or a Crew I just switched to).
     static let freshFor: TimeInterval = 14 * 86_400
-    static let mostAtOnce = 3
+    public static let mostAtOnce = 3
 
     /// One I had already, earned again.
     public struct Again: Sendable, Hashable, Identifiable {
@@ -128,15 +128,22 @@ public struct BadgeShelf: Sendable, Hashable {
     }
 
     public struct NewOnes: Sendable, Hashable {
-        /// The first of their kind, newest first: a full screen each, at most `mostAtOnce`.
+        /// The first of their kind, newest first: a full screen each.
         public var first: [Badge]
+        /// The same, but there was no room for them in this opening of the app (`OpeningTurn`): they come in a later one.
+        public var later: [Badge]
         /// Kinds I had already, newest first, each kind once: one small moment for all of them together.
         public var again: [Again]
 
-        public init(first: [Badge] = [], again: [Again] = []) {
+        public init(first: [Badge] = [], later: [Badge] = [], again: [Again] = []) {
             self.first = first
+            self.later = later
             self.again = again
         }
+
+        /// Whether the next look may start from this one. Not while a badge that depends on the Crew has to wait: it's
+        /// only news compared with the look before it was earned.
+        public var countsAsALook: Bool { !later.contains { BadgeShelf.crewKinds.contains($0.kind) } }
     }
 
     /// What this phone knows about the last time it looked for new badges.
@@ -171,7 +178,9 @@ public struct BadgeShelf: Sendable, Hashable {
     ///
     /// - Parameter seen: the ids of all badges this was asked with before; nil the first time ever, when only
     ///   the newest first-time badge is celebrated.
-    public static func newOnes(_ earned: [Badge], seen: Set<String>?, last: LastLook = .init(), at now: Date) -> NewOnes {
+    /// - Parameter fullScreens: how many may have their full screen now; the others go to `later`.
+    public static func newOnes(_ earned: [Badge], seen: Set<String>?, last: LastLook = .init(), fullScreens: Int = mostAtOnce,
+                               at now: Date) -> NewOnes {
         func isSince(_ look: Date?, _ badge: Badge) -> Bool {
             look.map { badge.earnedAt > $0.addingTimeInterval(-settlesWithin) } ?? false
         }
@@ -195,14 +204,17 @@ public struct BadgeShelf: Sendable, Hashable {
         }
         first.sort { ($0.earnedAt, $0.id) > ($1.earnedAt, $1.id) }
         again.sort { ($0.badge.earnedAt, $0.id) > ($1.badge.earnedAt, $1.id) }
-        return NewOnes(first: Array(first.prefix(seen == nil ? 1 : mostAtOnce)), again: again)
+        first = Array(first.prefix(seen == nil ? 1 : mostAtOnce))
+        return NewOnes(first: Array(first.prefix(fullScreens)), later: Array(first.dropFirst(fullScreens)), again: again)
     }
 
     /// What counts as seen straight after a look: everything except what gets a moment now, and a badge dated later
     /// than now. A photo puts "10 in a row" on the shelf during class, dated at its end: its moment comes after that.
+    /// Of a kind that comes later nothing counts as seen, or it would no longer be the first.
     public static func seenWithoutAMoment(_ earned: [Badge], new: NewOnes, at now: Date) -> [Badge] {
         let coming = Set(new.first.map(\.id) + new.again.map(\.id))
-        return earned.filter { $0.earnedAt <= now && !coming.contains($0.id) }
+        let laterKinds = Set(new.later.map(\.kind))
+        return earned.filter { $0.earnedAt <= now && !coming.contains($0.id) && !laterKinds.contains($0.kind) }
     }
 
     /// Weeks, months, terms and days start at another moment in another time zone: the same week seen at

@@ -9,13 +9,13 @@ import XCTest
 ///    he's in Lab Rats.
 /// 3. A: a class is on (test hook) → Snap → photo with a selfie → caption → posts to Lab Rats only.
 ///    Then writes the Crew's first bet and signs it with a finger.
-/// 4. B: sees A's photo on Home and in Stories, reacts and comments; sees on the Board that A went, though A's app
+/// 4. B: sees A's photo on Home and in Stories, reacts and comments; sees on the Crew page that A went, though A's app
 ///    hasn't been open since step 3; sees A's signature and signs.
-/// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, but the Board
+/// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, but the Crew page
 ///    there says she went.
-/// 6. B: opens A's page from the Board and sees the class's photo there.
+/// 6. B: opens A's page from the Crew page and sees the class's photo there.
 /// 7. A: deletes the photo in Stories; her class still has it on Me. The script then checks Firestore.
-/// 8. B: the photo is gone, and the Board still says A went.
+/// 8. B: the photo is gone, and the Crew page still says A went.
 ///
 /// The tests are not independent: run them through the script, not all at once.
 final class E2EScenarioTests: XCTestCase {
@@ -136,7 +136,7 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("home-roomies-no-photo")
 
         // The first bet: written and signed in one go.
-        a.openTab("Board")
+        a.openTab("Crew")
         a.pickCrew(E2E.crewA)
         a.openBet("No bet yet")
         a.tap(a.button("Write a bet"), "Write a bet")
@@ -165,7 +165,7 @@ final class E2EScenarioTests: XCTestCase {
         b.see(.room, atLeast: 0.15)
         b.screenshot("home-sees-ana-photo")
 
-        b.openTab("Stories")
+        b.openPhotos(with: photo, "Ana's photo on Home")
         b.see(b.reading(E2E.caption), "Ana's caption in Stories")
         b.see(.room, atLeast: 0.3)
         b.see(.selfie, atLeast: 0.01)
@@ -185,10 +185,10 @@ final class E2EScenarioTests: XCTestCase {
         b.see(b.element("feed.reactionChip"), "my reaction with the comments")
         b.screenshot("commented")
         b.tap(b.element("comments.done"), "the comments' close button")
-        b.tap(b.element("stories.close"), "Stories' close button")
+        b.closePhotos()
 
         // Ana's app hasn't been open since step 3, during her class: the photo alone counts it.
-        b.openTab("Board")
+        b.openTab("Crew")
         b.seeCounted(E2E.studentA)
         b.screenshot("board-ana-went")
         b.openBet(E2E.bet)
@@ -210,9 +210,9 @@ final class E2EScenarioTests: XCTestCase {
         a.launch()
         a.closeNewBadgeIfShown()
         a.pickCrew(E2E.crewA)
-        a.see(a.reading(E2E.caption, as: .button), "my photo on Home in Lab Rats")
+        let photo = a.see(a.reading(E2E.caption, as: .button), "my photo on Home in Lab Rats")
         a.screenshot("home-lab-rats-my-photo-again")
-        a.openTab("Stories")
+        a.openPhotos(with: photo, "my photo on Home")
         a.see(a.reading(E2E.caption), "my photo in Stories")
         a.see(a.reading("See the comments", "1 comment"), timeout: 60, "Ben's comment, counted under my photo")
         XCTAssertEqual(a.element("feed.react.\(E2E.reaction)").value as? String, "1", "Ben's reaction, counted under my photo")
@@ -222,18 +222,18 @@ final class E2EScenarioTests: XCTestCase {
         a.see(a.reading(E2E.reaction, E2E.studentB), "Ben's reaction")
         a.screenshot("ben-comment")
         a.tap(a.element("comments.done"), "the comments' close button")
-        a.tap(a.element("stories.close"), "Stories' close button")
+        a.closePhotos()
 
-        a.openTab("Board")
+        a.openTab("Crew")
         a.openBet(E2E.bet)
         a.see(a.reading("Signed by \(E2E.studentB)"), "Ben's signature")
         a.screenshot("bet-both-signed")
-        a.tap(a.button("Back"), "Back to the Board")
+        a.tap(a.button("Back"), "Back to the Crew page")
 
         // The photo counts the class at once, also in Roomies, which didn't get it.
         a.pickCrew(E2E.crewB)
         let went = a.app.buttons["Number 1, You, 100%"].firstMatch
-        a.see(went, timeout: 60, "100% next to my name on the Board in Roomies")
+        a.see(went, timeout: 60, "100% next to my name on the Crew page in Roomies")
         a.screenshot("board-roomies-went")
         a.openTab("Home")
         a.pickCrew(E2E.crewB)
@@ -255,17 +255,19 @@ final class E2EScenarioTests: XCTestCase {
         prepare()
         let b = TendanceApp(self, step: "6-B")
         b.launch()
-        b.openTab("Board")
+        b.openTab("Crew")
         let ana = b.seeCounted(E2E.studentA)
         b.screenshot("board-ana-went")
-        b.tap(ana, "Ana's row on the Board")
+        b.tap(ana, "Ana's row on the Crew page")
         let square = b.see(b.reading(E2E.className, "went, with a photo"), "the class on Ana's page")
         b.see(.room, atLeast: 0.3, in: square)
         b.screenshot("ana-page")
-        b.tap(square, "the class's photo on Ana's page")
+        b.openPhotos(with: square, "the class's photo on Ana's page")
         b.see(b.reading(E2E.caption), "the photo, opened from Ana's page")
         b.see(.room, atLeast: 0.3)
         b.screenshot("ana-photo-from-her-page")
+        b.closePhotos(to: "crew")
+        b.see(b.reading(E2E.className, "went, with a photo"), "Ana's page, where I was")
     }
 
     // MARK: 7. A deletes the photo
@@ -276,11 +278,14 @@ final class E2EScenarioTests: XCTestCase {
         let a = TendanceApp(self, step: "7-A")
         a.launch()
         a.closeNewBadgeIfShown()
-        // Home remembers Roomies from phase 5, and Stories opened from there show that Crew only (D60). It never got
-        // the photo: Stories say so, and lead to the Crew that has it.
+        // Home remembers Roomies from phase 5. It never got the photo: Home says so, and its photos lead to the Crew
+        // that has it (D65).
         a.seeCrew(E2E.crewB)
-        a.openTab("Stories")
-        a.see(a.reading("No photos in \(E2E.crewB) yet this week"), "Stories of Roomies, which has no photos")
+        a.see(a.reading("Your photo of \(E2E.className)", "Sent to \(E2E.crewA), not to \(E2E.crewB)"), timeout: 60, "Home in Roomies, which has no photos")
+        let way = a.see(a.element("home.photos"), timeout: 60, "the way to the photos in Roomies, which has none itself")
+        a.screenshot("home-roomies-way-to-photos")
+        a.tap(way, "the way to the photos in Roomies")
+        a.see(a.reading("No photos in \(E2E.crewB) yet this week"), "the photos of Roomies, which has none")
         a.see(a.reading(E2E.crewA, "Your photo is here"), timeout: 60, "the way to my photo in Lab Rats")
         a.screenshot("stories-roomies-offers-lab-rats")
         a.tap(a.button("Watch \(E2E.crewA)"), "Watch Lab Rats")
@@ -296,6 +301,9 @@ final class E2EScenarioTests: XCTestCase {
         a.see(a.reading("No photos yet this week"), "Stories without photos")
         a.screenshot("stories-after-deleting")
         a.tap(a.button("Close"), "Stories' close button")
+        a.seePicked(a.element("tab.home"), "Closed without a photo left, they should leave me on Home")
+        a.seeCrew(E2E.crewB)
+        a.seeGone(a.element("home.photos"), "the way to the photos, with none left in any Crew")
 
         a.pickCrew(E2E.crewA)
         a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Lab Rats, which no longer has the photo")
@@ -317,13 +325,11 @@ final class E2EScenarioTests: XCTestCase {
         b.closeNewBadgeIfShown()
         b.seeGone(b.reading(E2E.caption), timeout: 60, "Ana's photo on Home")
         b.screenshot("home-photo-gone")
-        b.openTab("Stories")
-        b.see(b.reading("No photos yet this week"), timeout: 60, "Stories without Ana's photo")
-        b.screenshot("stories-photo-gone")
-        b.tap(b.button("Close"), "Stories' close button")
-        b.openTab("Board")
+        b.see(b.element("home.empty"), timeout: 60, "Home without a photo")
+        for way in ["home.photo", "home.photos"] { XCTAssertFalse(b.element(way).exists, "No photo is left to open") }
+        b.openTab("Crew")
         let ana = b.seeCounted(E2E.studentA)   // still "Number 1, Ana, 100%"
-        b.tap(ana, "Ana's row on the Board")
+        b.tap(ana, "Ana's row on the Crew page")
         b.see(b.reading(E2E.className, "went"), "the class on Ana's page")
         XCTAssertFalse(b.reading(E2E.className, "with a photo").exists, "Her page must not show the photo")
         b.screenshot("ana-page-without-photo")

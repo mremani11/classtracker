@@ -22,7 +22,7 @@ final class HighlightTests: XCTestCase {
     }
 
     func testTheIconsLightUpAsTheHighlightPasses() {
-        XCTAssertEqual((0..<4).map { FloatingTabBar.share(of: $0, at: 1) }, [0, 1, 0, 0])
-        XCTAssertEqual((0..<4).map { FloatingTabBar.share(of: $0, at: 1.25) }, [0, 0.75, 0.25, 0])
+        XCTAssertEqual((0..<3).map { FloatingTabBar.share(of: $0, at: 1) }, [0, 1, 0])
+        XCTAssertEqual((0..<3).map { FloatingTabBar.share(of: $0, at: 1.25) }, [0, 0.75, 0.25])
     }
 }
