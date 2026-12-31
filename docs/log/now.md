@@ -9,21 +9,22 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Running Chairs
 
-- **Design Chair**, started 31 Dec: P36, the calmer app, step two (D66). Works in its own checkout, pushes to `claude/funny-davinci-oh6i9z`, opens one pull request. After it: Quality's review, green checks, merge.
+- None building. The Design Chair finished P36, the calmer app, step two (D66 to D69).
 
 ## Open pull requests
 
-- None after #71, the calmer app, step one (D60 to D65). All seven checks passed on `993110b`, the last commit with code; Quality: ready. The commit after it only changes this log. New app file: `ClassTracker-ipa` of build run 52912629677.
+- #72, step two. Quality's first review: not ready, because Home had no way to another Crew's photos when its own has none (D65). Fixed, with a test of the live recap rule. Quality's second look: ready. Merge needs all seven checks green on the last commit. If you read this on `main`, it is merged.
 
 ## Next step
 
-1. The owner tries the new file: real songs first, then the rest of the phone checklist of 29 December. Faults they report: one Chair per area.
-2. P36, step two, is being built (D66). P37, step three, waits for the owner's yes after that. Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
-3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P40.
+1. After the merge: give the owner the new app file (`ClassTracker-ipa` of the build run), what to tap, and the choices below.
+2. P37, step three, waits for the owner's yes. Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
+3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 4. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show
 
+- Step two: the feel of page swipes and of dragging photos down, VoiceOver after photos close, song sound with the silent switch, tapping an alert while photos or the camera are open, a real Sunday to Monday on a slow connection, updating with real badges.
 - Calmer app: camera from Home's button, VoiceOver order, Reduce Motion, tab swipes on a busy phone, pulling the Crew list, the signing line with notifications off, updating with real data, a photo that arrives while empty Stories are open.
 - Real songs: search, sound, covers, the Apple Music link. The automatic tests use made-up songs.
 - Alerts arriving on time, location over a whole locked class, sending in the background.
@@ -39,4 +40,4 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Questions for the owner
 
-- None that block the work.
+- None that block the work. To choose after the merge: is the corner button on Home fine (D67), is it fine that badges wait until Wednesday behind an unopened recap (D68), and the wording of step two's new texts.
