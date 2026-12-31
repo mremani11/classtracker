@@ -30,9 +30,11 @@ extension CrewLook {
     /// were never opened on this phone says nothing about those (`GroupSnapshot.loaded`).
     func news(now: Date) -> CrewNews {
         let me = CrewScreens.myID
-        let bet = snapshot.map { $0.loaded.contains(.bet) && $0.isWaiting(.agreement, for: me, at: now) } ?? false
+        let knowsBet = snapshot?.loaded.contains(.bet) == true
+        let bet = knowsBet && snapshot?.isWaiting(.agreement, for: me, at: now) == true
         return CrewNews(newPhotos: FakePreview.home == .caughtUp ? 0 : unseen,
-                        asksMe: !VoteCard.waiting(in: self, now: now).isEmpty || bet || SeasonChange.waitsForMe(snapshot, now: now))
+                        asksMe: !VoteCard.waiting(in: self, now: now).isEmpty || bet || SeasonChange.waitsForMe(snapshot, now: now),
+                        knowsQuestions: knowsBet)
     }
 }
 

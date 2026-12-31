@@ -153,7 +153,9 @@ struct HomeTab: View {
         case .bet: showsBet = true
         case .season: showsSeason = true
         case .addClasses: addingClasses = true
-        case .location: showsSettings = true
+        case .signing, .location: showsSettings = true
+        case .news(.bet): showsBet = true
+        case .news(.season): showsSeason = true
         case .invite(let id): inviting = social.crewChoices.first { $0.groupID == id }
         case .alreadyIn(let ids): router.openStories(crewID: router.homeCrewID, start: ids.first.map { .person($0) })
         case .newBadge: showsBadges = true
@@ -199,7 +201,8 @@ struct HomeLook {
         let mine = today.compactMap { item in
             item.photoID.map { id in
                 HomeFrame.Mine(id: id, label: item.label,
-                               shared: crew?.photos.first { $0.memberID == me && $0.sessionID == item.id })
+                               shared: crew?.photos.first { $0.memberID == me && $0.sessionID == item.id },
+                               place: place(of: id, in: crew?.id))
             }
         }
         // The class that's on, with my photo of it.
@@ -213,7 +216,7 @@ struct HomeLook {
             hasCrew: crew != nil, classOn: classOn?.meeting.className,
             taken: on.flatMap { item in takenAt.map { HomeMoment.Taken(label: item.label, at: $0) } },
             recapWeek: recap.map { calendar.component(.weekOfYear, from: $0.recap.interval.start) },
-            timetable: timetable, day: finished(today, now: now), hasCounted: FirstDay.showsNumbers(crew: crew, now: now))
+            timetable: timetable, day: HomeMoment.Day(finished: today), hasCounted: FirstDay.hasCounted(crew: crew, now: now))
         let frame = HomeFrame.decide(moment, crew: crew, classOn: classOn, mine: mine, taken: taken, recap: recap,
                                      seen: preview == .caughtUp ? nil : SeenPhotosStore.shared.seen, me: me, now: now, calendar: calendar)
 
@@ -221,25 +224,26 @@ struct HomeLook {
         let vote = crew.flatMap { votes.current(in: $0, now: now) }
         let snapshot = crew?.snapshot
         let next: PlannedClass? = { if case .has(let next) = timetable { return next } else { return nil } }()
-        let since = classOn.map { Attendance.photoWindow(scheduledStart: $0.start, scheduledEnd: $0.end).start }
-        let earlier = since.map { since in
-            (crew?.photos ?? []).filter { $0.memberID != me && $0.createdAt >= since }.sorted { $0.createdAt < $1.createdAt }.map(\.memberID).uniqued()
+        let alreadyIn = classOn.map {
+            HomeSpot.alreadyIn(crew?.photos ?? [], sessions: crew?.sessions ?? [], label: $0.meeting.className, start: $0.start, end: $0.end, me: me)
         }
         let badge = on.flatMap { item in
-            let start = Attendance.photoWindow(scheduledStart: item.start, scheduledEnd: item.end).start
-            return AppDataModel.shared.stats?.badges.filter { $0.earnedAt >= start }.max { $0.earnedAt < $1.earnedAt }
+            HomeSpot.newBadge(AppDataModel.shared.stats?.badges ?? [],
+                              since: Attendance.photoWindow(scheduledStart: item.start, scheduledEnd: item.end).start)
         }
-        let isAlone = crew?.knownMemberCount == 1
         let invited = crew.map { !social.isFake && InvitesSent.shared.crewIDs.contains($0.id) } ?? true
+        let news: HomeNews? = preview.isFirstDay ? nil : snapshot.flatMap { HomeNews.latest($0.proposals, at: now, calendar: calendar) }
         let spot = HomeSpot.decide(
             isExample: AppDataModel.shared.showsExamples && preview == .automatic,
             questions: .init(vote: vote != nil,
                              bet: snapshot.map { $0.loaded.contains(.bet) && $0.isWaiting(.agreement, for: me, at: now) } ?? false,
                              season: SeasonChange.waitsForMe(snapshot, now: now),
+                             signing: HealthCheck.signingNeedsHome,
                              addClasses: timetable.needsClasses,
-                             location: HealthCheck.current.contains(where: \.isLocation)),
-            moment: moment, frameAsks: frame.isAsking, invite: isAlone && !invited ? crew?.id : nil,
-            alreadyIn: earlier ?? [], newBadge: badge?.kind, next: next, race: race)
+                             location: HealthCheck.locationNeedsHome(HealthCheck.current)),
+            moment: moment, frameAsks: frame.isAsking,
+            invite: HomeSpot.invite(crewID: crew?.id, memberCount: crew?.knownMemberCount ?? 0, isInvited: invited),
+            alreadyIn: alreadyIn ?? [], newBadge: badge, news: news, next: next, race: race)
 
         return HomeLook(crew: crew, words: .make(moment, classOn: classOn.map { classWords($0) }, room: room(of: moment, calendar: calendar),
                                                  now: now, calendar: calendar),
@@ -247,6 +251,16 @@ struct HomeLook {
     }
 
     private static var social: SocialModel { SocialModel.shared }
+
+    /// Where a photo of mine is; nil when my archive doesn't know it, as with made-up classes.
+    private static func place(of photoID: String, in crewID: String?) -> PhotoPlace? {
+        guard let record = PhotoStore.shared.record(id: photoID) else { return nil }
+        let having = PostLater.crewsHaving(record)
+        return PhotoPlace.decide(shown: crewID, having: social.crewChoices.map(\.groupID).filter(having.contains),
+                                 waiting: SyncProvider.shared.crewsAwaitingPhoto(takenAt: record.takenAt),
+                                 isShownLoaded: crewID.map { social.crewSnapshots[$0] != nil } ?? true,
+                                 isSending: PostLater.sending.contains(photoID))
+    }
 
     private static func classWords(_ on: ClassOccurrence) -> HomeWords.ClassOn {
         HomeWords.ClassOn(start: on.start, end: on.end,
@@ -259,14 +273,6 @@ struct HomeLook {
         return ClassRoomStore.room(for: next.classID, on: calendar.component(.weekday, from: next.scheduledStart))
     }
 
-    /// Today, once every class of it is over; nil before that and on a day without classes.
-    private static func finished(_ today: [CalendarClass], now: Date) -> HomeMoment.Day? {
-        guard !today.contains(where: { $0.mark == .upcoming }) else { return nil }
-        let went = today.filter { $0.mark == .photo || $0.mark == .went }.count
-        let unsure = today.filter { $0.mark == .unsure }.count
-        let missed = today.filter { $0.mark == .missed }.count
-        return went + unsure + missed == 0 ? nil : HomeMoment.Day(went: went, classes: went + unsure + missed, unanswered: unsure)
-    }
 }
 
 /// The one line at the bottom of Home.
@@ -285,6 +291,8 @@ struct HomeLine: Equatable {
         case .examples: return HomeLine(text: "Example people, until you join or start a Crew", id: "home.examples")
         case .bet: return HomeLine(text: "A change to the bet waits for your OK", id: "home.bet")
         case .season: return HomeLine(text: "A change to the season waits for your OK", id: "home.season")
+        case .signing: return HomeLine(text: "Tendance stops opening soon. Refresh it in SideStore", id: "home.signing")
+        case .news(let news): return HomeLine(text: HomeWords.news(news), id: "home.news")
         case .addClasses: return HomeLine(text: "Add your classes to get in the race", id: "home.addClasses")
         case .location: return HomeLine(text: "Location needs a fix", id: "home.location")
         case .invite: return HomeLine(text: "\(crew) is just you. Invite someone", id: "home.step")

@@ -93,6 +93,15 @@ struct HomeWords: Equatable {
         }
     }
 
+    /// "New bet, from Monday".
+    static func news(_ news: HomeNews) -> String {
+        func from(_ date: Date?) -> String { date.map { ", from \(CrewCopy.weekday($0))" } ?? "" }
+        switch news {
+        case .bet(let date): return "New bet\(from(date))"
+        case .season(let date): return "New season\(from(date))"
+        }
+    }
+
     /// "Jo and Priya are already in".
     static func alreadyIn(_ names: [String]) -> String {
         switch names.count {

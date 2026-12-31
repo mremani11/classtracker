@@ -66,6 +66,16 @@ enum FirstDay {
             || Unlocks.numbers(memberID: AppDataModel.shared.stats?.me.id ?? me, sessions: Array(AppDataModel.shared.mySessions.values), at: now)
     }
 
+    /// Whether a class of mine ever counted. Nil while nobody can say: my results or the Crew haven't loaded yet.
+    static func hasCounted(crew: CrewLook?, now: Date) -> Bool? {
+        if FakePreview.home.isFirstDay { return false }
+        if showsNumbers(crew: crew, now: now) { return true }
+        let results = AppDataModel.shared.results
+        guard results.isLoaded, results.lostUntil == nil, let snapshot = crew?.snapshot, snapshot.summariesSince == nil,
+              snapshot.heardUntil == nil else { return nil }
+        return false
+    }
+
     /// The badges on Me. Nil while they load.
     static func badges(now: Date, calendar: Calendar) -> Unlocks.BadgeEntry? {
         let model = AppDataModel.shared

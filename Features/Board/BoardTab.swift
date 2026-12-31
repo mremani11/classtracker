@@ -229,7 +229,13 @@ private struct BetNote: View {
     var open: () -> Void
 
     private var isHere: Bool { crew.snapshot?.loaded.contains(.bet) == true }
-    private var text: String? { isHere ? crew.snapshot.flatMap { Self.text($0.settings(at: now)) } : nil }
+    private var bet: Bet.Paper? { isHere ? crew.snapshot?.settings(at: now).betOnTheNote() : nil }
+    private var text: String? { bet?.text }
+    private var spoken: String {
+        guard let bet else { return isHere ? "No bet yet" : "The bet is loading" }
+        let sentence = "The bet: \(BetCopy.sentence(bet.text))"
+        return bet.isComing ? "\(sentence). \(BoardWords.betTime(bet))" : sentence
+    }
     private var isWaiting: Bool { isHere && crew.snapshot?.isWaiting(.agreement, for: CrewScreens.myID, at: now) == true }
 
     var body: some View {
@@ -238,7 +244,7 @@ private struct BetNote: View {
                 Button(action: open) { paper }
                     .buttonStyle(.pressable)
                     .disabled(!isHere)
-                    .accessibilityLabel(!isHere ? "The bet is loading" : text.map { "The bet: \(BetCopy.sentence($0))" } ?? "No bet yet")
+                    .accessibilityLabel(spoken)
                     .accessibilityHint("Opens the bet")
                 if isWaiting {
                     Button(action: open) {
@@ -266,7 +272,7 @@ private struct BetNote: View {
                 .foregroundStyle(Theme.Bet.pen)
                 .lineLimit(4)
                 .minimumScaleFactor(0.7)
-            if text != nil { printed("The bet, ends Sunday") }
+            if let bet { printed(BoardWords.betTime(bet)) }
         }
         .multilineTextAlignment(.leading)
         .padding(.horizontal, 20)
@@ -279,14 +285,5 @@ private struct BetNote: View {
 
     private func printed(_ words: String) -> some View {
         Text(words).font(.figtree(.footnote)).foregroundStyle(Theme.Bet.paperMute)
-    }
-
-    /// A bet that starts later is shown when there is none now.
-    private static func text(_ settings: GroupSettings) -> String? {
-        if !settings.agreement.text.isEmpty { return settings.agreement.text }
-        for p in settings.upcoming.reversed() {
-            if case .agreement(let text) = p.change { return text }
-        }
-        return nil
     }
 }

@@ -538,7 +538,7 @@ final class TendanceApp {
                       "The Crew's name isn't at the top", file: file, line: line)
         if !crewName.isHittable { scrollToTop() }
         tap(crewName, "the Crew's name", file: file, line: line)
-        see(reading("Your crews"), above: false, "the list of Crews", file: file, line: line)
+        see(reading("Your Crews"), above: false, "the list of Crews", file: file, line: line)
     }
 
     /// This Crew is the one shown now.

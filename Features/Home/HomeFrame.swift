@@ -23,6 +23,8 @@ enum HomeFrame {
         var label: String
         /// The same photo in the Crew on screen; nil when it wasn't sent there (yet).
         var shared: StoryPhoto?
+        /// Which Crews have it; nil when nobody can say.
+        var place: PhotoPlace? = nil
     }
 
     /// How long after its week the recap stays on Home, for when I didn't watch it: the new week is what counts then.
@@ -209,7 +211,10 @@ struct HomeFrameView: View {
 
     @ViewBuilder
     private func strip(_ photo: HomeFrame.Mine, height: CGFloat, isAlone: Bool) -> some View {
-        let sent = photo.shared == nil ? "Saved on this iPhone" : "Sent to \(crewName)"
+        let place: PhotoPlace = photo.shared != nil ? .here : photo.place ?? .onlyMine
+        let sent = place.words(shown: crewName) { id in
+            SocialModel.shared.crewChoices.first { $0.groupID == id }?.groupName ?? "another Crew"
+        }
         let spoken = ["Your photo of \(photo.label)", isAlone ? sent : nil, isAlone ? photo.shared?.caption.map(CrewCopy.quoted) : nil]
             .compactMap { $0 }.joined(separator: ". ")
         let look = words(face: { MyAvatar(size: 36) }, name: isAlone ? "You" : photo.label, line: isAlone ? sent : nil,

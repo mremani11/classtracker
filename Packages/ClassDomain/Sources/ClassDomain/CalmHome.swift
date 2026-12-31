@@ -16,7 +16,7 @@ public enum HomeMoment: Sendable, Hashable {
     case unreadable
     /// Everything planned for today is over.
     case dayIsDone(Day)
-    /// - Parameter isFirst: nothing of mine has counted yet.
+    /// - Parameter isFirst: nothing of mine has counted yet. Never while nobody can say.
     case next(PlannedClass, isFirst: Bool)
     /// A timetable without a class coming up, as in a holiday.
     case nothingComing
@@ -32,6 +32,16 @@ public enum HomeMoment: Sendable, Hashable {
             self.went = went
             self.classes = classes
             self.unanswered = unanswered
+        }
+
+        /// Today, once every class of it is over; nil before that and on a day without classes. One that was off
+        /// or has no result isn't in it.
+        public init?(finished today: [CalendarClass]) {
+            guard !today.contains(where: { $0.mark == .upcoming }) else { return nil }
+            func count(_ marks: ClassMark...) -> Int { today.filter { marks.contains($0.mark) }.count }
+            let went = count(.photo, .went), unsure = count(.unsure), missed = count(.missed)
+            guard went + unsure + missed > 0 else { return nil }
+            self.init(went: went, classes: went + unsure + missed, unanswered: unsure)
         }
     }
 
@@ -51,8 +61,9 @@ public enum HomeMoment: Sendable, Hashable {
     ///   - taken: my photo of the class that is on.
     ///   - recapWeek: the number of the week whose recap waits.
     ///   - day: today's classes, once they're all over; nil while one is still to come, or there was none.
+    ///   - hasCounted: whether a class of mine ever counted; nil while the results load.
     public static func decide(hasCrew: Bool, classOn: String?, taken: Taken?, recapWeek: Int?, timetable: TimetableState,
-                              day: Day?, hasCounted: Bool) -> HomeMoment {
+                              day: Day?, hasCounted: Bool?) -> HomeMoment {
         if let classOn { return .classIsOn(label: classOn) }
         if let taken { return .photoIsIn(label: taken.label, at: taken.at) }
         guard hasCrew else { return .noCrew }
@@ -60,7 +71,7 @@ public enum HomeMoment: Sendable, Hashable {
         if timetable.needsClasses { return .needsClasses(newTerm: timetable == .over) }
         if let day, day.classes > 0 { return .dayIsDone(day) }
         switch timetable {
-        case .has(let next?): return .next(next, isFirst: !hasCounted)
+        case .has(let next?): return .next(next, isFirst: hasCounted == false)
         case .unknown: return .unreadable
         case .has(nil), .none, .over: return .nothingComing
         }
@@ -78,6 +89,8 @@ public enum HomeSpot: Sendable, Hashable {
     case bet
     /// A change to the season waits for my OK.
     case season
+    /// The app stops opening soon, and no notification can say so.
+    case signing
     case addClasses
     /// Location is on and can't work.
     case location
@@ -86,6 +99,8 @@ public enum HomeSpot: Sendable, Hashable {
     case alreadyIn(memberIDs: [String])
     /// A badge earned with today's photo.
     case newBadge(BadgeKind)
+    /// A new bet or season that everyone agreed.
+    case news(HomeNews)
     /// The next class, when the day or the week is over.
     case coming(PlannedClass)
     /// Where I stand, in words.
@@ -97,13 +112,16 @@ public enum HomeSpot: Sendable, Hashable {
         public var vote: Bool
         public var bet: Bool
         public var season: Bool
+        public var signing: Bool
         public var addClasses: Bool
         public var location: Bool
 
-        public init(vote: Bool = false, bet: Bool = false, season: Bool = false, addClasses: Bool = false, location: Bool = false) {
+        public init(vote: Bool = false, bet: Bool = false, season: Bool = false, signing: Bool = false, addClasses: Bool = false,
+                    location: Bool = false) {
             self.vote = vote
             self.bet = bet
             self.season = season
+            self.signing = signing
             self.addClasses = addClasses
             self.location = location
         }
@@ -113,6 +131,7 @@ public enum HomeSpot: Sendable, Hashable {
             if vote { return .vote }
             if bet { return .bet }
             if season { return .season }
+            if signing { return .signing }
             if addClasses { return .addClasses }
             if location { return .location }
             return nil
@@ -122,9 +141,10 @@ public enum HomeSpot: Sendable, Hashable {
     /// - Parameters:
     ///   - frameAsks: the big frame has a button of its own ("Add my classes"): the line then asks for nothing else.
     ///   - invite: the Crew I'm alone in, when nobody was invited yet.
+    ///   - news: of the Crew on screen.
     ///   - next: my next class, when I have one.
     public static func decide(isExample: Bool, questions: Questions, moment: HomeMoment, frameAsks: Bool, invite: String?,
-                              alreadyIn: [String], newBadge: BadgeKind?, next: PlannedClass?, race: Race) -> HomeSpot {
+                              alreadyIn: [String], newBadge: BadgeKind?, news: HomeNews? = nil, next: PlannedClass?, race: Race) -> HomeSpot {
         if isExample { return .examples }
         var questions = questions
         if frameAsks { questions.addClasses = false }
@@ -133,6 +153,7 @@ public enum HomeSpot: Sendable, Hashable {
         case .classIsOn:
             // The camera is the next step: not a second one below it.
             if !alreadyIn.isEmpty { return .alreadyIn(memberIDs: alreadyIn) }
+            if let news { return .news(news) }
             return race.isAlone || !race.hasWords ? .nothing : .race
         case .photoIsIn:
             if let newBadge { return .newBadge(newBadge) }
@@ -141,8 +162,10 @@ public enum HomeSpot: Sendable, Hashable {
         default:
             break
         }
+        // News asks for nothing, so it can stand under the button in the frame. The invite can't.
+        if let invite, !frameAsks { return .invite(crewID: invite) }
+        if let news { return .news(news) }
         if frameAsks { return .nothing }
-        if let invite { return .invite(crewID: invite) }
         switch moment {
         case .weekIsOver, .dayIsDone:
             if let next { return .coming(next) }
@@ -150,6 +173,97 @@ public enum HomeSpot: Sendable, Hashable {
             break
         }
         return race.hasWords ? .race : .nothing
+    }
+
+    /// The Crew to invite somebody to: I'm alone in it and haven't sent the invite.
+    ///
+    /// - Parameter memberCount: 0 while nobody knows who is in it. Then nobody can say that I'm alone.
+    public static func invite(crewID: String?, memberCount: Int, isInvited: Bool) -> String? {
+        memberCount == 1 && !isInvited ? crewID : nil
+    }
+
+    /// The latest badge earned since a class could be photographed.
+    public static func newBadge(_ badges: [Badge], since start: Date) -> BadgeKind? {
+        badges.filter { $0.earnedAt >= start }.max { $0.earnedAt < $1.earnedAt }?.kind
+    }
+
+    /// Who is already in the class that is on, the first one first: friends with a photo of it.
+    ///
+    /// Everybody has their own timetable, so it's the same class when it has the same name (whatever the capitals
+    /// and spaces) and is on at the same time. A photo that doesn't say its class counts when it was taken during
+    /// the class itself.
+    ///
+    /// - Parameter sessions: the Crew's.
+    public static func alreadyIn(_ photos: [StoryPhoto], sessions: [SessionSummary], label: String, start: Date, end: Date,
+                                 me: String?) -> [String] {
+        func plain(_ name: String) -> String { name.lowercased().filter { !$0.isWhitespace } }
+        var ids: [String] = []
+        for photo in photos.sorted(by: { $0.createdAt < $1.createdAt }) where photo.memberID != me && !ids.contains(photo.memberID) {
+            let session = photo.sessionID.flatMap { id in sessions.first { $0.id == id && $0.memberID == photo.memberID } }
+            let isIn = session.map { plain($0.classLabel) == plain(label) && $0.scheduledStart < end && start < $0.scheduledEnd }
+                ?? (start <= photo.createdAt && photo.createdAt <= end)
+            if isIn { ids.append(photo.memberID) }
+        }
+        return ids
+    }
+}
+
+/// A change everyone in the Crew agreed to, told on Home during the week it was agreed in, like in the feed.
+public enum HomeNews: Sendable, Hashable {
+    /// - Parameter from: when it starts, while that is still to come.
+    case bet(from: Date?)
+    case season(from: Date?)
+
+    /// The latest one.
+    public static func latest(_ proposals: [SettingProposal], at now: Date, calendar: Calendar) -> HomeNews? {
+        for item in Feed.items(posts: [], cancellations: [], proposals: proposals, at: now, calendar: calendar) {
+            func from(_ id: String) -> Date? {
+                proposals.first { $0.id == id }?.effectiveFrom.flatMap { $0 > now ? $0 : nil }
+            }
+            switch item.kind {
+            case .agreementChanged(let id): return .bet(from: from(id))
+            case .seasonChanged(let id): return .season(from: from(id))
+            case .photo, .cancellation, .unknown: continue
+            }
+        }
+        return nil
+    }
+}
+
+/// Where my photo is, seen from the Crew on screen.
+public enum PhotoPlace: Sendable, Hashable {
+    /// The Crew on screen has it.
+    case here
+    /// It waits for a connection.
+    case onItsWay(crewIDs: [String])
+    /// Other Crews have it, this one doesn't. False `notHere`: this one hasn't loaded, so nobody can say.
+    case elsewhere(crewIDs: [String], notHere: Bool)
+    /// No Crew gets it.
+    case onlyMine
+
+    /// - Parameters:
+    ///   - having: the Crews that have it or will, in my order.
+    ///   - waiting: those that will: the photo is still on this phone.
+    ///   - isShownLoaded: false while the Crew on screen may have it without this phone knowing.
+    ///   - isSending: it's being posted right now, whoever gets it.
+    public static func decide(shown: String?, having: [String], waiting: Set<String>, isShownLoaded: Bool = true,
+                              isSending: Bool = false) -> PhotoPlace {
+        if let shown, having.contains(shown) { return waiting.contains(shown) ? .onItsWay(crewIDs: [shown]) : .here }
+        let arrived = having.filter { !waiting.contains($0) }
+        if !arrived.isEmpty { return .elsewhere(crewIDs: arrived, notHere: shown != nil && isShownLoaded) }
+        return having.isEmpty && !isSending ? .onlyMine : .onItsWay(crewIDs: having)
+    }
+
+    /// - Parameter shown: the name of the Crew on screen.
+    public func words(shown: String, name: (String) -> String) -> String {
+        switch self {
+        case .here: return "Sent to \(shown)"
+        case .onItsWay(let ids) where ids.isEmpty: return "On its way"
+        case .onItsWay(let ids): return "On its way to \(CancellationPosting.list(ids.map(name)))"
+        case .elsewhere(let ids, let notHere):
+            return "Sent to \(CancellationPosting.list(ids.map(name)))" + (notHere ? ", not to \(shown)" : "")
+        case .onlyMine: return "Saved on this iPhone"
+        }
     }
 }
 
@@ -212,10 +326,13 @@ public struct CrewNews: Sendable, Hashable {
     public var newPhotos: Int
     /// A vote, or a change to the bet or the season that waits for my OK.
     public var asksMe: Bool
+    /// False: this phone hasn't loaded the Crew's bet and season, so a question there may be missing here.
+    public var knowsQuestions: Bool
 
-    public init(newPhotos: Int, asksMe: Bool) {
+    public init(newPhotos: Int, asksMe: Bool, knowsQuestions: Bool = true) {
         self.newPhotos = newPhotos
         self.asksMe = asksMe
+        self.knowsQuestions = knowsQuestions
     }
 
     public var isEmpty: Bool { newPhotos == 0 && !asksMe }
@@ -228,7 +345,7 @@ public struct CrewNews: Sendable, Hashable {
         case (true, let photos?): return "Has a question for you, \(photos)"
         case (true, nil): return "Has a question for you"
         case (false, let photos?): return photos
-        case (false, nil): return "Nothing new"
+        case (false, nil): return knowsQuestions ? "Nothing new" : "No new photos"
         }
     }
 
@@ -243,6 +360,15 @@ public enum ShownCrew {
     public static func decide(saved: String?, mine: [String]) -> String? {
         if let saved, mine.contains(saved) { return saved }
         return mine.first
+    }
+}
+
+extension GroupSettings {
+    /// The bet on the Board's note: the one in force, or without one the latest that is agreed and still to start.
+    public func betOnTheNote() -> Bet.Paper? {
+        if !agreement.text.isEmpty { return Bet.Paper(text: agreement.text, isComing: false, otherText: nil, changesOn: nil) }
+        guard let coming = Bet.comingAgreement(self), !coming.text.isEmpty else { return nil }
+        return Bet.Paper(text: coming.text, isComing: true, otherText: nil, changesOn: coming.from)
     }
 }
 

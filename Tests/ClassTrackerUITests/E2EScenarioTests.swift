@@ -131,7 +131,7 @@ final class E2EScenarioTests: XCTestCase {
         a.see(.room, atLeast: 0.15)
         a.screenshot("home-lab-rats-my-photo")
         a.pickCrew(E2E.crewB)
-        a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Roomies, which didn't get the photo")
+        a.see(a.reading("Your photo of \(E2E.className)", "Sent to \(E2E.crewA), not to \(E2E.crewB)"), timeout: 60, "Home in Roomies, which didn't get the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("home-roomies-no-photo")
 
@@ -237,7 +237,7 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("board-roomies-went")
         a.openTab("Home")
         a.pickCrew(E2E.crewB)
-        a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Roomies, which didn't get the photo")
+        a.see(a.reading("Your photo of \(E2E.className)", "Sent to \(E2E.crewA), not to \(E2E.crewB)"), timeout: 60, "Home in Roomies, which didn't get the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("home-roomies-no-photo")
 

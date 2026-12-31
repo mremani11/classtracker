@@ -188,6 +188,17 @@ final class HomeFrameTests: XCTestCase {
         XCTAssertEqual(old, jo)
     }
 
+    func testTheBetsNoteSaysWhenItStarts() {
+        XCTAssertEqual(BoardWords.betTime(.init(text: "sings", isComing: false, otherText: nil, changesOn: nil)), "The bet, ends Sunday")
+        let later = BoardWords.betTime(.init(text: "sings", isComing: true, otherText: nil, changesOn: now))
+        XCTAssertEqual(later, "The bet, starts \(CrewCopy.weekday(now))")
+    }
+
+    func testNewsOnHome() {
+        XCTAssertEqual(HomeWords.news(.bet(from: now)), "New bet, from \(CrewCopy.weekday(now))")
+        XCTAssertEqual(HomeWords.news(.season(from: nil)), "New season")
+    }
+
     func testMyPhotosOfTheDay() throws {
         let jo = try photo("jo", hoursAgo: 1), bio = HomeFrame.Mine(id: "p", label: "BIO 201", shared: nil)
         guard case .mine(let taken) = frame(.photoIsIn(label: "BIO 201", at: now), crew([jo]), mine: [bio], taken: bio)

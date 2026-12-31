@@ -15,6 +15,12 @@ enum BoardWords {
         }
     }
 
+    /// Under the bet on the Board's note.
+    static func betTime(_ bet: Bet.Paper) -> String {
+        guard bet.isComing else { return "The bet, ends Sunday" }
+        return "The bet, starts \(bet.changesOn.map(CrewCopy.weekday) ?? "Monday")"
+    }
+
     /// How somebody's percentage this week came about: on a friend's page, and mine on Me.
     @MainActor
     static func week(of memberID: String, in crew: CrewLook, now: Date, calendar: Calendar) -> String {
