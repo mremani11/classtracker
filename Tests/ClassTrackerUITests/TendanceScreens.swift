@@ -396,6 +396,31 @@ final class TendanceApp {
 
     // MARK: Setup and interruptions
 
+    /// Answers one of iOS's own questions with yes, however long it takes to come (60 s at most). False, and a failure
+    /// here, when it never comes or stays.
+    ///
+    /// Until then nothing may touch the app: XCTest answers a question that's in the way of a touch by itself, with
+    /// "Don't Allow". One that comes after the 60 s is allowed too, so it can't answer that either.
+    func allow(_ answer: String, picture: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let button = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons[answer].firstMatch
+        guard button.waitForExistence(timeout: 60) else {
+            screenshot("FAILED-\(what)")
+            XCTFail("iOS didn't ask within 60 s: \(what)", file: file, line: line)
+            test.addUIInterruptionMonitor(withDescription: what) { alert in
+                let late = alert.buttons[answer].firstMatch
+                guard late.exists else { return false }
+                print("LATE QUESTION: \(what) came after the 60 s")   // lib.sh warns
+                late.tap()
+                return true
+            }
+            return false
+        }
+        screenshot(picture)
+        button.tap()
+        seeGone(button, what, file: file, line: line)
+        return !button.exists
+    }
+
     /// The welcome of a build without Firebase, which only offers a look around.
     func skipSetup() {
         see(element("setup.continue"), "the welcome's Look around button")
@@ -432,20 +457,58 @@ final class TendanceApp {
         Thread.sleep(forTimeInterval: 1)
     }
 
-    /// Swipes to the page to the right (or to the left), and waits until it's there. False, and one failure, when
-    /// it ended somewhere else: the swipes after it start from there, so they'd say nothing.
+    /// Swipes once to the page to the right (or to the left), and waits until it's there (`waitForPage`). False, and
+    /// one failure, when it ended somewhere else: the swipes after it start from there, so they'd say nothing.
     @discardableResult
     func swipe(next: Bool, at y: CGFloat = 0.66, to tab: String, file: StaticString = #filePath, line: UInt = #line) -> Bool {
         drag(from: CGVector(dx: next ? 0.9 : 0.1, dy: y), to: CGVector(dx: next ? 0.1 : 0.9, dy: y))
-        guard tab == "stories" else {
-            seePicked(element("tab.\(tab)"), "The swipe should end on \(tab)", file: file, line: line)
-            return element("tab.\(tab)").isSelected
+        let close = element("stories.close")
+        return waitForPage("The swipe should end on \(tab)", file: file, line: line) {
+            // Stories fill the screen: the bar goes once they're at rest.
+            if tab == "stories" { return !self.element("tab.home").exists && close.exists }
+            let icon = self.element("tab.\(tab)")
+            return icon.exists && icon.isSelected && !close.exists
         }
-        // They fill the screen: no bar to look at.
-        seeGone(element("tab.home"), timeout: 10, "the tab bar, after a swipe to Stories", file: file, line: line)
-        let isThere = !element("tab.home").exists && element("stories.close").waitForExistence(timeout: 5)
-        if !isThere { XCTFail("The swipe should end on Stories", file: file, line: line) }
-        return isThere
+    }
+
+    /// Waits after a swipe, as long as the page still moves or the app doesn't answer (a busy Mac), but 60 s at most.
+    /// When the app answers and the page stays in the same place for 5 s, it's stuck: that fails, and says where.
+    /// Never swipes again.
+    @discardableResult
+    func waitForPage(_ message: String, file: StaticString = #filePath, line: UInt = #line, _ isThere: () -> Bool) -> Bool {
+        let start = Date()
+        var place = "", since = start
+        while true {
+            let asked = Date()
+            if isThere() {
+                let waited = Int(Date().timeIntervalSince(start))
+                if waited > 10 { print("SLOW SWIPE: \(step), \(message): it took \(waited) s") }   // lib.sh warns
+                return true
+            }
+            let answered = Date(), now = pagePlace(), end = Date()
+            // An app that's busy for 3 s is stuck to its own watchdog too (`UITestHooks`). Then the 5 s start again.
+            let isBlocked = answered.timeIntervalSince(asked) > 3 || end.timeIntervalSince(answered) > 3
+            if now != place || isBlocked { (place, since) = (now, end) }
+            let still = end.timeIntervalSince(since), waited = end.timeIntervalSince(start)
+            if still >= 5 || waited >= 60 {
+                screenshot("FAILED-\(message)")
+                let why = still >= 5 ? "stuck at \(place): the app answers, and it hasn't moved for \(Int(still)) s"
+                    : "not there after \(Int(waited)) s, and still moving or not answering, last at \(place)"
+                XCTFail("\(message): \(why)", file: file, line: line)
+                return false
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+
+    /// Where the page is, from something on it that moves with it: "stories.close x 344.0".
+    private func pagePlace() -> String {
+        let close = element("stories.close")
+        let mark = close.exists ? close
+            : everything.matching(NSPredicate(format: "identifier == 'me.settings' OR identifier BEGINSWITH 'crews.pick.'")).firstMatch
+        // In one go: asking for the frame of something that has just gone fails the test.
+        guard mark.exists, let seen = try? mark.snapshot() else { return "an unknown place" }
+        return String(format: "%@ x %.1f", seen.identifier, Double(seen.frame.minX))
     }
 
     /// Which photo is on in Stories: "Friend 2 of 5, photo 1 of 3".
