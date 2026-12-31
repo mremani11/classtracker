@@ -5,17 +5,19 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Goal
 
-Songs people know can be found, also by artist (D66), and the song page loses its Earlier and Later buttons (D67). Then a new app file for the owner.
+Songs people know can be found, also by artist (D68), and the song page loses its Earlier and Later buttons (D67). Then a new app file for the owner.
 
 The owner has `Tendance-Dec-31.ipa`: main at `d3bd05c`, with the calmer app, step one (#71). Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner chooses otherwise.
 
 ## Running Chairs
 
-- App: song search by artist, and the two buttons.
+- Quality: reviewing #73. The App Chair has handed #73 back; its search still can't find "og ginobili" without the artist.
+- In another main chat of the owner: the calmer app, step two (#72, its D66). Not ours: don't edit its files or branch.
 
 ## Open pull requests
 
-None yet.
+- #73, songs by artist and no Earlier or Later buttons (D67, D68). Its texts still say D66 where D68 is meant: fix before merging.
+- #72, the other chat's. Shares only `docs/architecture.md`, `docs/firebase.md`, `docs/PRODUCT.md` and `ScreenTourTests.swift` with #73.
 
 ## Next step
 
