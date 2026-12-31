@@ -2,8 +2,7 @@ import SwiftUI
 import UIKit
 import Observation
 
-/// Moving between the pages, Home · Stories · Board · Me, with the pages under the finger (`PageDrag`); from one
-/// Crew to the next on the Board, where the page stays and its content changes in place (`PassingOver`); and
+/// Moving between the pages, Home · Stories · Board · Me, with the pages under the finger (`PageDrag`), and
 /// Stories up and down over the tab they were opened from.
 @MainActor
 @Observable
@@ -21,18 +20,6 @@ final class Swiping {
     private(set) var isMovingTabs = false
     /// The page a swipe leaves and the one it goes to, until they have settled.
     private var swiped: Set<TabRouter.Tab> = []
-
-    /// The Board on its way from one Crew to another, until it has settled.
-    struct CrewMove: Equatable {
-        var from: String
-        var to: String
-        /// By its name: nothing moves yet, the Board starts it (`glideCrew`).
-        var isPicked = false
-    }
-    private(set) var crewMove: CrewMove?
-    /// How far it is, 0…1.
-    private(set) var crewPart: CGFloat = 0
-    var isMovingCrews: Bool { crewMove != nil }
 
     /// Stories that are dragged in from the side, or on their way out: drawn, but not the open ones.
     private var passingStories: TabRouter.StoriesRequest?
@@ -53,14 +40,7 @@ final class Swiping {
     private struct Drag {
         var page: PageDrag
         var target: SwipeTarget
-        var zone: SwipeZone.Marker?
         var isUnderWay = false
-    }
-
-    /// The Crew a swipe brought up, while `over` is still the one that's loaded in full.
-    private struct Passing {
-        var crewID: String
-        var over: String?
     }
 
     @ObservationIgnored private var drag: Drag?
@@ -68,95 +48,12 @@ final class Swiping {
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private let zones = NSHashTable<SwipeZone.Marker>.weakObjects()
     @ObservationIgnored private let navigations = NSMapTable<NSNumber, UINavigationController>.strongToWeakObjects()
-    private var passing: Passing?
-    @ObservationIgnored private var waiting: Task<Void, Never>?
 
     private let router: TabRouter
-    private let crewIDs: @MainActor () -> [String]
-    private let selectedCrewID: @MainActor () -> String?
-    private let selectCrew: @MainActor (String) -> Void
-    private let pause: Duration
 
-    /// - Parameter pause: how long a Crew stays on the Board before it's loaded in full (its bet, its history).
-    ///   Passing by one Crew after another would start and stop that for each.
-    init(router: TabRouter? = nil,
-         crewIDs: @escaping @MainActor () -> [String] = { SocialModel.shared.crewChoices.map(\.groupID) },
-         selectedCrewID: @escaping @MainActor () -> String? = { SocialModel.shared.selectedCrewID },
-         selectCrew: @escaping @MainActor (String) -> Void = { SocialModel.shared.selectCrew($0) },
-         pause: Duration = .milliseconds(800)) {
-        self.router = router ?? TabRouter.shared
-        self.crewIDs = crewIDs
-        self.selectedCrewID = selectedCrewID
-        self.selectCrew = selectCrew
-        self.pause = pause
-    }
+    init(router: TabRouter? = nil) { self.router = router ?? TabRouter.shared }
 
     private var glide: Animation { Picked.glide(reduceMotion: reduceMotion) }
-
-    // MARK: The Crew on the Board
-
-    /// The one on the Board. Once another Crew was picked in any other way, that one.
-    var boardCrewID: String? {
-        guard let passing, passing.over == selectedCrewID(), crewIDs().contains(passing.crewID) else { return selectedCrewID() }
-        return passing.crewID
-    }
-
-    /// The same, as the Board draws it: the first when it's unknown.
-    private var crewDrawn: String? {
-        let all = crewIDs()
-        return boardCrewID.flatMap { all.contains($0) ? $0 : nil } ?? all.first
-    }
-
-    /// The Crew on the Board becomes the one that's loaded in full: after a pause, or at once before something
-    /// that is about it opens.
-    func settleCrew() {
-        waiting?.cancel()
-        waiting = nil
-        let shown = boardCrewID
-        passing = nil
-        if let shown, shown != selectedCrewID() { selectCrew(shown) }
-    }
-
-    /// Opens something about the Crew on the Board (its bet, a friend in it): that Crew is the one selected
-    /// before it opens, or I'd sign another Crew's bet.
-    func openFromBoard(_ open: () -> Void) {
-        settleCrew()
-        open()
-    }
-
-    /// Picked by its name.
-    func pickCrew(_ id: String) {
-        let from = crewDrawn
-        if let from, from != id, crewIDs().contains(id) {
-            turn += 1
-            crewPart = 0
-            crewMove = CrewMove(from: from, to: id, isPicked: true)
-        }
-        // Loaded in full a little later, like after a swipe: not in the middle of the glide.
-        passing = id == selectedCrewID() ? nil : Passing(crewID: id, over: selectedCrewID())
-        settleCrewSoon()
-    }
-
-    /// Both Crews are drawn now, still as the old one looks: over to the new one.
-    func glideCrew() {
-        guard crewMove?.isPicked == true else { return }
-        let turn = self.turn
-        withAnimation(glide) { crewPart = 1 } completion: {
-            if turn == self.turn { self.settle() }
-        }
-    }
-
-    private func settleCrewSoon() {
-        waiting?.cancel()
-        waiting = nil
-        guard passing != nil else { return }
-        let pause = self.pause
-        waiting = Task { [weak self] in
-            try? await Task.sleep(for: pause)
-            guard !Task.isCancelled else { return }
-            self?.settleCrew()
-        }
-    }
 
     // MARK: What's on the screen
 
@@ -250,9 +147,7 @@ final class Swiping {
         guard !isClosing, start.isSideways || shown == .stories, !hasOpenedScreen(shown), !start.isOnPushedScreen,
               !start.isInTextField else { return false }
         let step = PageStep(finger: start.way.x)
-        let under = zones.allObjects.filter { ($0.tab == nil || $0.tab == shown) && start.isInside($0) && $0.moves(step) }
-        // A row that scrolls by itself, or the tab bar.
-        guard under.allSatisfy({ $0.goes != nil }) else { return false }
+        guard !zones.allObjects.contains(where: { start.isInside($0) }) else { return false }
         guard start.isSideways else {
             // Up or slanting on a photo: taken, so that letting go isn't a tap. A list scrolls with it.
             guard start.isDown ? !start.isOnScrolledList : !start.isOnList else { return false }
@@ -260,8 +155,8 @@ final class Swiping {
             return true
         }
         guard !start.isOnSidewaysScroller else { return false }
-        let target = SwipeTarget.decide(step, on: shown, contentMoves: !under.isEmpty, crewIDs: crewIDs(), crewID: boardCrewID)
-        drag = Drag(page: PageDrag(step: step, hasPage: target != .end), target: target, zone: under.first)
+        let target = SwipeTarget.decide(step, on: shown)
+        drag = Drag(page: PageDrag(step: step, hasPage: target != .end), target: target)
         return true
     }
 
@@ -270,10 +165,8 @@ final class Swiping {
         if !drag.isUnderWay {
             drag.isUnderWay = true
             self.drag = drag
-            // Home's photo changes on its own: pages that still glide go on.
-            if drag.target != .content, drag.target != .nothing {
+            if drag.target != .nothing {
                 turn += 1
-                waiting?.cancel()
                 start(drag)
             }
         }
@@ -284,13 +177,7 @@ final class Swiping {
     /// The first move: what it goes to is drawn from now on.
     private func start(_ drag: Drag) {
         switch drag.target {
-        case .content, .nothing: break
-        case .crew(let next):
-            endEditing()
-            tabShift = 0
-            isMovingTabs = false
-            crewPart = 0
-            crewMove = crewDrawn.map { CrewMove(from: $0, to: next) }
+        case .nothing: break
         case .down:
             bringBar()
             tabShift = 0
@@ -300,8 +187,6 @@ final class Swiping {
         case .tab, .end:
             if drag.page.hasPage { endEditing() }
             bringBar()
-            crewMove = nil
-            crewPart = 0
             drop = 0
             isMovingDown = false
             swiped = [router.shown]
@@ -327,28 +212,20 @@ final class Swiping {
         dragEndedAt = .now
         if drag.target == .down, let speed, CloseDrag.closes(finger: finger.y, speed: speed.y) { return closeStories() }
         let turn = self.turn
-        // A photo on Home changes in place: a short move is enough.
-        let width = drag.target == .content ? min(160, self.width) : self.width
         let lands = speed.map { drag.page.lands(finger: finger.x, speed: $0.x, width: width) } ?? false
         if lands { Haptics.tap() }
-        if drag.target == .content || drag.target == .nothing {
-            if lands { withAnimation(glide) { land(drag) } }
-            return
-        }
+        if drag.target == .nothing { return }
         // The new page becomes the one on screen and the shift goes to 0 together: the pages glide there.
         withAnimation(glide) {
             if lands { land(drag) }
-            shift(drag.target, to: isCrew(drag.target) && lands ? 1 : 0)
+            shift(drag.target, to: 0)
         } completion: {
             if turn == self.turn { self.settle() }
         }
-        settleCrewSoon()
     }
 
     private func land(_ drag: Drag) {
         switch drag.target {
-        case .content: drag.zone?.goes?(drag.page.step)
-        case .crew(let id): passing = Passing(crewID: id, over: selectedCrewID())
         case .tab(.stories): router.stories = passingStories
         case .tab(let tab):
             if let leaving = router.stories { passingStories = leaving }
@@ -357,12 +234,9 @@ final class Swiping {
         }
     }
 
-    private func isCrew(_ target: SwipeTarget) -> Bool { if case .crew = target { true } else { false } }
-
     private func shift(_ target: SwipeTarget, to value: CGFloat) {
         switch target {
-        case .content, .nothing: break
-        case .crew: crewPart = min(1, abs(value))
+        case .nothing: break
         case .down: drop = min(1, value)
         case .tab, .end: tabShift = value
         }
@@ -380,8 +254,6 @@ final class Swiping {
         }
         isMovingTabs = false
         swiped = []
-        crewMove = nil
-        crewPart = 0
         isMovingDown = false
         isClosing = false
         drop = 0
@@ -397,13 +269,12 @@ final class Swiping {
         tabShift = 0
         if isClosing { router.stories = nil }
         settle()
-        settleCrew()
     }
 
     /// Another tab, or Stories opened or closed. Not by the finger that's down: what it was moving is gone.
     func screenChanged() {
         endEditing()
-        if drag?.isUnderWay == true { reset() } else { settleCrew() }
+        if drag?.isUnderWay == true { reset() }
         if let id = router.stories?.id {
             if id != risen { rise(id) }
         } else if !isMovingTabs {
@@ -452,26 +323,12 @@ struct SideBySide: ViewModifier {
     }
 }
 
-/// Marks a part of a tab that has sideways moves of its own: put it in that part's `background`.
-/// `moves`: whether it still has something that way; if not, the swipe goes on to the next page. `goes`: goes
-/// there; nil: it does that itself (a row that scrolls), or no swipe starts there at all (the tab bar).
+/// No swipe between pages starts here (the tab bar): put it in that part's `background`.
 struct SwipeZone: UIViewRepresentable {
-    var moves: @MainActor (PageStep) -> Bool = { _ in true }
-    var goes: (@MainActor (PageStep) -> Void)?
-
     func makeUIView(context: Context) -> Marker { Marker() }
-    func updateUIView(_ view: Marker, context: Context) {
-        view.moves = moves
-        view.goes = goes
-        view.tab = context.environment.tabPage
-    }
+    func updateUIView(_ view: Marker, context: Context) {}
 
     final class Marker: UIView {
-        var moves: @MainActor (PageStep) -> Bool = { _ in true }
-        var goes: (@MainActor (PageStep) -> Void)?
-        /// The tab it's in; nil: on all of them (the tab bar).
-        var tab: TabRouter.Tab?
-
         init(in swiping: Swiping? = nil) {
             super.init(frame: .zero)
             isUserInteractionEnabled = false

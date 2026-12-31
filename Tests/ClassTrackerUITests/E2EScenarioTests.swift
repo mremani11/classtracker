@@ -108,7 +108,7 @@ final class E2EScenarioTests: XCTestCase {
         prepare()
         let a = TendanceApp(self, step: "3-A")
         a.launch(classInProgress: true)
-        a.see(a.button("Snap \(E2E.className)"), above: false, "the Snap button while the class is on")
+        XCTAssertEqual(a.see(a.element("home.camera"), "the camera on Home while the class is on").label, "Take your photo of \(E2E.className)")
         a.screenshot("home-class-is-on")
 
         a.takePhoto()
@@ -124,14 +124,14 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("post-to-lab-rats-only")
         a.tap(a.element("camera.post"), "Post photo")
         a.seeGone(a.element("camera.post"), "the post screen (Post didn't finish)")
-        a.seeGone(a.element("home.snap"), "the Snap button, now that the class has its photo")
+        a.seeGone(a.element("home.camera"), "the camera on Home, now that the class has its photo")
 
         a.pickCrew(E2E.crewA)
         a.see(a.reading(E2E.caption), "my photo on Home in Lab Rats")
         a.see(.room, atLeast: 0.15)
         a.screenshot("home-lab-rats-my-photo")
         a.pickCrew(E2E.crewB)
-        a.see(a.element("home.empty"), "Home in Roomies without the photo")
+        a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Roomies, which didn't get the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("home-roomies-no-photo")
 
@@ -163,7 +163,6 @@ final class E2EScenarioTests: XCTestCase {
         let photo = b.reading(E2E.studentA, E2E.caption, as: .button)
         b.see(photo, timeout: 60, "Ana's photo on Home")
         b.see(.room, atLeast: 0.15)
-        b.see(.selfie, atLeast: 0.008)
         b.screenshot("home-sees-ana-photo")
 
         b.openTab("Stories")
@@ -212,10 +211,11 @@ final class E2EScenarioTests: XCTestCase {
         a.closeNewBadgeIfShown()
         a.pickCrew(E2E.crewA)
         a.see(a.reading(E2E.caption, as: .button), "my photo on Home in Lab Rats")
-        a.see(a.reading(E2E.caption, E2E.reaction), timeout: 60, "Ben's reaction on Home")
-        a.screenshot("home-ben-reacted")
+        a.screenshot("home-lab-rats-my-photo-again")
         a.openTab("Stories")
-        a.see(a.reading(E2E.caption, "\(E2E.reaction) \(E2E.studentB)", "1 comment"), "Ben's reaction and comment under my photo")
+        a.see(a.reading(E2E.caption), "my photo in Stories")
+        a.see(a.reading("See the comments", "1 comment"), timeout: 60, "Ben's comment, counted under my photo")
+        XCTAssertEqual(a.element("feed.react.\(E2E.reaction)").value as? String, "1", "Ben's reaction, counted under my photo")
         a.screenshot("stories-my-photo")
         a.tap(a.element("feed.comments"), "See the comments")
         a.see(a.reading(E2E.comment), timeout: 60, "Ben's comment")
@@ -232,13 +232,12 @@ final class E2EScenarioTests: XCTestCase {
 
         // The photo counts the class at once, also in Roomies, which didn't get it.
         a.pickCrew(E2E.crewB)
-        let went = a.app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Number' AND label CONTAINS ', you' AND label CONTAINS '1 of 1'"))
-            .firstMatch
-        a.see(went, timeout: 60, "'1 of 1' next to my name on the Board in Roomies")
+        let went = a.app.buttons["Number 1, You, 100%"].firstMatch
+        a.see(went, timeout: 60, "100% next to my name on the Board in Roomies")
         a.screenshot("board-roomies-went")
         a.openTab("Home")
         a.pickCrew(E2E.crewB)
-        a.see(a.element("home.empty"), "Home in Roomies without the photo")
+        a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Roomies, which didn't get the photo")
         XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must not be in Roomies")
         a.screenshot("home-roomies-no-photo")
 
@@ -292,7 +291,8 @@ final class E2EScenarioTests: XCTestCase {
         a.tap(a.button("Close"), "Stories' close button")
 
         a.pickCrew(E2E.crewA)
-        a.see(a.element("home.empty"), "Home in Lab Rats without the photo")
+        a.see(a.reading("Your photo of \(E2E.className)", "Saved on this iPhone"), "Home in Lab Rats, which no longer has the photo")
+        XCTAssertFalse(a.reading(E2E.caption).exists, "The photo must be gone from Lab Rats")
         a.openTab("Me")
         let square = a.see(a.reading(E2E.className, "went, with a photo"), "the class, still with my own copy")
         a.see(.room, atLeast: 0.3, in: square)

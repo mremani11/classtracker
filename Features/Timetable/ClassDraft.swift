@@ -434,6 +434,18 @@ enum ClassRoomStore {
         defaults.set(map, forKey: key)
     }
 
+    /// Where a class is on one day (1 = Sunday), for a line that has to be right: empty also while a change of
+    /// rooms makes it unsure which one it is.
+    static func room(for classID: String, on weekday: Int, defaults: UserDefaults = AppGroup.defaults) -> String {
+        guard let days = TimetableDayTimesStore.all(defaults) else { return "" }
+        let map = all(defaults), shared = map[classID] ?? ""
+        let own = days[classID]?.map { $0.days[weekday]?.room ?? shared } ?? []
+        // Kept under another period of the class: a change is still to come, or a class of a second period.
+        let kept = map.filter { $0.key != classID && TimetableConversion.classID(fromMeetingID: $0.key) == classID }.map(\.value)
+        let rooms = Set((own.isEmpty ? [shared] : own) + kept)
+        return rooms.count == 1 ? rooms.first ?? "" : ""
+    }
+
     // MARK: While a change is still to come
 
     /// The rooms of one period of a class (`TimetableConversion.periods`). Until a change starts, what goes on has

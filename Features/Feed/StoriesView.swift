@@ -2,7 +2,8 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Stories (`docs/design/screens/02-stories.jpg`): one friend after another, unseen first. Tap the right
+/// Stories (`docs/design/calm/story-dark.jpg`): the photo, who took it, what they wrote, and a row to react and
+/// comment. A song is a small note until it's tapped. One friend after another, unseen first. Tap the right
 /// side for next, the left for back; nothing moves on its own. It covers the whole screen and looks the
 /// same in light and dark. A photo I looked at (`StoryLook`) is marked as seen on this phone. Only a tap changes the photo: a
 /// sideways swipe leaves for the page beside it, and dragging it down closes it (`Swiping`).
@@ -30,6 +31,8 @@ struct StoriesView: View {
     @State private var lastTap: (at: Date, before: StoryRun)?
     /// The song on the photo.
     @State private var clip = ClipControl()
+    /// The note was tapped: the songs' names, their sound button and Apple Music show until Stories closes.
+    @State private var showsSong = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(request: TabRouter.StoriesRequest, isUp: Bool = true) {
@@ -197,44 +200,45 @@ struct StoriesView: View {
     private func playing(_ photo: StoryPhoto) -> some View {
         let picture = run.current ?? photo
         let selfie = SelfieSpot(height: 107, top: max(146, headerBottom + 8))
-        return VStack(spacing: 0) {
-            ZStack(alignment: .top) {
-                SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story,
-                                badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil, top: headerBottom),
-                                sharpUpTo: SharedPhotoView.fullScreen)
-                    .id(photo.id)
-                    .transition(.opacity)
-                tapZones
+        return ZStack(alignment: .top) {
+            SharedPhotoView(photoID: picture.photoID, label: CrewScreens.label(photo), crewID: picture.crewID, crop: .story,
+                            badge: SharedPhotoView.Sticker(photo.item, size: 128, selfie: hasSelfie ? selfie : nil, top: headerBottom, bottom: 104),
+                            sharpUpTo: SharedPhotoView.fullScreen)
+                .id(photo.id)
+                .transition(.opacity)
+            tapZones
+            VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        StoryProgress(run: run)
-                            .padding(.top, 52)
-                        header(photo)
-                            .padding(.top, 8)
-                        if let song = picture.item.song {
-                            SongRow(song: song, button: clip.button(for: Clip(song), .stories, on: picture.id), tapSound: { clip.tap() })
-                                .padding(.top, textSize.isAccessibilitySize ? 10 : 2)
-                                .id(picture.id)
-                        }
+                    StoryProgress(run: run)
+                        .padding(.top, 52)
+                    header(photo)
+                        .padding(.top, 8)
+                    if showsSong, let song = picture.item.song {
+                        SongRow(song: song, button: clip.button(for: Clip(song), .stories, on: picture.id), tapSound: { clip.tap() })
+                            .padding(.top, textSize.isAccessibilitySize ? 10 : 2)
+                            .id(picture.id)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 4)
-                    .onHeight { headerBottom = $0 }
-                    .photoScrim(.top, fade: 72, atEdge: 0.62)
-                    Spacer(minLength: 0)
-                    caption(photo)
-                        .padding(.horizontal, 14)
-                        .photoScrim(.bottom, fade: 160)
                 }
-                PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, height: selfie.height, onLoad: { hasSelfie = $0 })
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.top, selfie.top)
-                    .padding(.trailing, selfie.trailing)
-                    .allowsHitTesting(false)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 4)
+                .onHeight { headerBottom = $0 }
+                .photoScrim(.top, fade: 72, atEdge: 0.62)
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 14) {
+                    if let caption = photo.caption { words(caption) }
+                    bar(photo)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 34)
+                .photoScrim(.bottom, fade: 160)
             }
-            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 34, bottomTrailingRadius: 34, style: .continuous))
-            bar(photo)
+            PhotoSelfie(photoID: picture.photoID, crewID: picture.crewID, height: selfie.height, onLoad: { hasSelfie = $0 })
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.top, selfie.top)
+                .padding(.trailing, selfie.trailing)
+                .allowsHitTesting(false)
         }
+        .clipped()
         .ignoresSafeArea()
     }
 
@@ -260,13 +264,25 @@ struct StoriesView: View {
                 .overlay(Circle().strokeBorder(.white, lineWidth: 2))
             VStack(alignment: .leading, spacing: 0) {
                 Text(CrewScreens.name(photo.memberID)).titleFont(size: 17, relativeTo: .headline)
-                Text("\(CrewScreens.label(photo)) at \(CrewCopy.time(photo.createdAt)) · \(CrewScreens.crewName(photo.crewID))")
+                Text(from(photo))
                     .font(.figtree(.caption))
                     .foregroundStyle(PhotoText.soft)
                     .lineLimit(textSize.isAccessibilitySize ? 4 : 2)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
+            if let song = photo.item.song {
+                Button { showsSong.toggle() } label: {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Song: \(song.spoken)")
+                .accessibilityHint(showsSong ? "Hides its sound button" : "Shows its sound button and Apple Music")
+                .accessibilityIdentifier("song.note")
+            }
             if photo.memberID == CrewScreens.myID, let mine = social.photoToDelete(story: photo) {
                 Button { deleting = mine } label: {
                     Image(systemName: "trash")
@@ -289,88 +305,68 @@ struct StoriesView: View {
         }
     }
 
-    private func caption(_ photo: StoryPhoto) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let caption = photo.caption {
-                Text(caption)
-                    .titleFont(size: 26, relativeTo: .title)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(facts(photo))
-                .font(.figtree(.footnote))
-                .foregroundStyle(PhotoText.soft)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-        .padding(.bottom, 22)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("feed.caption")
+    /// "BIO, 4 min ago", with the Crew when I have several.
+    private func from(_ photo: StoryPhoto) -> String {
+        let taken = "\(CrewScreens.label(photo)), \(CrewCopy.ago(photo.createdAt, now: .now, style: .medium))"
+        return social.crewChoices.count > 1 ? "\(taken), \(CrewScreens.crewName(photo.crewID))" : taken
     }
 
-    /// "9 of 9 this week · #1 · 🔥 Sam, Ria · 3 comments"
-    private func facts(_ photo: StoryPhoto) -> String {
-        var parts: [String] = []
-        if let crew = CrewScreens.crew(photo.crewID, now: .now),
-           let standing = Standings.standing(of: photo.memberID, in: crew.board), standing.mine.countedCount > 0 {
-            parts.append("\(standing.mine.attendedCount) of \(standing.mine.countedCount) this week")
-            if let place = standing.place { parts.append("#\(place)") }
-        }
-        guard CrewScreens.conversationsLoaded(photo.crewID), let entry = CrewScreens.entry(photo) else {
-            return parts.joined(separator: " · ")
-        }
-        if let top = entry.reactions.max(by: { $0.count < $1.count }) {
-            let names = top.memberIDs.prefix(2).map { CrewScreens.name($0) }.joined(separator: ", ")
-            let others = entry.reactions.reduce(0) { $0 + $1.count } - min(2, top.count)
-            parts.append("\(top.emoji) \(names)" + (others > 0 ? " +\(others)" : ""))
-        } else {
-            parts.append("No reactions yet")
-        }
-        if entry.messageCount > 0 { parts.append("\(entry.messageCount) \(entry.messageCount == 1 ? "comment" : "comments")") }
-        return parts.joined(separator: " · ")
+    private func words(_ caption: String) -> some View {
+        Text(caption)
+            .titleFont(size: 26, relativeTo: .title)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("feed.caption")
     }
 
     // MARK: Comment and react
 
     private func bar(_ photo: StoryPhoto) -> some View {
+        HStack(spacing: 4) {
+            ForEach(["🔥", "😂"], id: \.self) { emoji in
+                reaction(emoji, photo: photo)
+            }
+            comments(photo)
+            Spacer(minLength: 0)
+        }
+        // Three buttons side by side: bigger than this they no longer fit a small phone.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    /// "3 comments"; the comments say who reacted, too.
+    private func comments(_ photo: StoryPhoto) -> some View {
         let isMine = photo.memberID == CrewScreens.myID
         let commented = social.crewSnapshots[photo.crewID].flatMap { snap in
             CrewScreens.myID.flatMap { snap.myComment(on: photo.item.id, by: $0) }
         } != nil
-        let words = isMine ? "See the comments" : (commented ? "You’ve commented" : "Comment on \(CrewScreens.name(photo.memberID))’s photo")
-        return VStack(spacing: 6) {
+        let count = CrewScreens.conversationsLoaded(photo.crewID) ? CrewScreens.entry(photo)?.messageCount ?? 0 : 0
+        let words = count > 0 ? "\(count) \(count == 1 ? "comment" : "comments")" : (isMine ? "Comments" : "Comment")
+        let action = isMine ? "See the comments" : (commented ? "You’ve commented" : "Comment on \(CrewScreens.name(photo.memberID))’s photo")
+        return Button { commenting = photo } label: {
             HStack(spacing: 8) {
-                Button { commenting = photo } label: {
-                    Text(words)
-                        .font(.figtree(.subheadline))
-                        .foregroundStyle(Theme.inkSoft)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.horizontal, 18)
-                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                        .background(Theme.bar, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityIdentifier("feed.comments")
-                ForEach(["🔥", "😂"], id: \.self) { emoji in
-                    reaction(emoji, photo: photo)
-                }
+                Image(systemName: commented ? "bubble.left.fill" : "bubble.left").font(.system(size: 19, weight: .medium))
+                Text(words)
+                    .font(.figtree(size: 17, .semibold, relativeTo: .body))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 18)
-        .padding(.bottom, 34)
-        .environment(\.colorScheme, .dark)
+        .buttonStyle(.pressable)
+        .accessibilityLabel(count > 0 ? "\(action), \(words)" : action)
+        .accessibilityIdentifier("feed.comments")
     }
 
     private func reaction(_ emoji: String, photo: StoryPhoto) -> some View {
         let entry = CrewScreens.entry(photo)
         let loaded = CrewScreens.conversationsLoaded(photo.crewID)
-        let isMine = CrewScreens.myID.map { me in
-            entry?.reactions.first { $0.emoji == emoji }?.includes(me) ?? false
-        } ?? false
+        let mark = entry?.reactions.first { $0.emoji == emoji }
+        let isMine = CrewScreens.myID.map { mark?.includes($0) ?? false } ?? false
+        let count = loaded ? mark?.count ?? 0 : 0
         return Button {
             guard let entry else { return }
             looked(at: photo.id, .acted)
@@ -380,19 +376,24 @@ struct StoriesView: View {
                 if let message { Feedback.shared.problem(message) }
             }
         } label: {
-            Text(emoji)
-                .font(.system(size: 21))
-                .frame(width: 52, height: 52)
-                .background(isMine ? Theme.raised : Theme.bar, in: Circle())
-                .overlay(Circle().strokeBorder(isMine ? Theme.accentLine : .clear, lineWidth: 2))
-                .scaleEffect(isMine && !reduceMotion ? 1.08 : 1)
-                .animation(.snappy(duration: 0.25), value: isMine)
-                .contentShape(Circle())
+            HStack(spacing: 6) {
+                Text(emoji).font(.system(size: 23))
+                if count > 0 {
+                    Text("\(count)").font(.figtree(size: 17, .semibold, relativeTo: .body)).monospacedDigit()
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 48, minHeight: 48)
+            .background(isMine ? Color.white.opacity(0.22) : .clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(isMine ? .white : .clear, lineWidth: 2))
+            .animation(.snappy(duration: 0.25), value: isMine)
+            .contentShape(Capsule())
         }
         .buttonStyle(.pressable)
         .disabled(!loaded)
         .opacity(loaded ? 1 : 0.5)
         .accessibilityLabel(emoji == "🔥" ? "React with fire" : "React with laughing")
+        .accessibilityValue(count > 0 ? "\(count)" : "")
         .accessibilityIdentifier("feed.react.\(emoji)")
         .accessibilityAddTraits(isMine ? .isSelected : [])
     }

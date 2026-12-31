@@ -243,13 +243,16 @@ final class BadgeShelfTests: XCTestCase {
         XCTAssertFalse(BadgeShelf.isSeen(weekly(.fullTerm, weeksAgo: 1, classID: "bio"), in: [weekly(.fullTerm, weeksAgo: 1, classID: "econ").id]))
     }
 
-    func testTheSetKeepsItsPlaces() {
+    /// In the set's order, not in the order they were earned; the teasing one is never a goal.
+    func testTheSetKeepsItsOrder() {
         let ten = BadgeShelf.order.filter { !$0.isTeasing }
-        XCTAssertEqual(shelf([]).collection.map(\.id), ten)
+        XCTAssertEqual(shelf([]).stillToGet.map(\.kind), ten)
         let s = shelf([weekly(.fullHouse, weeksAgo: 1), weekly(.fullHouse, weeksAgo: 2)], worn: [.comeback])
-        XCTAssertEqual(s.collection.map(\.id), ten, "earning one moves nothing")
-        XCTAssertEqual(s.collection.filter { if case .earned = $0 { true } else { false } }.map(\.id), [.comeback, .fullHouse])
-        XCTAssertEqual(shelf([weekly(.sleepInSpecialist, weeksAgo: 1)]).collection.map(\.id), ten + [.sleepInSpecialist])
+        XCTAssertEqual(s.earned.map(\.kind), [.comeback, .fullHouse])
+        XCTAssertEqual(s.stillToGet.map(\.kind), ten.filter { ![.comeback, .fullHouse].contains($0) })
+        let teased = shelf([weekly(.sleepInSpecialist, weeksAgo: 1)])
+        XCTAssertEqual(teased.earned.map(\.kind), [.sleepInSpecialist])
+        XCTAssertEqual(teased.stillToGet.map(\.kind), ten)
     }
 
     func testTallies() {

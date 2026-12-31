@@ -31,6 +31,9 @@ struct SVGIcon: Shape {
     // PickHome, PickMe, PickComments.
     static let camera = SVGIcon(d: "M4 8h3l2-3h6l2 3h3v11H4zM12 9.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7")
     static let settings = SVGIcon(d: "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.4a2.6 2.6 0 1 1 0 5.2a2.6 2.6 0 1 1 0-5.2M8 14.4a2.6 2.6 0 1 1 0 5.2a2.6 2.6 0 1 1 0-5.2")
+    static let calendar = SVGIcon(d: "M4 6h16v14H4zM4 10.5h16M8.5 3.5V7M15.5 3.5V7")
+    static let star = SVGIcon(d: "M12 3L14.7 8.6L20.8 9.4L16.3 13.7L17.4 19.8L12 16.9L6.6 19.8L7.7 13.7L3.2 9.4L9.3 8.6z")
+    static let book = SVGIcon(d: "M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2c2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14")
     static let chevronLeft = SVGIcon(d: "M15 5l-7 7 7 7")
     static let chevronRight = SVGIcon(d: "M9 5l7 7-7 7")
     static let chevronDown = SVGIcon(d: "M6 9l6 6 6-6")

@@ -31,19 +31,22 @@ final class TabRouter {
     var stories: StoriesRequest?
     /// The page on screen.
     var shown: Tab { stories == nil ? tab : .stories }
-    /// The Crew picked on Home, as picked. It can be one I've left since, or a made-up one after fake data
-    /// went off.
-    private var pickedCrewID: String?
-    /// The Crew picked on Home; nil: All, also when the picked one is no longer mine.
-    var homeCrewID: String? { mine(pickedCrewID) }
+    /// The one Crew on Home and the Board (`ShownCrew`): the same one on both.
+    var homeCrewID: String? { ShownCrew.decide(saved: savedCrewID(), mine: myCrewIDs()) }
 
     private let myCrewIDs: @MainActor () -> [String]
+    private let savedCrewID: @MainActor () -> String?
+    private let save: @MainActor (String) -> Void
 
-    init(myCrewIDs: @escaping @MainActor () -> [String] = { SocialModel.shared.crewChoices.map(\.groupID) }) {
+    init(myCrewIDs: @escaping @MainActor () -> [String] = { SocialModel.shared.crewChoices.map(\.groupID) },
+         savedCrewID: @escaping @MainActor () -> String? = { SocialModel.shared.selectedCrewID },
+         save: @escaping @MainActor (String) -> Void = { SocialModel.shared.selectCrew($0) }) {
         self.myCrewIDs = myCrewIDs
+        self.savedCrewID = savedCrewID
+        self.save = save
     }
 
-    /// The one place that turns a remembered Crew into one that exists: unknown means All.
+    /// The one place that turns a remembered Crew into one that exists: unknown means the one on screen.
     private func mine(_ crewID: String?) -> String? {
         crewID.flatMap { myCrewIDs().contains($0) ? $0 : nil }
     }
@@ -70,14 +73,11 @@ final class TabRouter {
         tab = .board
     }
 
-    /// Picks a Crew on Home (nil: All). It becomes the Crew on screen, so its bet and history load.
-    func pickOnHome(_ crewID: String?) {
-        pickedCrewID = crewID
-        show(crewID)
-    }
+    /// Picks a Crew in the list: Home and the Board both show it, and its bet and history load.
+    func pick(_ crewID: String) { show(crewID) }
 
     private func show(_ crewID: String?) {
-        guard let crewID = mine(crewID), SocialModel.shared.selectedCrewID != crewID else { return }
-        SocialModel.shared.selectCrew(crewID)
+        guard let crewID = mine(crewID), savedCrewID() != crewID else { return }
+        save(crewID)
     }
 }

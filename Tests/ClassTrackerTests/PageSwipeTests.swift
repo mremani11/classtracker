@@ -3,10 +3,7 @@ import XCTest
 
 /// Which page a swipe goes to, and when it gets there.
 final class PageSwipeTests: XCTestCase {
-    private func target(_ step: PageStep, on tab: TabRouter.Tab, content: Bool = false, crews: [String] = ["a", "b", "c"],
-                        crew: String? = "a") -> SwipeTarget {
-        .decide(step, on: tab, contentMoves: content, crewIDs: crews, crewID: crew)
-    }
+    private func target(_ step: PageStep, on tab: TabRouter.Tab) -> SwipeTarget { .decide(step, on: tab) }
 
     func testThePagesAreInTheOrderOfTheBar() {
         XCTAssertEqual(target(.next, on: .home), .tab(.stories))
@@ -16,24 +13,16 @@ final class PageSwipeTests: XCTestCase {
         XCTAssertEqual(target(.next, on: .me), .end)
     }
 
-    func testTheBoardGoesThroughTheCrewsFirst() {
-        XCTAssertEqual(target(.next, on: .board, crew: "a"), .crew("b"))
-        XCTAssertEqual(target(.next, on: .board, crew: "c"), .tab(.me))
-        XCTAssertEqual(target(.back, on: .board, crew: "c"), .crew("b"))
-        XCTAssertEqual(target(.back, on: .board, crew: "a"), .tab(.stories))
-        XCTAssertEqual(target(.next, on: .board, crew: "one I left"), .crew("b"), "the Board then shows the first")
-        for crews in [[], ["a"]] {
-            XCTAssertEqual(target(.next, on: .board, crews: crews, crew: crews.first), .tab(.me))
-            XCTAssertEqual(target(.back, on: .board, crews: crews, crew: crews.first), .tab(.stories))
-        }
+    /// The Crew is changed in the list only (decision D60).
+    func testTheBoardGoesToThePageBesideIt() {
+        XCTAssertEqual(target(.next, on: .board), .tab(.me))
+        XCTAssertEqual(target(.back, on: .board), .tab(.stories))
     }
 
     /// Only a tap changes the photo.
     func testASwipeInStoriesAlwaysLeaves() {
-        for content in [false, true] {
-            XCTAssertEqual(target(.next, on: .stories, content: content), .tab(.board))
-            XCTAssertEqual(target(.back, on: .stories, content: content), .tab(.home))
-        }
+        XCTAssertEqual(target(.next, on: .stories), .tab(.board))
+        XCTAssertEqual(target(.back, on: .stories), .tab(.home))
     }
 
     func testTheHighlightGoesWithThePages() {
@@ -61,11 +50,6 @@ final class PageSwipeTests: XCTestCase {
         XCTAssertEqual(coming.opacity, 0.25, accuracy: 0.001)
         XCTAssertEqual(leaving.x, 0)
         XCTAssertEqual(leaving.opacity, 0.75, accuracy: 0.001)
-    }
-
-    func testWhatIsUnderTheFingerComesFirst() {
-        XCTAssertEqual(target(.next, on: .home, content: true), .content)
-        XCTAssertEqual(target(.back, on: .board, content: true), .content)
     }
 
     func testThePagesFollowTheFinger() {

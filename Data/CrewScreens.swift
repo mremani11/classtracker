@@ -174,9 +174,6 @@ enum CrewScreens {
     /// What a photo is called when it's drawn or can't be loaded.
     static func label(_ photo: StoryPhoto) -> String { className(photo) ?? "In class" }
 
-    /// "Jo in BIO 201", or "Jo, in class".
-    static func place(_ photo: StoryPhoto) -> String { CrewCopy.place(name(photo.memberID), course: className(photo)) }
-
     static func isVerified(_ photo: StoryPhoto) -> Bool {
         photo.isVerified(session: photo.copies.lazy.compactMap { social.crewSnapshots[$0.crewID]?.session(for: $0.item) }.first)
     }
@@ -209,12 +206,6 @@ enum CrewScreens {
             .filter { $0.posterID == me && snapshot.cancellationStatus($0, at: .now).excludesSession }
             .map(\.sessionID))
     }
-
-    /// "ECON at 13:00 ties it": what my next class does about the person ahead of me, else nil.
-    static func nextClassNote(_ mine: ScoreLine, _ theirs: ScoreLine, now: Date) -> (label: String, when: String, does: Standings.NextClass)? {
-        guard let does = Standings.nextClass(for: mine, against: theirs), let next = upcoming(now: now).first else { return nil }
-        return (next.classLabel, CrewCopy.when(next.scheduledStart, now: now, calendar: .current), does)
-    }
 }
 
 /// "Use fake data": which state of a screen to show, to look at the ones that depend on the day or on
@@ -229,7 +220,7 @@ enum FakePreview {
     static let unansweredKey = "debug.fakeUnansweredClasses"
 
     enum Home: String, CaseIterable, Identifiable {
-        case automatic, newPhoto, caughtUp, passed, recap
+        case automatic, newPhoto, caughtUp, recap
         /// The first day (`FirstDay`): alone without classes, alone with classes, and with friends but no photo.
         case firstClasses, firstInvite, firstPhoto
 
@@ -239,7 +230,6 @@ enum FakePreview {
             case .automatic: return "As it comes"
             case .newPhoto: return "A new photo"
             case .caughtUp: return "All caught up"
-            case .passed: return "Someone passes you"
             case .recap: return "Sunday recap"
             case .firstClasses: return "First day: no classes"
             case .firstInvite: return "First day: nobody else"

@@ -19,7 +19,6 @@ final class Stage4FixTests: XCTestCase {
 
     override func tearDown() async throws {
         TabRouter.shared.stories = nil
-        TabRouter.shared.pickOnHome(nil)
         TabRouter.shared.select(.home)
         SeenPhotosStore.shared.forgetAll()
         for key in [DataFlags.useFakeDataKey, DataFlags.fakeCrewCountKey, FakePreview.oldClassKey, FakePreview.whitePhotosKey] {
@@ -36,30 +35,48 @@ final class Stage4FixTests: XCTestCase {
 
     // MARK: The picked Crew (2)
 
-    func testAPickedCrewThatIsGoneMeansAll() {
-        var mine = ["a", "b"]
-        let router = TabRouter(myCrewIDs: { mine })
-        router.pickOnHome("b")
+    /// A router with a Crew remembered on this phone, without the real one.
+    private final class Remembered {
+        var mine: [String]
+        var saved: String?
+        init(_ mine: [String], saved: String? = nil) {
+            self.mine = mine
+            self.saved = saved
+        }
+
+        @MainActor var router: TabRouter {
+            TabRouter(myCrewIDs: { self.mine }, savedCrewID: { self.saved }, save: { self.saved = $0 })
+        }
+    }
+
+    func testAPickedCrewThatIsGoneMeansMyFirst() {
+        let phone = Remembered(["a", "b"])
+        let router = phone.router
+        XCTAssertEqual(router.homeCrewID, "a", "nothing picked yet, also after \u{201C}All\u{201D} in an older version")
+        router.pick("b")
         XCTAssertEqual(router.homeCrewID, "b")
+        XCTAssertEqual(phone.saved, "b", "so the Board shows it too, and so does the app next time")
         router.select(.stories)
         XCTAssertEqual(router.stories?.crewID, "b")
-        mine = ["a"]
-        XCTAssertNil(router.homeCrewID, "I left it")
+        phone.mine = ["a"]
+        XCTAssertEqual(router.homeCrewID, "a", "I left it")
         router.stories = nil
-        router.select(.stories)
+        router.openStories(crewID: "b", start: .person("jo"))
         XCTAssertNotNil(router.stories)
         XCTAssertNil(router.stories?.crewID, "Stories of all my Crews, not of nobody's")
-        router.openStories(crewID: "b", start: .person("jo"))
-        XCTAssertNil(router.stories?.crewID)
         router.openStories(crewID: "a")
         XCTAssertEqual(router.stories?.crewID, "a")
+        router.pick("b")
+        XCTAssertEqual(router.homeCrewID, "a", "a Crew that isn't mine can't be picked")
+        phone.mine = []
+        XCTAssertNil(router.homeCrewID)
     }
 
     func testTabsAndStories() {
-        let router = TabRouter(myCrewIDs: { ["a"] })
+        let router = Remembered(["a", "b"], saved: "b").router
         XCTAssertEqual(router.tab, .home)
-        router.pickOnHome("a")
         router.select(.stories)
+        XCTAssertEqual(router.stories?.crewID, "b", "the one on Home")
         XCTAssertEqual(router.tab, .home, "where they go back to")
         XCTAssertEqual(router.shown, .stories)
         let open = router.stories?.id
@@ -68,10 +85,35 @@ final class Stage4FixTests: XCTestCase {
         router.select(.me)
         XCTAssertEqual(router.shown, .me)
         router.select(.stories)
-        XCTAssertNil(router.stories?.crewID, "only Home's pick carries over")
-        router.openBoard()
+        XCTAssertNil(router.stories?.crewID, "only Home's Crew carries over")
+        router.openBoard(crewID: "a")
         XCTAssertNil(router.stories)
         XCTAssertEqual(router.tab, .board)
+        XCTAssertEqual(router.homeCrewID, "a", "Home and the Board show the same Crew")
+    }
+
+    // MARK: Votes, one after another
+
+    /// An answered one stays until I go on, so that I see what I said and can change it.
+    func testAVoteStaysUntilIGoOn() async throws {
+        await FakeMoments.undoubtedCancellation()
+        let crew = try XCTUnwrap(CrewScreens.crew("circle-1", now: .now))
+        var turn = VoteTurn()
+        let first = try XCTUnwrap(turn.current(in: crew, now: .now))
+        turn.answered.insert(VoteTurn.key(crew.id, first.id))
+        XCTAssertEqual(turn.current(in: crew, now: .now)?.id, first.id)
+        turn.done.insert(VoteTurn.key(crew.id, first.id))
+        let second = try XCTUnwrap(turn.current(in: crew, now: .now), "the next one")
+        XCTAssertNotEqual(second.id, first.id)
+        turn.done.insert(VoteTurn.key(crew.id, second.id))
+        XCTAssertNil(turn.current(in: crew, now: .now))
+    }
+
+    func testTheLineOnTheBoard() {
+        func words(_ note: BoardNote) -> String { BoardWords.note(note, name: { _ in "Jo" }, myID: "me") }
+        XCTAssertEqual(words(.perfect(memberID: "jo")), "Jo hasn’t missed one yet.")
+        XCTAssertEqual(words(.perfect(memberID: "me")), "You haven’t missed one yet.")
+        for note in [BoardNote.seasonWaits, .late, .alone, .endsSunday] { XCTAssertFalse(words(note).isEmpty) }
     }
 
     // MARK: A photo from right now, in two Crews (1, 5)
@@ -84,7 +126,7 @@ final class Stage4FixTests: XCTestCase {
     func testAFreshPhotoHasNoClassYetButIsVerified() async throws {
         let photo = try await freshPhoto()
         XCTAssertNil(CrewScreens.className(photo))
-        XCTAssertEqual(CrewScreens.place(photo), "Jo, in class")
+        XCTAssertEqual(CrewScreens.label(photo), "In class")
         XCTAssertTrue(CrewScreens.isVerified(photo))
     }
 

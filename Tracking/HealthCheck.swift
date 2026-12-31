@@ -11,10 +11,10 @@ import UIKit
 enum HealthCheck {
     enum Problem: String, CaseIterable {
         case notAlways = "Location isn't set to Always, so classes can't be logged in the background."
-        case notPrecise = "Precise Location is off. Class zones don't work without it."
+        case notPrecise = "Precise Location is off. The app can't tell which building you're in without it."
         case backgroundRefreshOff = "Background App Refresh is off for Tendance, so iOS may not wake it."
         case lowPowerMode = "Low Power Mode is on. Tracking may be less reliable until it's off."
-        case signingExpiresSoon = "Tendance's 7-day signing runs out soon. Open SideStore to refresh it."
+        case signingExpiresSoon = "Tendance stops opening soon unless you refresh it in SideStore."
 
         /// About location tracking (everything except the signing warning).
         var isLocation: Bool { self != .signingExpiresSoon }

@@ -2,16 +2,15 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Me (`docs/design/screens/04-me-week.jpg`): my week as a calendar of squares, the month one tap away
-/// (only I see it), then my numbers, my badges and finished yearbooks. The timetable and Settings are behind the button at
-/// the top. Every photo I ever took is in the calendar.
+/// Me (docs/design/calm/me-dark.jpg): my week as a calendar of squares with one count, the month one tap away (only
+/// I see it), and a row each for the timetable, my badges and finished yearbooks. What my percentage is made of is
+/// below them, quietly. Every photo I ever took is in the calendar.
 struct MeTab: View {
     @Environment(\.isPageOnScreen) private var isOnScreen
     enum Span { case week, month }
 
     /// Where a square or a button leads.
     private enum Route: Hashable {
-        case profile
         case settings
         case badges
     }
@@ -28,8 +27,8 @@ struct MeTab: View {
     @State private var day: MonthDay?
     @State private var yearbook: YearbookCenter.Entry?
     @State private var addingClasses = false
-    /// The Timetable screen, for a timetable that can't be opened: it says why and can mend it.
-    @State private var mendingTimetable = false
+    /// The Timetable screen. For a timetable that can't be opened it says why and can mend it.
+    @State private var showsTimetable = false
     /// "Try again" didn't help.
     @State private var triedAgain = false
     /// "The class is cancelled", open here and not in the class's card (`ClassCard.tellCrews`).
@@ -62,7 +61,6 @@ struct MeTab: View {
             .clearsTabBar()
             .navigationDestination(item: $route) { route in
                 switch route {
-                case .profile: NameAndPhotoView().plainBack()
                 case .settings: SettingsView()
                 case .badges: BadgeShelfView()
                 }
@@ -71,7 +69,7 @@ struct MeTab: View {
         .fullScreenCover(item: $viewing) { PhotoViewer(request: $0) }
         .addsClasses(isPresented: $addingClasses)
         .background {
-            Color.clear.sheet(isPresented: $mendingTimetable, onDismiss: { model.reload() }) {
+            Color.clear.sheet(isPresented: $showsTimetable, onDismiss: { model.reload() }) {
                 TimetableTab().presentationDragIndicator(.visible)
             }
         }
@@ -95,12 +93,17 @@ struct MeTab: View {
         let showsNumbers = FirstDay.showsNumbers(crew: CrewScreens.crew(social.selectedCrewID, now: now), now: now)
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header(classes, now: now)
-                // One for both, so that the line under Week or Month glides.
-                title(titleWords(shownClasses, in: shown, now: now))
+                header(shown, now: now)
+                count(countWords(shownClasses, in: shown, now: now))
                 switch span {
-                case .week: weekView(classes, week: week, showsNumbers: showsNumbers, badges: badges, now: now)
-                case .month: monthView(shownClasses, interval: shown, badges: badges, now: now)
+                case .week: weekView(classes, week: week, now: now)
+                case .month: monthView(shownClasses, interval: shown, now: now)
+                }
+                // A class's card is what counts while it's open.
+                if span == .month || !classes.contains(where: { $0.id == selectedID }) {
+                    rows(badges: badges, yearbooks: YearbookCenter.shared.entries(now: now), now: now)
+                        .padding(.top, 22)
+                    if span == .week { numbers(showsNumbers: showsNumbers, now: now) }
                 }
             }
             .padding(.horizontal, 16)
@@ -114,38 +117,36 @@ struct MeTab: View {
 
     // MARK: Header
 
-    private func header(_ classes: [CalendarClass], now: Date) -> some View {
-        let name = CrewScreens.myID.flatMap { social.member($0)?.displayName } ?? SyncProvider.shared.displayName
-        let courses = CrewCopy.courses(classes)
-        return HStack(spacing: 12) {
-            Button { route = .profile } label: {
-                HStack(spacing: 18) {
-                    // Drawn at 52; a little bigger so the badges on it can be told apart.
-                    WornBadgesAvatar(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, name: name, size: 64)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name.isEmpty ? "You" : name).titleFont(.title2).foregroundStyle(Theme.ink)
-                        if !courses.isEmpty {
-                            Text(courses).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute).lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                    }
-                }
+    private func header(_ interval: DateInterval, now: Date) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(titleWords(interval, now: now))
+                .titleFont(size: 38, relativeTo: .largeTitle)
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button { route = .settings } label: {
+                SVGIcon.settings.stroked(size: 24, lineWidth: 2)
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Change your name and picture")
-            Spacer(minLength: 0)
-            Button { route = .settings } label: { RoundIcon(icon: .settings) }
-                .buttonStyle(.pressable)
-                .accessibilityLabel("Settings and timetable")
-                .accessibilityIdentifier("me.settings")
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier("me.settings")
         }
         .padding(.leading, 6)
-        .padding(.top, 5)   // the upper badge sticks out
-        .padding(.bottom, 16)
+        .padding(.top, 8)
     }
 
-    private func titleWords(_ classes: [CalendarClass], in interval: DateInterval, now: Date) -> String {
+    /// "This week", "May", "May 2025".
+    private func titleWords(_ interval: DateInterval, now: Date) -> String {
+        if span == .week { return "This week" }
+        return calendar.isDate(interval.start, equalTo: now, toGranularity: .year) ? interval.start.formatted(.dateTime.month(.wide))
+            : interval.start.formatted(.dateTime.month(.wide).year())
+    }
+
+    private func countWords(_ classes: [CalendarClass], in interval: DateInterval, now: Date) -> String {
         let score = ClassCalendar.score(classes)
         let hasUnknown = classes.contains { $0.mark == .noResult && $0.missing != nil }
         // There may be classes that can't be shown.
@@ -162,71 +163,53 @@ struct MeTab: View {
         }
     }
 
-    private func title(_ text: String) -> some View {
-        // One line as drawn; with large text the choice goes under the title.
+    /// "8 of 9 classes so far", and the way to the month (or back) next to it.
+    private func count(_ text: String) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) {
-                titleText(text).fixedSize()
-                Spacer(minLength: 8)
-                spanButtons
+            HStack(spacing: 8) {
+                countText(text).fixedSize()
+                Spacer(minLength: 0)
+                spanButton
             }
             VStack(alignment: .leading, spacing: 0) {
-                titleText(text)
-                spanButtons.padding(.leading, -9)
+                countText(text)
+                spanButton.padding(.leading, -10)
             }
         }
-        .padding(.leading, 4)
-        .frame(minHeight: 52)
+        .padding(.leading, 6)
+        .frame(minHeight: 44)
     }
 
-    private func titleText(_ text: String) -> some View {
+    private func countText(_ text: String) -> some View {
         Text(text)
-            .titleFont(size: 25, relativeTo: .title2)
-            .foregroundStyle(Theme.ink)
-            .accessibilityAddTraits(.isHeader)
+            .font(.figtree(size: 18, relativeTo: .body))
+            .foregroundStyle(Theme.inkSoft)
+            .accessibilityIdentifier("me.count")
     }
 
-    private var spanButtons: some View {
-        HStack(spacing: 0) {
-            spanButton("Week", .week)
-            spanButton("Month", .month)
-        }
-        .pickedLine(Picked(id: span == .week ? "Week" : "Month"), color: Theme.accentLine, bottom: 5)
-    }
-
-    private func spanButton(_ text: String, _ value: Span) -> some View {
-        let on = span == value
-        return Button {
+    private var spanButton: some View {
+        Button {
             selectedID = nil
             month = .now
-            span = value
+            span = span == .week ? .month : .week
         } label: {
-            Text(text)
-                .font(.figtree(size: 16, on ? .bold : .medium, relativeTo: .callout))
-                .foregroundStyle(on ? Theme.ink : Theme.inkMute)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 9)
-                .padding(.vertical, 10)
+            Text(span == .week ? "Month" : "Week")
+                .font(.figtree(size: 16, .semibold, relativeTo: .callout))
+                .foregroundStyle(Theme.accentLine)
+                .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
-                .pickSpot(text)
         }
         .buttonStyle(.pressable)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityHint(span == .week ? "Shows the whole month" : "Shows this week")
     }
 
     // MARK: Week
 
     @ViewBuilder
-    private func weekView(_ classes: [CalendarClass], week: DateInterval, showsNumbers: Bool, badges: Unlocks.BadgeEntry?, now: Date) -> some View {
+    private func weekView(_ classes: [CalendarClass], week: DateInterval, now: Date) -> some View {
         let selected = classes.first { $0.id == selectedID }
-        let crew = CrewScreens.crew(social.selectedCrewID, now: now).map { FakePreview.firstDay($0) }
         let days = ClassCalendar.weekDays(of: week, classes: classes, calendar: calendar)
-        Text(gap(crew))
-            .font(.figtree(.subheadline, .semibold))
-            .foregroundStyle(Theme.accentLine)
-            .padding(.leading, 4)
         WeekGrid(days: days, classes: classes, today: calendar.startOfDay(for: now), calendar: calendar, openID: selected?.id) { c in
             Button { selectedID = selectedID == c.id ? nil : c.id } label: {
                 MyClassSquare(item: c, minHeight: selected == nil ? 108 : 92)
@@ -251,7 +234,7 @@ struct MeTab: View {
                     .transition(.opacity)
             }
         }
-        .padding(.top, 16)
+        .padding(.top, 12)
         if classes.isEmpty {
             let timetable = FirstDay.timetable(now: now)
             EmptyWeek(timetable: timetable, triedAgain: triedAgain, now: now, calendar: calendar) {
@@ -259,32 +242,70 @@ struct MeTab: View {
             }
                 .padding(.top, 16)
         }
-        if selected == nil {
-            if showsNumbers {
-                StatsLine(stats: MeStats.make(memberID: CrewScreens.myID ?? AppDataModel.liveMember.id, crew: crew, now: now, calendar: calendar))
-                    .padding(.top, 22)
-                    .transition(.opacity)
-            }
-            badgeEntry(badges)
-            YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
-        }
     }
 
     private func readTimetableAgain() {
         let fix = FirstDay.readTimetableAgain()
-        mendingTimetable = fix == .openTimetable
+        showsTimetable = fix == .openTimetable
         triedAgain = fix != .none
         if fix == .none { Haptics.success() }
     }
 
-    @ViewBuilder
-    private func badgeEntry(_ entry: Unlocks.BadgeEntry?) -> some View {
-        if let entry {
-            BadgeShelfEntry(entry: entry, badges: model.stats?.badges ?? [],
-                            worn: model.stats.map { social.wornBadges($0.me.id) } ?? []) { route = .badges }
-                .padding(.top, 22)
-                .transition(.opacity)
+    // MARK: The rows
+
+    private func rows(badges: Unlocks.BadgeEntry?, yearbooks: [YearbookCenter.Entry], now: Date) -> some View {
+        VStack(spacing: 0) {
+            MeRow(icon: .calendar, title: "Timetable", value: FirstDay.timetable(now: now) == .unknown ? "Can’t be opened" : "") {
+                showsTimetable = true
+            }
+            .accessibilityIdentifier("me.timetable")
+            if let badges {
+                MeRow(icon: .star, title: "Badges", value: badgeValue(badges)) { route = .badges }
+                    .overlay(alignment: .top) { MeRow.divider }
+                    .accessibilityIdentifier("me.badges")
+                    .transition(.opacity)
+            }
+            ForEach(yearbooks) { entry in
+                let title = entry.book.map(YearbookCopy.title) ?? "Ready to open"
+                MeRow(icon: .book, title: "Yearbook", value: yearbooks.count > 1 ? "\(entry.crewName), \(title)" : title) { yearbook = entry }
+                    .overlay(alignment: .top) { MeRow.divider }
+                    .accessibilityIdentifier("me.yearbook")
+            }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    /// How many kinds I have. Before the first one: which is close.
+    private func badgeValue(_ entry: Unlocks.BadgeEntry) -> String {
+        switch entry {
+        case .close(let goal): return "\(BadgeWords.title(goal.kind)) is close"
+        case .mine:
+            // One I wear can be from another Crew.
+            let worn = model.stats.map { social.wornBadges($0.me.id) } ?? []
+            return "\(Set(Badges.tallies(model.stats?.badges ?? []).map(\.kind) + worn).count)"
+        }
+    }
+
+    /// What the Board's percentage is made of, and the longer run.
+    private func numbers(showsNumbers: Bool, now: Date) -> some View {
+        let crew = CrewScreens.crew(social.selectedCrewID, now: now).map { FakePreview.firstDay($0) }
+        let id = CrewScreens.myID ?? AppDataModel.liveMember.id
+        let made = crew.map { BoardWords.week(of: id, in: $0, now: now, calendar: calendar) } ?? ""
+        let gap = self.gap(crew)
+        return VStack(alignment: .leading, spacing: 8) {
+            if showsNumbers {
+                if !made.isEmpty { BoardLine(words: made).accessibilityElement(children: .combine) }
+                if !gap.isEmpty { Text(gap) }
+                StatsLine(stats: MeStats.make(memberID: id, crew: crew, now: now, calendar: calendar)).padding(.horizontal, -4)
+            }
+        }
+        .font(.figtree(.subheadline))
+        .foregroundStyle(Theme.inkSoft)
+        .padding(.horizontal, 6)
+        .padding(.top, 20)
+        .transition(.opacity)
     }
 
     /// "11% behind Jo" in the Crew on screen.
@@ -324,16 +345,10 @@ struct MeTab: View {
     // MARK: Month
 
     @ViewBuilder
-    private func monthView(_ classes: [CalendarClass], interval: DateInterval, badges: Unlocks.BadgeEntry?, now: Date) -> some View {
+    private func monthView(_ classes: [CalendarClass], interval: DateInterval, now: Date) -> some View {
         let isThisMonth = interval.contains(now)
-        let name = interval.start.formatted(.dateTime.month(.wide))
         HStack(spacing: 0) {
             arrow(.chevronLeft, label: "Previous month", enabled: MeCalendar.earliest(now: now) < interval.start) { move(-1) }
-            Text(calendar.isDate(interval.start, equalTo: now, toGranularity: .year) ? name
-                 : interval.start.formatted(.dateTime.month(.wide).year()))
-                .font(.figtree(size: 16, .semibold, relativeTo: .callout))
-                .foregroundStyle(Theme.ink)
-                .frame(minWidth: 88)
             arrow(.chevronRight, label: "Next month", enabled: !isThisMonth) { move(1) }
             Spacer(minLength: 8)
             HStack(spacing: 6) {
@@ -348,8 +363,6 @@ struct MeTab: View {
         MonthGrid(rows: ClassCalendar.monthGrid(interval, classes: classes, calendar: calendar),
                   today: calendar.startOfDay(for: now), calendar: calendar, open: open)
             .padding(.top, 2)
-        badgeEntry(badges)
-        YearbookList(entries: YearbookCenter.shared.entries(now: now)) { yearbook = $0 }
     }
 
     private func arrow(_ icon: SVGIcon, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -372,6 +385,41 @@ struct MeTab: View {
     private func open(_ d: MonthDay) {
         // Only photos: they open right away. A day with something else on it too lists its classes, each with its card.
         if d.classes.allSatisfy({ $0.mark == .photo }) { viewing = PhotoViewerRequest(classes: d.classes) } else { day = d }
+    }
+}
+
+/// "(calendar) Timetable        ›" on Me.
+private struct MeRow: View {
+    var icon: SVGIcon
+    var title: String
+    var value = ""
+    var action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    static var divider: some View { Rectangle().fill(Theme.line).frame(height: 1) }
+
+    var body: some View {
+        // With very large text the value goes under the title, so no word is cut in two.
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
+        Button(action: action) {
+            HStack(spacing: 14) {
+                icon.stroked(size: 21, lineWidth: 2).foregroundStyle(Theme.inkSoft)
+                layout {
+                    Text(title).font(.figtree(size: 17, .semibold, relativeTo: .body)).foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !value.isEmpty {
+                        Text(value).font(.figtree(size: 15, relativeTo: .subheadline)).foregroundStyle(Theme.inkMute)
+                            .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                    }
+                }
+                SVGIcon.chevronRight.stroked(size: 17, lineWidth: 2.2).foregroundStyle(Theme.inkMute)
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
     }
 }
 

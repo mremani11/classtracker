@@ -31,12 +31,19 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.ink)
                     .padding(.top, 8)
                     .accessibilityAddTraits(.isHeader)
-                if !problems.isEmpty {
-                    HealthBanner(problems: problems)
+                if problems.contains(where: \.isLocation) {
+                    HealthBanner(problems: problems.filter(\.isLocation))
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                         .padding(.top, 22)
+                }
+                if problems.contains(.signingExpiresSoon) {
+                    Text(HealthCheck.Problem.signingExpiresSoon.rawValue)
+                        .font(.figtree(.subheadline))
+                        .foregroundStyle(Theme.inkSoft)
+                        .padding(.top, 14)
+                        .accessibilityIdentifier("settings.signing")
                 }
                 section("Classes") {
                     Button { showTimetable = true } label: {
@@ -257,21 +264,16 @@ struct SettingsRow: View {
 struct HealthBanner: View {
     var problems: [HealthCheck.Problem]
 
-    private var hasLocationProblem: Bool { problems.contains(where: \.isLocation) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(hasLocationProblem ? "Tracking needs a fix" : "Heads up",
-                  systemImage: hasLocationProblem ? "exclamationmark.triangle.fill" : "clock.fill")
+            Label("Your location needs a fix", systemImage: "exclamationmark.triangle.fill")
                 .font(.figtree(.headline))
             ForEach(problems, id: \.self) { problem in
                 Text("• " + problem.rawValue).font(.figtree(.footnote))
             }
-            if hasLocationProblem {
-                OpenSettingsButton()
-                    .buttonStyle(.bordered)
-                    .tint(Theme.onAccent)
-            }
+            OpenSettingsButton()
+                .buttonStyle(.bordered)
+                .tint(Theme.onAccent)
         }
         .foregroundStyle(Theme.onAccent)
         .padding(.vertical, 4)
