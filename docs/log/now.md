@@ -9,14 +9,14 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Running Chairs
 
-Quality (fresh, 31 Dec 05:58 UTC): second look at `d26b183` on #71, code only.
-Why: the two-phone test failed at phase 7-A on `982a07d`. Home remembered Roomies, so Stories showed Roomies, which had no photos, and gave no way to the Crew that did. The photo itself was safe. Fixed in `d26b183` (D65); the VP read the diff, no fault found. Phases 7 and 8 haven't passed with the new Home yet.
-Design's fix is handed back; follow-ups within the hour can go to the same Chair.
+Design (31 Dec 06:03 UTC): three fixes from Quality's look at `d26b183` on #71. "Your photo is here" opens at your photo; Stories that opened empty pick up photos that arrive; a photo you just watched isn't offered again. One push. Then a short look by Quality at only that change.
+Why: the two-phone test failed at phase 7-A on `982a07d`. Home remembered Roomies, so Stories showed a Crew without photos and gave no way to the Crew that had one. The photo itself was safe. Fixed in `d26b183` (D65); Quality: ready once green. Phases 7 and 8 haven't passed with the new Home yet.
 
 Small points from it, for `planned.md` on merge:
 - A quick flick whose end iOS loses can slide back; the swipe after a stuck one might do nothing (P34). Look for `DRAG WITHOUT AN END` in the light log: the safety net stepped in.
 - The Crew list can promise another Crew's recap that isn't there, or miss one, when a class was called off in only one of the Crews.
 - "New bet, from Monday" stays on Home for the rest of that week, also after opening it.
+- For the Data Chair, older than #71: when a Crew's photos can't be read, `FirebaseSync` hands on an empty list, so Stories can say "No photos yet this week". Breaks the rule that unreadable is never empty.
 
 ## Open pull requests
 
