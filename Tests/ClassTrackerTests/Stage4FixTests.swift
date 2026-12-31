@@ -56,7 +56,7 @@ final class Stage4FixTests: XCTestCase {
         router.pick("b")
         XCTAssertEqual(router.homeCrewID, "b")
         XCTAssertEqual(phone.saved, "b", "so the Board shows it too, and so does the app next time")
-        router.select(.stories)
+        router.openStories(crewID: router.homeCrewID)
         XCTAssertEqual(router.stories?.crewID, "b")
         phone.mine = ["a"]
         XCTAssertEqual(router.homeCrewID, "a", "I left it")
@@ -72,24 +72,51 @@ final class Stage4FixTests: XCTestCase {
         XCTAssertNil(router.homeCrewID)
     }
 
-    func testTabsAndStories() {
+    /// Three tabs. Photos aren't one: they open over the page I'm on, and closed they leave me there.
+    func testTabsAndStories() throws {
+        XCTAssertEqual(TabRouter.Tab.allCases, [.home, .board, .me])
         let router = Remembered(["a", "b"], saved: "b").router
-        XCTAssertEqual(router.tab, .home)
-        router.select(.stories)
-        XCTAssertEqual(router.stories?.crewID, "b", "the one on Home")
-        XCTAssertEqual(router.tab, .home, "where they go back to")
-        XCTAssertEqual(router.shown, .stories)
-        let open = router.stories?.id
-        router.select(.stories)
-        XCTAssertEqual(router.stories?.id, open, "a second tap on the icon starts nothing over")
-        router.select(.me)
-        XCTAssertEqual(router.shown, .me)
-        router.select(.stories)
-        XCTAssertNil(router.stories?.crewID, "only Home's Crew carries over")
+        XCTAssertEqual(router.tab, .home, "the app always opens on Home")
+        XCTAssertNil(router.stories)
+        XCTAssertTrue(router.isOnScreen(.home))
+        // Home's photo, a friend's page and the end of another Crew all open them this way.
+        for tab in TabRouter.Tab.allCases {
+            router.select(tab)
+            for start: StoryRun.Start? in [nil, .person("jo"), .photo("x")] {
+                router.openStories(crewID: router.homeCrewID, start: start)
+                XCTAssertEqual(router.stories?.crewID, "b")
+                XCTAssertEqual(router.tab, tab, "where they go back to")
+                XCTAssertFalse(router.isOnScreen(tab), "an alert that wants Home finds the photos first")
+                router.stories = nil
+                XCTAssertTrue(router.isOnScreen(tab))
+            }
+        }
+        router.openStories(crewID: "b")
+        let first = try XCTUnwrap(router.stories?.id)
+        router.openStories(crewID: "a")
+        XCTAssertNotEqual(router.stories?.id, first, "another Crew at the end: afresh")
         router.openBoard(crewID: "a")
         XCTAssertNil(router.stories)
         XCTAssertEqual(router.tab, .board)
-        XCTAssertEqual(router.homeCrewID, "a", "Home and the Board show the same Crew")
+        XCTAssertEqual(router.homeCrewID, "a", "Home and the Crew page show the same Crew")
+    }
+
+    /// Nothing of the old four tabs was ever saved, only which Crew: it still counts.
+    func testWhatTheOldVersionSavedStillCounts() {
+        let old = Remembered(["a", "b"], saved: "b").router
+        XCTAssertEqual(old.tab, .home)
+        XCTAssertEqual(old.homeCrewID, "b")
+        XCTAssertEqual(BadgeCenter.key(fake: false), "badges.seen.v1")
+        XCTAssertEqual(BadgeCenter.lookedKey(fake: false), "badges.seen.v1.looked")
+        // A recap I watched in the old version doesn't come back, and a badge it showed isn't new.
+        let defaults = UserDefaults(suiteName: "Old-\(UUID().uuidString)")!, week = Date(timeIntervalSince1970: 1_797_000_000)
+        defaults.set(week, forKey: "recap.seenWeekStart.a")
+        XCTAssertTrue(RecapCenter(defaults: defaults).hasWatched(week, crewID: "a"))
+        let badge = ClassDomain.Badge(kind: .comeback, classID: "", classLabel: "", earnedAt: week, periodStart: week.addingTimeInterval(-86_400))
+        defaults.set([badge.id], forKey: "badges.seen.v1")
+        let badges = BadgeCenter(defaults: defaults)
+        badges.check([badge], fake: false, now: week.addingTimeInterval(60))
+        XCTAssertTrue(badges.showing.isEmpty && badges.againCard.isEmpty)
     }
 
     // MARK: Votes, one after another
@@ -262,7 +289,7 @@ final class Stage4FixTests: XCTestCase {
         try await until { PhotoRouter.shared.cameraRequest != nil }
         XCTAssertNil(TabRouter.shared.stories)
         try await until { window.rootViewController?.presentedViewController != nil }
-        XCTAssertNil(Swiping.shared.storiesDrawn)
+        XCTAssertNil(Swiping.shared.landed)
         await ScreenCloser.closeAll()
         PhotoRouter.shared.cameraRequest = nil
     }

@@ -167,18 +167,18 @@ enum SessionExplanation {
             }
             if answers.get(s.id)?.missed == true {
                 return now >= s.unverifiedDeadline
-                    ? "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only the board counts it."
+                    ? "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only your percentage counts it."
                     : "You said you missed this class. If you were there after all, add a note before \(deadline) and it counts as attended."
             }
             if now >= s.unverifiedDeadline {
                 // Also for whoever opens the app only now: what was missing, and until when it could be said.
                 let seen = s.minutesPresent > 0 && !s.meetsHalfRule
                     ? " Location saw you there for \(s.minutesPresent) of \(s.scheduledMinutes) minutes, and it takes at least half." : ""
-                return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed.\(seen) Nothing is posted to your Crew: only the board counts it."
+                return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed.\(seen) Nothing is posted to your Crew: only your percentage counts it."
             }
             return "There's no photo from this class. Were you there? Add a note before \(deadline) and it counts as attended; otherwise it becomes Missed."
         case .missed:
-            return "Location was watching and didn't see you there for half the class, and there's no in-class photo. Nothing is posted to your Crew: only the board counts it."
+            return "Location was watching and didn't see you there for half the class, and there's no in-class photo. Nothing is posted to your Crew: only your percentage counts it."
         }
     }
 }

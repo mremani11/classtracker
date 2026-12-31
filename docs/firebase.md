@@ -909,7 +909,7 @@ message to show. They work the same with real and with fake data.
 | `WornBadges.maxWorn`, `.validate(_:earned:)`, `SocialModel.setWornBadges(_:)` | Wearing up to 3, in every Crew |
 | `SocialModel.setPostBadge(_:at:on:in:)` | A badge on my own photo, in every Crew that has it, also last week's photo; `at:` a `BadgePosition(x:y:)` (0–1 of the photo, the badge's centre; nil = the default corner). A nil badge removes both |
 | `RecapCenter.onHome(now:)`, `.open(_:)`, `.close()` | Last week's recap: it waits on top of Home, for the Crew on screen only, until it's watched or its week isn't the last one any more. Waiting and open are two states (`RecapTurn`) |
-| `BadgeCenter.look()`, `ScreenTurn.current` | A new badge's moment comes by itself, so only when nothing else is on screen. Anything new that covers the screen by itself must ask the same |
+| `BadgeCenter.look()`, `ScreenTurn.current` | A new badge's moment comes by itself, so only when nothing else is on screen, after last week's recap and one per opening of the app (`OpeningTurn`). Anything new that covers the screen by itself must ask the same |
 
 Below the app layer, `SyncService` has the same calls for one Crew: `publishPhoto(_:selfie:metadata:)`,
 `selfieData(_:)`, `proposeAgreement(_:strokes:seen:)`, `signAgreement(strokes:seen:)`, `setWornBadges(_:)`,

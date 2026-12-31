@@ -257,7 +257,7 @@ enum AgreementCopy {
 
     /// My place in the bet, in one line (nil when I'm not a member).
     static func myBetStatus(signature: AgreementSignature?, now: Date) -> String {
-        guard let signature else { return "You're not in the bet. You still show on the board." }
+        guard let signature else { return "You're not in the bet. You still show in the Crew." }
         if signature.effectiveFrom <= now { return "You're in the bet." }
         return "You're in from \(day(signature.effectiveFrom))."
     }

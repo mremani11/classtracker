@@ -118,3 +118,28 @@ public struct ScreenTurn: Sendable, Hashable {
 
     static func isComingUp(since asked: Date, at now: Date) -> Bool { (0..<comingUp).contains(now.timeIntervalSince(asked)) }
 }
+
+/// What may come up by itself in one opening of the app (from opening it until it goes to the background). Pure.
+///
+/// - Last week's recap goes first. As long as it waits on top of Home, or its data is still coming in, no badge comes up.
+/// - After that at most one full screen that nobody asked for: the first new badge. A recap I watched was that one.
+/// - The next badge comes in the next opening (`BadgeShelf.NewOnes.later`). The small card for badges I had already
+///   isn't a full screen, so it only waits for the recap.
+public struct OpeningTurn: Sendable, Hashable {
+    /// The recap or a new badge had the screen.
+    public private(set) var hadItsFullScreen = false
+
+    public init() {}
+
+    /// The app was opened again.
+    public mutating func openedAgain() { hadItsFullScreen = false }
+
+    /// I watched the recap, or closed a new badge. One that something else closed hasn't been seen.
+    public mutating func sawAFullScreen() { hadItsFullScreen = true }
+
+    /// How many new badges may come up full screen now; nil: the recap goes first, so not even the small card.
+    public func newBadges(recapWaits: Bool) -> Int? {
+        if recapWaits { return nil }
+        return hadItsFullScreen ? 0 : 1
+    }
+}

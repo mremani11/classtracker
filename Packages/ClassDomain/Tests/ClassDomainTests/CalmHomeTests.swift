@@ -346,6 +346,51 @@ final class CalmHomeTests: XCTestCase {
         XCTAssertNil(note("", [agreed("s", .season(nil), closed: at(2026, 9, 8), from: monday)]))
     }
 
+    // MARK: The way to the photos
+
+    /// Whenever there are photos, one of three leads to them: the frame, the line, or the button.
+    func testTheWayToThePhotos() {
+        typealias Button = HomePhotosButton
+        for offers in [false, true] {
+            for line in [false, true] {
+                for new in [0, 2] {
+                    XCTAssertNil(Button.decide(photos: 5, new: new, frame: .friends, lineOpensThem: line, offersAnother: offers),
+                                 "the frame opens them")
+                }
+            }
+            for frame in [Button.Frame.mine, .other] {
+                XCTAssertNil(Button.decide(photos: 5, new: 2, frame: frame, lineOpensThem: true, offersAnother: offers), "the line opens them")
+                XCTAssertEqual(Button.decide(photos: 5, new: 2, frame: frame, lineOpensThem: false, offersAnother: offers), .new(2))
+            }
+            XCTAssertEqual(Button.decide(photos: 5, new: 0, frame: .other, lineOpensThem: false, offersAnother: offers), .photos)
+            XCTAssertNil(Button.decide(photos: 5, new: 0, frame: .mine, lineOpensThem: false, offersAnother: offers),
+                         "my photo opens them, and nothing is new")
+        }
+    }
+
+    /// Home's Crew has no photo this week: a way in only when another Crew has something to offer (D65).
+    func testTheWayToAnotherCrewsPhotos() {
+        func crew(_ id: String, _ members: [String]?) -> Stories.CrewPhotos {
+            Stories.CrewPhotos(crewID: id, photos: members.map { members in
+                Stories.photos([(crewID: id, items: members.map {
+                    FeedItem(id: FeedItem.photoID($0), memberID: $0, createdAt: Date(timeIntervalSince1970: 1_797_000_000),
+                             kind: .photo(photoID: $0, sessionID: nil, caption: nil))
+                })])
+            })
+        }
+        func button(_ roomies: [String]?, _ lab: [String]?) -> HomePhotosButton? {
+            let crews = [crew("roomies", roomies), crew("lab", lab)]
+            let offer = Stories.nextCrew(after: "roomies", crews: crews, seen: [], me: "me")
+            return HomePhotosButton.decide(photos: crews[0].photos?.count, new: 0, frame: .other, lineOpensThem: false, offersAnother: offer != nil)
+        }
+        XCTAssertEqual(button([], ["me"]), .photos, "my photo went only to the other Crew")
+        XCTAssertEqual(button([], ["jo"]), .photos)
+        XCTAssertNil(button([], []), "nothing anywhere")
+        XCTAssertNil(button([], nil), "nobody knows yet")
+        XCTAssertNil(button(nil, ["me"]), "Home's Crew hasn't loaded: that isn't \"none\"")
+        XCTAssertNil(button(nil, ["jo"]))
+    }
+
     // MARK: Badges
 
     func testOnlyTheClosestBadge() {

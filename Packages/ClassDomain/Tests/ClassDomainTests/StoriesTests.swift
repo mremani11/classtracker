@@ -262,7 +262,7 @@ final class StoriesTests: XCTestCase {
     }
 
     func testOnlyWhatILookedAtIsSeen() {
-        XCTAssertFalse(StoryLook.onScreen(0.3).counts, "swiped past, on the way to the Board")
+        XCTAssertFalse(StoryLook.onScreen(0.3).counts, "tapped past")
         XCTAssertFalse(StoryLook.onScreen(StoryLook.enough - 0.01).counts)
         XCTAssertTrue(StoryLook.onScreen(StoryLook.enough).counts)
         XCTAssertTrue(StoryLook.acted.counts, "a quick tap on to the next one is a choice, not a swipe past")

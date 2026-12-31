@@ -24,7 +24,7 @@ enum ScreenCloser {
         if closed { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
-    /// Something covers the pages: the camera, a photo, a sheet, a question. Stories are a page of their own.
+    /// Something covers the pages: the camera, a photo, a sheet, a question. Stories count apart (`ScreenTurn`).
     static var isAnythingOpen: Bool { roots.contains { $0.presentedViewController != nil } }
 
     private static var roots: [UIViewController] {
@@ -37,6 +37,6 @@ extension ScreenTurn {
     @MainActor static var current: ScreenTurn {
         let camera = PhotoRouter.shared
         return ScreenTurn(recap: RecapCenter.shared.turn.holdsTheScreen(at: .now), camera: camera.isOpening || camera.cameraRequest != nil,
-                          stories: Swiping.shared.storiesDrawn != nil, other: ScreenCloser.isAnythingOpen)
+                          stories: TabRouter.shared.stories != nil, other: ScreenCloser.isAnythingOpen)
     }
 }

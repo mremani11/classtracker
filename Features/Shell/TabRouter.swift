@@ -3,18 +3,15 @@ import Observation
 import ClassDomain
 
 /// Which tab is showing and what's open over it. Screens go to each other through this: a friend on
-/// Home opens Stories, a Crew card opens its photos, "tap for the board" opens the Board.
+/// Home and a friend's page open Stories (the photos), the recap goes on to the Board (the tab "Crew").
 @MainActor
 @Observable
 final class TabRouter {
     static let shared = TabRouter()
 
-    /// Side by side in this order, on the bar and to swipe between.
+    /// Side by side in this order, on the bar and to swipe between. `board` is the page people know as "Crew".
     enum Tab: Int, CaseIterable {
-        case home, stories, board, me
-
-        /// The ones that stay as they were left. Stories start afresh each time.
-        static let kept: [Tab] = [.home, .board, .me]
+        case home, board, me
     }
 
     /// Stories as opened from somewhere: whose photos, and where to start.
@@ -25,12 +22,12 @@ final class TabRouter {
         var start: StoryRun.Start?
     }
 
-    /// The tab on screen; with Stories open, the one they were opened from: closing them goes back there.
+    /// The tab on screen; with Stories open, the one under them: closing them goes back there.
     private(set) var tab: Tab = .home
     /// Stories, on the whole screen without the tab bar, as drawn. Nil: closed.
     var stories: StoriesRequest?
-    /// The page on screen.
-    var shown: Tab { stories == nil ? tab : .stories }
+    /// This page is on screen, without Stories over it.
+    func isOnScreen(_ tab: Tab) -> Bool { stories == nil && self.tab == tab }
     /// The one Crew on Home and the Board (`ShownCrew`): the same one on both.
     var homeCrewID: String? { ShownCrew.decide(saved: savedCrewID(), mine: myCrewIDs()) }
 
@@ -52,16 +49,9 @@ final class TabRouter {
     }
 
     func select(_ tab: Tab) {
-        if tab == .stories {
-            if stories == nil { stories = newStories() }
-        } else {
-            stories = nil
-            self.tab = tab
-        }
+        stories = nil
+        self.tab = tab
     }
-
-    /// Stories as they open from the bar, or with a swipe: Home's Crew, else all of mine.
-    func newStories() -> StoriesRequest { StoriesRequest(crewID: tab == .home ? homeCrewID : nil) }
 
     func openStories(crewID: String? = nil, start: StoryRun.Start? = nil) {
         stories = StoriesRequest(crewID: mine(crewID), start: start)

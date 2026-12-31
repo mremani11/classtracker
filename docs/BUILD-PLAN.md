@@ -34,7 +34,7 @@ Fix these on purpose. Following the existing code would bring back the old idea.
 | The random photo nudge needs an arrival from location | Replaced by the class-start reminder | `Photos/PhotoNudge.swift` |
 | One circle per phone | Several Crews per person | `SyncProvider`, `CircleStore`, `CircleService` |
 | `CircleService.leave` and words like "circle" and "Agreement" on screen | "Crew" and "the bet" on screen. Code names can stay | `Features/`, `CircleNames` |
-| Tabs: Home, Feed, Timetable, Photos, Settings | Home, Stories, Board, Me | `Features/Shell/MainTabView.swift` |
+| Tabs: Home, Feed, Timetable, Photos, Settings | Home, Crew, Me; photos open full screen from Home | `Features/Shell/MainTabView.swift` |
 | System colours, SF font, teal, indigo and green tints | The tokens in the design README | Everywhere in `Features/` |
 
 ## What can be kept
@@ -65,8 +65,8 @@ Do this before the new Home: most screens depend on it.
 - Profile pictures (none exist today): from the camera or library, small, shared with my Crews. The "in-app camera only" rule is for class photos, not this.
 - **Done when** two phones share two Crews, and a photo sent to one Crew shows only "went" in the other.
 
-### 4. The four tabs
-- **Home, Stories, Comments, Board, Me** from the mockups, using the fake data mode first. Extend the fake data to two Crews, and to ten for the long list.
+### 4. The three tabs
+- **Home, Crew, Me**, and the photos and their comments full screen (D66), from the pictures, using the fake data mode first. Extend the fake data to two Crews, and to ten for the long list.
 - Stories go person by person, unseen first, and remember what's been seen on this phone.
 - Timetable and Settings move under Me. The debug and test screens stay reachable from Settings in test builds.
 - **Done when** each screen matches its picture side by side in light and dark, and works with VoiceOver and Reduce Motion.

@@ -53,6 +53,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | **Look** | Name, icon, colours, fonts, light and dark | 2026-12-22 | #14 |
 | | Calmer app, step one: Home shows one Crew, one headline, one picture and one line; a waiting question takes the line until it is answered. A list of Crews replaces the cards and the Board swipe. The Board is one list with the bet as a note; details are on a friend's page and Me (D60 to D64) | 2026-12-31 | #71 |
 | | Stories of a Crew without photos name that Crew and lead to the one that has yours; empty Stories fill up when a photo arrives (D65) | 2026-12-31 | #71 |
+| | Three tabs with words (Home, Crew, Me); photos open full screen from Home; Sunday's messages one at a time (D66 to D69) | 2026-12-31 | #72 |
 | | Design tidy-up: Board faces, smaller vote card, one class card on Me, seasons only in Settings, one back arrow, readable disabled buttons, red only for the answer that deletes or removes | 2026-12-29 | #63 |
 | **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
 | | Shared photos leave the server after the week's recap; everything on the phone stays | 2026-12-29 | #61 |

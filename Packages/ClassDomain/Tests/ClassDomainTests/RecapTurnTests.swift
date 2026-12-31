@@ -147,4 +147,27 @@ final class RecapTurnTests: XCTestCase {
             XCTAssertFalse(taken.isFreeForABadge)
         }
     }
+
+    // MARK: One opening of the app
+
+    /// Sunday night: a recap and new badges. The recap first, and no badge straight after it.
+    func testTheRecapGoesFirstAndABadgeWaitsForTheNextOpening() {
+        var opening = OpeningTurn()
+        XCTAssertNil(opening.newBadges(recapWaits: true), "not even the small card")
+        opening.sawAFullScreen()   // I watched it
+        XCTAssertEqual(opening.newBadges(recapWaits: false), 0, "only the small card")
+        opening.openedAgain()
+        XCTAssertEqual(opening.newBadges(recapWaits: false), 1)
+    }
+
+    func testOneFullScreenAnOpening() {
+        var opening = OpeningTurn()
+        XCTAssertEqual(opening.newBadges(recapWaits: false), 1)
+        XCTAssertEqual(opening.newBadges(recapWaits: false), 1, "asking takes nothing: it may not have come up")
+        opening.sawAFullScreen()
+        XCTAssertEqual(opening.newBadges(recapWaits: false), 0)
+        XCTAssertNil(opening.newBadges(recapWaits: true), "another Crew's recap")
+        opening.openedAgain()
+        XCTAssertEqual(opening.newBadges(recapWaits: false), 1)
+    }
 }

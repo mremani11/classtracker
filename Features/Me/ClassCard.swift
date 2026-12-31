@@ -378,10 +378,10 @@ private struct SettledCard: View {
         case .went: return "It counts."
         default:
             if ResolutionStore.shared.get(item.id)?.missed == true {
-                return "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only the board counts it."
+                return "You said you missed this class, so it counts as Missed. Nothing is posted to your Crew: only your percentage counts it."
             }
             let deadline = item.end.addingTimeInterval(Attendance.unverifiedDeadline).formatted(date: .abbreviated, time: .shortened)
-            return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed. Nothing is posted to your Crew: only the board counts it."
+            return "There was no photo, and no answer by \(deadline), 24 hours after class. So it counts as Missed. Nothing is posted to your Crew: only your percentage counts it."
         }
     }
 
@@ -406,7 +406,7 @@ private struct SettledCard: View {
 
     private var whyNot: String {
         switch item.missing {
-        case .unreadable: return "Its saved result can’t be read, so it isn’t counted here. The board keeps what it already had."
+        case .unreadable: return "Its saved result can’t be read, so it isn’t counted here. Your Crew keeps what it already had."
         case .notLoaded: return "Its result isn’t loaded yet. Until then it doesn’t count for or against you."
         case .unfinished: return "The app stopped before it knew how it went, so it doesn’t count for or against you."
         case nil: break
@@ -495,9 +495,9 @@ private struct UnsureCard: View {
 
     private var explanation: String {
         switch step {
-        case .ask where isLost: return "Its saved result can’t be read. If you went, say so by \(deadline). After that the board keeps what it already had."
-        case .missed where isLost: return "Nothing is posted. The board keeps what it already had."
-        case .late where isLost: return "That was possible until \(deadline). The board keeps what it already had."
+        case .ask where isLost: return "Its saved result can’t be read. If you went, say so by \(deadline). After that your Crew keeps what it already had."
+        case .missed where isLost: return "Nothing is posted. Your Crew keeps what it already had."
+        case .late where isLost: return "That was possible until \(deadline). Your Crew keeps what it already had."
         case .ask: return "There’s no photo from \(CrewCopy.weekday(item.start))’s class. Without an answer by \(deadline), it counts as missed."
         case .note:
             let crews = SocialModel.shared.crewChoices.count

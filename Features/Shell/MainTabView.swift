@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// App shell after setup: Home, Stories, Board and Me in the floating pill. Each tab's root view lives
-/// in its own feature folder; the timetable, Settings and the test screens are under Me.
+/// App shell after setup: Home, Crew and Me in the floating pill. Each tab's root view lives in its own
+/// feature folder; the timetable, Settings and the test screens are under Me.
 ///
-/// The pages are side by side and follow the finger sideways (`Swiping`); each stays as it was left, except
-/// Stories, which start afresh. `FloatingTabBar` sits over them, 24 pt from the bottom. Stories fill the whole
-/// screen: once they have come to rest the bar slips away, and it's back as soon as a finger moves them. Opened
-/// by a tap they come up from below, over the tab they go back to.
+/// The pages are side by side and follow the finger sideways (`Swiping`); each stays as it was left.
+/// `FloatingTabBar` sits over them, 24 pt from the bottom. Stories (the photos) are no tab: they come up from
+/// below over the page they were opened from, start afresh each time and fill the whole screen. Once they have
+/// come to rest the bar slips away, and it's back as soon as a finger moves them.
 ///
 /// While a class is on (camera window open) "Snap <class>" sits just above the bar and opens the
 /// camera.
@@ -14,6 +14,7 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var look
+    @Environment(\.dynamicTypeSize) private var textSize
     /// Tabs that were on screen, or soon can be: made once, then kept.
     @State private var made: Set<TabRouter.Tab> = []
     /// The status bar has the camera's cut-out next to it: hiding the clock doesn't move the pages.
@@ -28,13 +29,12 @@ struct MainTabView: View {
 
     private static let tabs = [
         TabBarItem(id: TabRouter.Tab.home.rawValue, label: "Home", systemImage: "house", icon: .home),
-        TabBarItem(id: TabRouter.Tab.stories.rawValue, label: "Stories", systemImage: "person.2", icon: .stories),
-        TabBarItem(id: TabRouter.Tab.board.rawValue, label: "Board", systemImage: "chart.bar", icon: .board),
+        TabBarItem(id: TabRouter.Tab.board.rawValue, label: "Crew", systemImage: "chart.bar", icon: .board),
         TabBarItem(id: TabRouter.Tab.me.rawValue, label: "Me", systemImage: "person", icon: .me),
     ]
 
     private var selection: Binding<Int> {
-        Binding(get: { router.shown.rawValue },
+        Binding(get: { router.tab.rawValue },
                 set: { raw in
                     if let tab = TabRouter.Tab(rawValue: raw) { router.select(tab) }
                 })
@@ -45,17 +45,16 @@ struct MainTabView: View {
             // The pill sits 24 pt from the bottom edge of the screen, over the home indicator's area.
             let inset = geo.safeAreaInsets.bottom
             ZStack {
-                ForEach(TabRouter.Tab.kept, id: \.self) { tab in
+                ForEach(TabRouter.Tab.allCases, id: \.self) { tab in
                     if made.contains(tab) || swiping.isInWindow(tab) {
                         KeptPage(isOnScreen: swiping.isInWindow(tab)) { page(tab).environment(\.tabPage, tab) }
                             .ignoresSafeArea()
                             .modifier(SideBySide(tab: tab))
                     }
                 }
-                if let request = swiping.storiesDrawn {
+                if let request = router.stories {
                     StoriesPage(request: request)
                         .modifier(HangsOverItsTab())
-                        .modifier(SideBySide(tab: .stories))
                         .id(request.id)
                         .transition(.identity)
                         .zIndex(1)
@@ -65,7 +64,7 @@ struct MainTabView: View {
             .onChange(of: geo.safeAreaInsets.top, initial: true) { _, top in if top > 24 { hasCutOut = true } }
             .onChange(of: geo.size.width, initial: true) { _, width in swiping.width = width }
             .onChange(of: geo.size.height + geo.safeAreaInsets.top + inset, initial: true) { _, height in swiping.height = height }
-            .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown))
+            .environment(\.tabBarClearance, Self.clearance(inset: inset, snapShown: snapShown, textSize: textSize))
             .environment(\.classOn, gate.occurrence)
             .overlay(alignment: .bottom) {
                 if !swiping.isBarAway {   // hiding it would leave it there for VoiceOver
@@ -93,18 +92,18 @@ struct MainTabView: View {
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
         // The first time only when Stories are open already: nothing has changed then, and it would end a drag.
         .onChange(of: router.stories?.id, initial: true) { old, new in if old != new || new != nil { swiping.screenChanged() } }
-        // The card of a badge leaves with them, also when they're only dragged in; one I haven't seen comes after.
-        .onChange(of: swiping.storiesDrawn?.id) { _, id in if id != nil { BadgeCenter.shared.standAside() } }
+        // The card of a badge leaves when they come; one I haven't seen comes after.
+        .onChange(of: router.stories?.id) { _, id in if id != nil { BadgeCenter.shared.standAside() } }
         .onChange(of: swiping.isBarAway) { _, _ in AccessibilityNotification.ScreenChanged().post() }
         .onChange(of: swiping.isMovingTabs) { _, moving in
-            if moving { made.formUnion(TabRouter.Tab.kept) }
+            if moving { made.formUnion(TabRouter.Tab.allCases) }
         }
         .task {
             // Not while the app opens: a moment later, so that the first swipe has them ready.
             try? await Task.sleep(for: .seconds(1.5))
-            made.formUnion(TabRouter.Tab.kept)
+            made.formUnion(TabRouter.Tab.allCases)
         }
-        // From here and not from Home: "See the board" closes it and leaves Home in one step, and what a page
+        // From here and not from Home: "See the Crew" closes it and leaves Home in one step, and what a page
         // presents is stuck once the page is out of the window.
         .background {
             Color.clear.fullScreenCover(item: Binding(get: { recaps.turn.open.map { ShownRecap(recap: $0.card.recap) } },
@@ -119,7 +118,7 @@ struct MainTabView: View {
         .newBadgeMoments()
         .saysSongNotices()
         .saysRemovals()
-        .showsFeedback(.above(FloatingTabBar.contentClearance + snapRoom))
+        .showsFeedback(.above(FloatingTabBar.contentClearance(textSize) + snapRoom))
         .onAppear(perform: refresh)
         .onReceive(tick) { _ in refreshGate() }
         .onChange(of: router.tab) { _, _ in refresh() }
@@ -140,16 +139,16 @@ struct MainTabView: View {
         switch tab {
         case .board: BoardTab()
         case .me: MeTab()
-        case .home, .stories: HomeTab()
+        case .home: HomeTab()
         }
     }
 
     /// Room for the pill and the Snap button above the safe area, plus a little air (`clearsTabBar`).
-    static func clearance(inset: CGFloat, snapShown: Bool) -> CGFloat {
-        max(0, FloatingTabBar.contentClearance - inset) + 12 + (snapShown ? SnapButton.height + SnapButton.gap : 0)
+    static func clearance(inset: CGFloat, snapShown: Bool, textSize: DynamicTypeSize = .large) -> CGFloat {
+        max(0, FloatingTabBar.contentClearance(textSize) - inset) + 12 + (snapShown ? SnapButton.height(textSize) + SnapButton.gap : 0)
     }
 
-    private var snapRoom: CGFloat { snapShown ? SnapButton.height + SnapButton.gap : 0 }
+    private var snapRoom: CGFloat { snapShown ? SnapButton.height(textSize) + SnapButton.gap : 0 }
 
     /// Not on Home, whose own round button does the same (decision D60).
     private var snapShown: Bool { gate.occurrence != nil && router.tab != .home }
@@ -197,7 +196,11 @@ struct SnapButton: View {
 
     /// 14 pt between the button and the tab bar.
     static let gap: CGFloat = 14
-    static let height: CGFloat = 52
+    /// 52 pt, and more with large text, up to the size where the words of the bar stop growing too.
+    static func height(_ textSize: DynamicTypeSize = .large) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(textSize, FloatingTabBar.largestText)))
+        return max(52, (UIFontMetrics(forTextStyle: .body).scaledValue(for: 16, compatibleWith: traits) * 1.2 + 16).rounded(.up))
+    }
 
     var body: some View {
         Button(action: action) {
@@ -207,6 +210,7 @@ struct SnapButton: View {
             }
         }
         .buttonStyle(PrimaryButtonStyle(fullWidth: false))
+        .dynamicTypeSize(...FloatingTabBar.largestText)
         .padding(.horizontal, 20)
         .accessibilityHint("Opens the camera")
         .accessibilityIdentifier("home.snap")

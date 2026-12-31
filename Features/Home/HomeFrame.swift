@@ -29,6 +29,18 @@ enum HomeFrame {
 
     var isAsking: Bool { if case .ask = self { return true } else { return false } }
 
+    /// Which photos a tap on it opens.
+    var opens: HomePhotosButton.Frame {
+        switch self {
+        case .photo: return .friends
+        case .mine(let photos): return photos.suffix(Self.mostStrips).contains { $0.shared != nil } ? .mine : .other
+        case .loading, .camera, .ask, .recap, .empty: return .other
+        }
+    }
+
+    /// More photos of mine than this don't fit: the last ones, so that each one can still be seen.
+    static let mostStrips = 3
+
     /// - Parameters:
     ///   - crew: the one on screen; nil: I'm in none.
     ///   - classOn: the class to photograph now.
@@ -74,18 +86,72 @@ struct HomeFrameView: View {
     var ask: () -> Void
     var openRecap: (RecapTurn.Card) -> Void
     var openPhoto: (StoryPhoto) -> Void
+    /// The way to the Crew's photos when a tap on the frame isn't one.
+    var photosButton: HomePhotosButton?
+    var openPhotos: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var textSize
 
     private static let radius: CGFloat = 34
 
     var body: some View {
+        // Beside the frame's own button, not in it. Very large words would cover what's in the frame: below it then.
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 10) {
+                framed
+                if let photosButton { corner(photosButton) }
+            }
+        } else {
+            framed.overlay(alignment: .topTrailing) {
+                // 44 pt to tap, and 16 pt from the edge as drawn.
+                if let photosButton { corner(photosButton).padding(.top, 10).padding(.trailing, 16) }
+            }
+        }
+    }
+
+    private var framed: some View {
         inside
             .frame(maxWidth: .infinity, minHeight: height)
             .background(Theme.raised)
             .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
+
+    // MARK: The way to the photos
+
+    private func corner(_ button: HomePhotosButton) -> some View {
+        Button(action: openPhotos) {
+            Group {
+                switch button {
+                case .new(let count): pillWords(Self.new(count), text: Theme.onAccent, fill: Theme.accent)
+                case .photos: pillWords("Photos", text: Theme.ink, fill: Theme.background)
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(Self.spoken(button))
+        .accessibilityHint("Opens the photos")
+        .accessibilityIdentifier("home.photos")
+    }
+
+    private func pillWords(_ words: String, text: Color, fill: Color) -> some View {
+        Text(words)
+            .font(.figtree(size: 15, .semibold, relativeTo: .subheadline))
+            .foregroundStyle(text)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(fill, in: Capsule())
+    }
+
+    private static func new(_ count: Int) -> String { "\(count) new" }
+    private static func spoken(_ button: HomePhotosButton) -> String {
+        if case .new(let count) = button { return spokenNew(count) }
+        return "Photos"
+    }
+    private static func spokenNew(_ count: Int) -> String { "\(count) new \(count == 1 ? "photo" : "photos")" }
 
     @ViewBuilder
     private var inside: some View {
@@ -192,9 +258,9 @@ struct HomeFrameView: View {
 
     // MARK: My photos
 
-    /// One, or up to three of the day as strips. More than three: the last three, so that each one can still be seen.
+    /// One, or up to three of the day as strips.
     private func mine(_ photos: [HomeFrame.Mine]) -> some View {
-        let shown = Array(photos.suffix(3))
+        let shown = Array(photos.suffix(HomeFrame.mostStrips))
         return VStack(spacing: 4) {
             ForEach(shown) { photo in
                 strip(photo, height: (height - 4 * CGFloat(shown.count - 1)) / CGFloat(shown.count), isAlone: shown.count == 1)
@@ -224,7 +290,7 @@ struct HomeFrameView: View {
             Button { openPhoto(shared) } label: { look.contentShape(Rectangle()) }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(spoken)
-                .accessibilityHint("Opens Stories")
+                .accessibilityHint("Opens the photo")
                 .accessibilityIdentifier("home.mine")
         } else {
             look
@@ -244,23 +310,15 @@ struct HomeFrameView: View {
                   caption: photo.caption, height: height)
                 .background { picture(photo) }
                 .overlay(alignment: .topTrailing) {
-                    if new > 0 {
-                        Text("\(new) new")
-                            .font(.figtree(size: 15, .semibold, relativeTo: .subheadline))
-                            .foregroundStyle(Theme.onAccent)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(Theme.accent, in: Capsule())
-                            .padding(16)
-                    }
+                    if new > 0 { pillWords(Self.new(new), text: Theme.onAccent, fill: Theme.accent).padding(16) }
                 }
                 .clipped()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .accessibilityLabel([new > 0 ? "\(new) new \(new == 1 ? "photo" : "photos")" : nil, "\(name), \(line)",
+        .accessibilityLabel([new > 0 ? Self.spokenNew(new) : nil, "\(name), \(line)",
                              photo.caption.map(CrewCopy.quoted)].compactMap { $0 }.joined(separator: ". "))
-        .accessibilityHint("Opens Stories")
+        .accessibilityHint("Opens the photo")
         .accessibilityIdentifier("home.photo")
     }
 
