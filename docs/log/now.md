@@ -11,12 +11,12 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- Quality: a small pull request so the nightly run uses less Mac time and app downloads last shorter. Must be merged before the repo goes private.
 - Data: P6 and tidier Firestore rules in one set (D72), branch `t3/crew-codes-and-limits`, based on #73. The owner pastes the rules once, at the end.
 
 ## Open pull requests
 
 - #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. The checks were restarted on 31 Dec, after the repo went public again.
+- #74, head `f76b71e`: nightly run only while public and when `main` is new; app downloads only from `main`, kept 1 day. Read by the VP, fine; waiting for checks. Merge before the repo goes private, then see that `main`'s Build has the config and the download.
 
 ## Next step
 
