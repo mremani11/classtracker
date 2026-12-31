@@ -11,12 +11,13 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- Data: P6 and tidier Firestore rules in one set (D72), branch `t3/crew-codes-and-limits`, based on #73. The owner pastes the rules once, at the end.
+- Quality: reading #75 with fresh eyes.
 
 ## Open pull requests
 
-- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. The checks were restarted on 31 Dec, after the repo went public again.
+- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Everything passed so far except the dark pictures (the simulator didn't answer, not the app): restart it when the run ends.
 - #74, head `f76b71e`: nightly run only while public and when `main` is new; app downloads only from `main`, kept 1 day. Read by the VP, fine; waiting for checks. Merge before the repo goes private, then see that `main`'s Build has the config and the download.
+- #75, head `8bdaa5a`, based on #73: codes that can change and tidier Firestore rules (D72). Waiting for Quality and its first compile. New picture to look at: `change-code-question`. The owner pastes `firebase/firestore.rules` once, before the new app.
 
 ## Next step
 
