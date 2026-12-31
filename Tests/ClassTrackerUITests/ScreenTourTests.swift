@@ -100,12 +100,14 @@ final class ScreenTourTests: XCTestCase {
     }
 
     /// Settings → Your Crews as someone who made the Crew sees it, with its questions; then being taken out of one.
-    /// Only looked at: nothing is left or removed.
+    /// Only looked at: nothing is left, removed or changed.
     @MainActor
     private func yourCrews(_ t: TendanceApp) {
         t.launch(also: ["-uitest-crew-page"], settings: ["debug.fakeHomeState": "newPhoto"])
         t.openYourCrews()
         t.screenshot("your-crews")
+        t.tap(t.button("Change invite code"), "Change invite code")
+        question(t, "Change the invite code?", "change-code-question", answer: "Cancel")
         t.see(t.button("Leave this Crew"), "Leave this Crew, under the last member")
         t.screenshot("your-crews-members")
         t.tap(t.button("Remove Ben"), "Remove, next to Ben")

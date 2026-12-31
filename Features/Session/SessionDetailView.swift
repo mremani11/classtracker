@@ -122,7 +122,7 @@ struct SessionDetailView: View {
     @ViewBuilder
     private func cancellationSection(_ s: SessionSummary, now: Date) -> some View {
         let social = SocialModel.shared
-        if !social.crewChoices.isEmpty && !s.isTest {
+        if !social.crewChoices.isEmpty && !s.isTest && !social.staysHere(s.id) {
             Section {
                 if let c = social.myCancellation(sessionID: s.id) {
                     CancellationCardContent(cancellation: c, now: now)

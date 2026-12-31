@@ -131,8 +131,16 @@ public struct GroupSettings: Sendable, Hashable {
 /// 5. Proposing on a subject supersedes the open proposals on that subject (one open proposal
 ///    per subject). Agreed proposals waiting for Monday are not superseded; if two take effect
 ///    on the same Monday, the later-agreed one wins.
+/// 6. A phone takes a proposal from the server as agreed only when the acceptances it needed are on it
+///    (`confirmed`). One agreed before `checkedSince` stays as it is.
 public enum Proposals {
     public static let maxAgreementCharacters = 500
+
+    /// Friday 1 January 2027, 00:00 UTC.
+    public static let checkedSince = Date(timeIntervalSince1970: 1_798_761_600)
+    /// Phones hear of a new member or signature a little late, and their clocks differ: only who was there this
+    /// long before had to accept.
+    static let noticeTime: TimeInterval = 24 * 3600
 
     /// Trimmed agreement text, or `SocialError.invalidAgreement`.
     public static func validateAgreement(_ text: String) throws -> String {
@@ -247,5 +255,42 @@ public enum Proposals {
         }
         settings.open = proposals.filter(\.isOpen).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         return settings
+    }
+
+    /// Rule 6: the proposals, with the agreed ones that miss an acceptance closed without effect.
+    ///
+    /// Who had to accept is worked out from who is in the Crew now, so whoever left or sat out since is never waited
+    /// for, and neither is whoever joined or signed later:
+    /// - with people in the bet at the time: each of them who still is;
+    /// - with nobody: for the Agreement the proposer; for a season every member of then who is still here. When one
+    ///   of those who accepted a season isn't here any more, that can't be told, and the season stays.
+    /// - Parameters:
+    ///   - members: the current members. One whose `joinedAt` isn't known is never waited for.
+    ///   - signatures: everyone's. Only pass them once they are loaded.
+    public static func confirmed(_ proposals: [SettingProposal], members: [Member], signatures: [AgreementSignature],
+                                 since: Date = checkedSince) -> [SettingProposal] {
+        proposals.map { p in
+            guard p.outcome == .agreed, let closed = p.closedAt ?? p.effectiveFrom, closed >= since,
+                  !hasItsAcceptances(p, closedAt: closed, members: members, signatures: signatures) else { return p }
+            var out = p
+            out.outcome = .superseded
+            out.effectiveFrom = nil
+            return out
+        }
+    }
+
+    private static func hasItsAcceptances(_ p: SettingProposal, closedAt: Date, members: [Member],
+                                          signatures: [AgreementSignature]) -> Bool {
+        // It always starts on a later Monday (rule 4).
+        guard let from = p.effectiveFrom, from > closedAt else { return false }
+        let settled = closedAt.addingTimeInterval(-noticeTime)
+        let present = Set(members.filter { $0.joinedAt.map { $0 < settled } ?? false }.map(\.id))
+        let inTheBet = Set(signatures.filter { $0.signedAt < settled }.map(\.memberID)).intersection(present)
+        let accepted = Set(p.acceptedBy)
+        if !inTheBet.isEmpty { return inTheBet.isSubset(of: accepted) }
+        switch p.subject {
+        case .agreement: return accepted.contains(p.proposerID)
+        case .season: return !accepted.isEmpty && (!accepted.isSubset(of: present) || present.isSubset(of: accepted))
+        }
     }
 }

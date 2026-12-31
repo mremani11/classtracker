@@ -156,4 +156,84 @@ final class ProposalTests: XCTestCase {
             XCTAssertEqual(try JSONDecoder().decode(SettingProposal.self, from: JSONEncoder().encode(x)), x)
         }
     }
+
+    // MARK: - Agreed means agreed
+
+    /// Thursday 14 January 2027: after `Proposals.checkedSince`.
+    private let thursday = at(2027, 1, 14, 12)
+
+    private func member(_ id: String, joined: Date? = at(2026, 12, 1)) -> Member { Member(id: id, displayName: id, joinedAt: joined) }
+    private func signature(_ id: String, _ t: Date = at(2026, 12, 2)) -> AgreementSignature {
+        AgreementSignature(memberID: id, signedAt: t, effectiveFrom: Proposals.effectiveDate(agreedAt: t, calendar: newYork))
+    }
+    private func agreed(_ accepted: [String], season: Bool = false, at t: Date? = nil, from: Date? = nil) -> SettingProposal {
+        let closed = t ?? thursday
+        return SettingProposal(id: "p", proposerID: accepted.first ?? "alex", createdAt: closed.adding(hours: -2),
+                               change: season ? .season(nil) : .agreement(text: "New bet"), acceptedBy: accepted, outcome: .agreed,
+                               closedAt: closed, effectiveFrom: from ?? Proposals.effectiveDate(agreedAt: closed, calendar: newYork))
+    }
+    private func holds(_ p: SettingProposal, _ members: [Member], signed: [AgreementSignature]) -> Bool {
+        let out = Proposals.confirmed([p], members: members, signatures: signed)[0]
+        let after = Proposals.resolve(baselineAgreement: "Old bet", baselineSeason: nil, proposals: [out], at: at(2027, 3, 1))
+        XCTAssertEqual(out.outcome == .agreed, after.agreement.proposalID == "p" || after.seasonProposalID == "p")
+        if out.outcome == .agreed { XCTAssertEqual(out, p, "nothing else about it changes") }
+        XCTAssertTrue(after.open.isEmpty)
+        return out.outcome == .agreed
+    }
+
+    func testAgreedCountsOnlyWithEveryAcceptanceItNeeded() {
+        let crew = ["alex", "sam", "riley"].map { member($0) }
+        let bet = ["alex", "sam"].map { signature($0) }
+        for season in [false, true] {
+            XCTAssertTrue(holds(agreed(["alex", "sam"], season: season), crew, signed: bet), "riley isn't in the bet")
+            XCTAssertFalse(holds(agreed(["alex"], season: season), crew, signed: bet), "sam never accepted")
+            XCTAssertFalse(holds(agreed(["riley"], season: season), crew, signed: bet))
+            XCTAssertFalse(holds(agreed([], season: season), crew, signed: bet))
+            XCTAssertFalse(holds(agreed(["alex", "sam"], season: season, from: thursday.adding(hours: -100)), crew, signed: bet),
+                           "never from before it was agreed")
+        }
+        // Nobody in the bet yet: the first Agreement is its proposer's, a season everyone's.
+        XCTAssertTrue(holds(agreed(["alex"]), crew, signed: []))
+        XCTAssertTrue(holds(agreed(["alex"]), crew, signed: [signature("alex", thursday)]), "signed in the same step")
+        XCTAssertFalse(holds(agreed(["alex", "sam"], season: true), crew, signed: []))
+        XCTAssertTrue(holds(agreed(["alex", "sam", "riley"], season: true), crew, signed: []))
+    }
+
+    func testAnAgreedBetSurvivesEveryChangeInTheCrew() {
+        let crew = ["alex", "sam", "riley"].map { member($0) }
+        let bet = ["alex", "sam", "riley"].map { signature($0) }
+        let all = agreed(["alex", "sam", "riley"]), season = agreed(["alex", "sam", "riley"], season: true)
+        for p in [all, season] {
+            XCTAssertTrue(holds(p, Array(crew.prefix(2)), signed: bet), "riley left")
+            XCTAssertTrue(holds(p, Array(crew.prefix(1)), signed: bet), "only alex is left")
+            XCTAssertTrue(holds(p, crew, signed: [signature("sam")]), "the others sit out since")
+            XCTAssertTrue(holds(p, crew, signed: []), "everyone sits out since")
+            XCTAssertTrue(holds(p, crew + [member("kim", joined: thursday.adding(hours: 1))],
+                                signed: bet + [signature("kim", thursday.adding(hours: 2))]), "kim came later")
+            XCTAssertTrue(holds(p, [crew[0], crew[1], member("riley", joined: thursday.adding(hours: 48))],
+                                signed: [bet[0], bet[1], signature("riley", thursday.adding(hours: 49))]), "riley left and came back")
+            XCTAssertTrue(holds(p, crew + [member("kim", joined: thursday.adding(hours: -3))],
+                                signed: bet + [signature("kim", thursday.adding(hours: -2))]), "the last phone couldn't know kim yet")
+            XCTAssertTrue(holds(p, crew + [member("kim", joined: nil)], signed: bet + [signature("kim")]), "still joining")
+        }
+        XCTAssertTrue(holds(season, [crew[0], member("kim")], signed: []), "who accepted is gone: it stays")
+        // The only one in the bet changed it, then someone else signed.
+        XCTAssertTrue(holds(agreed(["alex"]), crew, signed: [signature("alex"), signature("sam", thursday.adding(hours: 24))]))
+    }
+
+    func testBetsFromBeforeTheCheckStayAsTheyAre() {
+        let crew = ["alex", "sam"].map { member($0) }, bet = ["alex", "sam"].map { signature($0) }
+        XCTAssertEqual(Proposals.checkedSince, at(2026, 12, 31, 19))
+        XCTAssertTrue(holds(agreed(["alex"], at: wednesday), crew, signed: bet))
+        XCTAssertTrue(holds(agreed(["alex"], at: Proposals.checkedSince.adding(hours: -1)), crew, signed: bet))
+        XCTAssertFalse(holds(agreed(["alex"], at: Proposals.checkedSince), crew, signed: bet))
+        // Everything that isn't agreed is left alone.
+        var open = agreed(["alex"])
+        open.outcome = .open
+        open.closedAt = nil
+        open.effectiveFrom = nil
+        var declined = open
+        declined.outcome = .declined
+        XCTAssertEqual(Proposals.confirmed([open, declined], members: crew, signatures: bet), [open, declined])
+    }
 }

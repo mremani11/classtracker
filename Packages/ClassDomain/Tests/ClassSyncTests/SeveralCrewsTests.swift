@@ -114,6 +114,27 @@ final class SeveralCrewsTests: XCTestCase {
         XCTAssertEqual(CrewFanout.summaries([plainClass()], photos: [other]), [plainClass()])
     }
 
+    func testACrewNeverGetsTestClasses() {
+        var test = plainClass()
+        test.id = "home:20261217"
+        test.isTest = true
+        let mine = [plainClass(), test]
+        XCTAssertEqual(CrewFanout.withoutTests(mine, known: [:]), [plainClass()])
+        XCTAssertEqual(CrewFanout.withoutTests(mine, known: [test.key: test]), [plainClass()])
+        var counted = test
+        counted.isTest = false
+        XCTAssertEqual(CrewFanout.withoutTests(mine, known: [test.key: counted]), mine, "once more, so that it stops counting")
+    }
+
+    func testACrewsCodeCanChange() {
+        var list = CrewList(crews: [CrewMembership(groupID: "a", groupName: "A", inviteCode: "ABCDEF"),
+                                    CrewMembership(groupID: "b", groupName: "B", inviteCode: "K7M4QX")])
+        list.setCode("b", to: "R4T9WZ")
+        list.setCode("gone", to: "GHJKMN")
+        XCTAssertEqual(list.crews.map(\.inviteCode), ["ABCDEF", "R4T9WZ"])
+        XCTAssertEqual(list.crews.map(\.groupName), ["A", "B"])
+    }
+
     // MARK: - What an update doesn't send again
 
     func testAnOlderBuildsSummariesFromBeforeThisWeekStay() {

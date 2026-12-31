@@ -11,6 +11,10 @@ enum CircleError: Error, LocalizedError, Equatable {
     case couldNotPickCode
     /// It was sent, and the server didn't answer in time.
     case noAnswer
+    /// The server keeps the code there was.
+    case couldNotChangeCode
+    /// Someone was removed, and the server keeps the code there was.
+    case removedButSameCode
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +23,8 @@ enum CircleError: Error, LocalizedError, Equatable {
         case .codeNotFound: return "No Crew has that code. Check it with the friend who sent it."
         case .couldNotPickCode: return "Couldn't pick a free invite code. Try again."
         case .noAnswer: return "There’s no answer yet. Check your connection and try again. Nothing happens twice."
+        case .couldNotChangeCode: return "The invite code couldn’t be changed. The one you have still works. Try again later."
+        case .removedButSameCode: return "They’re out, but the invite code couldn’t be changed. Anyone with it can still join."
         }
     }
 }
@@ -204,16 +210,81 @@ enum CircleService {
         TrackingLog.write("circle.left", ["group": groupID])
     }
 
-    /// Takes somebody else off the list. The rules let only whoever made the Crew do that. Waits for the server, so
-    /// that the screen can say it didn't work.
-    static func remove(_ memberID: String, groupID: String) async throws {
+    /// Takes somebody else off the list and gives the Crew another invite code, in one step. The rules let only whoever
+    /// made the Crew do that. Waits for the server, so that the screen can say it didn't work. Returns the code there is
+    /// now; `known` is the one this phone has.
+    static func remove(_ memberID: String, groupID: String, known: String) async throws -> String {
         do {
-            _ = try await signIn()
-            try await answer(to: { memberRef(groupID: groupID, uid: memberID).delete(completion: $0) })
-            TrackingLog.write("circle.removed", ["group": groupID])
+            let uid = try await signIn()
+            do {
+                let code = try await changeCode(groupID: groupID, known: known, uid: uid, removing: memberID)
+                TrackingLog.write("circle.removed", ["group": groupID])
+                return code
+            } catch where isRefused(error) {
+                // Rules from before a code could change: they are taken off, as before.
+                try await answer(to: { memberRef(groupID: groupID, uid: memberID).delete(completion: $0) })
+                TrackingLog.write("circle.removed", ["group": groupID, "code": "kept"])
+                throw CircleError.removedButSameCode
+            }
         } catch {
             throw SyncTrouble.explain(error, what: "remove")
         }
+    }
+
+    /// Gives a Crew I made another invite code: the old one then leads nowhere, and everybody in it stays. Returns the
+    /// code there is now; `known` is the one this phone has.
+    static func changeCode(groupID: String, known: String) async throws -> String {
+        do {
+            let uid = try await signIn()
+            let code = try await changeCode(groupID: groupID, known: known, uid: uid, removing: nil)
+            TrackingLog.write("circle.code_changed", ["group": groupID])
+            return code
+        } catch {
+            if isRefused(error) { throw CircleError.couldNotChangeCode }
+            throw SyncTrouble.explain(error, what: "change code")
+        }
+    }
+
+    /// All of it or nothing: a transaction, so the Crew always has exactly one working code, and nothing of it waits on
+    /// this phone. Trying again after a lost answer finds what arrived and changes nothing twice.
+    private static func changeCode(groupID: String, known: String, uid: String, removing memberID: String?) async throws -> String {
+        let fresh = try await freeCode()
+        let codes = db.collection(FirestoreLayout.inviteCodes), groupRef = db.collection(FirestoreLayout.groups).document(groupID)
+        let member = memberID.map { memberRef(groupID: groupID, uid: $0) }
+        let result = CodeBox()
+        try await answer(to: { done in
+            db.runTransaction({ transaction, failure -> Any? in
+                do {
+                    guard let current = try transaction.getDocument(groupRef).data()?["inviteCode"] as? String else {
+                        throw CircleError.couldNotChangeCode
+                    }
+                    let isGone = try member.map { try !transaction.getDocument($0).exists } ?? true
+                    if isGone, current != known { return current }   // an earlier try arrived
+                    let old = codes.document(current)
+                    let hadOld = try transaction.getDocument(old).exists
+                    var invite = FirestoreLayout.inviteCodeFields(groupID: groupID, createdBy: uid)
+                    invite["createdAt"] = FieldValue.serverTimestamp()
+                    transaction.updateData(["inviteCode": fresh], forDocument: groupRef)
+                    transaction.setData(invite, forDocument: codes.document(fresh))
+                    if hadOld { transaction.deleteDocument(old) }
+                    if let member { transaction.deleteDocument(member) }
+                    return fresh
+                } catch {
+                    failure?.pointee = error as NSError
+                    return nil
+                }
+            }, completion: { value, error in
+                result.code = value as? String
+                done(error)
+            })
+        })
+        guard let code = result.code else { throw CircleError.couldNotChangeCode }
+        return code
+    }
+
+    private static func isRefused(_ error: Error) -> Bool {
+        let e = error as NSError
+        return e.domain == FirestoreErrorDomain && e.code == FirestoreErrorCode.permissionDenied.rawValue
     }
 
     /// Offline-first, like `leave`.
@@ -243,6 +314,17 @@ enum CircleService {
             }
         continuation.onTermination = { _ in listener.remove() }
         return stream
+    }
+}
+
+/// The code a transaction ended with. Written before its answer is given, read after.
+private final class CodeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+
+    var code: String? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
 

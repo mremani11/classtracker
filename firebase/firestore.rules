@@ -50,7 +50,8 @@ service cloud.firestore {
 
     // ---- Invite codes -------------------------------------------------------------------
     // Anyone signed in may read ONE code they already know (get), never list them, so the code
-    // itself is the secret. Written once, together with its group, by the group's creator.
+    // itself is the secret. Written once, by the group's creator: together with its group, or when they
+    // change the group's code. The one before it goes in the same step, so a group always has exactly one.
     match /inviteCodes/{code} {
       allow get: if signedIn();
       allow list: if false;
@@ -58,9 +59,15 @@ service cloud.firestore {
         && validCode(code)
         && incoming().keys().hasOnly(['groupId', 'createdBy', 'createdAt'])
         && incoming().createdBy == me()
-        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.createdBy == me()
-        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.inviteCode == code;
-      allow update, delete: if false;
+        && incoming().createdAt == request.time
+        && incoming().groupId is string && incoming().groupId.size() <= 200
+        && groupAfter(incoming().groupId).createdBy == me()
+        && groupAfter(incoming().groupId).inviteCode == code;
+      allow update: if false;
+      // Only one that isn't the group's code any more.
+      allow delete: if signedIn()
+        && groupAfter(resource.data.groupId).createdBy == me()
+        && groupAfter(resource.data.groupId).inviteCode != code;
     }
 
     // ---- Groups ---------------------------------------------------------------------------
@@ -76,14 +83,21 @@ service cloud.firestore {
         && validGroupName(incoming().name)
         && validCode(incoming().inviteCode)
         && incoming().agreement == ''
+        && incoming().createdAt == request.time
+        && validVersion(incoming())
         && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.groupId == groupId
         && existsAfter(memberPath(groupId, me()));
 
-      // The creator may rename it. The agreement changes only through proposals (proposals/), never here.
+      // The creator may rename it, and give it another invite code (inviteCodes/ has it and no longer has
+      // the old one after the same write). The agreement changes only through proposals (proposals/), never here.
       allow update: if isMember(groupId)
         && resource.data.createdBy == me()
-        && incoming().diff(resource.data).affectedKeys().hasOnly(['name'])
-        && validGroupName(incoming().name);
+        && incoming().diff(resource.data).affectedKeys().hasOnly(['name', 'inviteCode'])
+        && validGroupName(incoming().name)
+        && (incoming().inviteCode == resource.data.inviteCode
+            || (validCode(incoming().inviteCode)
+                && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.groupId == groupId
+                && !existsAfter(/databases/$(database)/documents/inviteCodes/$(resource.data.inviteCode))));
       allow delete: if false;
 
       // ---- Members ----------------------------------------------------------------------
@@ -93,14 +107,16 @@ service cloud.firestore {
         allow get: if signedIn() && (uid == me() || isMember(groupId));
         allow list: if isMember(groupId);
 
-        // Joining: you add only yourself, and only with a code that points at this group.
+        // Joining: you add only yourself, and only with this group's code of today.
         // (The creator's first member doc is checked the same way, inside the create batch.)
         allow create: if signedIn()
           && uid == me()
           && incoming().keys().hasOnly(['displayName', 'joinCode', 'joinedAt'])
           && validName(incoming().displayName)
+          && incoming().joinedAt == request.time
           && validCode(incoming().joinCode)
-          && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId;
+          && getAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode)).data.groupId == groupId
+          && groupAfter(groupId).inviteCode == incoming().joinCode;
 
         // Rename yourself, change your profile pins, picture, worn badges or class counts; nothing else. (Older
         // docs may still carry a retired `optedOutOfMissedPosts` field: the app ignores it and
@@ -133,7 +149,7 @@ service cloud.firestore {
         allow read: if isMember(groupId) || isMine(resource.data.memberId);
 
         allow create, update: if isMember(groupId)
-          && summaryId.matches(me() + '_.+')
+          && myDocId(summaryId)
           && incoming().memberId == me()
           && validSummary(incoming());
 
@@ -146,7 +162,7 @@ service cloud.firestore {
         allow read: if isMember(groupId) || isMine(resource.data.memberId);
 
         allow create: if isMember(groupId)
-          && photoId.matches(me() + '_.+')
+          && myDocId(photoId)
           && incoming().keys().hasOnly(['memberId', 'jpeg', 'selfie', 'takenAt', 'sessionId', 'classId', 'createdAt', 'schemaVersion'])
           && incoming().memberId == me()
           && incoming().jpeg is bytes
@@ -156,7 +172,10 @@ service cloud.firestore {
               || (incoming().selfie is bytes
                   && incoming().selfie.size() > 0
                   && incoming().selfie.size() <= 40000))
-          && incoming().takenAt is timestamp
+          && phoneTime(incoming().takenAt)
+          && optionalString(incoming(), 'sessionId', 200)
+          && optionalString(incoming(), 'classId', 200)
+          && validVersion(incoming())
           // The server's own time, never a phone's: the clean-up below goes by it.
           && incoming().createdAt == request.time;
 
@@ -173,12 +192,13 @@ service cloud.firestore {
         allow read: if isMember(groupId) || isMine(resource.data.authorId);
 
         allow create: if isMember(groupId)
-          && postId.matches(me() + '_.+')
+          && myDocId(postId)
           && incoming().keys().hasOnly(['authorId', 'type', 'photoId', 'sessionId', 'caption', 'song', 'createdAt', 'schemaVersion'])
           && incoming().authorId == me()
           && incoming().type == 'photo'
           && incoming().photoId == postId
-          && incoming().createdAt is timestamp
+          && phoneTime(incoming().createdAt)
+          && validVersion(incoming())
           && optionalString(incoming(), 'sessionId', 200)
           && optionalString(incoming(), 'caption', 640)
           && (!('song' in incoming()) || validSong(incoming().song))
@@ -206,7 +226,8 @@ service cloud.firestore {
           && incoming().memberId == me()
           && incoming().itemId is string && incoming().itemId.size() <= 400
           && incoming().emoji is string && incoming().emoji.size() >= 1 && incoming().emoji.size() <= 64
-          && incoming().createdAt is timestamp;
+          && phoneTime(incoming().createdAt)
+          && validVersion(incoming());
 
         allow delete: if isMine(resource.data.memberId);
       }
@@ -224,7 +245,8 @@ service cloud.firestore {
           && incoming().authorId == me()
           && incoming().itemId is string && incoming().itemId.size() <= 400
           && validCommentText(incoming().text)
-          && incoming().createdAt is timestamp
+          && phoneTime(incoming().createdAt)
+          && validVersion(incoming())
           && incoming().reports is map && incoming().reports.size() == 0
           && (
             // My one comment on an item.
@@ -241,18 +263,18 @@ service cloud.firestore {
           // Delete (tombstone): the author only, once; nothing else changes.
           (resource.data.authorId == me()
             && incoming().diff(resource.data).affectedKeys().hasOnly(['deletedAt'])
-            && incoming().deletedAt is timestamp)
+            && phoneTime(incoming().deletedAt))
           ||
           // Edit: the author changes the text (and when it was edited), nothing else.
           (resource.data.authorId == me()
             && incoming().diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
             && validCommentText(incoming().text)
-            && incoming().editedAt is timestamp)
+            && phoneTime(incoming().editedAt))
           ||
           // Report: any member appends their own entry, once; nothing else changes.
           (incoming().diff(resource.data).affectedKeys().hasOnly(['reports'])
             && onlyAddsMine(incoming().reports, resource.data.reports)
-            && incoming().reports[me()] is timestamp));
+            && phoneTime(incoming().reports[me()])));
 
         allow delete: if isMine(resource.data.authorId);
       }
@@ -261,16 +283,23 @@ service cloud.firestore {
       match /proposals/{proposalId} {
         allow read: if isMember(groupId);
 
-        // The proposer accepts by proposing. 'agreed' at once only makes sense in a circle of one.
+        // The proposer accepts by proposing. 'agreed' at once is for when nobody else has a say: the first
+        // Agreement (which its proposer signs in the same step), or the only one in the bet. Rules can't count who
+        // else has a say, here or below: every phone checks that against the acceptances (Proposals.confirmed).
         allow create: if isMember(groupId)
-          && proposalId.matches(me() + '_.+')
+          && myDocId(proposalId)
           && incoming().keys().hasOnly(['proposerId', 'createdAt', 'type', 'text', 'season', 'acceptances',
                                         'outcome', 'closedAt', 'effectiveFrom', 'schemaVersion'])
           && incoming().proposerId == me()
-          && incoming().createdAt is timestamp
+          && thisWeek(incoming().createdAt)
+          && validVersion(incoming())
           && incoming().acceptances is map && incoming().acceptances.keys().hasOnly([me()])
           && incoming().acceptances.size() == 1
-          && incoming().outcome in ['open', 'agreed']
+          && thisWeek(incoming().acceptances[me()])
+          && ((incoming().outcome == 'open' && !('closedAt' in incoming()) && !('effectiveFrom' in incoming()))
+              || (incoming().outcome == 'agreed' && validAgreedTimes(incoming())
+                  && (incoming().type != 'agreement'
+                      || existsAfter(/databases/$(database)/documents/groups/$(groupId)/signatures/$(me())))))
           && validChange(incoming());
 
         // Only open proposals change, and each change closes nothing twice.
@@ -278,21 +307,20 @@ service cloud.firestore {
           // Accept: add my own acceptance; the last acceptor also closes it as agreed.
           (incoming().diff(resource.data).affectedKeys().hasOnly(['acceptances', 'outcome', 'closedAt', 'effectiveFrom'])
             && onlyAddsMine(incoming().acceptances, resource.data.acceptances)
-            && incoming().acceptances[me()] is timestamp
-            && (incoming().outcome == 'open'
-                || (incoming().outcome == 'agreed' && incoming().closedAt is timestamp
-                    && incoming().effectiveFrom is timestamp)))
+            && thisWeek(incoming().acceptances[me()])
+            && ((incoming().outcome == 'open' && !('closedAt' in incoming()) && !('effectiveFrom' in incoming()))
+                || (incoming().outcome == 'agreed' && validAgreedTimes(incoming()))))
           ||
           // Decline (the proposer: withdraw), recorded under my uid.
           (incoming().diff(resource.data).affectedKeys().hasOnly(['outcome', 'declinedBy', 'closedAt'])
             && incoming().outcome == 'declined'
             && incoming().declinedBy == me()
-            && incoming().closedAt is timestamp)
+            && phoneTime(incoming().closedAt))
           ||
           // Superseded by a newer proposal on the same subject (written by its proposer).
           (incoming().diff(resource.data).affectedKeys().hasOnly(['outcome', 'closedAt'])
             && incoming().outcome == 'superseded'
-            && incoming().closedAt is timestamp));
+            && phoneTime(incoming().closedAt)));
 
         allow delete: if false;
       }
@@ -308,9 +336,9 @@ service cloud.firestore {
         allow create: if isMember(groupId)
           && uid == me()
           && incoming().keys().hasOnly(['signedAt', 'effectiveFrom', 'strokes', 'schemaVersion'])
-          && incoming().signedAt is timestamp
-          && incoming().effectiveFrom is timestamp
-          && incoming().effectiveFrom > incoming().signedAt
+          && validVersion(incoming())
+          && thisWeek(incoming().signedAt)
+          && nextWeek(incoming().effectiveFrom, incoming().signedAt)
           && (!('strokes' in incoming())
               || (incoming().strokes is bytes
                   && incoming().strokes.size() > 0
@@ -325,17 +353,16 @@ service cloud.firestore {
         allow read: if isMember(groupId) || isMine(resource.data.posterId);
 
         allow create: if isMember(groupId)
-          && cancellationId.matches(me() + '_.+')
+          && myDocId(cancellationId)
           && incoming().keys().hasOnly(['posterId', 'sessionId', 'classId', 'classLabel', 'scheduledStart',
                                         'scheduledEnd', 'postedAt', 'note', 'schemaVersion'])
           && incoming().posterId == me()
           && incoming().sessionId is string && incoming().sessionId.size() <= 200
           && incoming().classId is string && incoming().classId.size() <= 200
           && incoming().classLabel is string && incoming().classLabel.size() <= 100
-          && incoming().scheduledStart is timestamp
-          && incoming().scheduledEnd is timestamp
-          && incoming().scheduledEnd > incoming().scheduledStart
-          && incoming().postedAt is timestamp
+          && validClassTimes(incoming())
+          && phoneTime(incoming().postedAt)
+          && validVersion(incoming())
           && optionalString(incoming(), 'note', 640);
 
         // The poster never challenges or votes on their own cancellation.
@@ -343,9 +370,10 @@ service cloud.firestore {
           // Challenge: once, carrying the challenger's own vote to overturn.
           (!('challenge' in resource.data)
             && incoming().diff(resource.data).affectedKeys().hasOnly(['challenge', 'votes'])
+            && incoming().challenge is map
             && incoming().challenge.keys().hasOnly(['challengerId', 'challengedAt', 'reason'])
             && incoming().challenge.challengerId == me()
-            && incoming().challenge.challengedAt is timestamp
+            && phoneTime(incoming().challenge.challengedAt)
             && optionalString(incoming().challenge, 'reason', 640)
             && incoming().votes is map && incoming().votes.keys().hasOnly([me()])
             && validVote(incoming().votes[me()])
@@ -360,6 +388,36 @@ service cloud.firestore {
         // Yours, when you leave the Crew or after.
         allow delete: if isMine(resource.data.posterId);
       }
+    }
+
+    // The group as it is after this write.
+    function groupAfter(groupId) { return getAfter(/databases/$(database)/documents/groups/$(groupId)).data; }
+
+    // The id of a doc I author: my uid, then something of my own.
+    function myDocId(id) { return id.matches(me() + '_.{1,250}'); }
+
+    // A time from a phone's own clock. It may be long ago (written offline), but at most two days ahead.
+    function phoneTime(t) { return t is timestamp && t <= request.time + duration.value(2, 'd'); }
+
+    // What decides which week a bet starts in can't arrive more than a week late.
+    function thisWeek(t) { return phoneTime(t) && t >= request.time - duration.value(7, 'd'); }
+
+    // `from` is the start of the week after `at` (at most 7 days and a clock change later).
+    function nextWeek(from, at) { return from is timestamp && from > at && from <= at + duration.value(8, 'd'); }
+
+    function validAgreedTimes(d) { return thisWeek(d.closedAt) && nextWeek(d.effectiveFrom, d.closedAt); }
+
+    // The layout version (FirestoreLayout.schemaVersion in the app).
+    function validVersion(d) {
+      return !('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 1000);
+    }
+
+    // When a class is: at most a week long, and not more than 400 days ahead.
+    function validClassTimes(d) {
+      return d.scheduledStart is timestamp && d.scheduledEnd is timestamp
+        && d.scheduledEnd > d.scheduledStart
+        && d.scheduledEnd <= d.scheduledStart + duration.value(7, 'd')
+        && d.scheduledStart <= request.time + duration.value(400, 'd');
     }
 
     // An update of map `after` (from `before`) that adds my own key, which wasn't there, and
@@ -445,7 +503,7 @@ service cloud.firestore {
     }
 
     function validVote(v) {
-      return v is map && v.keys().hasOnly(['keep', 'at']) && v.keep is bool && v.at is timestamp;
+      return v is map && v.keys().hasOnly(['keep', 'at']) && v.keep is bool && phoneTime(v.at);
     }
 
     function validChange(d) {
@@ -459,7 +517,8 @@ service cloud.firestore {
       return s is map && s.keys().hasOnly(['id', 'name', 'start', 'end'])
         && s.id is string && s.id.size() <= 200
         && s.name is string && s.name.size() <= 100
-        && s.start is timestamp && s.end is timestamp && s.end > s.start;
+        && s.start is timestamp && s.end is timestamp && s.end > s.start
+        && s.start >= timestamp.date(2000, 1, 1) && s.end <= timestamp.date(2100, 1, 1);
     }
 
     function validSummary(d) {
@@ -470,9 +529,9 @@ service cloud.firestore {
         && d.occurrenceId is string && d.occurrenceId.size() <= 200
         && d.classId is string && d.classId.size() <= 200
         && d.classLabel is string && d.classLabel.size() <= 100
-        && d.scheduledStart is timestamp
-        && d.scheduledEnd is timestamp
-        && d.scheduledEnd > d.scheduledStart
+        && validClassTimes(d)
+        && d.updatedAt == request.time
+        && validVersion(d)
         && d.minutesPresent is int && d.minutesPresent >= 0 && d.minutesPresent <= 1440
         && d.status in ['verified', 'estimated', 'lateCheckIn', 'unverified', 'missed']
         && d.isTest is bool

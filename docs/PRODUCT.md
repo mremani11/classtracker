@@ -82,7 +82,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 - Invite via the **iMessage share sheet** (link plus a 6-letter code as a fallback).
 - Joining must be dead simple. A new member should never wonder what to do next.
 - Leaving a Crew is quiet: no "X left" announcement. You choose: your photos, posts, comments, reactions, classes and signature there are deleted, or they stay, unseen, and are back if you join again. After deleting, joining again means starting with nothing and signing the bet again. Changes you suggested and your votes always stay. Offline, both happen once you're back online and open the app.
-- **Whoever made the Crew can remove someone** (owner's decision, December 2026). That person's app says "You're no longer in …", and everything on their phone stays. It also offers to delete their photos, posts, comments, reactions, classes and signature there. The code still lets them join again.
+- **Whoever made the Crew can remove someone** (owner's decision, December 2026). That person's app says "You're no longer in …", and everything on their phone stays. It also offers to delete their photos, posts, comments, reactions, classes and signature there. The Crew gets a new invite code when that happens, so old invites stop working. Whoever made the Crew can also change the code themselves; everybody in it stays.
 - **Shared photos leave the database** after the week in which their recap is there (owner's decision, December 2026). A phone's own clock is never enough for that: the server's time must say so too. Your own photos, your weekly pages and your yearbook stay on your phone.
 
 ## The bet (optional; called the Agreement in the code and older docs)

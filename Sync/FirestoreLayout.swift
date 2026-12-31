@@ -196,7 +196,8 @@ enum FirestoreLayout {
     /// What `observeGroup` yields, normalised like `FakeSync` (`GroupSnapshot.normalise()`: sorted by
     /// start, member, id, with cancellations applied). Summaries and photo posts of people who left
     /// stay in Firestore but are dropped here. `proposalAcceptedAt` (proposal id → latest acceptance)
-    /// settles proposals whose last two acceptances raced (`settleRacedAcceptances`).
+    /// settles proposals whose last two acceptances raced (`settleRacedAcceptances`). Agreed ones must have their
+    /// acceptances (`Proposals.confirmed`).
     static func snapshot(groupID: String, groupFields: [String: Any], members: [Member],
                          summaries: [SessionSummary], posts: [FeedItem] = [], reactions: [Reaction] = [],
                          comments: [Comment] = [], proposals: [SettingProposal] = [],
@@ -209,6 +210,9 @@ enum FirestoreLayout {
         let ids = Set(memberIDs)
         let settled = settleRacedAcceptances(proposals, memberIDs: memberIDs, signatures: signatures,
                                              acceptedAt: proposalAcceptedAt, calendar: calendar)
+        // Who had to accept is only known once the members and the signatures are.
+        let confirmed = loaded.contains(.bet) && knowsMembers
+            ? Proposals.confirmed(settled, members: sortedMembers, signatures: signatures) : settled
         var snap = GroupSnapshot(
             group: group(id: groupID, fields: groupFields, memberIDs: memberIDs),
             members: sortedMembers,
@@ -217,7 +221,7 @@ enum FirestoreLayout {
             reactions: reactions.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             comments: comments.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             cancellations: cancellations.sorted { ($0.postedAt, $0.id) < ($1.postedAt, $1.id) },
-            proposals: settled.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
+            proposals: confirmed.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) },
             signatures: signatures.sorted { ($0.signedAt, $0.memberID) < ($1.signedAt, $1.memberID) },
             loaded: loaded, summariesSince: summariesSince, knowsMembers: knowsMembers, heardUntil: heardUntil)
         snap.normalise()

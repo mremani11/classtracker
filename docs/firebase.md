@@ -79,6 +79,11 @@ with a song is posted without it (its selfie stays), also when the app was close
 once the server has the photo the app can say so. That song can't be added later. An older build shows such a
 post as a photo without a song, and everything else on it works; older builds keep posting before and after the paste.
 
+Changing a Crew's invite code is refused by older rules. Until the new rules are pasted, the app says that the code
+couldn't be changed and the one there is keeps working; removing somebody still works, without a new code. The new rules also
+have a limit for every field. Older builds keep working before and after the paste: they send nothing over a limit. On
+a build that can't change codes, an invite code saved before a change stays on the screen, but no longer works.
+
 ### 6. Turn the plist into one line of text (PowerShell)
 
 1. Press **Start**, type `PowerShell`, open **Windows PowerShell**.
@@ -195,8 +200,9 @@ the next day (midnight Pacific time) and the app keeps working offline.
   If it happens: join again with the code; your old sessions stay under your old name until someone
   removes them in the console.
 - **The invite code is the only key.** Anyone with it can join. Share it only in the group chat.
-- **Only whoever made a Crew can remove someone** (Settings → the Crew → Remove). The code still works for them, so
-  they can join again with it. Whoever made it and left can't remove anybody any more; then the owner can delete a
+- **Only whoever made a Crew can remove someone** (Settings → the Crew → Remove). The Crew gets a new invite code
+  then, and old invites stop working. They can also change it at any time (**Change invite code**, under the invite code).
+  Whoever made it and left can't remove anybody any more; then the owner can delete a
   member in the console: Firestore Database → Data → `groups` → the group → `members` → the person → delete document.
 - **Up to 10 Crews per person.** Leaving one is quiet (nothing is posted) and leaves the others as
   they were. You choose whether your things there are deleted.
@@ -282,14 +288,14 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/FirestoreSelfTest.swift` | Debug-only offline Firestore round trips (sessions, photos, social), run by the unit tests |
 | `Features/Circle/CircleView.swift` | Settings → Your Crews: code, members, leaving, and the way into another Crew |
 | `firebase/firestore.rules` | Security rules (pasted by hand, Part A step 5) |
-| `firebase/tests/` | Tests of the rules for songs, class counts, old photos, leaving and removing, on the Firestore emulator |
+| `firebase/tests/` | Tests of the rules for songs, class counts, old photos, leaving, removing, invite codes, the bet and limits, on the Firestore emulator |
 
 **Testing the rules.** `rules.yml` runs `firebase/tests` on GitHub when something in `firebase/` changes. Here it
 needs Node 22 and Java 21 or later, and ports 8787, 4477 and 4577 free:
 
 ```
 cd firebase/tests
-npx -y firebase-tools@14.27.0 emulators:exec --project demo-tendance --only firestore "node songs.test.mjs && node crew.test.mjs"
+npx -y firebase-tools@14.27.0 emulators:exec --project demo-tendance --only firestore "node songs.test.mjs && node crew.test.mjs && node limits.test.mjs"
 ```
 
 It uses a made-up project and never touches the real one. The warning about a missing rules file is expected: the
@@ -449,7 +455,14 @@ after the semester.
   (one refused read) until the new rules take it. Proposals, and my
   votes and reports on others' docs, always stay.
 
-**Removing** (`SyncProvider.remove`). The Crew's creator deletes the member doc. Their docs stay, unseen. The removed phone's
+**A new invite code** (`SyncProvider.changeCode`). One transaction: the group's `inviteCode`, the new `inviteCodes` doc, and
+the old one deleted. It needs the server, so there is always exactly one working code, and trying again after a lost
+answer changes nothing twice. Members keep their `joinCode`, which is only checked when joining; their phones take the
+new code from the group doc they listen to (`onInviteCode`). It costs 3 to 4 reads and 3 writes, plus one read on each
+member's phone.
+
+**Removing** (`SyncProvider.remove`). The Crew's creator deletes the member doc, in the same transaction as a new invite
+code (one read and one write more). Their docs stay, unseen. The removed phone's
 listeners are refused at the latest when it's opened next. It then reads its own member doc, and only a clear "doesn't
 exist" from the server makes it forget the Crew and say so (`wasRemoved`): being refused alone never does, so a mistake
 in the rules can't empty anybody's list. Under older rules that read is refused, and removing too. The notice offers to delete my
@@ -487,6 +500,10 @@ sees the other missing and neither closes it. Phones read such a proposal (open,
 every voter) as agreed at its latest acceptance, so all compute the same `effectiveFrom`
 (`FirestoreLayout.settleRacedAcceptances`).
 
+**Agreed proposals.** A phone goes by a proposal's `agreed` only if the acceptances of those who had to accept are in it
+(`Proposals.confirmed`), once it has read the members, proposals and signatures. Members who joined, left or signed around
+then don't undo it, and proposals agreed before this check keep their outcome.
+
 **The bet (optional Agreement).** A new Crew has no Agreement (`agreement: ""`). Signing writes
 `signatures/{my uid}` once; the signer is "in the bet" from the next Monday 00:00 (`effectiveFrom`,
 computed on the signer's phone like a proposal's). Who must accept a proposal (`Bet.voters` in the
@@ -515,7 +532,7 @@ inviteCodes/{code}                       code: 6 chars, A-H J K M N P-Z 2-9
 
 groups/{groupId}                         auto id
   name: string (1–40)
-  inviteCode: string
+  inviteCode: string                     its creator can change it, together with inviteCodes/
   createdBy: uid
   createdAt: timestamp
   agreement: string                      baseline, always ""; changes go through proposals/
@@ -748,7 +765,7 @@ Enforced:
   members or how many there are. So the app can't show the Crew before joining, nor say that it's full.
 - A non-member can read exactly one `inviteCodes/{code}` doc if they know the code; listing codes or groups
   is denied, so codes can't be enumerated by query.
-- You can add only yourself as a member, and only with a code that points at that group. A group can only be
+- You can add only yourself as a member, and only with that group's code of today. A group can only be
   created in one batch with its own code doc and its creator's member doc.
 - You write only your own member doc (name, profile pins, profile picture, worn badges and class counts), summaries
   and photos (doc id starts with your uid, `memberId` is you). Summary fields are type- and
@@ -782,11 +799,15 @@ Enforced:
 - **Proposals:** each member writes only their own acceptance (`acceptances.<their uid>`). Only an open
   proposal changes, and it closes once: as agreed (with the acceptance), declined (`declinedBy` is you)
   or superseded. Agreement text and season are shape-checked.
-- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` after `signedAt`
+  Proposing, accepting and agreeing are dated at most 7 days back, and `effectiveFrom` at most 8 days after `closedAt`.
+- **Signatures:** you create only `signatures/{your uid}`, once, with `effectiveFrom` at most 8 days after `signedAt`
   and at most 8 192 bytes of strokes; nobody edits one.
 - **Cancellations:** the poster never challenges or votes. A challenge is set once, by someone else,
   carrying only their own vote to overturn; after that each member writes only `votes.<their uid>`.
-- Invite codes and groups can't be deleted; codes can't be changed or reused.
+- **Invite codes:** only whoever made the Crew, while in it, changes its code, and only in one write that adds the new code and
+  deletes the old one. Groups can't be deleted.
+- **Sizes and types.** Every field has a type and a limit, and unknown fields are refused. `createdAt` of groups, codes and
+  photos, `joinedAt` and a summary's `updatedAt` are the server's time; a phone's own times are at most 2 days ahead.
 
 Not enforced (and can't be with rules alone; the app enforces them through the shared reducer, so only a
 modified app could break them):
@@ -795,12 +816,10 @@ modified app could break them):
   true as the phone that sent it. (The same is true for CloudKit later.)
 - **Time windows.** Rules can't trust the phone's clock, and offline writes legitimately arrive late, so
   they don't check: the 48 h challenge and voting windows, posting a cancellation from 7 days before to
-  24 h after the class, that a reaction or comment is on an item in *this week's* feed, or the Monday
-  `effectiveFrom`. Timestamps in social docs are the writer's clock.
-- **"Everyone in the bet accepted."** Rules can't list the members or signers, so a modified app could
-  mark a proposal agreed before every voter accepted, accept without having signed, or supersede one
-  without proposing a newer one. They also can't check that a signature's `effectiveFrom` is really the
-  next Monday, or that there was an Agreement to sign.
+  24 h after the class, that a reaction or comment is on an item in *this week's* feed, or that
+  `effectiveFrom` is a Monday. Timestamps in social docs are the writer's clock, within the limits above.
+- **Who has a say in a proposal.** Rules can't list the members or signers. Phones check the acceptances when reading
+  (`Proposals.confirmed`, above).
 - **Item existence.** Rules don't check that a reaction's or comment's `itemId` is a real feed item
   (most items are derived on the phone and have no doc).
 - **Reply targets on old comments.** A comment written before the fixed ids existed (`{uid}_{uuid}`)
@@ -811,8 +830,7 @@ modified app could break them):
   ignores them (the domain counts current members only).
 - **Concurrent closes.** Two phones closing the same proposal at once: the server takes the first and
   rejects the second (it is no longer open). Two last acceptances at once: settled when reading (above).
-- **The code is the only gate.** Anyone who gets the code can join. There is no approval, and
-  somebody who was removed can come back with it. A Crew's code can't be changed.
+- **The code is the only gate.** Anyone who gets the code can join; there is no approval. Whoever made the Crew can change it.
 - **Ex-members' data stays**, unless they chose to delete it when leaving or in the notice that they were removed. Photos go after two weeks all the same. Old summaries and social docs
   stay in Firestore; the app hides their sessions and photo posts because it shows current members only.
   Rules can't cascade deletes.
