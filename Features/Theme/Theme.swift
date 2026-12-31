@@ -28,7 +28,7 @@ enum ThemeToken: String, CaseIterable {
     case inkSoft
     /// Small labels.
     case inkMute
-    /// Inactive tab icons only, not text.
+    /// Empty circles to tick and controls that can't be used. Not for text.
     case inkFaint
     /// A missed class. Grey, never red.
     case missed

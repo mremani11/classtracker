@@ -34,7 +34,7 @@ Fix these on purpose. Following the existing code would bring back the old idea.
 | The random photo nudge needs an arrival from location | Replaced by the class-start reminder | `Photos/PhotoNudge.swift` |
 | One circle per phone | Several Crews per person | `SyncProvider`, `CircleStore`, `CircleService` |
 | `CircleService.leave` and words like "circle" and "Agreement" on screen | "Crew" and "the bet" on screen. Code names can stay | `Features/`, `CircleNames` |
-| Tabs: Home, Feed, Timetable, Photos, Settings | Home, Stories, Board, Me | `Features/Shell/MainTabView.swift` |
+| Tabs: Home, Feed, Timetable, Photos, Settings | Home, Crew, Me; photos open full screen from Home | `Features/Shell/MainTabView.swift` |
 | System colours, SF font, teal, indigo and green tints | The tokens in the design README | Everywhere in `Features/` |
 
 ## What can be kept

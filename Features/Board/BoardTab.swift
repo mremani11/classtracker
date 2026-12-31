@@ -67,7 +67,7 @@ struct BoardTab: View {
             }
         } else {
             VStack(spacing: 20) {
-                Text("You’re not in a Crew yet. The board is where you and your friends compare weeks.")
+                Text("You’re not in a Crew yet. This is where you and your friends compare weeks.")
                     .font(.figtree(.body))
                     .foregroundStyle(Theme.inkSoft)
                     .multilineTextAlignment(.center)

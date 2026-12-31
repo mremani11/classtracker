@@ -108,6 +108,18 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
+    /// The way to the photos in the corner of the frame, beside the camera.
+    func testTheWayToThePhotosOnHome() throws {
+        func frame(_ button: HomePhotosButton) -> some View {
+            HomeFrameView(frame: .camera(occurrenceID: "bio", label: "BIO 201"), crewName: "Lab Rats", height: 440, now: .now, ask: {},
+                          openRecap: { _ in }, openPhoto: { _ in }, photosButton: button)
+                .padding(16).frame(maxHeight: .infinity).background(Theme.background)
+        }
+        try shoot("home-corner-new") { frame(.new(2)) }
+        try shoot("home-corner-photos") { frame(.photos) }
+        try shoot("home-corner-large", dark: true, light: false) { frame(.new(2)).dynamicTypeSize(.accessibility3) }
+    }
+
     func testStoriesAndComments() throws {
         try shoot("stories", dark: true, light: false) { StoriesView(request: .init()) }
         let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
@@ -453,7 +465,7 @@ final class ScreenRenderTests: XCTestCase {
         for tab in [TabRouter.Tab.home, .board, .me] {
             router.select(tab)
             try shoot("largest-\(tab)", dark: true, light: false) { MainTabView().dynamicTypeSize(.accessibility5) }
-            try assertClearsTheBar("largest-bottom-\(tab)") { MainTabView().dynamicTypeSize(.accessibility5) }
+            try assertClearsTheBar("largest-bottom-\(tab)", above: FloatingTabBar.contentClearance(.accessibility5)) { MainTabView().dynamicTypeSize(.accessibility5) }
         }
         preview(.newPhoto)
         router.select(.home)
@@ -476,6 +488,12 @@ final class ScreenRenderTests: XCTestCase {
     }
 
     func testSnapButtonAndLargestText() throws {
+        // Both grow with the text, and stop together.
+        XCTAssertEqual(FloatingTabBar.height(), 66)
+        XCTAssertGreaterThan(FloatingTabBar.height(.accessibility2), 70)
+        XCTAssertEqual(FloatingTabBar.height(.accessibility5), FloatingTabBar.height(.accessibility2))
+        XCTAssertEqual(SnapButton.height(), 52)
+        XCTAssertEqual(SnapButton.height(.accessibility5), SnapButton.height(.accessibility2))
         try shoot("snap") {
             SnapButton(className: "BIO 201", action: {}).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background)
         }
@@ -495,8 +513,8 @@ final class ScreenRenderTests: XCTestCase {
         }
     }
 
-    /// With the finger half way: the pages, the bar's highlight between two icons, and one Crew's Board becoming
-    /// the other's in place.
+    /// With the finger half way: the pages, the bar's highlight between two icons, and the photos on their way
+    /// down over Home.
     func testHalfWay() throws {
         preview(.newPhoto)
         let swiping = Swiping.shared
@@ -506,7 +524,7 @@ final class ScreenRenderTests: XCTestCase {
             XCTAssertTrue(swiping.begin(PanStart(way: way, touched: nil, point: .zero, window: nil)))
             swiping.move(finger)
         }
-        let left = CGPoint(x: -10, y: 0), right = CGPoint(x: 10, y: 0)
+        let left = CGPoint(x: -10, y: 0)
         func shootDrag(_ name: String, _ way: CGPoint, _ finger: CGPoint) throws {
             let image = draw(MainTabView(), style: .dark, wait: 0.9) { _ in drag(way, finger) }
             XCTAssertGreaterThan(Self.distinctColors(image), 4, "\(name) is blank")
@@ -514,19 +532,13 @@ final class ScreenRenderTests: XCTestCase {
             swiping.reset()
         }
         router.select(.home)
-        SeenPhotosStore.shared.forgetAll()
-        try shootDrag("half-home-stories", left, CGPoint(x: -160, y: 0))
-        XCTAssertTrue(SeenPhotosStore.shared.seen.isEmpty, "half dragged in and let go, nothing was watched")
-        router.select(.stories)
-        try shootDrag("half-stories-board", left, CGPoint(x: -200, y: 0))
-        router.stories = nil
+        try shootDrag("half-home-crew", left, CGPoint(x: -160, y: 0))
         router.openStories()
         try shootDrag("half-stories-down", CGPoint(x: 0, y: 10), CGPoint(x: 0, y: 300))
         router.stories = nil
         router.openBoard(crewID: "circle-1")
-        try shootDrag("half-board-me", left, CGPoint(x: -200, y: 0))
+        try shootDrag("half-crew-me", left, CGPoint(x: -200, y: 0))
         XCTAssertEqual(router.homeCrewID, "circle-1", "a swipe never changes the Crew")
-        try shootDrag("half-board-stories", right, CGPoint(x: 200, y: 0))
     }
 
     /// Typing the reason on a vote card, then swiping away: the keyboard goes, the words stay.
@@ -638,7 +650,7 @@ final class ScreenRenderTests: XCTestCase {
 
         // Stories fill the screen: nothing is behind them, and their first photo has been seen.
         SeenPhotosStore.shared.forgetAll()
-        router.select(.stories)
+        router.openStories(crewID: router.homeCrewID)
         try await settle(StoryLook.enough + 1.5)
         XCTAssertEqual(SeenPhotosStore.shared.seen.count, 1, "looked at: the photo on screen is seen, no other")
         XCTAssertTrue(navigations(window.rootViewController).isEmpty, "Home behind Stories")
@@ -675,11 +687,11 @@ final class ScreenRenderTests: XCTestCase {
     /// So does a screen pushed inside a tab, also when the Snap button comes up while it's open.
     func testPushedScreensScrollClearOfTheTabBar() throws {
         try assertClearsTheBar("bottom-pushed", wait: 1.6) { PushingTab(snapStarts: false) }
-        try assertClearsTheBar("bottom-pushed-snap", above: FloatingTabBar.contentClearance + SnapButton.height + SnapButton.gap,
+        try assertClearsTheBar("bottom-pushed-snap", above: FloatingTabBar.contentClearance() + SnapButton.height() + SnapButton.gap,
                                wait: 1.6) { PushingTab(snapStarts: true) }
     }
 
-    private func assertClearsTheBar<Screen: View>(_ name: String, above: CGFloat = FloatingTabBar.contentClearance,
+    private func assertClearsTheBar<Screen: View>(_ name: String, above: CGFloat = FloatingTabBar.contentClearance(),
                                                   wait: TimeInterval = 0.7, @ViewBuilder _ screen: () -> Screen) throws {
         var bottomInset: CGFloat?
         let image = draw(screen(), style: .dark, wait: wait) { window in

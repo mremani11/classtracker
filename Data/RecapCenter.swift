@@ -30,6 +30,8 @@ final class RecapCenter {
     private let pages: WeekPageStore
     @ObservationIgnored private var settling = RecapSettling()
     @ObservationIgnored private var nextLook: Task<Void, Never>?
+    /// Last week is still coming in: a recap may start to wait in a moment.
+    @ObservationIgnored private var isSettling = false
     /// The newest page of each week that may be saved: the store keeps the previous photo of the week
     /// until the new one's picture is here.
     @ObservationIgnored private var newest: [String: WeekPage] = [:]
@@ -61,6 +63,7 @@ final class RecapCenter {
     /// Call when the circle's snapshot changes or the app comes to the foreground.
     func check(now: Date = .now) {
         YearbookCenter.shared.check(now: now)
+        isSettling = false
         let social = SocialModel.shared
         if DataFlags.showsExamples {   // nobody's week: nothing to celebrate
             change { $0.update(crewID: nil, lastWeek: Recaps.lastFinishedWeek(before: now, calendar: social.calendar), recap: nil, seen: nil,
@@ -81,6 +84,7 @@ final class RecapCenter {
                       seen: crewID.flatMap { lastWatched(crewID: $0) }, isSettled: wait == nil)
         }
         if let wait {
+            isSettling = true
             nextLook?.cancel()
             nextLook = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(wait + 0.05))
@@ -108,6 +112,11 @@ final class RecapCenter {
         guard let card = turn.waiting, card.crewID == social.selectedCrewID, card.crewID == social.snapshot?.group.id,
               card.recap.interval.start == Recaps.lastFinishedWeek(before: now, calendar: social.calendar).start else { return nil }
         return card
+    }
+
+    /// On top of Home, as `HomeTab` shows it, or about to be: a new badge lets it go first (`OpeningTurn`).
+    func goesFirst(at now: Date) -> Bool {
+        isSettling || onHome(now: now).map { RecapTurn.isOnHome(weekEnd: $0.recap.interval.end, at: now) } ?? false
     }
 
     // MARK: Full screen
@@ -138,7 +147,10 @@ final class RecapCenter {
         guard turn.open != nil else { return }
         var seen: RecapTurn.Card?
         change { seen = $0.close(watched: watched && FakePreview.home != .recap) }   // the made-up state stays
-        if let seen { remember(seen) }
+        if let seen {
+            remember(seen)
+            BadgeCenter.shared.sawTheRecap()
+        }
         BadgeCenter.shared.lookAgain()
     }
 
@@ -147,6 +159,7 @@ final class RecapCenter {
         guard FakePreview.home != .recap else { return }   // the made-up state stays
         change { $0.watched(card) }
         remember(card)
+        BadgeCenter.shared.sawTheRecap()
     }
 
     private func remember(_ card: RecapTurn.Card) { defaults.set(card.recap.interval.start, forKey: key(card.crewID)) }

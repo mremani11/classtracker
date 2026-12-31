@@ -20,6 +20,8 @@ final class JoinTests: XCTestCase {
         DataFlags.fakeCrewCount = 2
         for key in [recapKey, badgeKey, BadgeCenter.lookedKey(fake: true), BadgeCenter.zoneKey(fake: true)] { UserDefaults.standard.removeObject(forKey: key) }
         social.restartFakeCrews()
+        badges.cameBack()   // a new opening of the app for every test
+        badges.recapWaits = { _ in false }   // the fake Crew always has one; `useTheRealRecap` for the tests about it
         TabRouter.shared.select(.home)
         try await until { self.social.me != nil && self.social.crewSnapshots.count == 2 && AppDataModel.shared.stats != nil }
     }
@@ -34,6 +36,8 @@ final class JoinTests: XCTestCase {
         recaps.interrupted()
         badges.finish()
         badges.shelf = BadgeCenter.liveShelf
+        badges.recapWaits = BadgeCenter.liveRecapWaits
+        badges.cameBack()
         TabRouter.shared.stories = nil
         TabRouter.shared.select(.home)
         for key in [recapKey, badgeKey, BadgeCenter.lookedKey(fake: true), BadgeCenter.zoneKey(fake: true), DataFlags.useFakeDataKey, DataFlags.fakeCrewCountKey] { UserDefaults.standard.removeObject(forKey: key) }
@@ -59,6 +63,19 @@ final class JoinTests: XCTestCase {
 
     private var open: UIViewController? { window?.rootViewController?.presentedViewController }
 
+    /// A recap that waits goes first, on any day of the week: on Home it's gone by Wednesday.
+    private func useTheRealRecap() { badges.recapWaits = { _ in RecapCenter.shared.onHome() != nil } }
+
+    /// I leave the app and come back.
+    private func openAgain() {
+        badges.cameBack()
+        badges.lookAgain()
+    }
+
+    private func isRemembered(_ badge: ClassDomain.Badge) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: badgeKey) ?? []).contains(badge.id)
+    }
+
     /// One badge, earned just now.
     private func earnABadge() -> ClassDomain.Badge {
         let badge = ClassDomain.Badge(kind: .comeback, classID: "", classLabel: "", earnedAt: .now.addingTimeInterval(-60),
@@ -70,48 +87,67 @@ final class JoinTests: XCTestCase {
 
     // MARK: A Monday
 
+    /// The recap first, then in each opening of the app at most one badge full screen, until none is left.
     func testAMonday() async throws {
-        let badge = earnABadge()
+        useTheRealRecap()
+        let badge = earnABadge(), second = ClassDomain.Badge(kind: .gettingBetter, classID: "", classLabel: "", earnedAt: .now.addingTimeInterval(-120),
+                                                             periodStart: .now.addingTimeInterval(-86_400))
+        UserDefaults.standard.set([String](), forKey: badgeKey)   // not the first look ever, which has only one
+        UserDefaults.standard.set(["circle-1": Date.now.timeIntervalSince1970], forKey: BadgeCenter.lookedKey(fake: true))
+        badges.shelf = { [badge, second] }
         try show(MainTabView().cameraRouting())
 
-        // The app opens: last week's recap waits on Home, and nothing opens by itself for it.
+        // The app opens: last week's recap waits on Home. Nothing opens by itself, neither the recap nor a badge.
         try await until("the recap waits") { self.recaps.onHome() != nil }
+        try await aMoment()
         XCTAssertNil(recaps.turn.open)
+        XCTAssertTrue(badges.showing.isEmpty && badges.againCard.isEmpty, "the recap goes first")
+        XCTAssertNil(open)
+        XCTAssertTrue(badges.isDue, "they wait their turn")
 
-        // A new badge: a waiting recap doesn't hold it back.
-        try await until("the badge comes up") { self.badges.showing == [badge] && self.open != nil }
-        XCTAssertNotNil(recaps.onHome())
+        // I open it and close it: watched. No badge straight after it.
+        recaps.open(try XCTUnwrap(recaps.onHome()))
+        try await until("the recap opens") { self.recaps.turn.open?.isUp == true && self.open != nil }
+        try await aMoment()
+        XCTAssertTrue(badges.showing.isEmpty, "not over the recap")
+        recaps.close()
+        XCTAssertNil(recaps.onHome())
+        try await until("back on Home") { self.open == nil && !self.badges.isDue }
+        XCTAssertTrue(badges.showing.isEmpty, "not in this opening any more")
+        XCTAssertFalse(isRemembered(badge) || isRemembered(second), "and not lost")
+
+        // The next opening: one badge.
+        openAgain()
+        try await until("the first badge comes up") { self.badges.showing == [badge] && self.open != nil }
         let moment = open
 
         // The reminder: the camera takes the badge's place, and the badge hasn't been seen.
         PhotoRouter.shared.openCamera(occurrenceID: "bio:20260115")
         try await until("the camera opens") { PhotoRouter.shared.cameraRequest != nil && self.open != nil && self.open !== moment }
         XCTAssertTrue(badges.showing.isEmpty)
-        XCTAssertFalse((UserDefaults.standard.stringArray(forKey: badgeKey) ?? []).contains(badge.id), "cut short isn't seen")
+        XCTAssertFalse(isRemembered(badge), "cut short isn't seen")
         try await aMoment()
         XCTAssertTrue(badges.showing.isEmpty, "never two at once")
 
-        // The camera closes: the badge comes back, once.
+        // The camera closes: the badge comes back, once, and the other one still waits.
         PhotoRouter.shared.cameraRequest = nil
         try await until("the badge comes back") { self.badges.showing == [badge] && self.open != nil }
         badges.finish()
         try await until { self.open == nil }
-
-        // I open the recap. Another badge waits for it.
-        recaps.open(try XCTUnwrap(recaps.onHome()))
-        try await until("the recap opens") { self.recaps.turn.open?.isUp == true && self.open != nil }
-        let second = ClassDomain.Badge(kind: .gettingBetter, classID: "", classLabel: "", earnedAt: .now, periodStart: .now.addingTimeInterval(-86_400))
-        badges.shelf = { [badge, second] }
         badges.lookAgain()
-        try await aMoment()
-        XCTAssertTrue(badges.showing.isEmpty, "not over the recap")
+        try await until("it has looked") { !self.badges.isDue }
+        XCTAssertTrue(badges.showing.isEmpty, "one an opening")
+        XCTAssertTrue(isRemembered(badge))
+        XCTAssertFalse(isRemembered(second))
 
-        // I close it: watched. Then the badge.
-        recaps.close()
-        XCTAssertNil(recaps.onHome())
-        try await until("then the badge") { self.badges.showing == [second] && self.open != nil }
+        // The opening after that: the other one. Then there's nothing left.
+        openAgain()
+        try await until("then the other one") { self.badges.showing == [second] && self.open != nil }
         badges.finish()
         try await until { self.open == nil }
+        openAgain()
+        try await until("it has looked") { !self.badges.isDue }
+        XCTAssertTrue(badges.showing.isEmpty)
         recaps.check()
         XCTAssertNil(recaps.onHome(), "watched once is watched")
     }
@@ -130,7 +166,7 @@ final class JoinTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.object(forKey: recapKey))
     }
 
-    /// "See the board": the recap closes and Home leaves the window in the same step.
+    /// "See the Crew": the recap closes and Home leaves the window in the same step.
     func testFromTheRecapToTheBoard() async throws {
         badges.shelf = { [] }
         recaps.check()
@@ -157,49 +193,22 @@ final class JoinTests: XCTestCase {
         try await until("after Stories") { self.badges.showing == [badge] && self.open != nil }
     }
 
-    /// Half dragged in is enough to wait for.
-    func testABadgeWaitsWhileStoriesAreSwipedIn() async throws {
-        let badge = earnABadge(), swiping = Swiping.shared
-        swiping.width = 0   // or it's what the last test's screen left
-        try show(MainTabView().cameraRouting())
-        try await until("it's laid out") { swiping.width > 0 }
-        drag()
-        // From the finger's first move on, without a frame in between.
-        badges.look()
-        XCTAssertTrue(badges.showing.isEmpty)
-        XCTAssertTrue(badges.isDue)
-        try await aMoment()
-        XCTAssertNotNil(swiping.storiesDrawn, "the drag must still be under way, or this proves nothing")
-        XCTAssertTrue(badges.showing.isEmpty)
-        XCTAssertNil(open)
-        swiping.reset()
-        XCTAssertEqual(TabRouter.shared.shown, .home)
-        try await until("once they're gone") { self.badges.showing == [badge] && self.open != nil }
-    }
-
-    /// It was already on its way up when the finger brought Stories in.
+    /// It was already on its way up when I tapped a photo.
     func testABadgeThatIsJustComingUpMakesWayForStories() async throws {
-        let badge = earnABadge(), swiping = Swiping.shared
-        swiping.width = 0
+        let badge = earnABadge()
         try show(MainTabView().cameraRouting())
-        try await until("it's laid out") { swiping.width > 0 }
+        try await until("it's laid out") { Swiping.shared.width > 0 }
         badges.look()
         XCTAssertEqual(badges.showing, [badge])
-        drag()
+        TabRouter.shared.openStories()
         try await until("it makes way") { self.badges.showing.isEmpty && self.open == nil }
         XCTAssertTrue(badges.isDue)
-        XCTAssertFalse((UserDefaults.standard.stringArray(forKey: badgeKey) ?? []).contains(badge.id), "not seen")
+        XCTAssertFalse(isRemembered(badge), "not seen")
         try await aMoment()
-        XCTAssertNotNil(swiping.storiesDrawn)
+        XCTAssertNotNil(TabRouter.shared.stories)
         XCTAssertNil(open, "nor does its cover come after all")
-        swiping.reset()
+        TabRouter.shared.stories = nil
         try await until("it comes after them") { self.badges.showing == [badge] && self.open != nil }
-    }
-
-    /// Stories, half dragged in from Home.
-    private func drag() {
-        XCTAssertTrue(Swiping.shared.begin(PanStart(way: CGPoint(x: -10, y: 0), touched: nil, point: .zero, window: nil)))
-        Swiping.shared.move(CGPoint(x: -100, y: 0))
     }
 
     /// One earned again: its small card lies over the pages, so never over Stories.
@@ -227,13 +236,11 @@ final class JoinTests: XCTestCase {
         TabRouter.shared.stories = nil
         try await until("it comes after them") { self.badges.againCard.map(\.times) == [2] && isSeen() }
 
-        // A swipe brings Stories in: the card goes at once, and once seen it stays away.
-        let swiping = Swiping.shared
-        drag()
-        XCTAssertNotNil(swiping.storiesDrawn)
+        // I open a photo: the card goes at once, and once seen it stays away.
+        TabRouter.shared.openStories()
         for _ in 0..<50 where !badges.againCard.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(badges.againCard.isEmpty, "it doesn't stay, long before its own time is over")
-        swiping.reset()
+        TabRouter.shared.stories = nil
         try await aMoment()
         XCTAssertTrue(badges.againCard.isEmpty)
         XCTAssertFalse(badges.isDue)
@@ -265,6 +272,39 @@ final class JoinTests: XCTestCase {
         XCTAssertNotNil(recaps.turn.open)
         badges.look()
         XCTAssertTrue(badges.showing.isEmpty, "the recap is about to come up")
+    }
+
+    /// Played at the end of Stories counts as this opening's full screen too.
+    func testNoBadgeStraightAfterTheRecapInStories() throws {
+        useTheRealRecap()
+        let badge = earnABadge()
+        recaps.check()
+        recaps.watched(try XCTUnwrap(recaps.onHome()))
+        badges.look()
+        XCTAssertFalse(badges.isDue)
+        XCTAssertTrue(badges.showing.isEmpty)
+        openAgain()
+        badges.look()
+        XCTAssertEqual(badges.showing, [badge])
+    }
+
+    // MARK: Photos: opened from anywhere, closed to where I was
+
+    func testStoriesComeUpOverThePageAndCloseToIt() async throws {
+        badges.shelf = { [] }
+        let router = TabRouter.shared, swiping = Swiping.shared
+        try show(MainTabView().cameraRouting())
+        try await until("it's laid out") { swiping.width > 0 }
+        for tab in TabRouter.Tab.allCases {
+            router.select(tab)
+            router.openStories(crewID: router.homeCrewID)
+            XCTAssertFalse(router.isOnScreen(tab))
+            try await until("they fill the screen, without the bar") { swiping.landed == router.stories?.id && swiping.isBarAway }
+            swiping.closeStories()
+            try await until("closed") { router.stories == nil && !swiping.isBarAway }
+            XCTAssertEqual(router.tab, tab)
+            XCTAssertTrue(router.isOnScreen(tab))
+        }
     }
 
     // MARK: The recap waits

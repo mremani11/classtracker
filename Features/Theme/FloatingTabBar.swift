@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-/// One tab in `FloatingTabBar`: an icon with no visible label. `label` is what VoiceOver reads.
+/// One tab in `FloatingTabBar`: an icon with its word below, which VoiceOver reads too.
 struct TabBarItem: Identifiable, Hashable {
     var id: Int
     var label: String
@@ -11,35 +12,47 @@ struct TabBarItem: Identifiable, Hashable {
 
 /// Which designed icon a tab shows (hashable, unlike a `Shape`).
 enum SVGIconData: Hashable {
-    case home, stories, board, me
+    case home, board, me
 
     var shape: SVGIcon {
         switch self {
         case .home: return .home
-        case .stories: return .stories
         case .board: return .board
         case .me: return .me
         }
     }
 }
 
-/// The floating pill tab bar (design README, Shape): 60 pt high on `bar`, icons only, the
-/// selected one neutral (`raised` behind, `ink` icon), the others `inkFaint`. The highlight is one shape that
-/// glides from icon to icon. The caller places the bar 24 pt from the bottom of the screen; see `MainTabView`.
+/// The floating pill tab bar (design README, Shape): 66 pt high on `bar`, each tab an icon with its word below, the
+/// selected one neutral (`raised` behind, `ink`), the others `inkMute`. The highlight is one shape that glides from
+/// tab to tab. With larger text the bar grows, up to twice the size of the words. The caller places it 24 pt from
+/// the bottom of the screen; see `MainTabView`.
 struct FloatingTabBar: View {
     var items: [TabBarItem]
     @Binding var selection: Int
-    /// Where the highlight is, in icons from the left: between two while the pages move. Nil: on the selected one.
+    /// Where the highlight is, in tabs from the left: between two while the pages move. Nil: on the selected one.
     var position: CGFloat?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
 
-    static let height: CGFloat = 60
     static let bottomGap: CGFloat = 24
-    /// Room content keeps clear at the bottom so its last row isn't under the bar.
-    static let contentClearance: CGFloat = height + bottomGap
+    /// The words stop growing here, at about twice their size: three of them have to fit a small iPhone.
+    static let largestText = DynamicTypeSize.accessibility2
+    fileprivate static let wordSize: CGFloat = 13
+    private static let inside: CGFloat = 6, between: CGFloat = 4
 
-    /// How much the icon at `index` is the selected one, 0…1, with the highlight at `position`.
+    /// 66 pt as drawn, and more when the words are larger.
+    static func height(_ textSize: DynamicTypeSize = .large) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(min(textSize, largestText)))
+        let word = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: wordSize, compatibleWith: traits)
+        return (66 + max(0, word - wordSize) * 1.25).rounded(.up)
+    }
+
+    /// Room content keeps clear at the bottom so its last row isn't under the bar.
+    static func contentClearance(_ textSize: DynamicTypeSize = .large) -> CGFloat { height(textSize) + bottomGap }
+
+    /// How much the tab at `index` is the selected one, 0…1, with the highlight at `position`.
     static func share(of index: Int, at position: CGFloat) -> CGFloat { max(0, 1 - abs(position - CGFloat(index))) }
 
     var body: some View {
@@ -47,25 +60,25 @@ struct FloatingTabBar: View {
         let position = min(last, max(0, self.position ?? CGFloat(items.firstIndex { $0.id == selection } ?? 0)))
         Group {
             if reduceMotion {
-                icons(at: position)   // the colours fade, nothing slides
+                tabs(at: position)   // the colours fade, nothing slides
             } else {
-                Gliding(position: position) { icons(at: $0) }
+                Gliding(position: position) { tabs(at: $0) }
             }
         }
         .animation(Picked.glide(reduceMotion: reduceMotion), value: selection)
-        .padding(.horizontal, 6)
-        .frame(height: Self.height)
-        .frame(maxWidth: CGFloat(items.count) * 72 + 12)
+        .padding(Self.inside)
+        .frame(height: Self.height(textSize))
         .background(Theme.bar, in: Capsule())
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
+        .dynamicTypeSize(...Self.largestText)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tabs")
     }
 
-    private func icons(at position: CGFloat) -> some View {
+    private func tabs(at position: CGFloat) -> some View {
         // The one that fills most of the screen.
         let shown = Int((self.position ?? position).rounded())
-        return HStack(spacing: 0) {
+        return HStack(spacing: Self.between) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let share = Self.share(of: index, at: position)
                 Button {
@@ -73,14 +86,16 @@ struct FloatingTabBar: View {
                     selection = item.id
                 } label: {
                     TabBarIcon(item: item)
-                        .foregroundStyle(Theme.inkFaint)
+                        .foregroundStyle(Theme.inkMute)
                         .overlay { TabBarIcon(item: item).foregroundStyle(Theme.ink).opacity(share) }
-                        .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background { if reduceMotion { Capsule().fill(Theme.raised).opacity(share) } }
                         .contentShape(Capsule())
-                        .padding(.horizontal, 3)
                 }
                 .buttonStyle(.pressable)
+                .accessibilityShowsLargeContentViewer {
+                    Label { Text(item.label) } icon: { Image(systemName: item.systemImage) }
+                }
                 .accessibilityLabel(item.label)
                 .accessibilityIdentifier("tab.\(item.label.lowercased())")
                 .accessibilityAddTraits(index == shown ? .isSelected : [])
@@ -89,17 +104,18 @@ struct FloatingTabBar: View {
         .background {
             if !reduceMotion {
                 GeometryReader { geo in
-                    let width = geo.size.width / CGFloat(max(1, items.count))
+                    let count = CGFloat(max(1, items.count))
+                    let width = max(0, (geo.size.width - Self.between * (count - 1)) / count)
                     Capsule().fill(Theme.raised)
-                        .frame(width: max(0, width - 6), height: 46)
-                        .position(x: (position + 0.5) * width, y: geo.size.height / 2)
+                        .frame(width: width, height: geo.size.height)
+                        .position(x: position * (width + Self.between) + width / 2, y: geo.size.height / 2)
                 }
             }
         }
     }
 }
 
-/// Draws its content for every step of the way, so that an icon the highlight only passes lights up too.
+/// Draws its content for every step of the way, so that a tab the highlight only passes lights up too.
 private struct Gliding<Content: View>: View, Animatable {
     var position: CGFloat
     @ViewBuilder var content: (CGFloat) -> Content
@@ -116,10 +132,16 @@ private struct TabBarIcon: View {
     var item: TabBarItem
 
     var body: some View {
-        if let icon = item.icon {
-            icon.shape.stroked(size: 24, lineWidth: 2, round: false)
-        } else {
-            Image(systemName: item.systemImage).font(.system(size: 22, weight: .medium))
+        VStack(spacing: 1) {
+            if let icon = item.icon {
+                icon.shape.stroked(size: 23)
+            } else {
+                Image(systemName: item.systemImage).font(.system(size: 21, weight: .medium))
+            }
+            Text(item.label)
+                .font(.figtree(size: FloatingTabBar.wordSize, .semibold, relativeTo: .footnote))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 }

@@ -5,11 +5,11 @@ import ClassSync
 /// Stories (`docs/design/calm/story-dark.jpg`): the photo, who took it, what they wrote, and a row to react and
 /// comment. A song is a small note until it's tapped. One friend after another, unseen first. Tap the right
 /// side for next, the left for back; nothing moves on its own. It covers the whole screen and looks the
-/// same in light and dark. A photo I looked at (`StoryLook`) is marked as seen on this phone. Only a tap changes the photo: a
-/// sideways swipe leaves for the page beside it, and dragging it down closes it (`Swiping`).
+/// same in light and dark. A photo I looked at (`StoryLook`) is marked as seen on this phone. Only a tap changes the photo,
+/// a sideways swipe does nothing, and dragging it down closes it (`Swiping`).
 struct StoriesView: View {
     let request: TabRouter.StoriesRequest
-    /// It has come to rest on the screen. Until then (half dragged in, it can still go back) nothing counts as
+    /// It has come to rest on the screen. Until then (on its way up) nothing counts as
     /// watched and nothing is asked for but the picture.
     var isUp: Bool
 
@@ -156,7 +156,7 @@ struct StoriesView: View {
         go(move)
     }
 
-    /// Opened by the shell, like the one on Home: "See the board" then closes it and leaves Stories in one step.
+    /// Opened by the shell, like the one on Home: "See the Crew" then closes it and leaves Stories in one step.
     private func playRecap(_ recap: Recap) {
         if let id = social.selectedCrewID { RecapCenter.shared.open(RecapTurn.Card(crewID: id, recap: recap), fromStories: true) }
     }
@@ -548,7 +548,7 @@ struct StoriesDone: View {
                     Button("Play last week’s recap") { playRecap(recap) }
                         .buttonStyle(PillButtonStyle(fill: Theme.bar, text: Theme.ink))
                 }
-                Button("Back to \(TabRouter.shared.tab == .home ? "Home" : (TabRouter.shared.tab == .board ? "the board" : "Me"))", action: close)
+                Button("Back to \(TabRouter.shared.tab == .home ? "Home" : (TabRouter.shared.tab == .board ? "Crew" : "Me"))", action: close)
                     .buttonStyle(PillButtonStyle(fill: next == nil && recap == nil ? Theme.raised : .clear, text: Theme.ink))
             }
             .padding(.horizontal, 20)

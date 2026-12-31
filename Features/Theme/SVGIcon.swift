@@ -25,7 +25,6 @@ struct SVGIcon: Shape {
 
     // The tab bar (every screen's source has them).
     static let home = SVGIcon(d: "M3 11l9-7 9 7v9h-6v-6H9v6H3z")
-    static let stories = SVGIcon(d: "M9 5.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5M15 14.5c2.6 0 4.6 1.5 5.4 4.5")
     static let board = SVGIcon(d: "M4 20V12h4v8M10 20V6h4v14M16 20v-6h4v6")
     static let me = SVGIcon(d: "M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8M4 21c1-4 4-6 8-6s7 2 8 6")
     // PickHome, PickMe, PickComments.

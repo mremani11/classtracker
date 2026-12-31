@@ -35,11 +35,13 @@ Unreadable is never the same as empty: nothing may be saved over it.
 ## Moving between the pages
 
 - `Swiping` follows the finger over the whole app and decides once, when it starts, what moves: a page, or Stories down. The rules (`SwipeTarget`, `PageDrag`, `PageRow`) are pure and tested.
-- Home, the Board and Me are kept as they were left (`KeptPage`) and are in the window only while they can be seen. Stories are made afresh each time.
-- **Stories count as watched only once they have come to rest** (`Swiping.landed`). Dragged in and let go, no photo is seen and no conversation is loaded.
-- What comes by itself (a new badge, full screen or as a card) waits while Stories are on the screen or being swiped in (`ScreenTurn`, `BadgeCenter.standAside`).
-- **A Crew stays readable while it's being loaded in full.** The one coming on screen keeps its light copy and the one leaving keeps its last state (`SyncProvider.otherCrewSnapshots`), so the Board never empties. Those copies are only looked at: the bet's page and every signature go by the Crew's own full state. When that takes more than a few seconds the Board says "Loading…" in place of "Ends Sunday night".
-- On the Board nothing is a page: `PassingOver` draws both Crews' values in one place. What a tap opens is always the Crew whose name is picked (`openFromBoard`), and rows and the bet can't be tapped until the Board has settled.
+- There are three pages: Home, Crew (`BoardTab` in code, `AppTab.board`) and Me. They are kept as they were left (`KeptPage`) and are in the window only while they can be seen.
+- **Photos (`StoriesView`) have no tab.** They lie over the page they were opened from (`TabRouter.openStories`), without the bar, and are made afresh each time. Closing shows that page again. Home always has a way to them: the frame, the line below it, else a button in the frame's corner (`HomePhotosButton`).
+- **Stories count as watched only once they have come to rest** (`Swiping.landed`). Closed before that, no photo is seen and no conversation is loaded.
+- What comes by itself (a new badge, full screen or as a card) waits while Stories are on the screen (`ScreenTurn`, `BadgeCenter.standAside`).
+- **Last week's recap goes before new badges, and one opening of the app has at most one full screen nobody asked for** (`OpeningTurn`, `RecapCenter.goesFirst`). A recap that was watched was that one. Badges without room stay new (`BadgeShelf.NewOnes.later`) and come up the next time the app opens; nothing extra is saved for it.
+- **A Crew stays readable while it's being loaded in full.** The one coming on screen keeps its light copy and the one leaving keeps its last state (`SyncProvider.otherCrewSnapshots`), so the Crew page never empties. Those copies are only looked at: the bet's page and every signature go by the Crew's own full state. When that takes more than a few seconds the Crew page says "Loading…" in place of "Ends Sunday night".
+- On the Crew page nothing slides from Crew to Crew: `PassingOver` draws both Crews' values in one place. What a tap opens is always the Crew whose name is picked (`openFromBoard`), and rows and the bet can't be tapped until the page has settled.
 
 ## Not in the picture
 

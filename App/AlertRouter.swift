@@ -29,7 +29,7 @@ final class AlertRouter: ObservableObject {
             recaps.check()
             Task {
                 for _ in 0..<80 {
-                    guard self.latest == asked, router.shown == .home, recaps.turn.open == nil else { return }
+                    guard self.latest == asked, router.isOnScreen(.home), recaps.turn.open == nil else { return }
                     if let card = recaps.onHome() {
                         recaps.open(card)
                         if recaps.turn.open != nil { return }

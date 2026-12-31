@@ -258,7 +258,7 @@ final class SVGIconTests: XCTestCase {
     }
 
     func testEveryIconStaysInItsBox() {
-        for icon in [SVGIcon.home, .stories, .board, .me, .camera, .settings, .lock] {
+        for icon in [SVGIcon.home, .board, .me, .camera, .settings, .lock] {
             XCTAssertTrue(CGRect(x: 0, y: 0, width: 24, height: 24).contains(box(icon)), icon.d)
         }
     }

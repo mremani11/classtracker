@@ -346,6 +346,25 @@ final class CalmHomeTests: XCTestCase {
         XCTAssertNil(note("", [agreed("s", .season(nil), closed: at(2026, 9, 8), from: monday)]))
     }
 
+    // MARK: The way to the photos
+
+    /// Whenever there are photos, one of three leads to them: the frame, the line, or the button.
+    func testTheWayToThePhotos() {
+        typealias Button = HomePhotosButton
+        for line in [false, true] {
+            for new in [0, 2] {
+                XCTAssertNil(Button.decide(photos: 0, new: 0, frame: .other, lineOpensThem: line), "nothing to show")
+                XCTAssertNil(Button.decide(photos: 5, new: new, frame: .friends, lineOpensThem: line), "the frame opens them")
+            }
+        }
+        for frame in [Button.Frame.mine, .other] {
+            XCTAssertNil(Button.decide(photos: 5, new: 2, frame: frame, lineOpensThem: true), "the line opens them")
+            XCTAssertEqual(Button.decide(photos: 5, new: 2, frame: frame, lineOpensThem: false), .new(2))
+        }
+        XCTAssertEqual(Button.decide(photos: 5, new: 0, frame: .other, lineOpensThem: false), .photos)
+        XCTAssertNil(Button.decide(photos: 5, new: 0, frame: .mine, lineOpensThem: false), "my photo opens them, and nothing is new")
+    }
+
     // MARK: Badges
 
     func testOnlyTheClosestBadge() {
