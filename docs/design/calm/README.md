@@ -2,7 +2,7 @@
 
 Chosen by the owner on 31 December 2026, because the app felt overwhelming on a phone (D60 to D64). Where these pictures and `../screens` differ, these count. Every picture is there in dark and light. `source.html` holds the drawings behind them, for sizes, icons and wording. Names, photos and scores are made up; the drawn classrooms stand for real photos.
 
-It is built in three steps. **Only step one is approved to build.** The owner uses it for a week before deciding on the others.
+It is built in three steps. Step one is built, step two is being built (D66). **Step three is not approved.**
 
 ## Step one: take things away
 
@@ -18,9 +18,12 @@ It is built in three steps. **Only step one is approved to build.** The owner us
 | Welcome | `first-1` | Only the wording: "Welcome to Tendance", "Go to class with your friends." |
 | Everywhere | | No text meant for a developer |
 
-**Drawn, but not in step one:** the bar with three tabs (it keeps its four: Home, Stories, Board, Me), the page called "Crew" (it stays "Board"), the shorter first start with the name and code on the first page, and the shorter Settings list.
+## Step two: three tabs
 
-## Later, not approved yet
+- The bar has three tabs, an icon with its word below: Home, Crew, Me. The page "Board" is called "Crew".
+- Photos open full screen from Home (`home-*`, `story`), with a ✕ and no bar.
+- Sunday's messages come one at a time (`home-sunday`).
 
-- **Step two:** three tabs, photos open from Home, Sunday's messages come one at a time.
-- **Step three:** a shorter first start and a timetable check with one question at a time.
+## Step three, not approved yet
+
+The shorter first start with the name and code on the first page, a timetable check with one question at a time, and the shorter Settings list. **They are drawn, but not built.**

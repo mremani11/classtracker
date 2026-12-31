@@ -9,7 +9,7 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Running Chairs
 
-None.
+- **Design Chair**, started 31 Dec: P36, the calmer app, step two (D66). Works in its own checkout, pushes to `claude/funny-davinci-oh6i9z`, opens one pull request. After it: Quality's review, green checks, merge.
 
 ## Open pull requests
 
@@ -18,7 +18,7 @@ None.
 ## Next step
 
 1. The owner tries the new file: real songs first, then the rest of the phone checklist of 29 December. Faults they report: one Chair per area.
-2. The owner uses step one of the calmer app for a week, then decides about P36 (D64). Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
+2. P36, step two, is being built (D66). P37, step three, waits for the owner's yes after that. Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
 3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P40.
 4. After that, no extras until four weeks of real use (D47).
 

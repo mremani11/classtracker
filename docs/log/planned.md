@@ -8,7 +8,6 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 
 | # | What | Why | Size | Waiting for |
 |---|---|---|---|---|
-| P36 | Calmer app, step two: three tabs, photos open from Home, Sunday's messages one at a time ([drawings](../design/calm/README.md)) | Less to learn | M | A week with step one, then the owner's yes (D64) |
 | P37 | Calmer app, step three: shorter first start, one question at a time when checking a timetable, a shorter Settings list | First-day work. Would replace P27 | L | The owner's yes after step two (D64) |
 | P3 | "You can miss 2 more" per course, only for yourself | Useful without a Crew | M | The four weeks of D47, and a design |
 | P26 | Stop sending minutes in class to friends' phones: nothing shows or scores them any more | Privacy | S | Everyone on the new version |

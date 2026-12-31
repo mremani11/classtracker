@@ -4,7 +4,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 ## Being built now
 
-- Nothing.
+- P36, the calmer app, step two (D66): three tabs (Home, Crew, Me), photos open from Home, Sunday's messages one at a time.
 
 ## Built
 
