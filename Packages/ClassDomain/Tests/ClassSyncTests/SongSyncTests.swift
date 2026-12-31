@@ -31,16 +31,16 @@ final class SongSyncTests: XCTestCase {
         })
     }
 
-    private static func row(_ id: Int, _ more: String = "") -> String {
+    private static func row(_ id: Int, _ more: String = "", title: String? = nil, by artist: String = "Band", _ artistID: Int = 1) -> String {
         """
-        {"wrapperType":"track","kind":"song","trackId":\(id),"trackName":"Song \(id)","artistName":"Band",
+        {"wrapperType":"track","kind":"song","trackId":\(id),"trackName":"\(title ?? "Song \(id)")","artistName":"\(artist)","artistId":\(artistID),
          "trackViewUrl":"https://music.apple.com/ca/album/x/1?i=\(id)&uo=4"\(more)}
         """
     }
     private static func answer(_ rows: [String]) -> Data { Data("\n\n{\"resultCount\":\(rows.count),\"results\":[\(rows.joined(separator: ","))]}".utf8) }
     private static let preview = #","previewUrl":"https://audio-ssl.itunes.apple.com/a.m4a""#
 
-    private func query(_ url: URL) -> [String: String] {
+    private static func query(_ url: URL) -> [String: String] {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
     }
@@ -58,14 +58,15 @@ final class SongSyncTests: XCTestCase {
         let apple = Apple(now) { _ in (Self.answer([]), 200) }
         let songs = try await client(apple).search("  C+C &  more ")
         XCTAssertEqual(songs, [])
-        let url = try XCTUnwrap(apple.asked.first)
-        XCTAssertEqual(url.host, "itunes.apple.com")
-        XCTAssertEqual(url.scheme, "https")
+        let url = try XCTUnwrap(apple.asked.first), count = apple.asked.count
+        XCTAssertTrue(apple.asked.allSatisfy { $0.host == "itunes.apple.com" && $0.scheme == "https" })
+        XCTAssertEqual(apple.asked.map { Self.query($0)["term"] }, ["C+C & more", "C+C & more", "c", "more"], "only what was typed, or a part of it")
+        XCTAssertEqual(Self.query(apple.asked[1]), ["term": "C+C & more", "media": "music", "entity": "musicArtist", "limit": "10", "country": "CA"])
         XCTAssertTrue(url.absoluteString.contains("term=C%2BC%20%26%20more"), url.absoluteString)
-        XCTAssertEqual(query(url), ["term": "C+C & more", "media": "music", "entity": "song", "limit": "25", "country": "CA"])
+        XCTAssertEqual(Self.query(url), ["term": "C+C & more", "media": "music", "entity": "song", "limit": "25", "country": "CA"])
         let nothing = try await client(apple).search("  \n")
         XCTAssertEqual(nothing, [])
-        XCTAssertEqual(apple.asked.count, 1, "nothing typed, nothing asked")
+        XCTAssertEqual(apple.asked.count, count, "nothing typed, nothing asked")
     }
 
     func testTheAnswerIsReadSongBySong() async throws {
@@ -89,22 +90,24 @@ final class SongSyncTests: XCTestCase {
         let apple = Apple(now) { _ in (Self.answer([Self.row(1)]), 200) }
         let search = client(apple)
         for text in ["ocean", " Ocean "] { _ = try await search.search(text) }
-        XCTAssertEqual(apple.asked.count, 1)
+        XCTAssertEqual(apple.asked.map { Self.query($0)["entity"] }, ["song", "musicArtist"])
         apple.wait(AppleSongSearch.keepsAnswersFor + 1)
         _ = try await search.search("ocean")
-        XCTAssertEqual(apple.asked.count, 2)
+        XCTAssertEqual(apple.asked.count, 4)
     }
 
     func testTooManySearchesWaitBeforeAppleSaysSo() async throws {
         let apple = Apple(now) { _ in (Self.answer([]), 200) }
         let search = client(apple)
-        for n in 0..<RequestBudget.limit { _ = try await search.search("\(n)") }
+        for n in 0..<14 { _ = try await search.search("\(n)") }
+        XCTAssertEqual(apple.asked.count, RequestBudget.limit)
+        XCTAssertEqual(apple.asked.filter { Self.query($0)["entity"] == "song" }.count, 14, "the other four looked for an artist, until half was used")
         apple.wait(20)
         await assertThrows(.tooManyRequests(retryIn: 40)) { _ = try await search.search("more") }
         XCTAssertEqual(apple.asked.count, RequestBudget.limit)
         apple.wait(41)
         _ = try await search.search("more")
-        XCTAssertEqual(apple.asked.count, RequestBudget.limit + 1)
+        XCTAssertEqual(apple.asked.count, RequestBudget.limit + 2, "the song, and an artist")
     }
 
     func testAppleSayingTooManyIsLeftAloneForAMinute() async throws {
@@ -134,15 +137,16 @@ final class SongSyncTests: XCTestCase {
     }
 
     func testARegionWithoutAStoreUsesAnother() async throws {
-        let apple = Apple(now) { $0.absoluteString.contains("country=US") ? (Self.answer([Self.row(1)]), 200) : (Data(), 400) }
+        // By a title of three words: one request each.
+        let apple = Apple(now) { $0.absoluteString.contains("country=US") ? (Self.answer([Self.row(1, "", title: "a b c d")]), 200) : (Data(), 400) }
         let strange = client(apple, region: "ZZ")
-        for text in ["a", "b"] {
+        for text in ["a b c", "a b c d"] {
             let songs = try await strange.search(text)
             XCTAssertEqual(songs.count, 1)
         }
-        XCTAssertEqual(apple.asked.map { query($0)["country"] }, ["ZZ", "US", "US"])
-        for region in [nil, "001", "É!"] { _ = try await client(apple, region: region).search("a") }
-        XCTAssertEqual(apple.asked.suffix(3).map { query($0)["country"] }, ["US", "US", "US"])
+        XCTAssertEqual(apple.asked.map { Self.query($0)["country"] }, ["ZZ", "US", "US"])
+        for region in [nil, "001", "É!"] { _ = try await client(apple, region: region).search("a b c") }
+        XCTAssertEqual(apple.asked.suffix(3).map { Self.query($0)["country"] }, ["US", "US", "US"])
     }
 
     func testAStalePreviewIsLookedUpAgain() async throws {
@@ -154,7 +158,7 @@ final class SongSyncTests: XCTestCase {
         if SongPlayback.isOn {
             XCTAssertEqual(stored, old.previewLink)
             XCTAssertEqual(fresh?.absoluteString, "https://audio-ssl.itunes.apple.com/a.m4a")
-            XCTAssertEqual(query(try XCTUnwrap(apple.asked.first)), ["id": "9", "entity": "song", "country": "CA"])
+            XCTAssertEqual(Self.query(try XCTUnwrap(apple.asked.first)), ["id": "9", "entity": "song", "country": "CA"])
         } else {
             XCTAssertNil(stored)
             XCTAssertNil(fresh)
@@ -226,13 +230,126 @@ final class SongSyncTests: XCTestCase {
         XCTAssertEqual(one?.id, 2)
     }
 
+    // MARK: An artist's songs
+
+    /// Knows "Ona", whose songs the song search doesn't find, and "Onavale".
+    private func ona(_ failing: @escaping @Sendable (URL) -> Int? = { _ in nil }) -> Apple {
+        Apple(now) { url in
+            if let status = failing(url) { return (Data(), status) }
+            let text = url.absoluteString
+            if text.contains("lookup"), text.contains("id=7&") {
+                return (Self.answer([#"{"wrapperType":"artist","artistType":"Artist","artistName":"Ona","artistId":7}"#,
+                                     Self.row(71, title: "Paper Boats", by: "Ona", 7), Self.row(72, title: "Do Laporte", by: "Ona", 7)]), 200)
+            }
+            if text.contains("musicArtist") {
+                // Apple doesn't know the artist when the title is typed with it.
+                guard text.contains("term=ona&") else { return (Self.answer([]), 200) }
+                return (Self.answer([#"{"wrapperType":"artist","artistName":"Onavale","artistId":8}"#,
+                                     #"{"wrapperType":"artist","artistName":"ONA","artistId":7}"#,
+                                     #"{"wrapperType":"artist","artistName":"Ona","artistId":9}"#]), 200)
+            }
+            return (Self.answer(text.contains("term=ona&") ? [Self.row(1, title: "Onaland"), Self.row(2)] : []), 200)
+        }
+    }
+
+    func testAnArtistsSongsAreFoundByName() async throws {
+        let apple = ona(), early = Early()
+        let songs = try await client(apple).search("ona") { await early.add($0) }
+        XCTAssertEqual(songs.map(\.id), [71, 72, 1, 2])
+        let first = await early.songs
+        XCTAssertEqual(first.map { $0.map(\.id) }, [[1, 2]], "in case the rest takes long")
+        XCTAssertEqual(apple.asked.map(\.path), ["/search", "/search", "/lookup"])
+        XCTAssertEqual(Self.query(try XCTUnwrap(apple.asked.last)), ["id": "7", "entity": "song", "limit": "200", "country": "CA"])
+    }
+
+    func testAnArtistWithATitleIsFoundWhenTheSearchFindsNothing() async throws {
+        for (typed, most) in [("ona do laporte", 4), ("Do Laporte ona", 5), ("do laporte by Ona", 5)] {
+            let apple = ona(), early = Early()
+            let songs = try await client(apple).search(typed) { await early.add($0) }
+            XCTAssertEqual(songs.map(\.id), [72], typed)
+            XCTAssertLessThanOrEqual(apple.asked.count, most, typed)
+            let first = await early.songs
+            XCTAssertEqual(first, [], "nothing to show yet")
+        }
+    }
+
+    func testWhatWasFoundStaysWhenLookingFurtherFails() async throws {
+        struct Lost: Error {}
+        for status in [403, 500, 0] {
+            for part in ["musicArtist", "lookup"] {
+                let apple = ona { $0.absoluteString.contains(part) ? status : nil }
+                let songs = try await client(apple).search("ona")
+                XCTAssertEqual(songs.map(\.id), [1, 2], "\(part) \(status)")
+            }
+        }
+        let offline = Apple(now) { url in
+            if url.absoluteString.contains("musicArtist") { throw Lost() }
+            return (Self.answer([Self.row(1)]), 200)
+        }
+        let songs = try await client(offline).search("ona")
+        XCTAssertEqual(songs.map(\.id), [1])
+    }
+
+    /// It is looked for again once there is room, without asking for the songs again.
+    func testLookingFurtherLeavesRoomForSearches() async throws {
+        let apple = ona(), search = client(apple)
+        let used = RequestBudget.limit - AppleSongSearch.keptForSearches
+        for n in 0..<used { _ = try await search.song(id: 1000 + n) }
+        let few = try await search.search("ona")
+        XCTAssertEqual(few.map(\.id), [1, 2])
+        XCTAssertEqual(apple.asked.count, used + 1, "no artist is looked for")
+        apple.wait(61)
+        let all = try await search.search("ona")
+        XCTAssertEqual(all.map(\.id), [71, 72, 1, 2])
+        XCTAssertEqual(apple.asked.count, used + 3)
+    }
+
+    func testOneSearchAsksOnlySoOften() async throws {
+        let apple = Apple(now) { url in
+            // Every word is an artist, none has the title, and each has more songs than fit.
+            let term = Self.query(url)["term"] ?? ""
+            if url.absoluteString.contains("musicArtist") {
+                if term.contains(" ") { return (Self.answer([]), 200) }
+                return (Self.answer([#"{"wrapperType":"artist","artistName":"\#(term)","artistId":\#(term.count)}"#]), 200)
+            }
+            return (Self.answer(url.path == "/lookup" ? (1...200).map { Self.row($0) } : []), 200)
+        }
+        let songs = try await client(apple).search("one three fourth")
+        XCTAssertEqual(songs, [])
+        XCTAssertEqual(apple.asked.count, 1 + AppleSongSearch.maxExtraRequests)
+        XCTAssertTrue(apple.asked.contains { Self.query($0)["sort"] == "recent" }, "the newest are looked through too")
+    }
+
+    /// Typing on while the artist is looked up.
+    func testTypingOnStopsLookingFurther() async throws {
+        let apple = ona { _ in nil }
+        let service = AppleSongSearch(region: { "CA" }, now: { apple.time }, fetch: { url, _ in
+            let (data, status) = try apple.ask(url)
+            if url.absoluteString.contains("musicArtist") { try await Task.sleep(nanoseconds: 30_000_000_000) }
+            return (data: data, status: status)
+        })
+        let typing = Task { try await service.search("ona") }
+        for _ in 0..<500 where apple.asked.count < 2 { try await Task.sleep(nanoseconds: 5_000_000) }
+        typing.cancel()
+        do {
+            _ = try await typing.value
+            XCTFail("should throw")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(apple.asked.count, 2, "nothing more is asked")
+    }
+
+    private actor Early {
+        var songs: [[Song]] = []
+        func add(_ more: [Song]) { songs.append(more) }
+    }
+
     // MARK: Made up
 
     /// The app's search: real songs from Apple, and nothing about a made-up one ever goes there.
     func testAppleIsAskedForEverySongButTheMadeUpOnes() async throws {
         let more = Self.preview + #","artworkUrl100":"https://is1-ssl.mzstatic.com/a/100x100bb.jpg""#
         let apple = Apple(now) { url in
-            url.host == "itunes.apple.com" ? (Self.answer([Self.row(10, more)]), 200) : (Data([7]), 200)
+            url.host == "itunes.apple.com" ? (Self.answer([Self.row(10, more, title: "Front Row Seat")]), 200) : (Data([7]), 200)
         }
         let service = RealSongSearch(apple: client(apple))
         for song in FakeSongSearch.catalogue {
@@ -248,7 +365,7 @@ final class SongSyncTests: XCTestCase {
         }
         XCTAssertEqual(apple.asked, [])
 
-        let found = try await service.search("front row")
+        let found = try await service.search("front row seat")
         XCTAssertEqual(found.map(\.id), [10], "typing a made-up song's name finds real ones")
         let real = try XCTUnwrap(found.first), post = PostSong(real)
         XCTAssertFalse(FakeSongSearch.isMadeUp(post))

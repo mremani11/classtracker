@@ -133,7 +133,6 @@ function part(o) {
   const s = o.song ?? SONGS[0], from = o.from ?? 8, big = o.big;
   const t = (n) => `0:${String(n).padStart(2, '0')}`;
   const ticks = [...Array(30)].map((_, i) => `<span style="flex:1;display:flex;justify-content:center"><i style="width:4px;height:22px;border-radius:2px;background:${i >= from && i < from + 15 ? 'var(--ink)' : 'var(--inkFaint)'};opacity:${i >= from && i < from + 15 ? 1 : .55}"></i></span>`).join('');
-  const side = (w, off) => `<span class="row" style="flex:1;height:44px;border-radius:22px;border:1.5px solid var(--line);justify-content:center;font-size:${big ? 24 : 15}px;font-weight:600;color:var(--inkSoft);opacity:${off ? .4 : 1};${big ? 'height:60px;border-radius:30px;' : ''}">${w}</span>`;
   const play = `<span class="row" style="flex:none;width:60px;height:60px;border-radius:50%;background:var(--raised);justify-content:center">${o.paused ? ico.play(26) : ico.pause(26)}</span>`;
   const small = big ? 24 : 14, low = tiny && !big;
   return sheet(`<div class="row" style="padding:16px 10px 0 8px"><span class="c44">${ico.back()}</span><div class="bg" style="flex:1;font-size:${big ? 32 : 22}px">Choose the part</div><span class="c44">${ico.x()}</span></div>
@@ -145,7 +144,7 @@ function part(o) {
 ${o.paused ? '' : `<div class="abs" style="left:${(from + 4.5) / 30 * 100}%;top:10px;bottom:10px;width:3px;margin-left:-1.500px;border-radius:2px;background:var(--accentLine);box-shadow:0 0 0 2px var(--raised)"></div>`}</div>
 <div style="font-size:${big ? 24 : 15}px;font-weight:600;margin-top:12px;font-variant-numeric:tabular-nums">${t(from)} to ${t(from + 15)}</div>
 <div style="font-size:${small}px;color:var(--inkMute);margin-top:4px">Slide to the 15 seconds you want.</div>
-${big ? `<div style="display:flex;justify-content:center;margin-top:16px">${play}</div><div class="row" style="gap:10px;margin-top:14px">${side('Earlier')}${side('Later', from >= 15)}</div>` : `<div class="row" style="gap:14px;margin-top:${low ? 12 : 22}px">${side('Earlier')}${play}${side('Later', from >= 15)}</div>`}
+<div style="display:flex;justify-content:center;margin-top:${big ? 16 : low ? 12 : 22}px">${play}</div>
 </div>
 <div class="abs" style="left:20px;right:20px;bottom:34px;text-align:center">${o.note || !big ? `<div style="font-size:14px;color:var(--${o.note ? 'ink' : 'inkMute'});font-weight:${o.note ? 600 : 400};margin-bottom:14px">${o.note ?? courtesy}</div>` : ''}<button class="primary" ${big ? 'style="font-size:26px;height:64px;border-radius:32px"' : ''}>Use this part</button></div>`);
 }

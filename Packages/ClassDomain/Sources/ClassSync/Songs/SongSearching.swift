@@ -11,6 +11,10 @@ public protocol SongSearching: Sendable {
     /// are allowed.
     func search(_ text: String) async throws -> [Song]
 
+    /// The same, when the best answer takes more than one request (the songs of an artist). `early` gets what the
+    /// first one found, if anything: show that when the rest takes long. It isn't called when that is all there is.
+    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song]
+
     /// One song by Apple's id as it is now; nil when this phone's region doesn't have it.
     func song(id: Int) async throws -> Song?
 
@@ -24,6 +28,10 @@ public protocol SongSearching: Sendable {
 }
 
 extension SongSearching {
+    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song] {
+        try await search(text)
+    }
+
     /// What a player opens for the song on a post. Nil: only the label (no preview, or clips are turned off).
     public func audioURL(for song: PostSong) async throws -> URL? {
         guard let preview = song.previewToPlay else { return nil }

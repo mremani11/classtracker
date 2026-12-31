@@ -27,17 +27,26 @@ final class SongSearchModel {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private let search: @MainActor () -> any SongSearching
     @ObservationIgnored private let pause: Duration
+    @ObservationIgnored private let patience: Duration
+    /// Shows what was found first when the rest takes long.
+    @ObservationIgnored private var early: Task<Void, Never>?
+    /// That is on screen, so the rest only goes under it: nothing moves under a finger.
+    @ObservationIgnored private var shown: [Song] = []
     /// Clips are switched on, so a song without a preview is no use.
     let needsPreview: Bool
 
     static let fewestLetters = 2
     /// Typing has paused when no letter came for this long.
     nonisolated static let typingPause = Duration.milliseconds(350)
+    /// How long the first songs wait for the artist's, which belong above them.
+    nonisolated static let earlyPause = Duration.seconds(1)
 
     init(needsPreview: Bool = SongPlayback.isOn, pause: Duration = SongSearchModel.typingPause,
+         patience: Duration = SongSearchModel.earlyPause,
          search: @escaping @MainActor () -> any SongSearching = { SongSearch.current }) {
         self.needsPreview = needsPreview
         self.pause = pause
+        self.patience = patience
         self.search = search
     }
 
@@ -65,6 +74,8 @@ final class SongSearchModel {
 
     private func ask(after pause: Duration?) {
         work?.cancel()
+        early?.cancel()
+        shown = []
         isSent = false
         let words = self.words
         asked = words
@@ -81,14 +92,30 @@ final class SongSearchModel {
             // Typing went on: another search has taken over.
             guard !Task.isCancelled else { return }
             isSent = false
+            early?.cancel()
             if let next { state = next }
+        }
+    }
+
+    private func usable(_ songs: [Song]) -> [Song] { songs.filter { !needsPreview || $0.previewLink != nil } }
+
+    /// The first songs are there; better ones may follow.
+    private func hold(_ songs: [Song]) {
+        let songs = usable(songs)
+        guard !Task.isCancelled, !songs.isEmpty else { return }
+        early = Task {
+            try? await Task.sleep(for: patience)
+            guard !Task.isCancelled else { return }
+            shown = songs
+            state = .results(songs, areOld: false)
         }
     }
 
     /// Nil: typing went on.
     private func answer(to words: String) async -> State? {
         do {
-            let songs = try await search().search(words).filter { !needsPreview || $0.previewLink != nil }
+            let found = usable(try await search().search(words, early: { [weak self] in await self?.hold($0) }))
+            let there = Set(shown.map(\.id)), songs = shown + found.filter { !there.contains($0.id) }
             return songs.isEmpty ? .nothing(words) : .results(songs, areOld: false)
         } catch SongSearchError.offline {
             return .offline
@@ -111,6 +138,12 @@ extension SongSearchModel.State {
         case .offline: return ("You’re offline, so songs can’t be searched.", without)
         case .unavailable: return ("Songs can’t be searched right now.", without)
         }
+    }
+
+    /// The same songs with more under them: nothing to stop or say again.
+    func onlyAdds(to earlier: Self) -> Bool {
+        guard case .results(let songs, areOld: false) = self, case .results(let before, areOld: false) = earlier else { return false }
+        return songs.starts(with: before)
     }
 
     var canTryAgain: Bool { self == .offline || self == .unavailable }

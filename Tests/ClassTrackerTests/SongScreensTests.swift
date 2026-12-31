@@ -87,6 +87,43 @@ final class SongScreensTests: XCTestCase {
         XCTAssertEqual(model.state, .nothing("papr lantrens"))
     }
 
+    /// The artist's songs belong above the first ones, so those wait a moment for them.
+    func testTheFirstSongsWaitShortlyForTheRest() async throws {
+        let songs = FakeSongSearch.catalogue.filter { $0.previewLink != nil }
+        let quick = SongSearchModel(pause: .zero, patience: .seconds(30), search: { TwoStepSearch(first: [songs[0]], all: [songs[1], songs[0]], after: .milliseconds(40)) })
+        quick.text = "ona"
+        quick.searchNow()
+        await until("everything at once") { quick.state != .searching }
+        XCTAssertEqual(quick.state, .results([songs[1], songs[0]], areOld: false))
+
+        let slow = SongSearchModel(pause: .zero, patience: .zero, search: { TwoStepSearch(first: [songs[0]], all: [songs[1], songs[0]], after: .milliseconds(400)) })
+        slow.text = "ona"
+        slow.searchNow()
+        await until("the first ones") { slow.state != .searching }
+        let first = slow.state
+        XCTAssertEqual(first, .results([songs[0]], areOld: false))
+        await until("the rest") { slow.state != first }
+        XCTAssertEqual(slow.state, .results([songs[0], songs[1]], areOld: false), "under them: nothing moves")
+        XCTAssertTrue(slow.state.onlyAdds(to: first), "a preview plays on")
+        XCTAssertFalse(first.onlyAdds(to: slow.state))
+        XCTAssertFalse(first.onlyAdds(to: .searching))
+        XCTAssertFalse(slow.state.onlyAdds(to: .results([songs[0]], areOld: true)), "of another search")
+    }
+
+    func testTypingOnWhileTheFirstSongsWait() async {
+        let songs = FakeSongSearch.catalogue
+        let model = SongSearchModel(pause: .zero, patience: .milliseconds(80), search: {
+            TwoStepSearch(first: [songs[0]], all: [songs[0], songs[1]], after: .milliseconds(300))
+        })
+        model.text = "ona"
+        model.searchNow()
+        try? await Task.sleep(for: .milliseconds(30))
+        model.text = "o"
+        model.typed()
+        try? await Task.sleep(for: .milliseconds(450))
+        XCTAssertEqual(model.state, .empty)
+    }
+
     func testTheWaitAfterTyping() {
         XCTAssertEqual(SongSearchModel.typingPause, .milliseconds(350))
     }
@@ -218,6 +255,23 @@ final class SongScreensTests: XCTestCase {
             try image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(style == .dark ? "dark" : "light").jpg"))
         }
     }
+}
+
+/// Finds something at once, and everything a little later.
+private struct TwoStepSearch: SongSearching {
+    var first: [Song]
+    var all: [Song]
+    var after: Duration
+
+    func search(_ text: String) async throws -> [Song] { all }
+    func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> [Song] {
+        await early(first)
+        try await Task.sleep(for: after)
+        return all
+    }
+    func song(id: Int) async throws -> Song? { nil }
+    func audioURL(for preview: URL) async throws -> URL { preview }
+    func coverData(for artwork: URL) async throws -> Data { throw SongSearchError.unavailable }
 }
 
 private final class CountingSearch: SongSearching, @unchecked Sendable {

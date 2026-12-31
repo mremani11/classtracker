@@ -691,9 +691,13 @@ final class ScreenTourTests: XCTestCase {
         }
         t.tap(t.element("song.row.Front Row"), "a song that was found")
         t.see(t.element("song.use"), "Use this part")
-        t.tap(t.button("Later"), "Later")
+        XCTAssertFalse(t.button("Later").exists || t.button("Earlier").exists, "The part is moved by dragging, not with buttons")
+        // More than half the strip: the part ends up at the end.
+        let strip = t.see(t.element("song.part"), "the strip")
+        strip.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: strip.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)), withVelocity: .default, thenHoldForDuration: 0.1)
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(t.element("song.part").value as? String, "second 1 to second 16 of 30")
+        XCTAssertEqual(strip.value as? String, "second 15 to second 30 of 30")
         t.screenshot("song-part")
         t.tapAway(t.element("song.use"), "Use this part")
         t.see(t.element("song.remove"), "the chosen song's ✕")

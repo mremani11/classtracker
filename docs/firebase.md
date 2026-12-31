@@ -267,8 +267,8 @@ bundle resource); the test job never has it. `.gitignore` excludes `GoogleServic
 | `Sync/SyncProvider.swift` | Which sync to use; one `FirebaseSync` per Crew; Crew state for the UI |
 | `Sync/CrewListenerPlan.swift` | Pure: full vs light listener sets and their time bounds |
 | `ClassSync/PendingWrites.swift` | Pure: writes the server hasn't answered yet, and what to do with a refused one |
-| `ClassDomain/Songs/` | Pure: the song on a post, which part plays, which links are taken, the order of found songs, and the switch that turns clips off (`SongPlayback.isOn`) |
-| `ClassSync/Songs/` | Song search: the protocol, Apple's (limits, regions, reading answers), a made-up one with a made-up tone, and `RealSongSearch`, the app's: it asks Apple, except for the made-up songs, which it knows by their exact links |
+| `ClassDomain/Songs/` | Pure: the song on a post, which part plays, which links are taken, which artist was typed (`ArtistSongs`), the order of found songs, and the switch that turns clips off (`SongPlayback.isOn`) |
+| `ClassSync/Songs/` | Song search: the protocol, Apple's (limits, regions, an artist's songs, reading answers), a made-up one with a made-up tone, and `RealSongSearch`, the app's: it asks Apple, except for the made-up songs, which it knows by their exact links |
 | `Sync/Songs/SongSearch.swift` | Which search to use, and the network session for Apple's |
 | `Data/SongNotices.swift` | Photos that reached a Crew without their song, until a screen has said it |
 | `Data/ReloadQueue.swift` | Pure: overlapping reloads publish in order, only the newest does |
@@ -576,7 +576,7 @@ Firestore already uses, for its headers and reads the date. The request has no c
 request, Google sees the phone's IP address and the standard headers iOS adds (the app's name and version, the iOS networking version
 and the language). Once answered it isn't sent again until the app restarts.
 
-Never: where I was, my places, rooms, the timetable, photos I didn't post. Apple gets song searches ("Songs").
+Never: where I was, my places, rooms, the timetable, photos I didn't post. Apple gets song searches, and Apple's own ids of songs and artists ("Songs").
 
 Social layer, all under `groups/{groupId}`. Times are the writer's clock (the reducer's `now`), not
 server timestamps, so every phone replays the same rules on the same values.
@@ -879,7 +879,7 @@ message to show. They work the same with real and with fake data.
 
 | Call | For |
 | --- | --- |
-| `SongSearch.current` | The search to use, `search(_:)`: always Apple's real songs, also with fake data; only UI tests search made-up ones. Copies (karaoke, piano, lullaby…) come last (`SongOrder`). Wait 0.35 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
+| `SongSearch.current` | The search to use, `search(_:early:)`: always Apple's real songs, also with fake data; only UI tests search made-up ones. Copies (karaoke, piano, lullaby…) come last (`SongOrder`). An artist's songs take up to 5 more requests; `early` gets the first answer meanwhile. Wait 0.35 s after typing; cancel the last search; show nothing for `CancellationError`, and `message` with `hint` under it for a `SongSearchError` |
 | `PostSong(_:start:previewLength:)`, `SongClip.latestStart(previewLength:)` | The picked song and part. Pass the length the player measured |
 | `FeedItem.song`, `PostSong.clip(previewLength:)` | The label, the link (`link`) and what plays |
 | `SongSearch.current.audioURL(for:)`, `.freshAudioURL(for:)` | What the player opens for a post's song; nil = only the label. If it won't play, ask the second once |

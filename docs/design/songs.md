@@ -21,7 +21,9 @@ Colours, fonts and icons are the app's own. Nothing new goes into the theme. Ico
 A sheet like "Who sees this photo?" (`bar`, 34 pt corners), at full height. The ✕ or dragging down closes it and changes nothing. The keyboard is up when it opens (not drawn) and goes away when the list is scrolled.
 
 - **Searches by itself** from 2 letters, about a third of a second after the last one, and at once on the keyboard's Search key. Apple allows about 20 searches a minute, so not on every letter. Earlier results stay, at half strength, until the new ones are there; "Searching…" is only for the first.
-- **Order:** Apple's, but karaoke, tribute, instrumental, piano, lullaby, kids' and workout copies come after the other songs, unless that kind was typed ("wonderwall karaoke") or the artist who made it ("experience einaudi"). A song simply called "Karaoke" is no copy. None is left out.
+- **An artist's name finds that artist's songs** (D66), up to 200, not only the few in Apple's answer: the best known first, then songs they are a guest on, then clean versions, then what else was found. **With a title** ("artist title" or "title artist") that song comes first, also when Apple's song search finds nothing. The artist may be typed with a small mistake or, from five letters, in part. Several songs of exactly that name stay above the artist ("Hello"). It is one list, with nothing new on it.
+- That takes a few more requests. The first songs wait for them at most a second; once they show, more songs only go under them. If looking further fails, the first songs are the answer.
+- **Order otherwise:** Apple's, but karaoke, tribute, instrumental, piano, lullaby, kids' and workout copies come after the other songs, unless that kind was typed ("wonderwall karaoke") or the artist who made it ("experience einaudi"). A song simply called "Karaoke" is no copy. None is left out.
 - **A row:** cover 48 pt, title, `E` when explicit, artist. **Tapping the row chooses it** and opens "Choose the part". **The round button only plays** the preview (`play.fill`, `pause.fill`, with a ring for how far it is). One at a time; starting another, choosing or closing stops it.
 - Songs without a preview are left out, unless clips are switched off (section 5).
 
@@ -42,14 +44,14 @@ A sheet like "Who sees this photo?" (`bar`, 34 pt corners), at full height. The 
 In the same sheet. The strip is the whole preview, one tick per second; the frame is always 15 seconds, so there is one thing to do: slide it. The ticks are all the same height on purpose: they aren't a drawing of the sound, which would need the file saved.
 
 - **Slide anywhere on the strip**, not only on the frame. It moves in whole seconds with a light tap each. Sound pauses while sliding and starts again at the new beginning if it was playing.
-- **"Earlier" and "Later"** move it 1 second. Dimmed at the ends.
+- **No buttons to move it** (D67), at any text size: only play, in the middle. VoiceOver moves the strip itself. The pictures still show "Earlier" and "Later" beside play.
 - It starts at 0:00, or where it was when changing a song. The line shows what is playing; the part repeats.
 - It starts playing by itself when it opens, except when nothing may start by itself (section 4). Then it waits with the play button.
 - **"Use this part"** closes the sheet. The ✕ closes it without changing anything.
-- A preview of 15 seconds or less: no strip, times or buttons to move it, only play and "Use this part".
-- Low screens (under 700 pt): cover 72 pt instead of 150. Accessibility text sizes: no cover, play above the two buttons, and the page scrolls with "Use this part" fixed at the bottom.
+- A preview of 15 seconds or less: no strip or times, only play and "Use this part".
+- Low screens (under 700 pt): cover 72 pt instead of 150. Accessibility text sizes: no cover, and the page scrolls with "Use this part" fixed at the bottom.
 
-Words: "Choose the part" · "0:08 to 0:23" · "Slide to the 15 seconds you want." · "Earlier" · "Later" · "Use this part" · "Previews provided courtesy of iTunes". When the person's own music is on and they tap play, that last line becomes "Your own music is on. Pause it to hear this."
+Words: "Choose the part" · "0:08 to 0:23" · "Slide to the 15 seconds you want." · "Use this part" · "Previews provided courtesy of iTunes". When the person's own music is on and they tap play, that last line becomes "Your own music is on. Pause it to hear this."
 
 ## 4. On the photo
 
@@ -97,7 +99,7 @@ In the usual message pill (`Feedback`).
 | Pill while posting | "Add a song, button". Chosen: "Song: Paper Lanterns by The Night Porters, button", hint "Changes the part or the song". ✕: "Remove song" |
 | A result | "Paper Moon Motel, Odette Vale, explicit, button", hint "Chooses this song". Its play button: "Play preview of Paper Moon Motel" / "Stop preview" |
 | Finished searching | Announces "6 songs found", or the words for the state |
-| The strip | One adjustable element, "Part of the song", value "second 8 to second 23 of 30". Swiping up or down moves 1 second. "Earlier" and "Later" are buttons of their own |
+| The strip | One adjustable element, "Part of the song", value "second 8 to second 23 of 30". Swiping up or down moves 1 second |
 | Pill on a photo | "Song: Paper Lanterns by The Night Porters, link", hint "Opens Apple Music". With "explicit" after the title when it is |
 | Sound button | "Song sound", value "on" or "off". As play button: "Play song" / "Stop song" |
 | Home's top photo | It is one element today, which hides what's inside. Add "with the song Paper Lanterns by The Night Porters" to its words and two actions: "Play song" / "Stop song", "Open in Apple Music" |
