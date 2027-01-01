@@ -77,7 +77,7 @@ struct PostCancellationView: View {
     @MainActor
     static func crewsWithout(_ request: CancellationRequest) -> [String] {
         let social = SocialModel.shared
-        guard let me = CrewScreens.myID else { return [] }
+        guard let me = CrewScreens.myID, !social.staysHere(request.sessionID) else { return [] }
         let missing = CancellationPosting.crewsWithout(sessionID: request.sessionID, by: me, crewIDs: social.crewChoices.map(\.groupID),
                                                        cancellations: social.crewSnapshots.mapValues(\.cancellations))
         return social.crewChoices.filter { missing.contains($0.groupID) }.map(\.groupName)

@@ -401,4 +401,26 @@ final class Stage4FixTests: XCTestCase {
         let missing = await PhotoFiles.image(at: url.appendingPathExtension("gone"))
         XCTAssertNil(missing)
     }
+
+    func testACrewsPicturesAreDecodedNoLargerThanTheAppSendsThem() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func jpeg(_ width: Int, _ height: Int) throws -> Data {
+            let size = CGSize(width: width, height: height)
+            return try XCTUnwrap(UIGraphicsImageRenderer(size: size, format: format).image { $0.fill(CGRect(origin: .zero, size: size)) }
+                .jpegData(compressionQuality: 0.1))
+        }
+        let large = await PhotoFiles.decoded(try jpeg(1500, 3000))
+        XCTAssertEqual(large?.size, CGSize(width: 540, height: 1080))
+        let usual = await PhotoFiles.decoded(try jpeg(810, 1080))
+        XCTAssertEqual(usual?.size, CGSize(width: 810, height: 1080))
+        let broken = await PhotoFiles.decoded(Data("no picture".utf8))
+        XCTAssertNil(broken)
+
+        let picture = try jpeg(1000, 1000)
+        XCTAssertTrue(ProfilePicture.isAcceptable(picture))
+        let cache = ProfilePictureCache()
+        XCTAssertEqual(cache.image(for: "ben", data: picture)?.size, CGSize(width: 320, height: 320))
+        XCTAssertEqual(cache.image(for: "jo", data: try jpeg(160, 160))?.size, CGSize(width: 160, height: 160))
+    }
 }

@@ -27,9 +27,7 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 
 | # | What | Size | Waiting for |
 |---|---|---|---|
-| P6 | Change a Crew's code (removing someone is built, D45) | S | New Firestore rules |
 | P7 | Reports that reach someone, blocking, reporting a photo, hiding a comment on your photo | M | A design; new Firestore rules |
-| P8 | Tighter limits in the Firestore rules | M | New Firestore rules |
 | P10 | Privacy page in plain words | S | |
 | P11 | Apple's official badge next to a song, or no sound, for the App Store | S | Needed only for the App Store |
 
@@ -79,12 +77,18 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - "1 d 23 h left" can break over two lines, and title-bar buttons still fade when they can't be used.
 - Song search: another artist's ordinary cover can stand above the original, because nothing marks it as a copy. Typing the artist too helps. Putting originals first was left out: it would be a guess.
 - Song search: very slow typing can use up the 18 searches a minute; then it says so until the minute is over.
+- Song search: after several quick searches in one minute, looking up the artist is skipped. A little-known song by artist and title can then be missing until the minute is over.
+- Song search: "og ginobili" without its artist isn't found, because Apple doesn't return it. Signs inside a title count as a space, so "fein" doesn't find "FE!N".
+- Song search: on a slow connection an artist's songs can come below the first 25. Rows on screen are never moved.
 - Changing tabs may feel jerky on some phones: not confirmed.
 - Tabs: a quick flick whose end iOS loses can slide back, and the swipe after a stuck one might do nothing (P34).
 - The Crew list can promise another Crew's recap that isn't there, or miss one, when a class was called off in only one of the Crews.
 - "Play last week's recap" can't be reached when no Crew has a photo this week and the recap has left Home.
 - An empty Home that asks for your classes can also show the "Photos" button, when another Crew has photos.
 - "New bet, from Monday" stays on Home for the rest of that week, also after opening it. It is what `PRODUCT.md` says; perhaps not what we want.
+- A season that two people accept last at the same moment can show as open again when someone else signs the bet later, until they accept too.
+- A season agreed while one phone was offline for more than a day can be dropped, if someone in the bet hadn't accepted it. It can be proposed again.
+- Votes and signatures made offline are lost when they reach the server more than a week late, or when the phone's clock is over two days ahead.
 - Stories that are open and empty can miss a photo from a phone whose clock is ahead, until reopened.
 
 ## Ideas we said no to

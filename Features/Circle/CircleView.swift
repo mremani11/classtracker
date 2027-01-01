@@ -29,6 +29,7 @@ struct CircleView: View {
     @State private var confirmLeave = false
     /// Who I'm about to take off the list.
     @State private var removing: Member?
+    @State private var changingCode = false
     @State private var joining: Joining?
     /// The Crew I'm sending the invite of.
     @State private var inviting: CircleMembership?
@@ -112,6 +113,15 @@ struct CircleView: View {
                 } message: { _ in
                     Text(CrewLeavingText.remove)
                 }
+                .alert("Change the invite code?", isPresented: $changingCode) {
+                    Button("Change code") {
+                        guard let id = provider.membership?.groupID else { return }
+                        run { try await provider.changeCode(of: id) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(CrewLeavingText.changeCode)
+                }
         }
     }
 
@@ -158,6 +168,12 @@ struct CircleView: View {
             Button { inviting = m } label: {
                 Label("Share invite code", systemImage: "square.and.arrow.up")
             }
+            if iMadeThisCrew {
+                Button { changingCode = true } label: {
+                    Label("Change invite code", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .accessibilityIdentifier("crews.changeCode")
+            }
         } footer: {
             Text("Anyone with this code can join, so only send it to the friends in the bet.")
         }
@@ -195,7 +211,7 @@ struct CircleView: View {
         .cardRows()
     }
 
-    /// Only whoever made a Crew can take someone off its list; the rules check it too.
+    /// Only whoever made a Crew can take someone off its list or change its code; the rules check it too.
     private var iMadeThisCrew: Bool {
         if Self.madeUp != nil { return true }
         guard let group = SocialModel.shared.snapshot?.group, group.id == provider.membership?.groupID, let me = FirebaseIdentity.currentUID

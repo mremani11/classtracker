@@ -413,6 +413,19 @@ final class CrewUpkeepTests: XCTestCase {
     }
 
     @MainActor
+    func testTheCrewsNewInviteCodeIsKept() {
+        store.membership = CircleMembership(groupID: groupID, groupName: "Flat 4", inviteCode: "ABCDEF")
+        let provider = self.provider(Exits(), isDone: true)
+        provider.tookCode("K7M4QX", for: groupID)
+        XCTAssertEqual(provider.crews.crew(groupID)?.inviteCode, "K7M4QX")
+        XCTAssertEqual(store.crews.crew(groupID)?.inviteCode, "K7M4QX", "at the next launch too")
+        XCTAssertEqual(store.crews.crew(groupID)?.groupName, "Flat 4")
+        provider.tookCode("no code", for: groupID)
+        provider.tookCode("R4T9WZ", for: "another")
+        XCTAssertEqual(provider.crews.crews.map(\.inviteCode), ["K7M4QX"])
+    }
+
+    @MainActor
     func testAfterBeingRemovedICanDeleteMyThings() async throws {
         store.membership = CircleMembership(groupID: groupID, groupName: "Flat 4", inviteCode: "ABCDEF")
         let exits = Exits(), provider = self.provider(exits, isDone: false)

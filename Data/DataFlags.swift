@@ -25,10 +25,18 @@ enum DataFlags {
         set { UserDefaults.standard.set(newValue, forKey: fakeCrewCountKey) }
     }
 
-    /// On: test classes (home, library) count in my live stats, so a test class shows up on Home.
-    /// Default OFF: what counts here also counts on my Crews' boards, and a bet must not turn on a made-up class.
+    /// On: test classes (home, library) count in my live stats, so a test class shows up on Home. Only on this
+    /// phone: my Crews never hear of them (`sendsTestClasses`). Default OFF.
     static var countTestClasses: Bool {
         get { UserDefaults.standard.object(forKey: countTestClassesKey) as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: countTestClassesKey) }
     }
+
+    /// Whether test classes go to my Crews like real ones. Only the two-phone test turns it on (`UITestHooks`); in the
+    /// app itself it can't be.
+    #if DEBUG
+    static var sendsTestClasses = false
+    #else
+    static let sendsTestClasses = false
+    #endif
 }

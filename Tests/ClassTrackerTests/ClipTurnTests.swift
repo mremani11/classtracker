@@ -150,6 +150,21 @@ final class ClipTurnTests: XCTestCase {
         XCTAssertEqual(part.start, 0)
     }
 
+    /// How VoiceOver moves it: there are no buttons for it.
+    func testVoiceOverMovesItASecondAtATime() {
+        var part = PartChoice(start: 14)
+        var spoken: [String] = []
+        for later in [true, true, false, false] {
+            part.step(later: later)
+            spoken.append(part.spoken)
+        }
+        XCTAssertEqual(spoken, ["second 15 to second 30 of 30", "second 15 to second 30 of 30",
+                                "second 14 to second 29 of 30", "second 13 to second 28 of 30"])
+        part.move(to: 0)
+        part.step(later: false)
+        XCTAssertEqual(part.start, 0)
+    }
+
     func testSlidingGoesInWholeSeconds() {
         let part = PartChoice(start: 5)
         XCTAssertEqual(part.slid(from: 5, by: 0, width: 300), 5)

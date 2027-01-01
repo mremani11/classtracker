@@ -21,7 +21,8 @@ import ClassSync
 ///   Firebase): every code leads to Lab Rats, except ZZZZZZ, and two friends join a Crew just started.
 /// - `-uitest-crew-page` puts two made-up Crews on Settings → More → Your Crews (`CircleView.madeUp`), and
 ///   `-uitest-removed` says that I was taken out of one. Both only for their pictures.
-/// - Test classes count (`DataFlags.countTestClasses`; off by default in the app).
+/// - Test classes count (`DataFlags.countTestClasses`; off by default in the app) and go to the Crew
+///   (`DataFlags.sendsTestClasses`; only possible here).
 /// - `-uitest-class-in-progress` adds a test class that is on right now (`applyLaunchState`).
 /// Notification and location prompts are never triggered by the scenario (it adds no classes to the timetable,
 /// and Location stays off), so no system alert interrupts the tests.
@@ -62,7 +63,9 @@ enum UITestHooks {
             CircleStore().removedFrom = [CrewRemoval(groupName: "Lab Rats", exit: CrewExit(groupID: "made-up", memberID: "me",
                                                                                          inviteCode: "K7M4QX", leftAt: now))]
         }
-        DataFlags.countTestClasses = true   // the scenario's class is a test class, and the other phone looks for it
+        // The scenario's class is a test class, and the other phone looks for it.
+        DataFlags.countTestClasses = true
+        DataFlags.sendsTestClasses = true
         watchMainThread()
         if ProcessInfo.processInfo.arguments.contains(classInProgressArgument) {
             addClassInProgress(now: now)

@@ -1,69 +1,9 @@
 // Class counts, old photos, leaving and being removed, against firebase/firestore.rules on the Firestore emulator.
 // How to run it: docs/firebase.md, "Testing the rules". RULES=<file> tries other rules, EXPECT=before says they're
 // the ones from before 28 December 2026: then the new writes must be refused and all the others still taken.
-import { readFileSync } from 'node:fs'
+import { change, check, create, expect, field, fields, finish, get, given, docs, list, remove, stamped } from './emulator.mjs'
 
-const project = 'demo-tendance'
-const host = `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8787'}`
-const docs = `projects/${project}/databases/(default)/documents`
 const isNew = process.env.EXPECT !== 'before'
-
-// The emulator takes unsigned tokens; "owner" skips the rules.
-const base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url')
-const token = uid => uid === 'owner' ? 'owner' : `${base64({ alg: 'none', typ: 'JWT' })}.${base64({
-  sub: uid, user_id: uid, aud: project, iss: `https://securetoken.google.com/${project}`, iat: 1, exp: 9e9,
-  firebase: { sign_in_provider: 'anonymous', identities: {} },
-})}.`
-
-const value = v =>
-  v instanceof Date ? { timestampValue: v.toISOString() }
-  : Buffer.isBuffer(v) ? { bytesValue: v.toString('base64') }
-  : Array.isArray(v) ? { arrayValue: { values: v.map(value) } }
-  : typeof v === 'string' ? { stringValue: v }
-  : typeof v === 'boolean' ? { booleanValue: v }
-  : typeof v === 'number' ? { integerValue: String(v) }
-  : { mapValue: { fields: fields(v) } }
-const fields = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, value(v)]))
-
-/** true = allowed, false = refused by the rules. Anything else is a broken test. */
-async function ask(uid, path, body) {
-  const answer = await fetch(`${host}/v1/${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: { ...(uid ? { authorization: `Bearer ${token(uid)}` } : {}), 'content-type': 'application/json' },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  })
-  const text = await answer.text()
-  if (![200, 403, 404].includes(answer.status)) throw new Error(`${answer.status}: ${text}`)
-  return answer.status !== 403   // 404: allowed to look, and nothing there
-}
-const commit = (uid, writes) => ask(uid, `${docs}:commit`, { writes })
-const get = (uid, path) => ask(uid, `${docs}/${path}`)
-const list = (uid, parent, collectionId, where) =>
-  ask(uid, `${docs}/${parent}:runQuery`, { structuredQuery: { from: [{ collectionId }], ...(where ? { where } : {}) } })
-const field = (fieldPath, op, v) => ({ fieldFilter: { field: { fieldPath }, op, value: value(v) } })
-
-const create = (path, f) => ({ update: { name: `${docs}/${path}`, fields: fields(f) }, currentDocument: { exists: false } })
-const change = (path, f, keys = Object.keys(f)) =>
-  ({ update: { name: `${docs}/${path}`, fields: fields(f) }, updateMask: { fieldPaths: keys }, currentDocument: { exists: true } })
-const remove = path => ({ delete: `${docs}/${path}` })
-
-let count = 0, failed = 0
-async function expect(name, wanted, asked) {
-  const allowed = await asked
-  count += 1
-  if (allowed === wanted) return
-  failed += 1
-  console.log(`FAILED: ${name}: ${allowed ? 'allowed' : 'refused'}`)
-}
-const check = (name, wanted, uid, ...writes) => expect(name, wanted, commit(uid, writes))
-async function given(...writes) { if (!await commit('owner', writes)) throw new Error('not set up') }
-
-const rules = process.env.RULES ?? new URL('../firestore.rules', import.meta.url)
-const loaded = await fetch(`${host}/emulator/v1/projects/${project}:securityRules`, {
-  method: 'PUT', body: JSON.stringify({ rules: { files: [{ content: readFileSync(rules, 'utf8') }] } }),
-})
-const problems = await loaded.text()
-if (!loaded.ok || /error/i.test(problems)) throw new Error(`the rules don't load: ${problems}`)
 
 // "maker" made the Crew, "a" and "b" are in it, "out" never was. Another Crew was made by "b".
 const run = Date.now(), now = new Date(), day = 86_400_000
@@ -200,10 +140,9 @@ await expect('gone: the Crew itself', false, get('a', crew))
 await expect('gone: the bets', false, list('a', crew, 'proposals'))
 await expect('gone: the signatures', false, list('a', crew, 'signatures'))
 await check('gone: a comment marked as deleted earlier', isNew, 'a', remove(`${crew}/comments/a_2`))
-await check('they can join again with the code', true, 'a', create(`${crew}/members/a`, member('a')))
+await check('they can join again with the code', true, 'a', stamped(create(`${crew}/members/a`, { displayName: 'a', joinCode: code }), 'joinedAt'))
 await check('leaving', true, 'a', remove(`${crew}/members/a`))
 await check('the maker leaves', true, 'maker', remove(`${crew}/members/maker`))
 await check("and can't remove anybody then", false, 'maker', remove(`${crew}/members/b`))
 
-console.log(`${count - failed} of ${count} passed`)
-process.exitCode = failed ? 1 : 0
+finish()

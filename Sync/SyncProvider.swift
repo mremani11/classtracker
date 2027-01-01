@@ -191,6 +191,7 @@ final class SyncProvider {
         } else {
             sync = makeSync(groupID, displayName, store)
             sync.onRemoved = { [weak self] id in await self?.wasRemoved(from: id) }
+            sync.onInviteCode = { [weak self] id, code in await self?.tookCode(code, for: id) }
             syncs[groupID] = sync
         }
         sync.useListenerSet(listenerSet(for: groupID))
@@ -385,7 +386,10 @@ final class SyncProvider {
     func join(code: String) async throws -> CircleMembership {
         if let mine = try await crewIAmIn(code: code) { return mine }
         // I left it and my things there were still being deleted: that stops, unless I don't get in.
-        let stopped = store.exits.filter { $0.inviteCode == InviteCode.normalize(code) }
+        // By the Crew the code leads to: it can have another code than when I left.
+        var leadsTo: String?
+        if !store.exits.isEmpty { leadsTo = try? await CircleService.groupID(forCode: code) }
+        let stopped = store.exits.filter { $0.groupID == leadsTo || $0.inviteCode == InviteCode.normalize(code) }
         store.exits.removeAll { stopped.contains($0) }
         do {
             let m = try await CircleService.join(code: code, displayName: displayName)
@@ -469,9 +473,27 @@ final class SyncProvider {
         finishLeaving()
     }
 
-    /// Takes somebody off the list of one of my Crews. Only for whoever made it.
+    /// Takes somebody off the list of one of my Crews, which also gives it another invite code. Only for whoever made it.
     func remove(_ memberID: String, from groupID: String) async throws {
-        try await CircleService.remove(memberID, groupID: groupID)
+        tookCode(try await CircleService.remove(memberID, groupID: groupID, known: savedCode(of: groupID)), for: groupID)
+    }
+
+    /// Another invite code for a Crew I made. Old invites stop working; nobody in it notices.
+    func changeCode(of groupID: String) async throws {
+        tookCode(try await CircleService.changeCode(groupID: groupID, known: savedCode(of: groupID)), for: groupID)
+    }
+
+    private func savedCode(of groupID: String) -> String { crews.crew(groupID)?.inviteCode ?? "" }
+
+    /// The invite code a Crew has now: the one I changed it to, or the one its creator did (`FirebaseSync.onInviteCode`).
+    func tookCode(_ code: String, for groupID: String) {
+        guard InviteCode.normalize(code) == code, let known = crews.crew(groupID), known.inviteCode != code else { return }
+        readSavedAgain()
+        var list = crews
+        list.setCode(groupID, to: code)
+        crews = list
+        store.crews = list
+        if finishedCrew?.groupID == groupID { finishedCrew?.inviteCode = code }
     }
 
     /// This phone lets go of a Crew: its place in the list, its listeners and what was saved about it.

@@ -78,6 +78,8 @@ final class ProfilePictureStore {
 final class ProfilePictureCache {
     static let shared = ProfilePictureCache()
 
+    /// The longest side a picture is decoded to; the app sends half of it.
+    static let maxPixels = 2 * Int(ProfilePicture.side)
     /// My own picture (members are keyed by id; this can't clash).
     static let myKey = "\u{0}me"
     var mine: UIImage? { image(for: Self.myKey, data: ProfilePictureStore.shared.data) }
@@ -87,7 +89,7 @@ final class ProfilePictureCache {
     func image(for memberID: String, data: Data?) -> UIImage? {
         guard let data, ProfilePicture.isAcceptable(data) else { return nil }
         if let entry = entries[memberID], entry.data == data { return entry.image }
-        guard let image = UIImage(data: data) else { return nil }
+        guard let image = PhotoFiles.image(data, maxPixels: Self.maxPixels) else { return nil }
         entries[memberID] = (data, image)
         return image
     }

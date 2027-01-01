@@ -106,6 +106,14 @@ final class SessionAdapterTests: XCTestCase {
         XCTAssertEqual(off.map(\.isTest), [true])
     }
 
+    func testAnOccurrenceIsKnownAsATestClass() {
+        func isTest(_ meetingID: String) -> Bool { SessionAdapter.isTestClass(occurrenceID: "\(meetingID):\(SessionAdapterTests.day)", schedule: schedule) }
+        XCTAssertTrue(isTest("T-1"))
+        XCTAssertTrue(isTest(UUID().uuidString), "deleted since")
+        XCTAssertFalse(isTest("bio#r0#d3"))
+        XCTAssertFalse(isTest("gone#r2#d4"), "a deleted class of the timetable")
+    }
+
     func testCountedTestClassShowsInWeeklyScore() {
         let s = adapt([record(.verified, meeting: "T-1")], countTests: true)
         let line = Scoring.score(for: "me", sessions: s, in: DateInterval(start: t(-60), end: t(600)), at: t(600))

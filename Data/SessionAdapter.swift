@@ -4,6 +4,13 @@ import ClassDomain
 /// Turns the tracker's `VisitRecord`s into the `SessionSummary`s that scoring, Home and sync use.
 /// Pure: no clock, no storage.
 enum SessionAdapter {
+    /// Whether an occurrence (`"{meeting id}:{day}"`) is a test class's, also when that class is deleted: those have
+    /// always had a plain UUID.
+    static func isTestClass(occurrenceID: String, schedule: Schedule) -> Bool {
+        let id = occurrenceID.lastIndex(of: ":").map { String(occurrenceID[..<$0]) } ?? occurrenceID
+        return schedule.meetings.first { $0.id == id }?.isTest ?? (UUID(uuidString: id) != nil)
+    }
+
     /// - Skips records still `watching` (not finished yet), unless a photo already counts the class. `ResultBackfill`
     ///   finishes the ones the tracker never did (`UnfinishedClass`), except from weeks before 28 December 2026: those
     ///   count for nothing, on Me neither (`ResultsState.unfinished`).
