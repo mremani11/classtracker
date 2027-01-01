@@ -103,9 +103,11 @@ post as a photo without a song, and everything else on it works; older builds ke
 
 1. Repo → **Actions** → **Build** → **Run workflow** → branch `main` → **Run workflow**.
 2. When it's green, open the run. In the **Archive unsigned .ipa** job, the step
-   **Add Firebase config if the secret exists** should print `Firebase project: classtracker-friends`
-   (your project name), and **Package ClassTracker.ipa** should print `Firebase config: included`.
-3. Download `ClassTracker-ipa`, install it as usual (SideStore or Sideloadly).
+   **Add Firebase config if the secret exists** should print `Plist bundle id:  com.classtracker.app`,
+   and **Package ClassTracker.ipa** should print `Firebase config: included`. (Builds of pull requests have
+   no config and no download.)
+3. Download `ClassTracker-ipa` the same day (it's kept for one day; run the workflow again for a new one) and
+   install it as usual (SideStore or Sideloadly).
 4. On the phone: the first screen offers **Start a crew** and **I have a code**. If it only offers
    **Look around**, the build has no Firebase settings. (Already set up: Me → the button at the top right →
    **Join or start a Crew**.)
@@ -122,7 +124,8 @@ click the secret's pencil icon, paste again, **Update secret**).
 1. **Sign-in method** → **Anonymous** → **Enable** on → **Save**.
 2. **Settings** → **User actions** → **Enable create (sign-up)** on → **Save**.
 
-Make sure it's the project the app uses: its name is in the build (step 8). Then tap the button again. No new
+Make sure it's the project the app uses: the `PROJECT_ID` in the plist you downloaded (step 2), which the debug
+screen also shows. Then tap the button again. No new
 build, reinstall or restart is needed, and what was typed is still there. If it still says so after a minute,
 the API key may be refused: see "SideStore and the bundle id" below.
 

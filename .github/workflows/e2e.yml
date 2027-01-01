@@ -9,8 +9,9 @@ name: End-to-end (simulated phones)
 #                two jobs, so a slow or failing one never stops the other.
 #
 # No secret, no real Firebase project (demo-tendance is an offline demo project id), nothing billed.
-# Story and update run on pull requests that touch the app; everything runs nightly and on demand. A pull
-# request gets the screenshots too when its description contains [screenshots].
+# Story and update run on pull requests that touch the app; everything runs on demand, and nightly while the
+# repo is public and main has something no nightly passed yet. A pull request gets the screenshots too when its
+# description contains [screenshots].
 # Pictures are at the bottom of the run's page: e2e-screenshots, update-screenshots, all-screens-light, all-screens-dark.
 
 on:
@@ -49,8 +50,44 @@ env:
   OLD_VERSION: f7ac25c665cf83f14685fe497936ab6df0654e43
 
 jobs:
+  # Only for the schedule: saves the Mac time of a night with nothing new. In a private repo, or when GitHub
+  # doesn't say which it is, this job is skipped too (no runner, no minutes) and the ones that need it with it.
+  # toJSON, because a missing value would count as equal to false.
+  nightly:
+    name: Anything new tonight?
+    if: github.event_name == 'schedule' && toJSON(github.event.repository.private) == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - name: Look for a nightly that passed on this commit
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A night that tested nothing ends green too, so its other jobs must all have passed.
+          # If GitHub doesn't answer, this fails and nothing runs.
+          runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/e2e.yml/runs?event=schedule&status=success&head_sha=$GITHUB_SHA&per_page=100" \
+            --jq '.workflow_runs[].id')
+          for id in $runs; do
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name != "Anything new tonight?") | .conclusion] | length > 0 and all(. == "success")')
+            if [ "$passed" = "true" ]; then
+              echo "Nothing new: $GITHUB_SHA passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No nightly passed on $GITHUB_SHA yet: running everything."
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
   story:
     name: Two phones on the Firebase emulator
+    needs: nightly
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.nightly.outputs.run == 'true') }}
     runs-on: macos-26
     timeout-minutes: 75   # 31 to 43 minutes as a rule; on a slow machine more than 50
     steps:
@@ -151,6 +188,8 @@ jobs:
 
   update:
     name: Install over the old version
+    needs: nightly
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.nightly.outputs.run == 'true') }}
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -239,7 +278,10 @@ jobs:
 
   screenshots:
     name: Pictures of every screen (${{ matrix.look }})
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[screenshots]')
+    needs: nightly
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'schedule' || needs.nightly.outputs.run == 'true')
+      && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[screenshots]')) }}
     runs-on: macos-26
     timeout-minutes: 60   # one look with its build is 22 to 30 minutes; more on a slow machine or with more steps
     strategy:

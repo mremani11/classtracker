@@ -35,9 +35,11 @@ jobs:
 
       # Firebase config is not in the repo (public). With the secret set, it goes into App/ before
       # the project is generated, so it ships in the app bundle; without it, the app builds the same
-      # and says "Sync not set up". See docs/firebase.md.
+      # and says "Sync not set up". See docs/firebase.md. Pull requests only check that the app builds
+      # and packages, so they do without it; main and manual runs make the app people install.
       - name: Add Firebase config if the secret exists
         id: firebase
+        if: github.event_name != 'pull_request'
         env:
           GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
         run: |
@@ -51,7 +53,6 @@ jobs:
             echo "::error::GOOGLE_SERVICE_INFO_PLIST_B64 does not decode to a valid plist. Redo the PowerShell step in docs/firebase.md."
             exit 1
           fi
-          echo "Firebase project: $(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' App/GoogleService-Info.plist)"
           echo "Plist bundle id:  $(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' App/GoogleService-Info.plist)"
           echo "included=true" >> "$GITHUB_OUTPUT"
 
@@ -98,17 +99,18 @@ jobs:
           elif [ "${{ steps.firebase.outputs.included }}" = "true" ]; then
             echo "::error::The secret was decoded but GoogleService-Info.plist is not in the app bundle"; exit 1
           else
-            echo "Firebase config: not included (no secret)"
+            echo "Firebase config: not included (a pull request, or no secret)"
           fi
           zip -qry ClassTracker.ipa Payload
           ls -lh ClassTracker.ipa
 
       - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request'
         with:
           name: ClassTracker-ipa
           path: ClassTracker.ipa
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1   # download it the same day; Run workflow makes a new one
 
       - uses: actions/upload-artifact@v7
         if: failure()
