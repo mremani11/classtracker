@@ -179,6 +179,8 @@ final class AppDataModel {
         /// When they were read.
         var now: Date
         var sessions: [SessionSummary]
+        /// As the Crews may get them: test classes are marked, also when they count on this phone.
+        var sent: [SessionSummary]
         var crews: [FirebaseSync]
         var photos: [String: [CrewPhoto]]
         var terms: [TermRange]
@@ -195,13 +197,19 @@ final class AppDataModel {
         let schedule = TrackingEngine.shared.schedule, records = Array(VisitStore.all().values)
         let classPhotos = PhotoStore.shared.photos, lostUntil = LostData.until(now: now)
         let crews = SyncProvider.shared.allSyncs, legacyGroupID = SyncProvider.shared.legacyGroupID
-        let sessions = SessionAdapter.summaries(records: records, schedule: schedule, memberID: memberID,
-                                                resolutions: resolutions.all(), countTestClasses: DataFlags.countTestClasses,
-                                                classPhotos: classPhotos, lostUntil: lostUntil, now: now, calendar: calendar)
+        let resolved = resolutions.all()
+        func summaries(countTestClasses: Bool) -> [SessionSummary] {
+            SessionAdapter.summaries(records: records, schedule: schedule, memberID: memberID, resolutions: resolved,
+                                     countTestClasses: countTestClasses, classPhotos: classPhotos, lostUntil: lostUntil,
+                                     now: now, calendar: calendar)
+        }
+        let counts = DataFlags.countTestClasses, sends = DataFlags.sendsTestClasses
+        let sessions = summaries(countTestClasses: counts)
+        let sent = counts == sends ? sessions : summaries(countTestClasses: sends)
         let photos = Dictionary(crews.map {
             ($0.groupID, CrewPhotoSharing.photos(in: $0.groupID, records: classPhotos, legacyGroupID: legacyGroupID))
         }, uniquingKeysWith: { a, _ in a })
-        return Mine(now: now, sessions: sessions, crews: crews, photos: photos, terms: SessionAdapter.terms(for: schedule, calendar: calendar),
+        return Mine(now: now, sessions: sessions, sent: sent, crews: crews, photos: photos, terms: SessionAdapter.terms(for: schedule, calendar: calendar),
                     results: ResultsState(loadedAt: now, lostUntil: lostUntil,
                                           unfinished: Set(records.filter { $0.status == .watching }.map(\.occurrenceID))),
                     knowsMarks: !TrackingEngine.shared.isScheduleUnreadable)
@@ -211,14 +219,15 @@ final class AppDataModel {
     /// network, so it goes on by itself: what is returned is only for whoever must know when it's done.
     private func send(_ mine: Mine, calendar: Calendar) async -> [Task<Void, Never>] {
         let now = mine.now
-        let due = CrewFanout.due(mine.sessions, at: now)
-        let dueClasses = DueClasses.ofThisPhone(mine: mine.sessions, now: now, calendar: calendar)
+        let due = CrewFanout.due(mine.sent, at: now)
+        let dueClasses = DueClasses.ofThisPhone(mine: mine.sent, now: now, calendar: calendar)
         let neededSince = DueClasses.neededSince(now, terms: mine.terms, calendar: calendar)
         var sharing: [Task<Void, Never>] = []
         for crew in mine.crews {
             do {
-                try await crew.publish(CrewFanout.summaries(due, photos: mine.photos[crew.groupID] ?? []))
-                if mine.knowsMarks { try await crew.withdrawUndoneNotOn(mine: mine.sessions) }
+                let real = CrewFanout.withoutTests(due, known: try await crew.sentSummaries())
+                try await crew.publish(CrewFanout.summaries(real, photos: mine.photos[crew.groupID] ?? []))
+                if mine.knowsMarks { try await crew.withdrawUndoneNotOn(mine: mine.sent) }
                 // After the results: it says that the days before it are settled.
                 if let dueClasses {
                     crew.wantDue(dueClasses, neededSince: neededSince)

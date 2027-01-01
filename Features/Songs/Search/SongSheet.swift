@@ -156,7 +156,8 @@ private struct SongSearchPage: View {
             if isUp { typing = model.text.isEmpty } else { leave() }
         }
         .onChange(of: model.text) { _, _ in model.typed() }
-        .onChange(of: model.state) { _, state in
+        .onChange(of: model.state) { earlier, state in
+            if state.onlyAdds(to: earlier) { return }
             if let words = state.announcement { AccessibilityNotification.Announcement(words).post() }
             clip.end()   // its button may not be in the new list
         }

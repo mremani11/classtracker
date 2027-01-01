@@ -196,6 +196,50 @@ final class SocialSyncLayoutTests: XCTestCase {
         XCTAssertTrue(noSeason["season"] is NSNull)
     }
 
+    func testAnAgreedProposalNeedsItsAcceptancesOnceEverythingHasLoaded() {
+        // Thursday 14 January 2027.
+        let closed = Date(timeIntervalSince1970: 1_799_928_000), long = closed.addingTimeInterval(-20 * 86_400)
+        let members = ["uidA", "uidB"].map { Member(id: $0, displayName: $0, joinedAt: long) }
+        let signed = members.map { AgreementSignature(memberID: $0.id, signedAt: long, effectiveFrom: long.addingTimeInterval(7 * 86_400)) }
+        func snapshot(_ accepted: [String], loaded: SnapshotParts = .all, knowsMembers: Bool = true) -> GroupSnapshot {
+            let p = SettingProposal(id: "p", proposerID: "uidA", createdAt: closed, change: .agreement(text: "New bet"), acceptedBy: accepted,
+                                    outcome: .agreed, closedAt: closed, effectiveFrom: Proposals.effectiveDate(agreedAt: closed, calendar: calendar))
+            return FirestoreLayout.snapshot(groupID: "g1", groupFields: ["name": "Flat 4", "agreement": "Loser buys pizza"], members: members,
+                                            summaries: [], proposals: [p], signatures: signed, loaded: loaded, knowsMembers: knowsMembers,
+                                            calendar: calendar)
+        }
+        let later = closed.addingTimeInterval(14 * 86_400)
+        XCTAssertEqual(snapshot(["uidA", "uidB"]).settings(at: later).agreement.text, "New bet")
+        XCTAssertEqual(snapshot(["uidA"]).settings(at: later).agreement.text, "Loser buys pizza")
+        // Not judged before it can be.
+        XCTAssertEqual(snapshot(["uidA"], knowsMembers: false).proposals.first?.outcome, .agreed)
+        XCTAssertEqual(snapshot(["uidA"], loaded: SnapshotParts.all.subtracting(.bet)).proposals.first?.outcome, .agreed)
+    }
+
+    func testRacedAcceptancesStayAgreedWheneverTheySigned() {
+        // Thursday 14 January 2027. Nobody closed it: who is in the bet now decides (`settleRacedAcceptances`).
+        let closed = Date(timeIntervalSince1970: 1_799_928_000), long = closed.addingTimeInterval(-20 * 86_400)
+        let members = ["uidA", "uidB", "uidC"].map { Member(id: $0, displayName: $0, joinedAt: long) }
+        let hour: TimeInterval = 3600
+        for change in [SettingProposal.Change.agreement(text: "New bet"), .season(nil)] {
+            let raced = SettingProposal(id: "p", proposerID: "uidA", createdAt: closed.addingTimeInterval(-hour), change: change,
+                                        acceptedBy: ["uidA", "uidB"])
+            for a in [-48 * hour, -2 * hour, 48 * hour] {
+                for b in [-48 * hour, -2 * hour, 48 * hour] {
+                    let signed = [("uidA", a), ("uidB", b)].map { id, t in
+                        AgreementSignature(memberID: id, signedAt: closed.addingTimeInterval(t),
+                                           effectiveFrom: closed.addingTimeInterval(t + 7 * 86_400))
+                    }
+                    let snap = FirestoreLayout.snapshot(groupID: "g1", groupFields: ["name": "Flat 4"], members: members, summaries: [],
+                                                        proposals: [raced], proposalAcceptedAt: ["p": closed], signatures: signed,
+                                                        calendar: calendar)
+                    XCTAssertEqual(snap.proposals.first?.outcome, .agreed, "\(change.subject) \(a) \(b)")
+                    XCTAssertEqual(snap.proposals.first?.closedAt, closed)
+                }
+            }
+        }
+    }
+
     func testProposalUpdatesTouchOnlyMyAcceptanceAndTheOutcome() {
         let open = SettingProposal(id: "uidA_p", proposerID: "uidA", createdAt: now,
                                    change: .agreement(text: "Pizza"), acceptedBy: ["uidA"])

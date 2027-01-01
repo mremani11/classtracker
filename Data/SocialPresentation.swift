@@ -23,6 +23,7 @@ enum SocialErrorText {
     }
 
     static let notInCircle = "Join or start a Crew first: go to Me and tap the button at the top right."
+    static let testClass = "This is a test class. It stays on this phone."
 }
 
 // MARK: - Comments

@@ -51,6 +51,6 @@ extension DueClasses {
         guard !TrackingEngine.shared.isSavedDataUnread else { return nil }
         guard !TrackingEngine.shared.isScheduleUnreadable else { return .unknown(now: now, calendar: calendar) }
         return count(TrackingEngine.shared.schedule, mine: mine, addedAt: ResultBackfill.addedAt(),
-                     lastRun: min(ResultBackfill.lastRun ?? now, now), countTestClasses: DataFlags.countTestClasses, calendar: calendar)
+                     lastRun: min(ResultBackfill.lastRun ?? now, now), countTestClasses: DataFlags.sendsTestClasses, calendar: calendar)
     }
 }
