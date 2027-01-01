@@ -1,0 +1,101 @@
+name: Repeat (temporary)
+
+on:
+  push:
+    branches: [app/badge-asked-again]
+
+jobs:
+  test:
+    # app and tests: main, pr (#78 as it was) or fixed (this commit)
+    name: app ${{ matrix.app }}, tests ${{ matrix.tests }}, ${{ matrix.only }} ${{ matrix.copy }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: main, tests: main, only: class, times: 6 }
+          - { app: main, tests: pr, only: class, times: 6 }
+          - { app: pr, tests: main, only: class, times: 6 }
+          - { app: pr, tests: pr, only: class, times: 6 }
+          - { app: pr, tests: fixed, only: class, times: 6 }
+          - { app: fixed, tests: pr, only: class, times: 6 }
+          - { app: fixed, tests: fixed, only: class, times: 12, copy: 1 }
+          - { app: fixed, tests: fixed, only: class, times: 12, copy: 2 }
+          - { app: main, tests: main, only: single, times: 30 }
+          - { app: fixed, tests: fixed, only: single, times: 30 }
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Other versions of the app and the tests
+        run: |
+          PR=0d1eb2890704d610a3ea982236c435aa351f231f
+          git fetch --depth 1 origin main && git tag v-main FETCH_HEAD
+          git fetch --depth 1 origin $PR && git tag v-pr FETCH_HEAD
+          if [ ${{ matrix.app }} != fixed ]; then
+            git checkout v-${{ matrix.app }} -- Data/BadgeCenter.swift Features/Badges/NewBadgeView.swift Features/Shell/MainTabView.swift
+          fi
+          if [ ${{ matrix.tests }} != fixed ]; then
+            git checkout v-${{ matrix.tests }} -- Tests/ClassTrackerTests/JoinTests.swift
+          fi
+          git diff --cached --stat
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=/Applications/Xcode.app; fi
+          echo "Selecting $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/ClassDomain/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          # Newest iOS runtime, first available iPhone on it. Nothing hardcoded.
+          UDID=$(xcrun simctl list devices available -j | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | sort_by(.key | capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a|tonumber), (.b|tonumber)])
+            | reverse
+            | map(.value[] | select(.name | startswith("iPhone")))
+            | first | .udid // empty')
+          if [ -z "$UDID" ]; then echo "No available iPhone simulator"; xcrun simctl list devices available; exit 1; fi
+          xcrun simctl list devices available | grep "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Repeat
+        run: |
+          mkdir -p build
+          run() {
+            xcodebuild "$@" -project ClassTracker.xcodeproj -scheme ClassTracker \
+              -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+              -derivedDataPath build/dd -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=NO
+          }
+          run build-for-testing > build/build.log 2>&1 || { grep -E "error:" build/build.log | head; tail -30 build/build.log; exit 1; }
+          RESULT=0
+          if [ ${{ matrix.only }} = single ]; then
+            run test-without-building -only-testing:ClassTrackerTests/JoinTests/testABadgeThatIsJustComingUpMakesWayForStories \
+              -test-iterations ${{ matrix.times }} > build/test.log 2>&1 || RESULT=1
+          else
+            # Each time the whole class in its own order, in a new process.
+            for i in $(seq ${{ matrix.times }}); do
+              run test-without-building -only-testing:ClassTrackerTests/JoinTests >> build/test.log 2>&1 || RESULT=1
+            done
+          fi
+          grep -E "Test Case .*failed|JoinTests.swift:[0-9]+: error|TEST EXECUTE" build/test.log || tail -50 build/test.log
+          echo "== per test: passed / failed"
+          grep -oE "JoinTests test[A-Za-z]+\]' (passed|failed)" build/test.log | sort | uniq -c
+          exit $RESULT
