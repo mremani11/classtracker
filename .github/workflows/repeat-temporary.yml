@@ -1,0 +1,69 @@
+name: Repeat (temporary)
+
+on:
+  push:
+    branches: [app/badge-asked-again]
+
+jobs:
+  test:
+    name: Repeat ${{ matrix.test }} ${{ matrix.copy }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: testAMonday, copy: 1, times: 40 }
+          - { test: testAMonday, copy: 2, times: 40 }
+          - { test: testABadgePutAsideBeforeTheScreenRedrawsStillComes, copy: 1, times: 10 }
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          if [ -z "$XCODE" ]; then XCODE=/Applications/Xcode.app; fi
+          echo "Selecting $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/ClassDomain/Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          # Newest iOS runtime, first available iPhone on it. Nothing hardcoded.
+          UDID=$(xcrun simctl list devices available -j | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | sort_by(.key | capture("iOS-(?<a>[0-9]+)-(?<b>[0-9]+)") | [(.a|tonumber), (.b|tonumber)])
+            | reverse
+            | map(.value[] | select(.name | startswith("iPhone")))
+            | first | .udid // empty')
+          if [ -z "$UDID" ]; then echo "No available iPhone simulator"; xcrun simctl list devices available; exit 1; fi
+          xcrun simctl list devices available | grep "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Repeat
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild test -project ClassTracker.xcodeproj -scheme ClassTracker \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath SourcePackages CODE_SIGNING_ALLOWED=NO \
+            -only-testing:ClassTrackerTests/JoinTests/${{ matrix.test }} -test-iterations ${{ matrix.times }} \
+            > build/test.log 2>&1 || RESULT=$?
+          grep -E "Test Case .*(passed|failed)|JoinTests.swift:[0-9]+: error|error:.*\.swift|TEST (SUCC|FAIL|BUILD)" build/test.log || tail -50 build/test.log
+          echo "passed: $(grep -cE 'Test Case .* passed' build/test.log) failed: $(grep -cE 'Test Case .* failed' build/test.log)"
+          exit ${RESULT:-0}

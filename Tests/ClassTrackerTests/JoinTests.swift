@@ -246,6 +246,22 @@ final class JoinTests: XCTestCase {
         try await until("it comes after them") { self.badges.showing == [badge] && self.open != nil }
     }
 
+    /// The badge is asked for and put aside in the same moment, before the screen has redrawn: it still comes.
+    func testABadgePutAsideBeforeTheScreenRedrawsStillComes() async throws {
+        let badge = earnABadge()
+        var looks = 0
+        badges.shelf = { [badges] in
+            looks += 1
+            // Runs right after this look, when the loop that looks has ended and nothing has been drawn yet.
+            if looks == 1 { Task { @MainActor in badges.standAside() } }
+            return [badge]
+        }
+        try show(MainTabView().cameraRouting())
+        try await until("it's put aside") { looks == 1 && self.badges.showing.isEmpty && self.badges.isDue }
+        try await until("it comes back") { self.badges.showing == [badge] && self.open != nil }
+        XCTAssertEqual(looks, 2)
+    }
+
     /// One earned again: its small card lies over the pages, so never over Stories.
     func testTheSmallCardNeitherStartsNorStaysOverStories() async throws {
         let now = Date.now, week = 7 * 86_400.0
