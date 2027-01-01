@@ -160,7 +160,8 @@ final class ScreenTourTests: XCTestCase {
         t.tapAway(t.button("Close"), "Close, on the timetable screens")
     }
 
-    /// The first start, with a made-up server behind it. For one launch at a time setup isn't done.
+    /// The first start, with a made-up server behind it. First for one launch only, where it can't end: iOS puts a
+    /// launch's own values above what the app saves, so setup stays "not done". Then once to its end (`startOver`).
     @MainActor
     private func joining(_ t: TendanceApp) {
         func openWelcome() {
@@ -199,7 +200,7 @@ final class ScreenTourTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         t.screenshot("join-classes-type-in")
 
-        openWelcome()   // nobody is really in that Crew, so it goes on at the welcome
+        startOver(t)   // nobody is really in that Crew, so it goes on at the welcome
         t.type("Ana\n", into: t.element("crews.name"), "the name field")
         t.tap(t.element("welcome.start"), "Start a Crew")
         t.seeOnKeyboard(t.element("crews.create"), under: t.element("crews.newCrewName"), "Next, under the Crew's name")
@@ -209,7 +210,25 @@ final class ScreenTourTests: XCTestCase {
         t.tapAway(t.element("crews.create"), "Next")
         t.see(t.element("classes.title"), "When are your classes?, after starting a Crew")
         t.tapAway(t.element("classes.later"), "Do this later")
-        t.see(t.element("tab.home"), above: false, "the tab bar after the first start")
+        if !t.see(t.element("tab.home"), above: false, "the tab bar after the first start").exists {
+            // Setup is saved as not done now: without this every other part of the tour would open on the welcome.
+            t.launch()
+            t.skipSetup()
+        }
+    }
+
+    /// The first start again, saved as not done like on a new phone: with Debug settings, so it can really end.
+    @MainActor
+    private func startOver(_ t: TendanceApp) {
+        t.launch(madeUpCrews: true, settings: ["debug.fakeHomeState": "newPhoto"])
+        t.openTab("Me")
+        t.tap(t.element("me.settings"), "the Settings button on Me")
+        t.tap(t.element("settings.more"), "More, in Settings")
+        t.tap(t.reading("Debug settings", as: .button), "Debug settings")
+        t.see(t.app.navigationBars["Debug"], "Debug settings, opened")
+        t.scrollToEnd()
+        t.tap(t.button("Show setup again"), "Show setup again")
+        t.see(t.element("welcome.title"), "the welcome, after Show setup again")
     }
 
     /// Starts the app again with these switches.
@@ -645,14 +664,30 @@ final class ScreenTourTests: XCTestCase {
         let day = t.app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS ' 15'")).firstMatch
         if day.waitForExistence(timeout: 3), day.isHittable { day.tap() }
         press(t, t.button("Use this day"), "Use this day")
+        // Else the day wasn't taken, and "Undo" would take back the answer before it.
+        t.seeGone(nextMonth, "the calendar, after Use this day")
     }
 
-    /// A button in the card of the check. "Looks right" floats over the end of the page: a bit further down then.
+    /// A button in the card of the check. "Looks right" floats over the end of the page, which `see` doesn't know, and
+    /// `isHittable` can still be true under the empty edge around it, where a tap does nothing. So all of the button
+    /// has to be above that first, as a person would scroll.
     @MainActor
     private func press(_ t: TendanceApp, _ button: XCUIElement, _ what: String) {
         t.see(button, what)
-        if button.exists, !button.isHittable { t.scroll(down: true) }
+        func isCovered() -> Bool { button.exists && button.frame.maxY > footerTop(t) }
+        for _ in 0..<8 where isCovered() { t.scroll(down: true, by: 0.12) }
+        if isCovered() {
+            t.screenshot("FAILED-under-Looks-right-\(what)")
+            XCTFail("\(what) stays under “Looks right”: it is at \(button.frame), and only what's above \(Int(footerTop(t))) pt can be seen")
+        }
         t.tap(button, what)
+    }
+
+    /// Where the part with "Looks right" starts: 12 pt above the button, or above the line that can be over it.
+    @MainActor
+    private func footerTop(_ t: TendanceApp) -> CGFloat {
+        let parts = [t.button("Looks right"), t.app.staticTexts["Answer the question first."].firstMatch]
+        return parts.filter { $0.exists }.map { $0.frame.minY - 12 }.min() ?? t.app.frame.maxY
     }
 
     /// The system's photo picker is another process, but its pictures are in the tree. The phone's own

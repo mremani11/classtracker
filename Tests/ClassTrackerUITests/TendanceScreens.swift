@@ -395,11 +395,19 @@ final class TendanceApp {
 
     // MARK: Screenshots
 
+    /// GitHub refuses all the pictures of a run when one name has a colon, a question mark or a quote in it. So only
+    /// plain letters, digits, "-", "_" and "." stay. The number in front keeps every name its own.
+    private static func fileName(_ name: String) -> String {
+        String(name.prefix(150).map { (c: Character) -> Character in
+            let isPlain = c.isASCII && (c.isLetter || c.isNumber)
+            return isPlain || "-_.".contains(c) ? c : "-"
+        })
+    }
+
     /// Kept in the result bundle (always) and, in CI, written as a PNG next to the others.
     func screenshot(_ name: String) {
         shots += 1
-        let fileName = String(format: "%@-%02d-%@", step, shots, name)
-            .replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "/", with: "-")
+        let fileName = Self.fileName(String(format: "%@-%02d-%@", step, shots, name))
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = fileName
