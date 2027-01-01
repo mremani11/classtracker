@@ -104,9 +104,9 @@ struct SongPartPage: View {
         Text(SongSheet.courtesy).font(.figtree(.footnote)).foregroundStyle(Theme.inkMute)
     }
 
-    private func move(to second: Int) {
+    private func move(_ change: (inout PartChoice) -> Void) {
         let was = part.start
-        part.move(to: second)
+        change(&part)
         guard part.start != was else { return }
         Haptics.tap()
         clip.move(to: Clip(song, from: part.start))
@@ -143,28 +143,11 @@ struct SongPartPage: View {
                 }
                 .padding(.top, 12)
             }
-            buttons.padding(.top, isLarge ? 16 : isLow ? 12 : 22)
+            play.padding(.top, isLarge ? 16 : isLow ? 12 : 22)
             if isLarge { courtesy.padding(.top, 20) }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private var buttons: some View {
-        if !part.canMove {
-            play
-        } else if isLarge {
-            VStack(spacing: 14) {
-                play
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { earlier; later }
-                    VStack(spacing: 10) { earlier; later }
-                }
-            }
-        } else {
-            HStack(spacing: 14) { earlier; play; later }
-        }
     }
 
     private var play: some View {
@@ -179,23 +162,6 @@ struct SongPartPage: View {
         .buttonStyle(.pressable)
         .accessibilityLabel(isPlaying ? "Stop song" : "Play song")
         .accessibilityIdentifier("song.part.play")
-    }
-
-    private var earlier: some View { side("Earlier", by: -1, isOff: part.start == 0) }
-    private var later: some View { side("Later", by: 1, isOff: part.start >= part.lastStart) }
-
-    private func side(_ title: String, by step: Int, isOff: Bool) -> some View {
-        Button { move(to: part.start + step) } label: {
-            Text(title)
-                .font(.figtree(size: 15, .semibold, relativeTo: .subheadline))
-                .foregroundStyle(isOff ? Theme.inkFaint : Theme.inkSoft)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1.5))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.pressable)
-        .disabled(isOff)
     }
 
     // MARK: The strip
@@ -238,14 +204,22 @@ struct SongPartPage: View {
                 .onChanged { drag in
                     let from = slideFrom ?? part.start
                     slideFrom = from
-                    move(to: part.slid(from: from, by: drag.translation.width, width: geo.size.width))
+                    let second = part.slid(from: from, by: drag.translation.width, width: geo.size.width)
+                    move { $0.move(to: second) }
                 })
         }
         .frame(height: 72)
         .accessibilityElement()
         .accessibilityLabel("Part of the song")
         .accessibilityValue(part.spoken)
-        .accessibilityAdjustableAction { move(to: part.start + ($0 == .increment ? 1 : -1)) }
+        .accessibilityAdjustableAction { direction in
+            // The only way to move it without dragging.
+            switch direction {
+            case .increment: move { $0.step(later: true) }
+            case .decrement: move { $0.step(later: false) }
+            @unknown default: break
+            }
+        }
         .accessibilityIdentifier("song.part")
     }
 }

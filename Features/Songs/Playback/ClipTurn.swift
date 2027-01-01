@@ -111,6 +111,9 @@ struct PartChoice: Equatable {
 
     mutating func move(to second: Int) { start = min(lastStart, max(0, second)) }
 
+    /// A second later or earlier, for VoiceOver.
+    mutating func step(later: Bool) { move(to: start + (later ? 1 : -1)) }
+
     mutating func measured(_ length: TimeInterval) {
         guard length.isFinite, length > 0 else { return }
         self.length = length

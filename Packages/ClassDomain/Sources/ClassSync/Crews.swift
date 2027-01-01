@@ -98,6 +98,12 @@ public struct CrewList: Codable, Sendable, Hashable {
         guard let i = crews.firstIndex(where: { $0.groupID == groupID }) else { return }
         crews[i].groupName = name
     }
+
+    /// The Crew's invite code changed.
+    public mutating func setCode(_ groupID: String, to code: String) {
+        guard let i = crews.firstIndex(where: { $0.groupID == groupID }) else { return }
+        crews[i].inviteCode = code
+    }
 }
 
 /// What each Crew gets of my sessions.
@@ -111,6 +117,13 @@ public enum CrewFanout {
     public static func due(_ mine: [SessionSummary], at now: Date) -> [SessionSummary] {
         let until = now.addingTimeInterval(Double(daysAhead) * 86_400)
         return mine.filter { !$0.notOnThisWeek || $0.scheduledStart < until }
+    }
+
+    /// My summaries without the test classes: a Crew never gets those. One it already has as a class that counts
+    /// (`known`: what it was sent last, by `SessionSummary.key`) goes there once more, marked as a test, so that it
+    /// stops counting.
+    public static func withoutTests(_ mine: [SessionSummary], known: [String: SessionSummary]) -> [SessionSummary] {
+        mine.filter { s in !s.isTest || known[s.key].map { !$0.isTest } == true }
     }
 
     /// One of my summaries as a Crew sees it. `photoVisible`: the class photo was sent to this

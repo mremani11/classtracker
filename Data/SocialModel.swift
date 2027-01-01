@@ -518,6 +518,12 @@ final class SocialModel {
         await run(in: groupID) { try await $0.voteOnCancellation(cancellationID, keep: keep) }
     }
 
+    /// A test class's photo and cancellation stay on this phone, like its result (`CrewFanout.withoutTests`).
+    func staysHere(_ occurrenceID: String) -> Bool {
+        !isFake && !DataFlags.sendsTestClasses
+            && SessionAdapter.isTestClass(occurrenceID: occurrenceID, schedule: TrackingEngine.shared.schedule)
+    }
+
     // MARK: - Photos
 
     /// What posting a photo to several Crews did.
@@ -540,6 +546,7 @@ final class SocialModel {
     func publishPhoto(_ record: PhotoRecord, caption: String? = nil, song: PostSong? = nil,
                       to groupIDs: [String]) async -> PhotoPostResult {
         guard !crewChoices.isEmpty else { return PhotoPostResult(failure: SocialErrorText.notInCircle) }
+        guard !staysHere(record.occurrenceID) else { return PhotoPostResult(failure: SocialErrorText.testClass) }
         guard let data = myPhotos.data(for: record, variant: .share) else {
             return PhotoPostResult(failure: "The photo file is missing.")
         }
@@ -718,6 +725,7 @@ final class SocialModel {
     /// otherwise which Crew didn't get it, and why. Trying again only asks those.
     func postCancellationEverywhere(_ request: CancellationRequest) async -> String? {
         guard let me = CrewScreens.myID, !crewChoices.isEmpty else { return SocialErrorText.notInCircle }
+        guard !staysHere(request.sessionID) else { return SocialErrorText.testClass }
         let crews = crewChoices
         let missing = CancellationPosting.crewsWithout(sessionID: request.sessionID, by: me, crewIDs: crews.map(\.groupID),
                                                        cancellations: crewSnapshots.mapValues(\.cancellations))

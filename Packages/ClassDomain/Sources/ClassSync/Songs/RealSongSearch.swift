@@ -14,6 +14,10 @@ public struct RealSongSearch: SongSearching {
 
     public func search(_ text: String) async throws -> [Song] { try await apple.search(text) }
 
+    public func search(_ text: String, early: @escaping @Sendable ([Song]) async -> Void) async throws -> FoundSongs {
+        try await apple.search(text, early: early)
+    }
+
     /// Nil for the number of a made-up song: Apple doesn't know it, and a post that only has the number must not
     /// get a made-up tone for its own.
     public func song(id: Int) async throws -> Song? {

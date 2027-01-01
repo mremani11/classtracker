@@ -48,7 +48,8 @@ struct PhotoPostView: View {
     private var social: SocialModel { SocialModel.shared }
     private var isLater: Bool { retake == nil }
     /// Also while the Crew on screen is still loading, like right after a class reminder: the post waits for it.
-    private var hasCrews: Bool { !social.crewChoices.isEmpty }
+    /// A test class's photo has none to go to.
+    private var hasCrews: Bool { !social.crewChoices.isEmpty && !social.staysHere(record.occurrenceID) }
     /// Nothing was sent from here yet.
     private var isUnsent: Bool { failure == nil && posted == hadIt }
 

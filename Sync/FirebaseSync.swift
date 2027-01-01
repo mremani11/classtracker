@@ -87,6 +87,8 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
     var upkeep = Upkeep()
     /// Told when the server says I'm no longer in this Crew, though I didn't leave. Set right after it's made.
     var onRemoved: (@Sendable (_ groupID: String) async -> Void)?
+    /// Told the invite code the Crew has, each time its document is read. Set right after it's made.
+    var onInviteCode: (@Sendable (_ groupID: String, _ code: String) async -> Void)?
     var isGone: Bool { lock.withLock { hasLeft } }
     let identity: @Sendable () async throws -> String
     let server: ServerLookup
@@ -436,6 +438,12 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
             summariesRef.document(docID).delete(completion: Self.logFailure("unpublish"))
         }
         TrackingLog.write("sync.unpublish", ["count": summaryIDs.count])
+    }
+
+    /// What this Crew was sent last about each of my classes, by `SessionSummary.key`.
+    func sentSummaries() async throws -> [String: SessionSummary] {
+        let uid = try await identity()
+        return savedLock.withLock { store.ledger(groupID: groupID, memberID: uid).written }
     }
 
     /// Withdraws "Not on this week" summaries this Crew got that are gone from `mine` (all my current
@@ -1051,12 +1059,16 @@ final class FirebaseSync: SyncService, @unchecked Sendable {
                           fail: @escaping (SyncProblem) -> Void = { _ in }) -> ListenerRegistration {
         switch q.listener {
         case .group:
-            return groupRef.addSnapshotListener { snap, error in
+            return groupRef.addSnapshotListener { [weak self] snap, error in
                 if let error {
                     if let problem = Self.listenFailed("group", error) { fail(problem) }
                     return
                 }
-                guard let fields = snap?.data() else { return }
+                guard let snap, let fields = snap.data() else { return }
+                if !snap.metadata.hasPendingWrites, let code = fields["inviteCode"] as? String, let self, let tell = self.onInviteCode {
+                    let id = self.groupID
+                    Task { await tell(id, code) }
+                }
                 deliver(assembler.update(groupFields: Self.plain(fields)))
             }
         case .members:

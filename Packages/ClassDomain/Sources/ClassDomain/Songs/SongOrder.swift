@@ -9,9 +9,12 @@ public enum SongOrder {
         public var song: Song
         public var album: String
         public var genre: String
+        /// Apple's id of the (first) artist.
+        public var artistID: Int?
 
-        public init(song: Song, album: String? = nil, genre: String? = nil) {
+        public init(song: Song, artistID: Int? = nil, album: String? = nil, genre: String? = nil) {
             self.song = song
+            self.artistID = artistID
             self.album = album ?? ""
             self.genre = genre ?? ""
         }
@@ -28,6 +31,9 @@ public enum SongOrder {
         }
         return first + last
     }
+
+    /// It has a mark of one of the kinds.
+    static func isCopy(_ found: Found) -> Bool { !kindsMarked(on: found).isEmpty }
 
     // MARK: The artist
 

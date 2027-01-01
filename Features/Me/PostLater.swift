@@ -36,7 +36,7 @@ enum PostLater {
     /// The Crews it can still go to, in their order.
     static func crewsWithout(_ record: PhotoRecord, now: Date = .now) -> [CrewMembership] {
         let crews = social.crewChoices
-        guard !crews.isEmpty else { return [] }
+        guard !crews.isEmpty, !social.staysHere(record.occurrenceID) else { return [] }
         let ids = PhotoPosting.crewsWithout(crewIDs: crews.map(\.groupID), having: crewsHaving(record), takenAt: record.takenAt,
                                             at: now, calendar: social.calendar)
         return crews.filter { ids.contains($0.groupID) }
