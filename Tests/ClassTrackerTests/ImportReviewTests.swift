@@ -1474,6 +1474,25 @@ final class ImportReviewTests: XCTestCase {
         XCTAssertEqual(Set(review.questions), [.gap("1"), .gap("4"), .term(first: true, last: true)])
     }
 
+    func testAClassWithoutADayIsNeverDropped() throws {
+        var econ = bio([], 700, end: 750)
+        econ.name = "ECON 101"
+        // A new one, one that's saved already, and a second time of a class that's saved already.
+        let cases: [(noDay: ImportedClass, saved: [TimetableEntry])] = [(econ, []), (bio([], 700, end: 750), [existing()]), (bio([]), [existing()])]
+        for (noDay, known) in cases {
+            for others in [[], [bio()]] {
+                var review = review(others + [noDay], known)
+                review.setTerm(end: date(2027, 4, 9))
+                let item = try XCTUnwrap(review.items.first { $0.draft.weekdays.isEmpty })
+                XCTAssertTrue(review.questions.contains(.gap(item.id)))
+                XCTAssertEqual(review.problem(item), "Pick at least one weekday.")
+                XCTAssertNil(review.plan(), "nothing is saved while its day is missing")
+                review.change(item.id) { $0.draft.weekdays = [3] }
+                XCTAssertFalse(review.questions.contains(.gap(item.id)))
+            }
+        }
+    }
+
     func testTheSavedClassIsAskedAboutUntilItsDecided() {
         var review = review([bio([2, 4], 600, end: 650)], [existing()])
         let id = review.items[0].id

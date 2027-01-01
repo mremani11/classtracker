@@ -205,7 +205,8 @@ struct ImportReview: Equatable {
             }
             var left = c
             left.weekdays.subtract(once)
-            guard !left.weekdays.isEmpty else { continue }
+            // All its days are asked about by themselves. One that was found without a day stays: its day is asked.
+            guard !left.weekdays.isEmpty || once.isEmpty else { continue }
             if !once.isEmpty {
                 let kept = left.weekdays
                 left.seenDays = kept.sorted().flatMap { days(c.seenDays, $0) }.sorted()
@@ -1034,7 +1035,9 @@ struct ImportReview: Equatable {
     /// days, or one that gets another rhythm as a whole, where there is nothing to put together.
     private func findTogether(_ classID: String, _ matches: [String: ImportMatch]) -> Together? {
         let own = periods(of: classID)
-        let mine = items.filter { $0.decision != .keepBoth && matches[$0.id]?.savedID.map(TimetableConversion.classID(fromMeetingID:)) == classID }
+        // One without a day is left out until its day is filled in: here it would go unnoticed.
+        let mine = items.filter { $0.decision != .keepBoth && !$0.draft.meetingWeekdays(calendar: calendar).isEmpty
+            && matches[$0.id]?.savedID.map(TimetableConversion.classID(fromMeetingID:)) == classID }
             .sorted { firstDay($0) < firstDay($1) }
         guard let old = entry(classID), let current = own.last, !mine.isEmpty else { return nil }
         let isSingle = own.count == 1 && mine.count == 1
