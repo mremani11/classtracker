@@ -75,7 +75,7 @@ final class E2EScenarioTests: XCTestCase {
         b.launch()
         b.type(E2E.studentB + "\n", into: b.element("crews.name"), "the name field")
         b.tapAway(b.element("welcome.code"), "I have a code")
-        b.see(b.element("join.paste"), "Paste it")
+        b.seeOnKeyboard(b.element("join.paste"), under: b.element("crews.joinCode"), "Paste it")
         b.screenshot("code-empty")
 
         b.typeCode("ZZZZZZ")

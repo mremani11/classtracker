@@ -87,7 +87,7 @@ private struct StartPage: View {
     var close: () -> Void
     var lookAround: () -> Void
 
-    private enum Field: Hashable { case me, crew, code }
+    private enum Field: Hashable { case crew, code }
 
     @State private var crewName = ""
     @State private var code = ""
@@ -116,15 +116,19 @@ private struct StartPage: View {
             }
             .onChange(of: step) { _, new in
                 hint = nil
-                let field: Field? = new == .nameCrew ? .crew : new == .code ? .code : nil
-                guard let field else { return }
+                guard let field = openField else { return }
                 // The field opens under what's already there: bring it into view and start typing.
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))
                     guard model.flow.step == new else { return }
                     if field == .crew { typingCrew = true } else { typingCode = true }
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { scroll.scrollTo(field, anchor: .bottom) }
+                    bring(field, scroll)
                 }
+            }
+            // Only now is it known how much room the keyboard leaves, however long it took to come.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                guard typingCrew || typingCode, let field = openField else { return }
+                bring(field, scroll)
             }
         }
         .onAppear {
@@ -140,6 +144,13 @@ private struct StartPage: View {
             if InviteCode.normalize(new) != nil { typingCode = false }
         }
         .onChange(of: model.nameRequests) { _, _ in typingMe = true }
+    }
+
+    private var openField: Field? { step == .nameCrew ? .crew : step == .code ? .code : nil }
+
+    /// The open field right above the buttons, in the room that's left.
+    private func bring(_ field: Field, _ scroll: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { scroll.scrollTo(field, anchor: .bottom) }
     }
 
     private var sectionGap: CGFloat { model.flow.isFirstTime || model.asksMyName ? 26 : 0 }

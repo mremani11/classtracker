@@ -177,7 +177,7 @@ final class ScreenTourTests: XCTestCase {
         t.type("Ana\n", into: t.element("crews.name"), "the name field")
         t.screenshot("join-welcome-name")
         t.tap(t.element("welcome.code"), "I have a code")
-        t.see(t.element("join.paste"), "Paste it")
+        t.seeOnKeyboard(t.element("join.paste"), under: t.element("crews.joinCode"), "Paste it")
         t.screenshot("join-code-empty")
         t.typeCode("ZZZZZZ")
         t.see(t.reading("No Crew has that code"), "that the code is wrong")
@@ -202,8 +202,7 @@ final class ScreenTourTests: XCTestCase {
         openWelcome()   // nobody is really in that Crew, so it goes on at the welcome
         t.type("Ana\n", into: t.element("crews.name"), "the name field")
         t.tap(t.element("welcome.start"), "Start a Crew")
-        t.see(t.element("crews.newCrewName"), "Name your crew")
-        Thread.sleep(forTimeInterval: 1)
+        t.seeOnKeyboard(t.element("crews.create"), under: t.element("crews.newCrewName"), "Next, under the Crew's name")
         t.screenshot("join-name-crew")
         t.type("Lab Rats\n", into: t.element("crews.newCrewName"), "the Crew name field")
         t.screenshot("join-name-crew-typed")

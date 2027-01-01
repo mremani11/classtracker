@@ -265,6 +265,26 @@ final class TendanceApp {
         button.tap()
     }
 
+    /// While I type in `field`, a page's own button sits right on top of the keyboard: all of both can be seen, and a
+    /// finger reaches them. Not for `see`: that leaves room for the row of suggestions, which these fields don't
+    /// have, and it scrolls, while this button never moves with the page.
+    func seeOnKeyboard(_ button: XCUIElement, under field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 30), "No keyboard under \(what)", file: file, line: line)
+        func isRight() -> Bool {
+            guard button.exists, field.exists, keyboard.exists, keyboard.frame.height > 0 else { return false }
+            return isInView(button, coveredFrom: keyboard.frame.minY) && isInView(field, coveredFrom: button.frame.minY)
+                && button.isHittable && field.isHittable
+        }
+        // The keyboard and the page may still be moving.
+        for _ in 0..<15 where !isRight() { Thread.sleep(forTimeInterval: 1) }
+        guard !isRight() else { return }
+        screenshot("FAILED-\(what)")
+        func place(_ element: XCUIElement) -> String { element.exists ? "\(element.frame), \(element.isHittable ? "" : "not ")reachable" : "not there" }
+        XCTFail("Can't see \(what) and its field above the keyboard. Button: \(place(button)). Field: \(place(field)). Keyboard: \(place(keyboard))",
+                file: file, line: line)
+    }
+
     /// Taps the field and types (`focus`).
     func type(_ text: String, into field: XCUIElement, hold: TimeInterval? = nil, _ what: String,
               file: StaticString = #filePath, line: UInt = #line) {
