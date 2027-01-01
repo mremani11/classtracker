@@ -1,7 +1,7 @@
 # Now
 
 Where the work stands. The VP overwrites this file, never adds to it. 60 lines at most.
-Lasting things belong in the other log files. Updated: 31 Dec 2026.
+Lasting things belong in the other log files. Updated: 1 Jan 2027.
 
 ## Goal
 
@@ -11,13 +11,13 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- Quality: reading #75 with fresh eyes.
+- Data (a fresh one): one fix on #75, a season agreed right after signing must stay.
 
 ## Open pull requests
 
-- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Everything passed so far except the dark pictures (the simulator didn't answer, not the app): restart it when the run ends.
-- #74, head `f76b71e`: nightly run only while public and when `main` is new; app downloads only from `main`, kept 1 day. Read by the VP, fine; waiting for checks. Merge before the repo goes private, then see that `main`'s Build has the config and the download.
-- #75, head `8bdaa5a`, based on #73: codes that can change and tidier Firestore rules (D72). Waiting for Quality and its first compile. New picture to look at: `change-code-question`. The owner pastes `firebase/firestore.rules` once, before the new app.
+- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Everything passed so far except the dark pictures (the simulator didn't answer, not the app): restarted on 1 Jan. Song pictures looked at, right.
+- #74, head `f76b71e`: nightly run only while public and when `main` is new; app downloads only from `main`, kept 1 day. Read by the VP, fine; the two-phone test ran out of time and was restarted. Merge before the repo goes private, then see that `main`'s Build has the config and the download.
+- #75, head `8bdaa5a`, based on #73: codes that can change and tidier Firestore rules (D72). Quality: rules fine, one app fix first. Pictures looked at, right. `testAMonday` failed once in the unit tests, also there: if it fails again it's real. The owner pastes `firebase/firestore.rules` once, before the new app.
 
 ## Next step
 
