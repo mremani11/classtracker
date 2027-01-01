@@ -9,11 +9,11 @@ The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on t
 
 ## Running Chairs
 
-- Quality (a fresh one): reviews #78, looking only.
+- None.
 
 ## Open pull requests
 
-- #78, from the App Chair (done): `testAMonday` was a fault in the app. A badge put aside just as it came up could stay away until the app was opened again. Old code failed 24 of 80 runs, new code 0 of 120. Head `0d1eb28`. Merge when Quality says READY and the checks are green.
+- #78, from the App Chair: Quality says READY at `0d1eb28`; merge when the checks are green. A badge put aside just as it came up could stay away until the app was opened again. The weak spot is real and its new test proves it (old code 10 of 10 failed, new 0 of 20), but it is probably rare on a phone: `testAMonday` failed often mostly because of its own timing (24 of 80, now 0 of 120).
 - #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has to take in `main`: one conflict with #75 in `ScreenTourTests.swift`, and the log files by hand. Its alerts question (`Features/Shell/AlertsMoment.swift`) seems to have the same weak spot as #78, from reading, not tested; the owner is asked to pass that on.
 
 ## Next step
