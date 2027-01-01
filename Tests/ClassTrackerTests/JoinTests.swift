@@ -252,8 +252,8 @@ final class JoinTests: XCTestCase {
         var looks = 0
         badges.shelf = { [badges] in
             looks += 1
-            // Runs right after this look, when the loop that looks has ended and nothing has been drawn yet.
-            if looks == 1 { Task { @MainActor in badges.standAside() } }
+            // In the same turn of the run loop, so after this look has ended and before anything is drawn. A `Task` comes too late.
+            if looks == 1 { RunLoop.main.perform { MainActor.assumeIsolated { badges.standAside() } } }
             return [badge]
         }
         try show(MainTabView().cameraRouting())
