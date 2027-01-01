@@ -1493,6 +1493,22 @@ final class ImportReviewTests: XCTestCase {
         }
     }
 
+    /// A saved class with a change still to come is compared as a whole. What has no day would add nothing to
+    /// that, and count as already there.
+    func testAClassWithoutADayIsAskedAboutNextToAComingChange() throws {
+        var review = review([bio([])], [changingInFebruary()])
+        let item = try XCTUnwrap(review.items.first)
+        XCTAssertEqual(item.existingID, "bio", "it belongs to the saved one")
+        XCTAssertFalse(item.isSkipped, "not counted as already there")
+        XCTAssertFalse(review.isTogether(item))
+        XCTAssertTrue(review.questions.contains(.gap(item.id)))
+        XCTAssertEqual(review.problem(item), "Pick at least one weekday.")
+        XCTAssertNil(review.plan(), "nothing is saved while its day is missing")
+        review.change(item.id) { $0.draft.weekdays = [5] }
+        XCTAssertFalse(review.questions.contains(.gap(item.id)))
+        XCTAssertTrue(review.isTogether(try XCTUnwrap(review.item(item.id))), "with its day it's compared like any other")
+    }
+
     func testTheSavedClassIsAskedAboutUntilItsDecided() {
         var review = review([bio([2, 4], 600, end: 650)], [existing()])
         let id = review.items[0].id
