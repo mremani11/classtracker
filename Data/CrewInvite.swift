@@ -6,7 +6,7 @@ import ClassDomain
 enum CrewInvite {
     /// The row in Me → Settings.
     static let settingsRow = "Join or start a Crew"
-    static let startCrew = "Start a crew"
+    static let startCrew = "Start a Crew"
     static let haveCode = "I have a code"
 
     /// `from`: whoever sends it, which can be any member.

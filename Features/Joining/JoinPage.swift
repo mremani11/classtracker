@@ -6,8 +6,6 @@ struct JoinPage<Content: View, Buttons: View>: View {
     /// Nil: no way back, no arrow.
     var back: (() -> Void)?
     var backLabel = "Back"
-    /// The quiet way out at the top right.
-    var skip: JoinSkip?
     /// Keeps the room of the top row when nothing is in it, so the page doesn't jump.
     var holdsTop = false
     var problem: String?
@@ -25,7 +23,7 @@ struct JoinPage<Content: View, Buttons: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { if back != nil || skip != nil || holdsTop { topBar } }
+        .safeAreaInset(edge: .top, spacing: 0) { if back != nil || holdsTop { topBar } }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .background(Theme.background)
         .accessibilityAction(.escape) { back?() }
@@ -38,17 +36,6 @@ struct JoinPage<Content: View, Buttons: View>: View {
                 .accessibilityIdentifier("join.back")
             }
             Spacer()
-            if let skip {
-                Button(action: skip.action) {
-                    Text(skip.title)
-                        .font(.figtree(size: 16, .semibold, relativeTo: .callout))
-                        .foregroundStyle(Theme.inkSoft)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier(skip.id)
-            }
         }
         .buttonStyle(.pressable)
         .frame(minHeight: 44)
@@ -77,12 +64,6 @@ struct JoinPage<Content: View, Buttons: View>: View {
             if let new { AccessibilityNotification.Announcement(new).post() }
         }
     }
-}
-
-struct JoinSkip {
-    var title: String
-    var id: String
-    var action: () -> Void
 }
 
 /// A joining screen's title.

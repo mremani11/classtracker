@@ -78,11 +78,14 @@ enum UITestHooks {
                           myID: "me")
     }
 
-    /// Nothing of it is saved, except my picture.
+    /// What I typed on the welcome, until the app closes.
+    @MainActor private static var madeUpName = ""
+
+    /// Nothing of it is saved.
     @MainActor
     private static var madeUpCrews: CrewActions {
         let labRats = CrewMembership(groupID: "made-up", groupName: "Lab Rats", inviteCode: "K7M4QX")
-        return CrewActions(isConnected: true, myID: { "me" }, myName: { "Ana" }, saveName: { _ in },
+        return CrewActions(isConnected: true, myID: { "me" }, myName: { madeUpName }, saveName: { madeUpName = $0 },
                            find: { code in
                                if InviteCode.normalize(code) == "ZZZZZZ" { throw CircleError.codeNotFound }
                                return nil

@@ -227,7 +227,7 @@ Things come in when they're useful: percentage and streaks from the first class 
 
 **Outside the app.** Lock Screen card when a class starts, a widget with the latest photo, and widgets for who made it today and your rank.
 
-**Welcome, invite and join.** The first page says "Welcome to Tendance. Go to class with your friends." (D63); with an invite, "Jo saved you a seat." The logo is an empty seat, and your picture completes it. Order: welcome → take a seat or start a Crew → your picture and name → timetable. One link invites everyone; nobody types a friend's name.
+**Welcome, invite and join.** The first start is two pages (D75). Page 1 says "Welcome to Tendance. Go to class with your friends." (D63), asks for your first name and has two ways in, "I have a code" and "Start a Crew"; typing the code or naming the Crew opens on the same page. Page 2 asks "When are your classes?": from your calendar, typed in, from a screenshot, or "Do this later". Somebody who has a name already isn't asked for it, and somebody with classes never sees page 2. Your picture is in Settings, and Home asks you to invite someone once you have classes. The iPhone's own questions come when they're needed: the calendar when you pick it, the camera at your first photo, class alerts once, after your first photo was sent. Until then there are no alerts, unless you turn them on in Settings. One link invites everyone; nobody types a friend's name.
 
 ## Reference apps to look at
 

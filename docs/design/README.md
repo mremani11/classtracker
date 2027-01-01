@@ -192,18 +192,16 @@ Home, Crew, Me and Stories: the `-light` pictures in [calm](calm/README.md). [Me
 ### Welcome, invite and join
 The idea: **the logo is a seat.** The bar is the chair and the dot is a person. A free seat has a dashed circle where the dot goes; taking the seat puts your picture there and completes the logo. No illustrated people.
 
-Invited: [the message](screens/15-message.jpg) → [the invite](screens/15-invite.jpg) → [your picture and name](screens/15-your-picture.jpg) → [picture taken](screens/15-your-picture-done.jpg) → [you're in](screens/15-you-are-in.jpg) → timetable import.
-Starting a Crew: [welcome](screens/15-welcome.jpg) (now with the words "Welcome to Tendance", "Go to class with your friends.") → [name it](screens/15-start-name-crew.jpg) → your picture and name → [save some seats](screens/15-save-seats.jpg) → [after sending](screens/15-save-seats-sent.jpg) → timetable import.
-By code: [empty](screens/15-code-empty.jpg), [filled](screens/15-code.jpg) → the invite. Full Crew: [every seat is taken](screens/15-crew-full.jpg).
-All states are in `source/PickSeat.html` and `source/PickSeatLight.html`.
+The first start is two pages (D75), drawn in [calm](calm/README.md): `first-1-*.jpg` for page 1.
 
-- **Motion:** when the picture lands, the dot drops in from the top with one small bounce (about 0.7 s), with a light haptic. With Reduce Motion it just appears.
+- **Page 1:** twelve seats, the title, your first name, "I have a code" (main) and "Start a Crew". The drawing doesn't show typing the code or naming a Crew: each opens on the page itself, under your name, with the six round places ([empty](screens/15-code-empty.jpg), [filled](screens/15-code.jpg)) or the big field ([name it](screens/15-start-name-crew.jpg)). A back arrow closes it again.
+- **Page 2:** "When are your classes?", two cards ("Use my calendar", "Type them in"), "Use a screenshot" as a quiet line under them, "Do this later" at the foot.
+- A code of a Crew you're in already gets one page of its own, "You're already in".
+- From inside the app the same pages open without the welcome.
+
+No longer used: the pages for your picture, "Save some seats" and "You're in" (`screens/15-*` and `20-light-*`). Invite links: [the message](screens/15-message.jpg), [the invite](screens/15-invite.jpg), [every seat is taken](screens/15-crew-full.jpg) were drawn and aren't built.
+
 - In light mode the big mark is brick `5A1D11`, as the logo rules say. Buttons stay apricot.
-- The picture in the dot is always round and keeps the logo's curved gap. This is the only place the dot may be a photo.
-- Someone who already has a name and picture skips that step.
-- The grid on "Save some seats" shows the first 20 seats and fills as people join.
-
-Light mode: [welcome](screens/20-light-welcome.jpg), [name](screens/20-light-start-name-crew.jpg), [picture](screens/20-light-your-picture.jpg), [picture taken](screens/20-light-your-picture-done.jpg), [seats](screens/20-light-save-seats.jpg), [sent](screens/20-light-save-seats-sent.jpg), [invite](screens/20-light-invite.jpg), [code](screens/20-light-code.jpg), [in](screens/20-light-you-are-in.jpg), [full](screens/20-light-crew-full.jpg).
 
 ## The first day
 

@@ -233,12 +233,18 @@ final class ScreenRenderTests: XCTestCase {
     }
 
     /// The joining screens, up to the largest text.
-    func testJoining() throws {
-        for flow in JoinFlowModelTests.everyScreen() {
+    func testJoining() async throws {
+        for flow in try await JoinFlowModelTests.everyScreen() {
             let name = "join-\(flow.flow.step.rawValue)"
             try shoot(name) { JoinFlowView(model: flow, onDone: {}) }
             try shoot(name + "-large", dark: false) { JoinFlowView(model: flow, onDone: {}).environment(\.dynamicTypeSize, .accessibility5) }
         }
+    }
+
+    /// After the first photo was sent.
+    func testTheQuestionAboutAlerts() throws {
+        try shoot("alerts-question") { RemindersPage {}.tendanceTheme() }
+        try shoot("alerts-question-large", dark: false) { RemindersPage {}.tendanceTheme().environment(\.dynamicTypeSize, .accessibility5) }
     }
 
     /// The server's setup is off: what it says, and the way to try again.

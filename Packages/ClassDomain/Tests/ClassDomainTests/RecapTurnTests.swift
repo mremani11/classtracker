@@ -143,7 +143,8 @@ final class RecapTurnTests: XCTestCase {
 
     func testANewBadgeComesOnlyWhenNothingIsOnScreen() {
         XCTAssertTrue(ScreenTurn().isFreeForABadge)
-        for taken in [ScreenTurn(recap: true), ScreenTurn(camera: true), ScreenTurn(stories: true), ScreenTurn(other: true)] {
+        for taken in [ScreenTurn(recap: true), ScreenTurn(camera: true), ScreenTurn(stories: true), ScreenTurn(other: true),
+                      ScreenTurn(question: true)] {
             XCTAssertFalse(taken.isFreeForABadge)
         }
     }

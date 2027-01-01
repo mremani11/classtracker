@@ -31,15 +31,12 @@ enum E2E {
 /// The colours of the simulated camera's pictures (`UITestCamera`), to find them on a screenshot.
 enum TestPicture {
     case room, selfie
-    /// My profile picture (`ProfileCamera.standIn`).
-    case person
 
     /// In degrees. Darkening (the film behind white text) and JPEG keep the hue.
     var hue: Double {
         switch self {
         case .room: return 185
         case .selfie: return 316
-        case .person: return 94
         }
     }
 
@@ -47,7 +44,6 @@ enum TestPicture {
         switch self {
         case .room: return "the class photo"
         case .selfie: return "the selfie"
-        case .person: return "my picture"
         }
     }
 }
@@ -595,31 +591,14 @@ final class TendanceApp {
 
     // MARK: Joining
 
-    /// From "Name your crew" to its seats. `me`: my name, when the app doesn't know me yet; then I take my
-    /// picture too.
-    func startCrew(_ name: String, me: String? = nil) {
+    /// From "Name your crew" to Home, or back to where it was opened.
+    func startCrew(_ name: String) {
         type(name + "\n", into: element("crews.newCrewName"), "the Crew name field")
         screenshot("name-\(name)")
         let next = element("crews.create")
         tap(next, "Next, after the Crew's name")
-        if let me {
-            see(element("crews.name"), "the name field on Who's sitting here")
-            screenshot("your-picture")
-            tapAway(element("join.takePicture"), "Take my picture")
-            see(.person, atLeast: 0.02)
-            type(me + "\n", into: element("crews.name"), hold: Self.slowTap, "the name field")
-            screenshot("your-picture-taken")
-            let done = element("join.sitDown")
-            tap(done, "Looks good")
-            arrive(at: element("join.seats"), after: done, "\(name)'s seats")
-        } else {
-            arrive(at: element("join.seats"), after: next, "\(name)'s seats")
-        }
-        see(reading("1 seat taken: you"), "me in the first seat")
-        screenshot("save-seats-\(name)")
-        tap(element("join.copyCode"), "the code, to copy it")
-        see(element("join.sent"), "Seats fill up as people join")
-        screenshot("save-seats-sent-\(name)")
+        arrive(at: element("classes.title"), after: next, "When are your classes?, for \(name)")
+        screenshot("classes-\(name)")
         leaveTimetableForLater()
     }
 
@@ -629,11 +608,9 @@ final class TendanceApp {
         tap(element("crews.join"), "Find my seat")
     }
 
-    /// "Add my classes", and closes the timetable screens again.
+    /// Past "When are your classes?".
     func leaveTimetableForLater() {
-        tap(element("join.addClasses"), "Add my classes")
-        see(reading("Bring in your timetable"), "the ways to bring in a timetable")
-        tapAway(button("Close"), "Close, on the timetable screens")
+        tapAway(element("classes.later"), "Do this later")
     }
 
     /// After a button that asks the server: the next screen, or the error that says what went wrong.

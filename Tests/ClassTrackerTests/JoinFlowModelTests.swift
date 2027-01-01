@@ -29,6 +29,7 @@ final class JoinFlowModelTests: XCTestCase {
         var finished: CrewMembership?
         var name = ""
         var calls: [String] = []
+        var renames: [String] = []
 
         func answer(_ call: String, _ crew: CrewMembership) throws -> CrewMembership {
             calls.append(call)
@@ -45,14 +46,18 @@ final class JoinFlowModelTests: XCTestCase {
                         create: { try self.answer("create \($0)", crew) },
                         join: { try self.answer("join \($0)", crew) },
                         finishStarted: { self.finished },
-                        members: { _ in nil })
+                        members: { _ in nil },
+                        rename: {
+                            self.renames.append($1)
+                            return CrewMembership(groupID: $0.groupID, groupName: $1, inviteCode: $0.inviteCode)
+                        })
         }
     }
 
     private func model(_ way: JoinFlow.Way?, _ server: Server, crews: CrewList = CrewList(), defaults: UserDefaults? = nil,
-                       hasPicture: Bool = false, hasClasses: Bool = false) -> JoinFlowModel {
+                       hasClasses: Bool = false) -> JoinFlowModel {
         JoinFlowModel(way, crews: crews, actions: server.actions(labRats), defaults: defaults ?? self.defaults(),
-                      picture: { hasPicture ? Data([1]) : nil }, hasClasses: { hasClasses }, canAskForReminders: { true })
+                      hasClasses: { hasClasses })
     }
 
     private func settled(_ model: JoinFlowModel, line: UInt = #line) async throws {
@@ -62,31 +67,42 @@ final class JoinFlowModelTests: XCTestCase {
 
     func testStartingACrewOfflineAndTryingAgain() async throws {
         let server = Server(), m = model(nil, server)
+        XCTAssertTrue(m.asksMyName)
         m.choose(.start)
+        XCTAssertEqual(m.flow.step, .welcome, "my name first")
+        XCTAssertEqual(m.nameRequests, 1)
+        XCTAssertNil(m.problem, "the cursor is in the field: nothing to say")
+        m.me = String(repeating: "a", count: CircleNames.maxDisplayName + 1)
+        m.choose(.start)
+        XCTAssertNotNil(m.problem)
+        m.me = "Ana"
+        XCTAssertNil(m.problem)
+        m.choose(.start)
+        XCTAssertEqual(m.flow.step, .nameCrew)
         m.name(" ")
         XCTAssertNotNil(m.problem)
+        m.me = " "
         m.name("Lab Rats")
-        XCTAssertEqual(m.flow.step, .you)
-        XCTAssertNil(m.problem)
-        m.sitDown(as: "")
-        XCTAssertNotNil(m.problem)
+        XCTAssertEqual(m.nameRequests, 2)
         XCTAssertTrue(server.calls.isEmpty)
 
+        m.me = "Ana"
         server.error = URLError(.notConnectedToInternet)
-        m.sitDown(as: "Ana")
+        m.name("Lab Rats")
         XCTAssertTrue(m.isBusy)
-        m.sitDown(as: "Ana")   // a second tap does nothing
+        m.name("Lab Rats")   // a second tap does nothing
         try await settled(m)
         XCTAssertEqual(server.calls, ["create Lab Rats"])
         XCTAssertEqual(m.problem, SyncProblem(domain: NSURLErrorDomain, code: -1009).message)
-        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertEqual(m.flow.step, .nameCrew)
+        XCTAssertTrue(m.asksMyName, "the field doesn't vanish halfway")
 
         server.error = nil
-        m.sitDown(as: "Ana")
+        m.name("Lab Rats")
         try await settled(m)
         XCTAssertNil(m.problem)
         XCTAssertEqual(server.name, "Ana")
-        XCTAssertEqual(m.flow.step, .seats)
+        XCTAssertEqual(m.flow.step, .classes)
         XCTAssertEqual(m.flow.crew, labRats)
     }
 
@@ -94,26 +110,25 @@ final class JoinFlowModelTests: XCTestCase {
     func testTryingAgainAfterTheSetupIsSwitchedOn() async throws {
         let off = NSError(domain: SyncProblem.authDomain, code: 17085,
                           userInfo: [NSLocalizedDescriptionKey: "This operation is restricted to administrators only."])
-        let server = Server(), saved = defaults(), m = model(nil, server, defaults: saved, hasPicture: true)
+        let server = Server(), saved = defaults(), m = model(nil, server, defaults: saved)
         server.error = off
+        m.me = "Ana"
         m.choose(.start)
-        m.name("Lab Rats")
         XCTAssertFalse(m.canTryAgain)
         for _ in 0..<2 {
-            m.sitDown(as: "Ana")
+            m.name("Lab Rats")
             try await settled(m)
             XCTAssertEqual(m.problem, SyncProblem(domain: SyncProblem.authDomain, code: 17085).message)
             XCTAssertTrue(m.canTryAgain)
         }
         XCTAssertEqual(SyncTrouble.last(in: saved)?.problem.code, "AUTH-17085", "for Debug settings")
-        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertEqual(m.flow.step, .nameCrew)
         XCTAssertEqual(m.flow.crewName, "Lab Rats")
         XCTAssertEqual(server.name, "Ana")
-        XCTAssertTrue(m.hasPicture)
         XCTAssertEqual(model(nil, server, defaults: saved).flow.crewName, "Lab Rats", "also when the app was closed")
 
         server.error = nil
-        m.sitDown(as: "Ana")
+        m.name("Lab Rats")
         try await settled(m)
         XCTAssertNil(m.problem)
         XCTAssertFalse(m.canTryAgain)
@@ -140,8 +155,7 @@ final class JoinFlowModelTests: XCTestCase {
                                         },
                                         hasArrived: { _ in isThere })
             func screen() -> JoinFlowModel {
-                JoinFlowModel(.start, actions: CrewActions.of(provider), defaults: defaults(), picture: { Data([1]) },
-                              hasClasses: { false }, canAskForReminders: { false })
+                JoinFlowModel(.start, actions: CrewActions.of(provider), defaults: defaults(), hasClasses: { false })
             }
             let open = screen()
             open.name("Lab Rats")
@@ -159,7 +173,7 @@ final class JoinFlowModelTests: XCTestCase {
             } else {
                 await open.goOn()
             }
-            XCTAssertEqual(open.flow.step, .seats)
+            XCTAssertEqual(open.flow.step, .classes)
             XCTAssertEqual(open.flow.crew?.groupID, "crew1")
             XCTAssertFalse(open.canTryAgain)
             XCTAssertEqual(made, 1)
@@ -204,8 +218,7 @@ final class JoinFlowModelTests: XCTestCase {
         }
 
         func screen(_ defaults: UserDefaults) -> JoinFlowModel {
-            JoinFlowModel(.start, actions: CrewActions.of(provider), defaults: defaults, picture: { Data([1]) },
-                          hasClasses: { false }, canAskForReminders: { false })
+            JoinFlowModel(.start, actions: CrewActions.of(provider), defaults: defaults, hasClasses: { false })
         }
     }
 
@@ -230,7 +243,7 @@ final class JoinFlowModelTests: XCTestCase {
             server.isThere = true
             await server.provider.finishStartedCrew()
             await open.goOn()
-            XCTAssertEqual(open.flow.step, .seats)
+            XCTAssertEqual(open.flow.step, .classes)
             XCTAssertEqual(open.flow.crew?.groupID, "crew1")
             XCTAssertEqual(open.flow.crew?.groupName, "Roomies")
             XCTAssertEqual(server.provider.crews.crews.map(\.groupName), ["Roomies"])
@@ -268,7 +281,7 @@ final class JoinFlowModelTests: XCTestCase {
             server.isThere = true
             await server.provider.finishStartedCrew()
             second.pickUpFinished()
-            XCTAssertEqual(second.flow.step, .seats)
+            XCTAssertEqual(second.flow.step, .classes)
             XCTAssertEqual(second.flow.crew?.groupName, "Roomies")
             XCTAssertEqual(server.provider.crews.crews.map(\.groupName), ["Roomies"])
             XCTAssertEqual(server.made, ["Lab Rats"])
@@ -314,7 +327,7 @@ final class JoinFlowModelTests: XCTestCase {
                 XCTAssertEqual(server.made, ["Lab Rats"])
                 next.open(twin)
                 XCTAssertNil(next.twin)
-                XCTAssertEqual(next.flow.step, .seats)
+                XCTAssertEqual(next.flow.step, .classes)
                 XCTAssertEqual(next.flow.crew?.groupName, "Lab Rats")
 
                 // Really another one: asked once, also when it has to be sent again.
@@ -390,7 +403,7 @@ final class JoinFlowModelTests: XCTestCase {
                     } else {
                         screen.open(twin)
                     }
-                    XCTAssertEqual(screen.flow.step, .seats)
+                    XCTAssertEqual(screen.flow.step, .classes)
                     XCTAssertEqual(screen.flow.crew?.groupID, startsAnother ? "crew1" : "room")
                     XCTAssertEqual(server.provider.crews.crew("crew1")?.groupName, startsAnother ? "Roomies" : "Lab Rats")
                     XCTAssertEqual(server.sentNames, startsAnother ? ["Roomies"] : [])
@@ -400,26 +413,32 @@ final class JoinFlowModelTests: XCTestCase {
         }
     }
 
-    /// The first time, back from my picture to another name that isn't sent yet.
-    func testAnotherNameOnTheWayToMyPictureWaitsForMyTap() async throws {
+    /// The first time, a name is typed that isn't sent yet.
+    func testAnotherNameWaitsForMyTap() async throws {
         let server = Server(), m = model(nil, server)
+        m.me = "Ana"
         m.choose(.start)
-        m.name("Lab Rats")
         server.error = CircleError.noAnswer
-        m.sitDown(as: "Ana")
+        m.name("Lab Rats")
         try await settled(m)
-        m.back()
-        m.name("Roomies")
-        XCTAssertEqual(m.flow.step, .you)
+        m.typing("Roomies")
         server.finished = labRats
         await m.goOn()
-        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertEqual(m.flow.step, .nameCrew)
         XCTAssertNil(m.flow.crew)
+        m.typing("Lab Rats")
+        m.me = "Anna"   // mine was changed too
+        await m.goOn()
+        XCTAssertEqual(m.flow.step, .nameCrew)
+        m.me = "Ana"
+        await m.goOn()
+        XCTAssertEqual(m.flow.step, .classes)
     }
 
     /// The phone buzzes with each one (`JoinFlowView`).
     func testEveryProblemCounts() async throws {
         let server = Server(), m = model(.code, server)
+        m.me = "Ben"
         server.error = CircleError.codeNotFound
         for tries in 1...2 {
             m.find("ZZZZZZ")
@@ -431,8 +450,6 @@ final class JoinFlowModelTests: XCTestCase {
         m.find("K7M4QX")
         try await settled(m)
         XCTAssertEqual(m.failures, 2)
-        m.sitDown(as: " ")
-        XCTAssertEqual(m.failures, 3)
     }
 
     func testTryAgainOnlyWhereItCanHelp() async throws {
@@ -441,9 +458,9 @@ final class JoinFlowModelTests: XCTestCase {
         for (errors, helps) in [(hopeless, false), (hopeful, true)] {
             for error in errors {
                 let server = Server(), m = model(.start, server)
-                m.name("Lab Rats")
+                m.me = "Ana"
                 server.error = error
-                m.sitDown(as: "Ana")
+                m.name("Lab Rats")
                 try await settled(m)
                 XCTAssertNotNil(m.problem)
                 XCTAssertEqual(m.canTryAgain, helps, "\(error)")
@@ -454,6 +471,7 @@ final class JoinFlowModelTests: XCTestCase {
     /// The same on the screen for the code, where signing in happens first.
     func testTryingAgainWithACodeKeepsTheCode() async throws {
         let server = Server(), m = model(.code, server)
+        m.me = "Ben"
         server.error = NSError(domain: SyncProblem.authDomain, code: 17085)
         m.find("K7M4QX")
         try await settled(m)
@@ -462,75 +480,181 @@ final class JoinFlowModelTests: XCTestCase {
         server.error = nil
         m.find("K7M4QX")
         try await settled(m)
-        XCTAssertEqual(m.flow.step, .you)
+        XCTAssertEqual(m.flow.step, .classes)
     }
 
     func testAWrongCodeStaysOnTheCode() async throws {
         let server = Server(), m = model(.code, server)
+        m.find("ZZZZZZ")
+        XCTAssertFalse(m.isBusy, "my name first")
+        XCTAssertEqual(m.nameRequests, 1)
+        m.me = "Ben"
         server.error = CircleError.codeNotFound
         m.find("ZZZZZZ")
         try await settled(m)
         XCTAssertEqual(m.flow.step, .code)
         XCTAssertEqual(m.problem, CircleError.codeNotFound.errorDescription)
+        XCTAssertEqual(server.name, "", "nothing sent for a code that leads nowhere")
         server.error = nil
         m.find("K7M4QX")
         try await settled(m)
-        XCTAssertEqual(m.flow.step, .you)
         XCTAssertNil(m.problem)
-        m.sitDown(as: "Ben")
-        try await settled(m)
         XCTAssertEqual(server.calls, ["join K7M4QX"])
-        XCTAssertEqual(m.flow.step, .youAreIn)
+        XCTAssertEqual(server.name, "Ben")
+        XCTAssertEqual(m.flow.step, .classes)
         XCTAssertFalse(m.flow.wasIn)
     }
 
     func testACrewImInAlready() async throws {
-        let server = Server(), m = model(.code, server)
-        server.mine = labRats
-        m.find("K7M4QX")
-        try await settled(m)
-        XCTAssertEqual(m.flow.step, .youAreIn)
-        XCTAssertTrue(m.flow.wasIn)
-        XCTAssertTrue(server.calls.isEmpty, "nothing to join")
+        for hasClasses in [false, true] {
+            let server = Server()
+            server.name = "Ben"
+            server.mine = labRats
+            let m = model(.code, server, hasClasses: hasClasses)
+            XCTAssertFalse(m.asksMyName)
+            m.find("K7M4QX")
+            try await settled(m)
+            XCTAssertEqual(m.flow.step, .youAreIn)
+            XCTAssertTrue(m.flow.wasIn)
+            XCTAssertTrue(server.calls.isEmpty, "nothing to join")
+            m.goOnFromMyCrew()
+            XCTAssertEqual(m.flow.step, hasClasses ? .finished : .classes)
+        }
     }
 
     func testSomeoneKnownGoesStraightIn() async throws {
         let server = Server()
         server.name = "Ana"
-        let start = model(.start, server, hasPicture: true)
-        start.name("Lab Rats")
-        try await settled(start)
-        XCTAssertEqual(start.flow.step, .seats)
-        let noPicture = model(.start, server)
-        noPicture.name("Lab Rats")
-        XCTAssertEqual(noPicture.flow.step, .you, "a name alone isn't enough")
+        let first = model(nil, server)
+        XCTAssertFalse(first.asksMyName)
+        first.choose(.start)
+        XCTAssertEqual(first.flow.step, .nameCrew)
+        let inside = model(.start, server, hasClasses: true)
+        inside.name("Lab Rats")
+        try await settled(inside)
+        XCTAssertEqual(inside.flow.step, .finished, "not asked about classes again")
+    }
+
+    /// Back from page 2: the same again goes on, another name is for the Crew that is there.
+    func testBackFromPageTwoNeverMakesASecondCrew() async throws {
+        let server = Server(), m = model(nil, server)
+        m.me = "Ana"
+        m.choose(.start)
+        m.name("Lab Rats")
+        try await settled(m)
+        m.back()
+        XCTAssertEqual(m.flow.step, .nameCrew)
+        server.finished = labRats
+        await m.goOn()
+        m.pickUpFinished()
+        XCTAssertEqual(m.flow.step, .nameCrew, "it's in already: nothing moves by itself")
+        m.name("Lab Rats")
+        XCTAssertFalse(m.isBusy)
+        XCTAssertEqual(m.flow.step, .classes)
+        m.back()
+        m.name("Roomies")
+        try await settled(m)
+        XCTAssertEqual(m.flow.step, .classes)
+        XCTAssertEqual(server.calls, ["create Lab Rats"])
+        XCTAssertEqual(server.renames, ["Roomies"])
+    }
+
+    func testBackFromPageTwoWithTheSameCode() async throws {
+        let server = Server(), m = model(nil, server)
+        m.me = "Ben"
+        m.choose(.code)
+        m.find("K7M4QX")
+        try await settled(m)
+        m.back()
+        server.mine = labRats
+        m.find("K7M4QX")
+        XCTAssertEqual(m.flow.step, .classes, "no \"You're already in\" a moment after joining")
+        XCTAssertEqual(server.calls, ["join K7M4QX"])
     }
 
     func testClosingTheAppHalfway() async throws {
         let server = Server(), saved = defaults()
         let before = model(nil, server, defaults: saved)
+        before.me = "Ana"
         before.choose(.start)
+        server.error = CircleError.noAnswer
         before.name("Lab Rats")
+        try await settled(before)
         // The answer never came, and the app was closed. Now the Crew turns out to be there.
         let after = model(nil, server, defaults: saved)
-        XCTAssertEqual(after.flow.step, .you)
+        XCTAssertEqual(after.flow.step, .nameCrew)
         await after.goOn()
-        XCTAssertEqual(after.flow.step, .you)
+        XCTAssertEqual(after.flow.step, .nameCrew)
         server.finished = labRats
         await after.goOn()
-        XCTAssertEqual(after.flow.step, .seats)
-        let again = model(nil, server, crews: CrewList(crews: [labRats]), defaults: saved)
-        XCTAssertEqual(again.flow.step, .seats)
+        XCTAssertEqual(after.flow.step, .classes)
+        let crews = CrewList(crews: [labRats])
+        XCTAssertEqual(model(nil, server, crews: crews, defaults: saved).flow.step, .classes)
+        XCTAssertEqual(model(nil, server, crews: crews, defaults: saved, hasClasses: true).flow.step, .finished)
+        let again = model(nil, server, crews: crews, defaults: saved)
         again.finish()
         XCTAssertNil(saved.object(forKey: JoinFlowModel.progressKey))
     }
 
-    func testRemindersComeAfterTheFirstClass() async {
-        for hasClasses in [false, true] {
-            let m = model(.start, Server(), hasClasses: hasClasses)
-            await m.timetableClosed()
-            XCTAssertEqual(m.flow.step, hasClasses ? .reminders : .finished)
-        }
+    func testMyNameIsThereAgainAfterClosing() {
+        let server = Server(), saved = defaults()
+        let before = model(nil, server, defaults: saved)
+        before.me = "Ana"
+        before.choose(.code)
+        let after = model(nil, server, defaults: saved)
+        XCTAssertEqual(after.me, "Ana")
+        XCTAssertTrue(after.asksMyName, "nobody has it yet, so it can still be changed")
+        XCTAssertEqual(after.flow.step, .code)
+    }
+
+    func testPageTwoStaysUntilThereIsAClass() {
+        var has = false
+        let server = Server()
+        server.name = "Ana"
+        server.mine = labRats
+        let suite = defaults()
+        var flow = JoinFlow()
+        _ = flow.choose(.start, me: "Ana")
+        flow.entered(labRats, hasClasses: false)
+        suite.set(try? JSONEncoder().encode(flow), forKey: JoinFlowModel.progressKey)
+        let m = JoinFlowModel(nil, crews: CrewList(crews: [labRats]), actions: server.actions(labRats), defaults: suite,
+                              hasClasses: { has })
+        m.timetableClosed()
+        XCTAssertEqual(m.flow.step, .classes)
+        has = true
+        m.timetableClosed()
+        XCTAssertEqual(m.flow.step, .finished)
+    }
+
+    // MARK: The question about alerts
+
+    func testAlertsAreAskedAboutOnce() async {
+        let saved = defaults()
+        let question = AlertsQuestion(defaults: saved, canAsk: { true })
+        question.look(ScreenTurn())
+        XCTAssertEqual(question.turn.state, .idle, "no photo yet")
+        await question.photoSent()
+        question.look(ScreenTurn(camera: true))
+        XCTAssertEqual(question.turn.state, .waiting)
+        question.look(ScreenTurn())
+        XCTAssertEqual(question.turn.state, .up)
+        question.standAside()   // the camera
+        question.answered()     // SwiftUI says the sheet is gone
+        XCTAssertFalse(saved.bool(forKey: AlertsQuestion.askedKey), "not an answer")
+        question.look(ScreenTurn())
+        question.answered()
+        XCTAssertTrue(saved.bool(forKey: AlertsQuestion.askedKey))
+        await question.photoSent()
+        XCTAssertEqual(question.turn.state, .idle)
+        let afterARestart = AlertsQuestion(defaults: saved, canAsk: { true })
+        await afterARestart.photoSent()
+        XCTAssertEqual(afterARestart.turn.state, .idle)
+    }
+
+    func testSomebodyWhoAnsweredIOSIsNeverAsked() async {
+        let question = AlertsQuestion(defaults: defaults(), canAsk: { false })
+        await question.photoSent()
+        XCTAssertEqual(question.turn.state, .idle)
     }
 
     func testTheAppOpensOnTheRightScreen() {
@@ -612,48 +736,46 @@ final class JoinFlowModelTests: XCTestCase {
 
     // MARK: For the pictures (`ScreenRenderTests`)
 
-    /// Someone without a picture, after Firebase said no.
+    /// After Firebase said no.
     static func setupOff() async throws -> JoinFlowModel {
         let suite = UserDefaults(suiteName: "ct-join-setup-off")!
         suite.removePersistentDomain(forName: "ct-join-setup-off")
         let server = Server()
         server.error = NSError(domain: SyncProblem.authDomain, code: 17085)
         let m = JoinFlowModel(.start, actions: server.actions(CrewMembership(groupID: "lab", groupName: "Lab Rats", inviteCode: "K7M4QX")),
-                              defaults: suite, picture: { nil }, hasClasses: { false }, canAskForReminders: { false })
+                              defaults: suite, hasClasses: { false })
+        m.me = "Ana"
         m.name("Lab Rats")
-        m.sitDown(as: "Ana")
         for _ in 0..<500 where m.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         return m
     }
 
-    static func everyScreen() -> [JoinFlowModel] {
+    static func everyScreen() async throws -> [JoinFlowModel] {
         let crew = CrewMembership(groupID: "lab", groupName: "Lab Rats", inviteCode: "K7M4QX")
-        let steps: [JoinFlow.Step] = [.welcome, .nameCrew, .code, .you, .seats, .youAreIn, .reminders]
-        return steps.map { step in
+        let steps: [JoinFlow.Step] = [.welcome, .nameCrew, .code, .classes]
+        let pages = steps.map { step -> JoinFlowModel in
             let suite = UserDefaults(suiteName: "ct-join-pictures")!
             suite.removePersistentDomain(forName: "ct-join-pictures")
             var flow = JoinFlow()
             switch step {
-            case .welcome, .finished: break
-            case .nameCrew: flow.choose(.start)
-            case .code: flow.choose(.code)
-            case .you:
-                flow.choose(.start)
-                _ = flow.name("Lab Rats", knowsMe: false)
-            case .seats:
-                flow.choose(.start)
-                flow.entered(crew)
-            case .youAreIn:
-                flow.choose(.code)
-                flow.entered(crew)
-            case .reminders:
-                flow.choose(.code)
-                flow.entered(crew)
-                flow.afterTimetable(hasClasses: true, canAskForReminders: true)
+            case .nameCrew: _ = flow.choose(.start, me: "Ana")
+            case .code: _ = flow.choose(.code, me: "Ana")
+            case .classes:
+                _ = flow.choose(.start, me: "Ana")
+                flow.entered(crew, hasClasses: false)
+            default: break
             }
             suite.set(try? JSONEncoder().encode(flow), forKey: JoinFlowModel.progressKey)
             return JoinFlowModel(nil, crews: CrewList(crews: [crew]), actions: Server().actions(crew), defaults: suite,
-                                 hasClasses: { false }, canAskForReminders: { false })
+                                 hasClasses: { false })
         }
+        // Opening the app again skips "You're already in", so this one types its code.
+        let server = Server()
+        server.name = "Ana"
+        server.mine = crew
+        let mine = JoinFlowModel(.code, actions: server.actions(crew), hasClasses: { false })
+        mine.find(crew.inviteCode)
+        for _ in 0..<500 where mine.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        return pages + [mine]
     }
 }
