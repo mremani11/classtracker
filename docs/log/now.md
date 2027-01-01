@@ -12,13 +12,14 @@ Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless th
 ## Running Chairs
 
 P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6i9z`:
-- App Chair: took in `main` (9cb8af6) and fixed a class without a day being dropped without a word when checking a timetable (1d62609; also in `main`). That was the only unit test that failed on 9a84088.
-- Quality Chair: good to merge up to 12a8f0f once every check is green. Now looking at the two commits above.
+- All Chairs are done; nothing is running. Quality approved everything up to 6f8309b and its one fix is in (0fedbdb).
+- The run on 796337b failed in the tests, not in the app as far as anyone can tell: "Paste it" measured against the wrong line, a first start that could never end, a tap under "Looks right". Pictures get 75 minutes.
+- If the new run still fails: "the calendar, after Use this day" points to the app; "Show setup again didn't bring the welcome" is only that debug button.
 - About 20 new texts, each with two alternatives, to show the owner.
 
 ## Open pull requests
 
-- #76. Next free decision is D78. Likeliest to wobble: the tour's second "Set the day" straight after Undo.
+- #76. Next free decision is D78.
 - #73, #74, #75 and #77 are merged (1 Jan).
 
 ## Next step
