@@ -29,9 +29,7 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 
 | # | What | Size | Waiting for |
 |---|---|---|---|
-| P6 | Change a Crew's code (removing someone is built, D45) | S | New Firestore rules |
 | P7 | Reports that reach someone, blocking, reporting a photo, hiding a comment on your photo | M | A design; new Firestore rules |
-| P8 | Tighter limits in the Firestore rules | M | New Firestore rules |
 | P10 | Privacy page in plain words | S | |
 | P11 | Apple's official badge next to a song, or no sound, for the App Store | S | Needed only for the App Store |
 
@@ -90,6 +88,9 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - "Play last week's recap" can't be reached when no Crew has a photo this week and the recap has left Home.
 - An empty Home that asks for your classes can also show the "Photos" button, when another Crew has photos.
 - "New bet, from Monday" stays on Home for the rest of that week, also after opening it. It is what `PRODUCT.md` says; perhaps not what we want.
+- A season that two people accept last at the same moment can show as open again when someone else signs the bet later, until they accept too.
+- A season agreed while one phone was offline for more than a day can be dropped, if someone in the bet hadn't accepted it. It can be proposed again.
+- Votes and signatures made offline are lost when they reach the server more than a week late, or when the phone's clock is over two days ahead.
 - Stories that are open and empty can miss a photo from a phone whose clock is ahead, until reopened.
 
 ## Ideas we said no to

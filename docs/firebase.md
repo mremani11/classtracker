@@ -150,8 +150,8 @@ Once you're past the joining screens, **Debug settings → Last Crew problem** h
 ### Is the plist a secret? (honest answer)
 
 Not really. The plist is Firebase's *client* configuration: a project id and an API key that **every**
-Firebase app ships inside its app bundle. Anyone who downloads the `.ipa` from the Actions page (the repo is
-public, so: anyone) can read it. We keep it out of the repo mainly to keep it out of search engines and
+Firebase app ships inside its app bundle. Anyone who has the `.ipa` can read it, and while the repo is
+public anyone can download one from the Actions page (kept for one day). We keep it out of the repo mainly to keep it out of search engines and
 code scanners, and to be able to swap projects without a commit.
 
 What actually protects the data is **the rules** (step 5): only members of a circle can read it, and each
@@ -257,7 +257,7 @@ Older ones drop back to light. Observers stay subscribed. In fake data mode ever
 are removed. Joining, creating or leaving a Crew calls `AppDataModel.reload()`, which re-points
 `SocialModel` too, so Home and the Feed switch without a relaunch.
 
-Creating or joining a Crew switches "Use fake data" off. CI: the archive job decodes the
+Creating or joining a Crew switches "Use fake data" off. CI: the archive job, except for pull requests, decodes the
 `GOOGLE_SERVICE_INFO_PLIST_B64` secret into `App/` before `xcodegen generate` (any file in `App/` becomes a
 bundle resource); the test job never has it. `.gitignore` excludes `GoogleService-Info*.plist`.
 

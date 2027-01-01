@@ -4,6 +4,8 @@ Newest first. "Owner" decided it unless the last column says otherwise. How the 
 
 | # | Date | Decision | Why, or what it replaces |
 |---|---|---|---|
+| D77 | 2027-01-01 | The nightly test run only happens while the repo is public and `main` has something new. If it can't tell, it skips. Only builds of `main`, or ones started by hand, make an app to install, and GitHub keeps it for one day | VP, with D73: test time is scarce once the repo is private. Tests on a pull request stay the same |
+| D76 | 2027-01-01 | A changed bet or a season counts only when everyone who had to accept it did. Joining, leaving or sitting out later doesn't change that. A season the app closed as agreed stays agreed, also when people signed minutes before | VP, details of D8 and D72 |
 | D73 | 2026-12-31 | The repo is private, and public only while tests run | Owner: it isn't finished and won't be open source. Tests on a Mac are only free for public repos |
 | D72 | 2026-12-31 | A Crew's code can change: whoever made the Crew can do it, and it changes by itself when they remove someone. Everything in the Firestore rules gets a type and a size. Test classes never count for a Crew | Owner said yes to one round with one new set of rules. The details are the VP's |
 | D71 | 2026-12-31 | Typing an artist's name finds that artist's songs, not only the few Apple's song search returns. Artist and title in either order puts that song first. Songs found later only go underneath. The Search key repeats the same words only when the last search failed or was cut short | Owner: known artists didn't show up |

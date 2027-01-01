@@ -31,6 +31,8 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | Welcome and joining screens | 2026-12-24 | #34 |
 | | Clear errors and a retry when a Crew action fails | 2026-12-24 | #37 |
 | | Leaving asks whether your things there are deleted or kept; whoever made a Crew can remove someone, who is told | 2026-12-29 | #61 |
+| | A Crew's invite code can be changed, and changes by itself when someone is removed (D72) | 2027-01-01 | #75 |
+| | Changes to the bet and seasons are checked by every phone (D76) | 2027-01-01 | #75 |
 | **Social** | Stories, reactions, comments of 10 words, report a comment (the report reaches nobody yet) | 2026-12-22 | #12, #24 |
 | | A photo you only swiped past stays new | 2026-12-29 | #63 |
 | | Friend page | 2026-12-22 | #10, #24 |
@@ -40,6 +42,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | Yearbook at the end of a semester | 2026-12-24 | #33 |
 | **Songs** | Song on a photo: search, choose the part, hear it in Stories and on Home | 2026-12-28 | #48, #49, #51 |
 | | The search always finds real songs, also before you are in a Crew; marked copies come last | 2026-12-30 | #68 |
+| | Songs are found by artist too, also little-known ones; the part is chosen by dragging only (D70, D71) | 2027-01-01 | #73 |
 | **First day** | Empty Home shows one next step; badges, yearbook and season wait until they are useful; test screens hidden | 2026-12-28 | #55 |
 | **Badges** | Badge shelf, wear up to 3, put one on a photo | 2026-12-22 | #23 |
 | | Earn the same badge again, with a count | 2026-12-26 | #42 |
@@ -57,6 +60,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | | Design tidy-up: Board faces, smaller vote card, one class card on Me, seasons only in Settings, one back arrow, readable disabled buttons, red only for the answer that deletes or removes | 2026-12-29 | #63 |
 | **Safety of data** | Unreadable saved data is never taken for empty | 2026-12-24 | #30, #31 |
 | | Shared photos leave the server after the week's recap; everything on the phone stays | 2026-12-29 | #61 |
+| | The Firestore rules give everything a type and a size; pictures from a Crew are shrunk while opening; test classes never reach a Crew (D72) | 2027-01-01 | #75 |
 | **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50, #57. Light and dark pictures run separately since #56 |
 
 ## Removed or dropped
