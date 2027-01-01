@@ -8,10 +8,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 
 | # | What | Why | Size | Waiting for |
 |---|---|---|---|---|
-| P37 | Calmer app, step three: shorter first start, one question at a time when checking a timetable, a shorter Settings list | First-day work. Would replace P27 | L | The owner's yes after step two (D64) |
 | P3 | "You can miss 2 more" per course, only for yourself | Useful without a Crew | M | The four weeks of D47, and a design |
 | P26 | Stop sending minutes in class to friends' phones: nothing shows or scores them any more | Privacy | S | Everyone on the new version |
-| P27 | Shorter setup: ask for the picture later, reminders at the end of the import, invite after adding classes | First-day work | M | The four weeks of D47 |
 | P4 | Small known faults, below | | S | A free Chair |
 | P30 | Write "Crew" with a capital everywhere on screen | It is mixed now, in at least 11 places | S | A free Chair |
 | P31 | Try on a real phone: does leaving the building complete a class after iOS closed the app? | Only a phone can show it | S | The owner, with the app file of 29 December |

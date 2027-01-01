@@ -4,7 +4,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 
 ## Being built now
 
-- Nothing.
+- Calmer app, step three (P37, takes the place of P27): shorter first start, one question at a time when checking a timetable, a shorter Settings list (D75).
 
 ## Built
 

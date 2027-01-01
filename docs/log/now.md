@@ -9,16 +9,21 @@ Lasting things belong in the other log files. Updated: 1 Jan 2027.
 
 ## Running Chairs
 
-- None building. The Design Chair finished P36, the calmer app, step two (D66 to D69).
+P37, step three of the calmer app (D75), on `claude/funny-davinci-oh6i9z`, one pull request:
+- App Chair: the first start (`Features/Joining`, `Features/Setup`, `TimetableImportFlow.swift`, `JoinFlow`, the alerts question), all UI tests, `docs/PRODUCT.md`. Opens the pull request.
+- Design Chair: the timetable check (the rest of `Features/TimetableImport`), Settings, `CircleView.swift`. Pushes to the same branch, hands its UI test changes to the App Chair.
 
 ## Open pull requests
 
-- None. #72, step two, is merged; all seven checks were green. Nobody has looked at its pictures yet.
+Three from the owner's other session, with their own notes on `t3/log-songs-by-artist`. Not touched from here:
+- #73 songs by artist, #74 less Mac time, #75 Crew codes and new Firestore rules (built on #73).
+- That log branch uses D70 to D73, so here D74 and D75 follow. Both branches rewrite `now.md`: merge by hand.
+- The repo goes private once #73 is merged, and Mac tests are then not free (D73 there). Step three's checks need it public.
 
 ## Next step
 
-1. The owner has the app file of step two (build run 53035227258) and tries it on the phone. The wording stays (D70).
-2. P37, step three, waits for the owner's yes. Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
+1. Both hand-backs, then the Quality Chair's review, green checks, merge, app file.
+2. The owner has the app file of step two (build run 53035227258). Friends stay on the 30 December file until after the 4 January recap.
 3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 4. After that, no extras until four weeks of real use (D47).
 
