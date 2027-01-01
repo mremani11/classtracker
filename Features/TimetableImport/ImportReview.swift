@@ -132,10 +132,12 @@ struct ImportReview: Equatable {
     private let marked: [String: Set<CalendarDay>]
     /// Moves the user followed in an earlier import.
     private let followed: [FollowedMove]
-    private let lookedAt: ClosedRange<CalendarDay>?
-    private let calendar: Calendar
-    private let now: Date
-    private let today: CalendarDay
+    let lookedAt: ClosedRange<CalendarDay>?
+    let calendar: Calendar
+    let now: Date
+    let today: CalendarDay
+    /// Questions answered with something that doesn't show in a class itself ("Leave them out").
+    var settled: Set<Question> = []
 
     init(result: TimetableImportResult, existing: [TimetableEntry], marked: [String: Set<CalendarDay>] = [:], followed: [FollowedMove] = [],
          now: Date = .now, calendar: Calendar = .current) {
@@ -618,6 +620,7 @@ struct ImportReview: Equatable {
         items[i].draft = draft
         items[i].notes = []
         items[i].joined = []   // they said what it is
+        settled.insert(.howOften(id))
         rematch()
     }
 
@@ -1018,7 +1021,7 @@ struct ImportReview: Equatable {
         }
     }
 
-    private func isTogether(_ item: Item) -> Bool { item.existingID.flatMap { together[$0] }?.items.contains(item.id) ?? false }
+    func isTogether(_ item: Item) -> Bool { item.existingID.flatMap { together[$0] }?.items.contains(item.id) ?? false }
 
     /// The week of a class, as slots.
     private func week(_ weekdays: Set<Int>, _ times: WeekTimes) -> [Int: ClassSlot] {
@@ -1144,15 +1147,19 @@ struct ImportReview: Equatable {
 
     /// What couldn't be read of an item whose days are known.
     private func unread(_ item: Item) -> String? {
-        if item.draft.name.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the class a name." }
-        if item.draft.times.missesEnd(for: item.draft.weekdays) {
-            let saved = item.existingID.map { periods(of: $0) } ?? []
-            let isKnown = item.draft.weekdays.allSatisfy { day in
-                item.draft.times.end(on: day) != nil || saved.contains { weekdays($0).contains(day) && $0.times.start(on: day) == item.draft.times.start(on: day) }
-            }
-            if !isKnown { return "Set when it ends." }
+        if isNameless(item) { return "Give the class a name." }
+        return lacksEnd(item) ? "Set when it ends." : nil
+    }
+
+    func isNameless(_ item: Item) -> Bool { item.draft.name.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// It has no end, and the class we have doesn't say either.
+    func lacksEnd(_ item: Item) -> Bool {
+        guard item.draft.times.missesEnd(for: item.draft.weekdays) else { return false }
+        let saved = item.existingID.map { periods(of: $0) } ?? []
+        return !item.draft.weekdays.allSatisfy { day in
+            item.draft.times.end(on: day) != nil || saved.contains { weekdays($0).contains(day) && $0.times.start(on: day) == item.draft.times.start(on: day) }
         }
-        return nil
     }
 
     /// "Change mine" is a choice: the times can be put together into one class.
