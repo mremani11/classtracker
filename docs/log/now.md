@@ -5,28 +5,23 @@ Lasting things belong in the other log files. Updated: 1 Jan 2027.
 
 ## Goal
 
-One new app file for the owner, from `main` at `e835009`: songs by artist (#73), codes that can change and tidier Firestore rules (#75). Then the repo goes private again.
-
-Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless the owner wants otherwise.
+The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on their phone, after pasting `firebase/firestore.rules`. Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless the owner wants otherwise.
 
 ## Running Chairs
 
-- None here. The owner's other session runs its own for #76.
+- App (a fresh one): why `testAMonday` (`JoinTests.swift`) fails now and then. In it a waiting badge never came up, though the app was opened again and 30 seconds passed: on #75's `8bdaa5a` the first badge, on `main`'s run 53197180832 the second. It passed on `17f3f68` and `627d6d9`. Fault in the app or in the test: not known yet.
 
 ## Open pull requests
 
 - #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has to take in `main`: one conflict with #75 in `ScreenTourTests.swift`, and the log files by hand.
-- #73, #74 and #75 are merged (1 Jan).
 
 ## Next step
 
-1. `main`'s Build (run 53197180832): see that it says `Firebase config: included` and offers the app (kept 1 day), check it, save it as `Tendance-Jan-1.ipa`.
-2. The owner pastes `firebase/firestore.rules` first, then installs the app. Old versions keep working with the new rules (tested).
-3. Delete the two older app downloads, from the builds of #73 and #75.
-4. When #76 needs no more tests: make the repo private.
-5. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
-6. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
-7. After that, no extras until four weeks of real use (D47).
+1. The badge question above. `main`'s unit tests are red only for that.
+2. When #76 and the badge fix need no more tests: make the repo private.
+3. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
+4. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
+5. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show
 
