@@ -5,7 +5,7 @@ Lasting things belong in the other log files. Updated: 1 Jan 2027.
 
 ## Goal
 
-Songs people know can be found, also by artist (D71), and the song page has no Earlier and Later buttons (D70): #73. Then one new app file for the owner, with step two of the calmer app (#72, merged) in it.
+Songs people know can be found, also by artist (D71), and the song page has no Earlier and Later buttons (D70): #73. Then one new app file for the owner. They already have step two of the calmer app (#72) from the other session.
 
 Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner wants otherwise.
 
@@ -15,14 +15,15 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Open pull requests
 
-- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Everything passed so far except the dark pictures (the simulator didn't answer, not the app): restarted on 1 Jan. Song pictures looked at, right.
+- #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Everything passed except the dark pictures. First the simulator didn't answer; then a tap on a cancelled class on Me did nothing (the Mac was very busy, load 120; same taps before and after worked; #73 doesn't touch Me). Restarted 1 Jan 20:20 UTC. If that tap fails again, suspect the app. Song pictures looked at, right.
 - #74, head `f76b71e`: nightly run only while public and when `main` is new; app downloads only from `main`, kept 1 day. Read by the VP, fine; the two-phone test ran out of time and was restarted. Merge before the repo goes private, then see that `main`'s Build has the config and the download.
 - #75, head `627d6d9`, based on #73, so merge that first: codes that can change and tidier Firestore rules (D72). Quality: rules fine, one app fix needed; it is in, and found ready by Quality at `627d6d9`. Pictures looked at on `8bdaa5a`, right. `testAMonday` failed once in the unit tests, also there: if it fails again it's real. The owner pastes `firebase/firestore.rules` once, before the new app.
+- #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75, so next free here: D76. It conflicts with #75 in `ScreenTourTests.swift`: whoever merges second solves it. Both log branches rewrite `now.md`: merge by hand.
 
 ## Next step
 
-1. When the checks on #73 pass: look at the song pictures, merge, app file from `main`. Say what's new from #72 too, with the choices below. Then make the repo private again: the owner doesn't want it seen yet. Then merge the log branch `t3/log-songs-by-artist` with the features line for #73.
-2. P37, step three of the calmer app, waits for the owner's yes.
+1. When the checks on #73 pass: look at the song pictures, merge, app file from `main`. Then make the repo private again, as the owner doesn't want it seen yet, but only when #75 and #76 need no more tests. Then merge the log branch `t3/log-songs-by-artist` with the features line for #73.
+2. P37, step three of the calmer app, is built in the other session (#76).
 3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 4. After that, no extras until four weeks of real use (D47).
 
@@ -46,4 +47,4 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Questions for the owner
 
-- To choose, about step two: is the corner button on Home fine (D67), is it fine that badges wait until Wednesday behind an unopened recap (D68), and the wording of step two's new texts.
+- About step two: is the corner button on Home fine (D67), and is it fine that badges wait until Wednesday behind an unopened recap (D68).
