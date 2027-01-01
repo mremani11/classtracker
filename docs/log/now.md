@@ -10,8 +10,8 @@ Lasting things belong in the other log files. Updated: 1 Jan 2027.
 ## Running Chairs
 
 P37, step three of the calmer app (D75), on `claude/funny-davinci-oh6i9z`, one pull request:
-- App Chair: handed back the first start, #76 open (head 1c36e0e). Still to do: take in the Design Chair's UI test and PRODUCT.md changes. New key `alerts.asked`. Home asks for invites only once there are classes.
-- Design Chair: the timetable check (the rest of `Features/TimetableImport`), Settings, `CircleView.swift`. Pushes to the same branch, hands its UI test changes to the App Chair.
+- App Chair: first start handed back, #76 open. Now taking in the Design Chair's half: UI tests, PRODUCT.md, "Name and picture" title. New key `alerts.asked`. Home asks for invites only once there are classes.
+- Design Chair: handed back (2164d07): timetable check, Settings, More, Season on "Your Crews". Never compiled before #76's checks. About 20 new texts, each with two alternatives, to show the owner.
 
 ## Open pull requests
 
