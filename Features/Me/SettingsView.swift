@@ -14,6 +14,8 @@ struct SettingsView: View {
     /// Nil: the timetable can't be opened.
     @State private var classCount: Int? = 0
     @State private var remindersOn: Bool?
+    /// iOS asked already: a tap on Reminders opens the iPhone's Settings.
+    @State private var remindersOpenSettings = false
     @State private var songsOn = SongSound.shared.isOn
     @State private var showTimetable = false
 
@@ -37,7 +39,7 @@ struct SettingsView: View {
                     Button(action: reminders) {
                         SettingsRow(title: "Reminders", value: remindersOn.map { Self.onOff($0) } ?? "", icon: .reminders)
                     }
-                    .accessibilityHint("Opens the iPhone’s Settings")
+                    .accessibilityHint(remindersOpenSettings ? "Opens the iPhone’s Settings" : "")
                     NavigationLink { LocationSettingView().plainBack() } label: {
                         SettingsRow(title: "Location", value: Self.onOff(locationOn), icon: .location)
                     }
@@ -96,7 +98,9 @@ struct SettingsView: View {
     }
 
     private func readReminders() async {
-        remindersOn = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        remindersOn = status == .authorized
+        remindersOpenSettings = status != .notDetermined
     }
 
     private func refresh() {

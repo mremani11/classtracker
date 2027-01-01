@@ -115,6 +115,13 @@ final class JoinFlowModel {
 
     func name(_ raw: String) {
         guard !isBusy, knowsMe() else { return }
+        var same = flow
+        if hasNewName, same.name(raw, me: me, hasClasses: hasClasses) == .moved {
+            return send {
+                try await self.saveMyName()
+                self.change { $0.name(raw, me: self.me, hasClasses: self.hasClasses) }
+            }
+        }
         switch change({ $0.name(raw, me: me, hasClasses: hasClasses) }) {
         case .invalid:
             fail(Self.isEmpty(raw) ? "Give your crew a name first." : "Crew names have up to \(CircleNames.maxGroupName) characters.")
@@ -128,9 +135,21 @@ final class JoinFlowModel {
     }
 
     func find(_ code: String) {
-        guard !isBusy, knowsMe(), !change({ $0.isIn(code, hasClasses: hasClasses) }) else { return }
+        guard !isBusy, knowsMe() else { return }
+        var same = flow
+        if same.isIn(code, hasClasses: hasClasses) {
+            guard hasNewName else {
+                change { $0.isIn(code, hasClasses: hasClasses) }
+                return
+            }
+            return send {
+                try await self.saveMyName()
+                self.change { $0.isIn(code, hasClasses: self.hasClasses) }
+            }
+        }
         send {
             if let mine = try await self.actions.find(code) {
+                try await self.saveMyName()
                 self.change { $0.entered(mine, wasIn: true, hasClasses: self.hasClasses) }
             } else if self.change({ $0.found(code, me: self.me) }) == .enter {
                 try await self.saveMyName()
@@ -192,13 +211,21 @@ final class JoinFlowModel {
         return false
     }
 
-    /// Before the Crew gets me, so nobody is in it without a name.
+    /// Typed here, and my Crews don't have it yet.
+    private var hasNewName: Bool { CircleNames.displayName(me) != actions.myName() }
+
+    /// Before the Crew gets me, so nobody is in it without a name. Also before going on with one I'm in.
     private func saveMyName() async throws {
-        if CircleNames.displayName(me) != actions.myName() { try await actions.saveName(me) }
+        if hasNewName { try await actions.saveName(me) }
     }
 
     private func enter() async throws {
         if let mine = flow.crewToRename {
+            // Another Crew of mine can have that name.
+            if nameForAnother != flow.crewName, let other = actions.named(flow.crewName, mine.groupID) {
+                twin = other
+                return
+            }
             let named = actions.rename(mine, flow.crewName)
             change { $0.entered(named, hasClasses: hasClasses) }
         } else if flow.way == .code {

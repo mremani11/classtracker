@@ -504,15 +504,14 @@ struct ImportCheckView: View {
     private func termCard(_ question: ImportReview.Question, _ review: ImportReview) -> some View {
         ask("When is your term?", nil) {
             if review.needsTermStart {
-                // Not an answer yet, so nothing to undo.
-                DayRow(title: "First day", date: Binding(get: { self.review?.termStart ?? .now }, set: { self.review?.setTerm(start: $0) }))
+                DayRow(title: "First day", date: Binding(get: { self.review?.termStart ?? .now }, set: { day in answer { $0.setTerm(start: day) } }))
                 Text("Counting starts on this day. Change it if classes start later.")
                     .font(.figtree(.subheadline))
                     .foregroundStyle(Theme.inkMute)
                     .padding(.bottom, 6)
             }
             if review.needsTermEnd {
-                DayQuestion(title: "Last day", date: review.termEnd, earliest: review.termStart) { self.review?.setTerm(end: $0) }
+                DayQuestion(title: "Last day", date: review.termEnd, earliest: review.termStart) { day in answer { $0.setTerm(end: day) } }
                 Text(review.termEndIsFromClasses ? "The same last day as the classes you have. Check it."
                      : "After this day, classes stop counting.")
                     .font(.figtree(.subheadline))
@@ -827,7 +826,10 @@ private struct DayQuestion: View {
                 if picking {
                     DatePicker(title, selection: $picked, in: earliest..., displayedComponents: .date)
                         .datePickerStyle(.graphical)
-                    Button("Use this day") { onPick(picked) }
+                    Button("Use this day") {
+                        picking = false   // after "Undo" it asks again
+                        onPick(picked)
+                    }
                         .font(.figtree(size: 16, .bold, relativeTo: .body))
                         .foregroundStyle(Theme.accentLine)
                         .frame(minHeight: 44)

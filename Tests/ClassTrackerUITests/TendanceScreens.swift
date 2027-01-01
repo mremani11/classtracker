@@ -31,12 +31,15 @@ enum E2E {
 /// The colours of the simulated camera's pictures (`UITestCamera`), to find them on a screenshot.
 enum TestPicture {
     case room, selfie
+    /// My profile picture (`ProfileCamera.standIn`).
+    case person
 
     /// In degrees. Darkening (the film behind white text) and JPEG keep the hue.
     var hue: Double {
         switch self {
         case .room: return 185
         case .selfie: return 316
+        case .person: return 94
         }
     }
 
@@ -44,6 +47,7 @@ enum TestPicture {
         switch self {
         case .room: return "the class photo"
         case .selfie: return "the selfie"
+        case .person: return "my picture"
         }
     }
 }

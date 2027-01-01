@@ -176,6 +176,30 @@ final class JoinFlowTests: XCTestCase {
         }
     }
 
+    /// The old "seats" had the invite on them: friends may know the Crew by its name already.
+    func testGoingBackNeverRenamesACrewFromTheOldScreens() throws {
+        let old = Data(#"{"isFirstTime":true,"step":"seats","way":"start","crew":{"groupID":"lab","groupName":"Lab Rats","inviteCode":"K7M4QX"},"crewName":"Lab Rats","inviteCode":"","wasIn":false,"isInviteSent":true}"#.utf8)
+        var flow = JoinFlow.resuming(try JSONDecoder().decode(JoinFlow.self, from: old), crews: CrewList(crews: [labRats]), hasClasses: false)
+        XCTAssertNil(flow.isMadeHere)
+        flow.back()
+        XCTAssertEqual(flow.step, .nameCrew)
+        XCTAssertEqual(flow.name("Lab Rats", me: "Ana", hasClasses: false), .moved, "the same name: on with that Crew, no second one")
+        XCTAssertEqual(flow.crew, labRats)
+        flow.back()
+        XCTAssertEqual(flow.name("Roomies", me: "Ana", hasClasses: false), .enter)
+        XCTAssertNil(flow.crewToRename, "it keeps its name")
+        XCTAssertNil(flow.crew, "the next one is another Crew, also when its answer is lost")
+
+        // The one made now is from these screens, also after the app was closed.
+        let roomies = CrewMembership(groupID: "room", groupName: "Roomies", inviteCode: "R4T9WZ")
+        flow.entered(roomies, hasClasses: false)
+        flow = JoinFlow.resuming(try JSONDecoder().decode(JoinFlow.self, from: JSONEncoder().encode(flow)),
+                                 crews: CrewList(crews: [labRats, roomies]), hasClasses: false)
+        flow.back()
+        XCTAssertEqual(flow.name("Night Owls", me: "Ana", hasClasses: false), .enter)
+        XCTAssertEqual(flow.crewToRename, roomies)
+    }
+
     func testTryingAgainNeverMakesASecondCrew() {
         let start = CrewStart(groupID: "lab", memberID: "ana", groupName: "Lab Rats", inviteCode: "K7M4QX")
         XCTAssertEqual(start.state(codeLeadsTo: "lab", isWaiting: false), .arrived)

@@ -27,6 +27,9 @@ final class JoinFlowModelTests: XCTestCase {
         var error: Error?
         var mine: CrewMembership?
         var finished: CrewMembership?
+        /// Another Crew of mine that has the name I type.
+        var twin: CrewMembership?
+        var saveError: Error?
         var name = ""
         var calls: [String] = []
         var renames: [String] = []
@@ -38,7 +41,10 @@ final class JoinFlowModelTests: XCTestCase {
         }
 
         func actions(_ crew: CrewMembership) -> CrewActions {
-            CrewActions(isConnected: true, myID: { "me" }, myName: { self.name }, saveName: { self.name = $0 },
+            CrewActions(isConnected: true, myID: { "me" }, myName: { self.name }, saveName: {
+                            if let error = self.saveError { throw error }
+                            self.name = $0
+                        },
                         find: { _ in
                             if let error = self.error { throw error }
                             return self.mine
@@ -50,7 +56,8 @@ final class JoinFlowModelTests: XCTestCase {
                         rename: {
                             self.renames.append($1)
                             return CrewMembership(groupID: $0.groupID, groupName: $1, inviteCode: $0.inviteCode)
-                        })
+                        },
+                        named: { _, _ in self.twin })
         }
     }
 
@@ -570,6 +577,84 @@ final class JoinFlowModelTests: XCTestCase {
         m.find("K7M4QX")
         XCTAssertEqual(m.flow.step, .classes, "no \"You're already in\" a moment after joining")
         XCTAssertEqual(server.calls, ["join K7M4QX"])
+    }
+
+    /// Back from page 2 to correct my own name, with the same Crew.
+    func testMyNameCorrectedAfterGoingBackIsSaved() async throws {
+        for way in [JoinFlow.Way.start, .code] {
+            let server = Server(), m = model(nil, server)
+            func goOn() { way == .start ? m.name("Lab Rats") : m.find("K7M4QX") }
+            m.me = "An"
+            m.choose(way)
+            goOn()
+            try await settled(m)
+            XCTAssertEqual(server.name, "An")
+            m.back()
+            m.me = "Ana"
+            server.saveError = CircleError.noAnswer
+            goOn()
+            try await settled(m)
+            XCTAssertNotNil(m.problem, "not saved is said, where it can be tried again")
+            XCTAssertNotEqual(m.flow.step, .classes)
+            server.saveError = nil
+            goOn()
+            try await settled(m)
+            XCTAssertEqual(server.name, "Ana")
+            XCTAssertEqual(m.flow.step, .classes)
+            XCTAssertEqual(server.calls.count, 1, "no second Crew, and not joined twice")
+            XCTAssertTrue(server.renames.isEmpty)
+        }
+    }
+
+    func testMyNameIsSavedWithTheCodeOfACrewImIn() async throws {
+        let server = Server(), m = model(nil, server)
+        server.mine = labRats
+        m.me = "Ana"
+        m.choose(.code)
+        m.find("K7M4QX")
+        try await settled(m)
+        XCTAssertEqual(m.flow.step, .youAreIn)
+        XCTAssertEqual(server.name, "Ana")
+        XCTAssertTrue(server.calls.isEmpty)
+    }
+
+    /// Updated on the old "seats", where the invite may have been sent.
+    func testACrewFromTheOldScreensKeepsItsName() async throws {
+        let old = #"{"isFirstTime":true,"step":"seats","way":"start","crew":{"groupID":"lab","groupName":"Lab Rats","inviteCode":"K7M4QX"},"crewName":"Lab Rats","inviteCode":"","wasIn":false,"isInviteSent":true}"#
+        let server = Server(), saved = defaults()
+        server.name = "Ana"
+        saved.set(Data(old.utf8), forKey: JoinFlowModel.progressKey)
+        let m = model(nil, server, crews: CrewList(crews: [labRats]), defaults: saved)
+        XCTAssertEqual(m.flow.step, .classes)
+        m.back()
+        m.name("Lab Rats")
+        XCTAssertEqual(m.flow.step, .classes)
+        XCTAssertTrue(server.calls.isEmpty, "no second one with that name")
+        m.back()
+        m.name("Roomies")
+        try await settled(m)
+        XCTAssertEqual(server.calls, ["create Roomies"])
+        XCTAssertTrue(server.renames.isEmpty)
+    }
+
+    /// The Crew made here isn't renamed to the name of another one of mine without asking.
+    func testRenamingAsksAboutACrewWithThatName() async throws {
+        let server = Server(), m = model(nil, server)
+        m.me = "Ana"
+        m.choose(.start)
+        m.name("Lab Rats")
+        try await settled(m)
+        m.back()
+        server.twin = CrewMembership(groupID: "room", groupName: "Roomies", inviteCode: "R4T9WZ")
+        m.name("Roomies")
+        try await settled(m)
+        XCTAssertEqual(m.twin?.groupID, "room")
+        XCTAssertTrue(server.renames.isEmpty)
+        m.startAnother()
+        try await settled(m)
+        XCTAssertEqual(server.renames, ["Roomies"])
+        XCTAssertEqual(server.calls, ["create Lab Rats"])
+        XCTAssertEqual(m.flow.step, .classes)
     }
 
     func testClosingTheAppHalfway() async throws {
