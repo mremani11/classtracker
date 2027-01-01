@@ -9,15 +9,16 @@ The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on t
 
 ## Running Chairs
 
-- App (a fresh one): why `testAMonday` (`JoinTests.swift`) fails now and then. In it a waiting badge never came up, though the app was opened again and 30 seconds passed: on #75's `8bdaa5a` the first badge, on `main`'s run 53197180832 the second. It passed on `17f3f68` and `627d6d9`. Fault in the app or in the test: not known yet.
+- Quality (a fresh one): reviews #78, looking only.
 
 ## Open pull requests
 
-- #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has to take in `main`: one conflict with #75 in `ScreenTourTests.swift`, and the log files by hand.
+- #78, from the App Chair (done): `testAMonday` was a fault in the app. A badge put aside just as it came up could stay away until the app was opened again. Old code failed 24 of 80 runs, new code 0 of 120. Head `0d1eb28`. Merge when Quality says READY and the checks are green.
+- #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has to take in `main`: one conflict with #75 in `ScreenTourTests.swift`, and the log files by hand. Its alerts question (`Features/Shell/AlertsMoment.swift`) seems to have the same weak spot as #78, from reading, not tested; the owner is asked to pass that on.
 
 ## Next step
 
-1. The badge question above. `main`'s unit tests are red only for that.
+1. Merge #78 (`main`'s unit tests are red only for that), then a new app file the same day, checked. One file together with #76 if that lands soon.
 2. When #76 and the badge fix need no more tests: make the repo private.
 3. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
 4. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
