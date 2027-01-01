@@ -12,14 +12,14 @@ Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless th
 ## Running Chairs
 
 P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6i9z`:
-- All Chairs are done; nothing is running. Quality approved everything up to 6f8309b and its one fix is in (0fedbdb).
-- The run on 796337b failed in the tests, not in the app as far as anyone can tell: "Paste it" measured against the wrong line, a first start that could never end, a tap under "Looks right". Pictures get 75 minutes.
-- If the new run still fails: "the calendar, after Use this day" points to the app; "Show setup again didn't bring the welcome" is only that debug button.
+- All Chairs are done. On 22d5fc6 two phones and both picture runs passed; only `testAMonday` failed, a real badge fault that `main` has too.
+- Its fix (#78) is merged into #76, so one full run covers both. Merging #76 brings #78 along.
+- Nobody has looked at the pictures: GitHub's file storage is blocked from the cloud session.
 - About 20 new texts, each with two alternatives, to show the owner.
 
 ## Open pull requests
 
-- #76. Next free decision is D78.
+- #76, and #78 (another session's; may be merged first). Next free decision is D79, next plan P44.
 - #73, #74, #75 and #77 are merged (1 Jan).
 
 ## Next step
@@ -27,9 +27,9 @@ P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6
 1. `main`'s Build (run 53197180832): see that it says `Firebase config: included` and offers the app (kept 1 day), check it, save it as `Tendance-Jan-1.ipa`.
 2. The owner pastes `firebase/firestore.rules` first, then installs the app. Old versions keep working with the new rules (tested).
 3. Delete the two older app downloads, from the builds of #73 and #75.
-4. #76: green checks, look at the pictures, merge, app file. When it needs no more tests: make the repo private.
+4. #76: green checks, merge, app file. When it needs no more tests: make the repo private.
 5. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
-6. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
+6. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P43.
 7. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show

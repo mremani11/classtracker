@@ -21,6 +21,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P39 | "Your photos are here" starts at your oldest photo not watched yet, not the newest | The older ones are only a tap back | S | A free Chair |
 | P40 | Pictures of the new Stories card at the largest text size and on a small iPhone | Not covered yet | S | The Quality Chair |
 | P41 | Say so when a photo is refused for good after posting. Now it silently goes back to "Saved on this iPhone" | Older gap, found while building P36: nobody is told | S | Wording the owner picks; the Data Chair helps |
+| P42 | A class that is in the picture twice, once with days and once without, stays one class when the day is filled in | It now leaves two classes with the same name; nothing is lost | S | `joinedByDay` runs only once, at the start of the check |
+| P43 | "Use this day" scrolls into view by itself when the calendar opens in the timetable check | It can sit under the "Looks right" bar | S | |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it
@@ -90,6 +92,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - A season agreed while one phone was offline for more than a day can be dropped, if someone in the bet hadn't accepted it. It can be proposed again.
 - Votes and signatures made offline are lost when they reach the server more than a week late, or when the phone's clock is over two days ahead.
 - Stories that are open and empty can miss a photo from a phone whose clock is ahead, until reopened.
+- Going back in the first start can leave an empty Crew behind on the server.
+- At the largest text on a small phone, an error under "Paste it" could push the field out of view while the keyboard is up. Not confirmed.
 
 ## Ideas we said no to
 
