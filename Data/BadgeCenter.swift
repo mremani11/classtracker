@@ -26,6 +26,9 @@ final class BadgeCenter {
     /// It's time to look for new ones: once each time the app comes to the front, and when the recap or the
     /// camera was in the way. It stays so while a recap waits on Home.
     private(set) var isDue = true
+    /// Goes up each time it's asked to look. The loop that looks starts again with it: `isDue` can go off and on
+    /// before the screen redraws, which then sees no difference.
+    private(set) var timesAsked = 0
 
     /// The badges on my shelf; nil while they aren't known: before the Crew on screen is all here a cancelled
     /// class still looks missed, and the count would be too low. Replaceable for tests.
@@ -109,7 +112,10 @@ final class BadgeCenter {
     static func lookedKey(fake: Bool) -> String { key(fake: fake) + ".looked" }
     static func zoneKey(fake: Bool) -> String { key(fake: fake) + ".zone" }
 
-    func lookAgain() { if !isDue { isDue = true } }
+    func lookAgain() {
+        isDue = true
+        timesAsked += 1
+    }
 
     /// Looks for new badges on my shelf, if it's time, nothing is on screen and nothing newer is coming in
     /// (`RecapSettling`, as for the recap); still `isDue` if not. The examples a new user sees have none.
@@ -136,7 +142,7 @@ final class BadgeCenter {
         showing = []
         again = []
         openLook = nil
-        if !wasSeen { isDue = true }
+        if !wasSeen { lookAgain() }
     }
 
     /// - Parameter isFresh: false without a connection: the badges are from what the phone had saved, so this

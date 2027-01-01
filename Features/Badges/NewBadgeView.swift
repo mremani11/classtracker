@@ -17,6 +17,7 @@ private struct NewBadgeMoments: ViewModifier {
     /// What looking for a new badge depends on.
     private struct Look: Equatable {
         var isDue: Bool
+        var timesAsked: Int
         var isActive: Bool
         var hasBadges: Bool
 
@@ -24,7 +25,7 @@ private struct NewBadgeMoments: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let look = Look(isDue: center.isDue, isActive: scenePhase == .active, hasBadges: AppDataModel.shared.stats != nil && !AppDataModel.shared.showsExamples)
+        let look = Look(isDue: center.isDue, timesAsked: center.timesAsked, isActive: scenePhase == .active, hasBadges: AppDataModel.shared.stats != nil && !AppDataModel.shared.showsExamples)
         content
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { center.lookAgain() }
