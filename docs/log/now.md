@@ -10,7 +10,7 @@ Lasting things belong in the other log files. Updated: 1 Jan 2027.
 ## Running Chairs
 
 P37, step three of the calmer app (D75), on `claude/funny-davinci-oh6i9z`, one pull request:
-- App Chair: both halves are in #76 (89e1c64). The review's fixes are commit 12a8f0f, merged locally and NOT pushed: a push would cancel the Mac jobs running on 89e1c64. Push once, with the fixes for whatever those jobs show.
+- App Chair: both halves and the review's fixes (12a8f0f) are in #76 and pushed. Waiting for the Mac jobs; nothing has been compiled as an app yet.
 - Quality Chair: reviewed 89e1c64 and 12a8f0f: good to merge once every check is green. Likeliest to wobble: the tour's second "Set the day" straight after Undo.
 - New key `alerts.asked`. Home asks for invites only once there are classes. About 20 new texts from Design, each with two alternatives, to show the owner.
 
