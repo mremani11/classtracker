@@ -32,8 +32,8 @@ struct ProfilePictureEditor: View {
                         }
                     }
                     .disabled(loading)
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button { takingPhoto = true } label: {
+                    if ProfileCamera.isAvailable {
+                        Button(action: takePhoto) {
                             Label("Take a photo", systemImage: "camera")
                         }
                     }
@@ -68,6 +68,17 @@ struct ProfilePictureEditor: View {
                 if let image { use(image) }
             }
             .ignoresSafeArea()
+        }
+    }
+
+    private func takePhoto() {
+        if let standIn = ProfileCamera.standIn {
+            use(standIn)
+        } else if ProfileCamera.isRefused {
+            errorText = "Tendance can’t use the camera. Turn it on in the iPhone’s Settings, or pick a photo."
+            Haptics.warning()
+        } else {
+            takingPhoto = true
         }
     }
 

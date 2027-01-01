@@ -446,6 +446,7 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.element("me.settings"), "the Settings button on Me")
         t.see(t.reading("Reminders"), "Settings")
         t.screenshot("settings")
+        myPicture(t)
 
         t.tap(t.element("settings.more"), "More, in Settings")
         t.see(t.element("settings.version"), "the version, on More")
@@ -473,6 +474,21 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.reading("Timetable", as: .button), "Timetable")
         t.see(t.app.navigationBars["Timetable"], "the timetable")
         t.screenshot("timetable-empty")
+    }
+
+    /// Settings → Name and picture: takes one, sees that it is there, and removes it again for the other pictures.
+    @MainActor
+    private func myPicture(_ t: TendanceApp) {
+        t.tap(t.reading("Name and picture", as: .button), "Name and picture")
+        t.see(t.button("Take a photo"), "Take a photo")
+        XCTAssertLessThan(t.share(of: .person, in: nil), 0.001, "There is no picture of me yet")
+        t.tap(t.button("Take a photo"), "Take a photo")
+        t.see(.person, atLeast: 0.005)   // a circle of 64 pt is about 1% of the screen
+        t.screenshot("settings-my-picture")
+        t.tap(t.button("Remove picture"), "Remove picture")
+        t.seeGone(t.button("Remove picture"), "my picture, after removing it")
+        t.back(from: "Name and picture")
+        t.see(t.reading("Reminders"), "Settings, after my picture")
     }
 
     /// From the empty timetable: brings in the made-up one the script put in the phone's photos
@@ -607,14 +623,27 @@ final class ScreenTourTests: XCTestCase {
         }
         t.see(t.button("Use this day"), "Use this day")
         t.screenshot("timetable-import-check-last-day")
+        useThe15th(t)
+        // A day is undone by itself, not together with the answer before it.
+        t.tap(t.button("Undo"), "Undo, for the last day")
+        t.see(setLastDay, "the last day, to set again")
+        t.see(card.staticTexts["When is your term?"], "the same question, after Undo")
+        press(t, setLastDay, "Last day: set the day, again")
+        useThe15th(t)
+        // Only one of the two days may be asked about.
+        let both = card.buttons["Use these days"]
+        press(t, both.waitForExistence(timeout: 5) ? both : card.buttons["Use this day"], "the days of the term")
+    }
+
+    /// Of next month, on the open calendar.
+    @MainActor
+    private func useThe15th(_ t: TendanceApp) {
+        t.see(t.button("Use this day"), "Use this day")
         let nextMonth = t.button("Next Month")
         if nextMonth.exists, nextMonth.isHittable { nextMonth.tap() }
         let day = t.app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS ' 15'")).firstMatch
         if day.waitForExistence(timeout: 3), day.isHittable { day.tap() }
         press(t, t.button("Use this day"), "Use this day")
-        // Only one of the two days may be asked about.
-        let both = card.buttons["Use these days"]
-        press(t, both.waitForExistence(timeout: 5) ? both : card.buttons["Use this day"], "the days of the term")
     }
 
     /// A button in the card of the check. "Looks right" floats over the end of the page: a bit further down then.

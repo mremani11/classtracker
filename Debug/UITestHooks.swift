@@ -16,7 +16,7 @@ import ClassSync
 /// - The camera is a stand-in (`CameraSources.make`): a teal "room" and a pink "selfie" instead of a
 ///   capture session (simulators have no camera), and no permission question. The tests look for those
 ///   two colours on the screen, to know the pictures really are there.
-/// - "Take my picture" on the joining screens takes a green stand-in at once.
+/// - "Take a photo" on the page "Name and picture" takes a green stand-in at once.
 /// - `-uitest-crews` puts a made-up server behind the joining screens, for their pictures (that build has no
 ///   Firebase): every code leads to Lab Rats, except ZZZZZZ, and two friends join a Crew just started.
 /// - `-uitest-crew-page` puts two made-up Crews on Settings → More → Your Crews (`CircleView.madeUp`), and

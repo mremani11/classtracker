@@ -51,6 +51,9 @@ public struct JoinFlow: Codable, Hashable, Sendable {
     public private(set) var crew: CrewMembership?
     /// I was in it before: I typed its code, or chose it over a second Crew with the same name.
     public private(set) var wasIn = false
+    /// The Crew was made in these screens, where nobody can have been invited yet. Nil: saved by an older version,
+    /// whose seats had the invite on them.
+    public private(set) var isMadeHere: Bool?
 
     /// The first time, from the welcome.
     public init() {
@@ -117,13 +120,15 @@ public struct JoinFlow: Codable, Hashable, Sendable {
             step = Self.nextStep(hasClasses)
             return .moved
         }
-        if wasIn { leaveCrew() }
+        // Another name for one that keeps its own: that's another Crew.
+        if isMadeHere != true { leaveCrew() }
         return .enter
     }
 
-    /// The Crew made here gets the name typed after going back, instead of a second Crew being made.
+    /// The Crew made here gets the name typed after going back, instead of a second Crew being made. One from an
+    /// older version's screens keeps its name: the invite may be out already.
     public var crewToRename: CrewMembership? {
-        guard step == .nameCrew, way == .start, !wasIn, let crew, crew.groupName != crewName else { return nil }
+        guard step == .nameCrew, way == .start, isMadeHere == true, let crew, crew.groupName != crewName else { return nil }
         return crew
     }
 
@@ -150,6 +155,7 @@ public struct JoinFlow: Codable, Hashable, Sendable {
     public mutating func entered(_ crew: CrewMembership, wasIn: Bool = false, hasClasses: Bool) {
         self.crew = crew
         self.wasIn = wasIn
+        isMadeHere = way == .start && !wasIn
         step = wasIn && way == .code ? .youAreIn : Self.nextStep(hasClasses)
     }
 
@@ -170,6 +176,7 @@ public struct JoinFlow: Codable, Hashable, Sendable {
     private mutating func leaveCrew() {
         crew = nil
         wasIn = false
+        isMadeHere = nil
     }
 
     private static func firstStep(_ way: Way) -> Step { way == .start ? .nameCrew : .code }
