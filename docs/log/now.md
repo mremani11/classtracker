@@ -11,13 +11,13 @@ Friends get `Tendance-Dec-30.ipa` before the 4 January recap, unless the owner w
 
 ## Running Chairs
 
-- Data (a fresh one): one fix on #75, a season agreed right after signing must stay.
+- Quality: checks the fix on #75, a season agreed right after signing must stay. The Data Chair handed it in and is done.
 
 ## Open pull requests
 
 - #73, head `17f3f68`, with `main` merged in. Quality found `212d1c7` ready once a run has passed; the VP read the small Search key fix after it. Everything passed so far except the dark pictures (the simulator didn't answer, not the app): restarted on 1 Jan. Song pictures looked at, right.
 - #74, head `f76b71e`: nightly run only while public and when `main` is new; app downloads only from `main`, kept 1 day. Read by the VP, fine; the two-phone test ran out of time and was restarted. Merge before the repo goes private, then see that `main`'s Build has the config and the download.
-- #75, head `8bdaa5a`, based on #73: codes that can change and tidier Firestore rules (D72). Quality: rules fine, one app fix first. Pictures looked at, right. `testAMonday` failed once in the unit tests, also there: if it fails again it's real. The owner pastes `firebase/firestore.rules` once, before the new app.
+- #75, head `627d6d9`, based on #73, so merge that first: codes that can change and tidier Firestore rules (D72). Quality: rules fine, one app fix needed; it is in, read by the VP, and being checked. Pictures looked at on `8bdaa5a`, right. `testAMonday` failed once in the unit tests, also there: if it fails again it's real. The owner pastes `firebase/firestore.rules` once, before the new app.
 
 ## Next step
 
