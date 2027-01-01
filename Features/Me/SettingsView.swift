@@ -4,9 +4,8 @@ import UIKit
 import UserNotifications
 import ClassDomain
 
-/// Settings (`docs/design/screens/11-settings.jpg`): a plain list. Location is one line, off by default. The
-/// test and debug screens are out of the way: press the version at the bottom for two seconds (`TestScreens`).
-/// They are there by themselves while something in them is on.
+/// Settings (`docs/design/calm/settings-light.jpg`): five rows, and "More" for the rest (`MoreSettingsView`).
+/// Everything about a Crew is on the Crew's page (`CircleView`). Location is off by default.
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -15,90 +14,52 @@ struct SettingsView: View {
     /// Nil: the timetable can't be opened.
     @State private var classCount: Int? = 0
     @State private var remindersOn: Bool?
+    @State private var songsOn = SongSound.shared.isOn
     @State private var showTimetable = false
-    @AppStorage(TestScreens.key) private var askedForTestScreens = false
-    @State private var showsTestScreens = false
-
-    private var social: SocialModel { SocialModel.shared }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PlainIconButton(icon: .back, label: "Back", color: Theme.ink) { dismiss() }
-                .padding(.leading, -10)
-                Text("Settings")
-                    .titleFont(.largeTitle)
-                    .foregroundStyle(Theme.ink)
-                    .padding(.top, 8)
-                    .accessibilityAddTraits(.isHeader)
-                if problems.contains(where: \.isLocation) {
-                    HealthBanner(problems: problems.filter(\.isLocation))
+            VStack(alignment: .leading, spacing: 20) {
+                SettingsTitle(title: "Settings") { dismiss() }
+                if !problems.isEmpty {
+                    HealthBanner(problems: problems)
                         .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .padding(.top, 22)
                 }
-                if problems.contains(.signingExpiresSoon) {
-                    Text(HealthCheck.Problem.signingExpiresSoon.rawValue)
-                        .font(.figtree(.subheadline))
-                        .foregroundStyle(Theme.inkSoft)
-                        .padding(.top, 14)
-                        .accessibilityIdentifier("settings.signing")
-                }
-                section("Classes") {
+                SettingsCard {
+                    NavigationLink { NameAndPhotoView().plainBack() } label: {
+                        SettingsRow(title: "Name and picture", value: NameAndPhotoView.shownName, icon: .me)
+                    }
                     Button { showTimetable = true } label: {
-                        SettingsRow(title: "Timetable", value: timetableValue)
+                        SettingsRow(title: "Timetable", value: timetableValue, icon: .calendar)
                     }
-                    NavigationLink { LocationSettingView().plainBack() } label: {
-                        SettingsRow(title: "Location", value: locationOn ? "On" : "Off")
-                    }
-                }
-                section("Notifications") {
-                    Button(action: openNotificationSettings) {
-                        SettingsRow(title: "Class reminders", value: remindersOn.map { $0 ? "On" : "Off" } ?? "")
+                    Button(action: reminders) {
+                        SettingsRow(title: "Reminders", value: remindersOn.map { Self.onOff($0) } ?? "", icon: .reminders)
                     }
                     .accessibilityHint("Opens the iPhone’s Settings")
-                }
-                section("Crews") {
-                    ForEach(social.crewChoices) { crew in
-                        crewRow(id: crew.groupID, name: crew.groupName)
+                    NavigationLink { LocationSettingView().plainBack() } label: {
+                        SettingsRow(title: "Location", value: Self.onOff(locationOn), icon: .location)
                     }
-                    NavigationLink { CircleView().plainBack() } label: { SettingsRow(title: CrewInvite.settingsRow) }
-                        .accessibilityIdentifier("settings.crews")
-                    if showsSeason {
-                        NavigationLink { SeasonEditorView().plainBack() } label: { SettingsRow(title: "Season", value: seasonValue) }
-                            .accessibilityIdentifier("settings.season")
+                    // A tap switches it, so there is no arrow to another page.
+                    Button {
+                        songsOn.toggle()
+                        SongSound.shared.isOn = songsOn
+                        Haptics.tap()
+                    } label: {
+                        SettingsRow(title: "Songs", value: Self.onOff(songsOn), icon: .songs, opens: false, showsLine: false)
                     }
+                    .accessibilityAddTraits(.isToggle)
+                    .accessibilityHint("Turns the songs in Stories on or off")
+                    .accessibilityIdentifier("settings.songs")
                 }
-                section("You") {
-                    NavigationLink { NameAndPhotoView().plainBack() } label: {
-                        SettingsRow(title: "Name and photo", value: NameAndPhotoView.shownName)
-                    }
-                    NavigationLink { BadgeShelfView() } label: { SettingsRow(title: "Badges", value: badgeCount) }
-                        .accessibilityIdentifier("settings.badges")
+                SettingsCard {
+                    NavigationLink { MoreSettingsView() } label: { SettingsRow(title: "More", icon: .more, showsLine: false) }
+                        .accessibilityIdentifier("settings.more")
                 }
-                if showsTestScreens {
-                    section("Test screens") {
-                        NavigationLink { TestClassView().plainBack() } label: { SettingsRow(title: "Test classes and today’s records") }
-                        NavigationLink { LogView().plainBack() } label: { SettingsRow(title: "Tracking log") }
-                        NavigationLink { DebugView().plainBack() } label: {
-                            SettingsRow(title: "Debug settings", value: DataFlags.useFakeData ? "Fake data" : "")
-                        }
-                        if !askedForTestScreens {
-                            Text("Here because fake data or a test class is on.")
-                                .font(.figtree(.footnote))
-                                .foregroundStyle(Theme.inkMute)
-                        }
-                    }
-                }
-                VersionLine {
-                    askedForTestScreens.toggle()
-                    showsTestScreens = TestScreens.areShown()
-                }
-                    .padding(.top, 22)
             }
             .buttonStyle(.pressable)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .background(Theme.background)
@@ -115,146 +76,113 @@ struct SettingsView: View {
         }
     }
 
-    private func section<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.figtree(.subheadline, .semibold))
-                .foregroundStyle(Theme.accentLine)
-                .padding(.bottom, 2)
-                .accessibilityAddTraits(.isHeader)
-            rows()
-        }
-        .padding(.top, 22)
-    }
-
-    /// A real Crew opens its page (code, members, leaving); a made-up one has nothing behind it.
-    @ViewBuilder
-    private func crewRow(id: String, name: String) -> some View {
-        let people = social.crewSnapshots[id]?.group.memberIDs.count
-        let value = people.map { $0 == 1 ? "1 person" : "\($0) people" } ?? ""
-        if social.isFake {
-            SettingsRow(title: name, value: value, opens: false)
-        } else {
-            NavigationLink { CircleView().plainBack().onOpening { social.selectCrew(id) } } label: { SettingsRow(title: name, value: value) }
-        }
-    }
-
-    /// The Crew's season, else the one saved on this phone.
-    private var seasonName: String? {
-        let model = AppDataModel.shared
-        return model.seasonIsGroupSetting ? social.settings(at: .now)?.season?.name : model.savedSeason?.name
-    }
-
-    private var seasonValue: String {
-        if SeasonChange.waitsForMe(social.snapshot, now: .now) { return "Waiting for your OK" }
-        // Still loading: "Not set" could be a lie.
-        guard social.hasNoCrew || social.snapshot?.loaded.contains(.bet) == true else { return "" }
-        return seasonName ?? "Not set"
-    }
-
-    /// A season is a stretch of classes: nothing to set before there are any. This is its only place.
-    private var showsSeason: Bool {
-        Unlocks.season(classCount: classCount, hasSeason: seasonName != nil, hasResults: !AppDataModel.shared.mySessions.isEmpty,
-                       hasChange: SeasonChange.isOpenOrComing(social.snapshot, now: .now))
-    }
-
-    /// How many kinds I have; nothing while that's still being worked out.
-    private var badgeCount: String {
-        guard let badges = AppDataModel.shared.stats?.badges else { return "" }
-        return badges.isEmpty ? "None yet" : "\(Badges.tallies(badges).count)"
-    }
+    private static func onOff(_ isOn: Bool) -> String { isOn ? "On" : "Off" }
 
     private var timetableValue: String {
         guard let classCount else { return "Can’t be opened" }
         return classCount == 0 ? "None yet" : (classCount == 1 ? "1 class" : "\(classCount) classes")
     }
 
-    private func openNotificationSettings() {
-        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
-        UIApplication.shared.open(url)
+    /// iOS asks only once: after that they're changed in the iPhone's Settings.
+    private func reminders() {
+        Task {
+            if await Reminders.canAsk() {
+                await Reminders.ask()
+                await readReminders()
+            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                await UIApplication.shared.open(url)
+            }
+        }
+    }
+
+    private func readReminders() async {
+        remindersOn = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
     }
 
     private func refresh() {
         TrackingEngine.shared.runHealthCheck()
-        problems = HealthCheck.current
+        problems = HealthCheck.current.filter(\.isLocation)
         locationOn = LocationSetting.isOn
-        showsTestScreens = TestScreens.areShown()
+        songsOn = SongSound.shared.isOn
         TimetableStore.shared.retry()
         let classes = try? TimetableStore.container?.mainContext.fetch(FetchDescriptor<TimetableClass>())
         classCount = classes?.filter { $0.archivedAt == nil }.count
-        Task {
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            remindersOn = settings.authorizationStatus == .authorized
-        }
+        Task { await readReminders() }
     }
 }
 
-/// Whether Settings shows the test and debug screens.
-enum TestScreens {
-    /// Asked for by holding the version. Kept, so the owner presses once.
-    static let key = "settings.showsTestScreens"
+// MARK: - Parts
 
-    @MainActor
-    static func areShown() -> Bool {
-        Unlocks.testScreens(isAskedFor: UserDefaults.standard.bool(forKey: key),
-                            isFakeByHand: DataFlags.useFakeData && !DataFlags.showsExamples,
-                            countsTestClasses: DataFlags.countTestClasses,
-                            hasTestClass: TrackingEngine.shared.schedule.meetings.contains(where: \.isTest))
-    }
-}
-
-/// "Tendance 0.1.0 (1)" at the end of Settings. Held for two seconds it shows the test screens, or hides them again.
-private struct VersionLine: View {
-    var onHold: () -> Void
-
-    private static let version: String = {
-        let info = Bundle.main.infoDictionary
-        let number = info?["CFBundleShortVersionString"] as? String ?? "", build = info?["CFBundleVersion"] as? String ?? ""
-        return "Tendance \(number) (\(build))"
-    }()
+/// The back arrow and the big title of Settings and "More".
+struct SettingsTitle: View {
+    var title: String
+    var onBack: () -> Void
 
     var body: some View {
-        Text(Self.version)
-            .font(.figtree(.footnote))
-            .foregroundStyle(Theme.inkMute)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-            .onLongPressGesture(minimumDuration: 2) {
-                Haptics.success()
-                onHold()
-            }
-            .accessibilityIdentifier("settings.version")
+        VStack(alignment: .leading, spacing: 8) {
+            PlainIconButton(icon: .back, label: "Back", color: Theme.ink, action: onBack)
+                .padding(.leading, -6)
+            Text(title)
+                .titleFont(.largeTitle)
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, 4)
     }
 }
 
-/// "Timetable    4 classes ›": 54 pt high.
+/// Rows with a line between them, on one card.
+struct SettingsCard<Rows: View>: View {
+    @ViewBuilder var rows: Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { rows }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardBackground()
+    }
+}
+
+/// "Timetable    5 classes ›": 56 pt high.
 struct SettingsRow: View {
     var title: String
     var value = ""
+    var icon: SVGIcon?
     var opens = true
+    /// Not under the last one of a card.
+    var showsLine = true
 
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         // Side by side, or with very large text one under the other, so no word is cut in two.
-        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
-        HStack(spacing: 6) {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+        HStack(spacing: 12) {
+            if let icon { icon.stroked(size: 21, lineWidth: icon.d == SVGIcon.more.d ? 2.8 : 2).foregroundStyle(Theme.inkSoft) }
             layout {
-                Text(title).font(.figtree(.body)).foregroundStyle(Theme.ink)
+                Text(title)
+                    .font(.figtree(size: 17, .medium, relativeTo: .body))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !value.isEmpty {
                     Text(value)
-                        .font(.figtree(size: 16, relativeTo: .callout))
+                        .font(.figtree(.subheadline))
                         .foregroundStyle(Theme.inkMute)
                         .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
                 }
             }
             if opens {
-                SVGIcon.chevronRight.stroked(size: 16, lineWidth: 2.2).foregroundStyle(Theme.inkMute)
+                SVGIcon.chevronRight.stroked(size: 17).foregroundStyle(Theme.inkMute)
             }
         }
-        .frame(minHeight: 54)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
         .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if showsLine { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
         .accessibilityElement(children: .combine)
     }
 }

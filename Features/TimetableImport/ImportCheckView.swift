@@ -165,7 +165,9 @@ struct ImportCheckView: View {
                     focus = .question
                 }
             }
-            .onChange(of: questions.first) { _, next in
+            .onChange(of: questions.first) { old, next in
+                // Asked again from the end of the list: the card is above, out of sight.
+                if old == nil, let next { withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { scroll.scrollTo(next, anchor: .center) } }
                 // VoiceOver goes on with the next question, not at the top of the page.
                 if !history.isEmpty { focus = next == nil ? .save : .question }
             }
