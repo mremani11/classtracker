@@ -209,7 +209,7 @@ enum CrewScreens {
 }
 
 /// "Use fake data": which state of a screen to show, to look at the ones that depend on the day or on
-/// luck (Me → Settings → Debug settings). Does nothing with real data.
+/// luck (Me → Settings → More → Debug settings). Does nothing with real data.
 enum FakePreview {
     static let homeKey = "debug.fakeHomeState"
     static let unsureKey = "debug.fakeUnsureClass"

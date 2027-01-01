@@ -3,7 +3,7 @@ import ClassDomain
 import ClassSync
 
 /// Fake data: what happens in real Crews and never in tidy made-up ones, to look at it on demand
-/// (Me → Settings → Debug settings) and in the tests.
+/// (Me → Settings → More → Debug settings) and in the tests.
 @MainActor
 enum FakeMoments {
     private nonisolated static let first = "circle-1", second = "circle-2"

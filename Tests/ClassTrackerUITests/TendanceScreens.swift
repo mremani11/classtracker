@@ -580,11 +580,12 @@ final class TendanceApp {
         return row
     }
 
-    // MARK: Me → Settings → Your Crews
+    // MARK: Me → Settings → More → Your Crews
 
     func openYourCrews() {
         openTab("Me")
         tap(element("me.settings"), "the Settings button on Me")
+        tap(element("settings.more"), "More, in Settings")
         tap(element("settings.crews"), "Join or start a Crew")
         XCTAssertTrue(app.navigationBars["Your Crews"].waitForExistence(timeout: 15), "The Your Crews screen didn't open")
     }

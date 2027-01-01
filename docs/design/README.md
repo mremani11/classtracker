@@ -162,10 +162,10 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 [Reel](screens/06-reel.jpg) (Monday to Friday) → [winner](screens/06-reel-winner.jpg) → [weekly page](screens/06-week-page.jpg).
 
 ### The bet
-[Write it](screens/08-bet-write.jpg) → [sign it with a finger](screens/08-bet-sign.jpg) → [signed](screens/08-bet-signed.jpg). The text is anything people type; never add an icon for it. Seasons aren't on this page: they are in Settings, "Season".
+[Write it](screens/08-bet-write.jpg) → [sign it with a finger](screens/08-bet-sign.jpg) → [signed](screens/08-bet-signed.jpg). The text is anything people type; never add an icon for it. Seasons aren't on this page: they are on "Your Crews", "Season".
 
 ### Timetable
-[Import](screens/09-timetable-1-import.jpg) → [check what was found](screens/09-timetable-2-check.jpg) → [pick exact lab days](screens/09-timetable-3-lab-days.jpg).
+[Import](screens/09-timetable-1-import.jpg) → check what was found, one question at a time (the calm picture is in [source.html](calm/source.html)) → [pick exact lab days](screens/09-timetable-3-lab-days.jpg).
 
 ### Badges and settings
 [New badge](screens/10-badge-new.jpg), [on the photo](screens/10-badge-on-photo.jpg), [your badges](calm/term-dark.jpg). What the pictures don't show (owner, December 2026):
@@ -175,7 +175,7 @@ On my own photo, next to "Delete from Crews": "Post to Crews" (or the name of th
 - **One at a time** (D66): at most one full screen each time the app opens, and only after last week's recap. The rest come the next times, or are simply on your badges page.
 - **Earned again:** a card in the message pill's colours at the top for about 4 seconds ("Perfect week again. That's 15×"), one card however many came. A tap opens your badges. No confetti, no full screen. Never over Stories: it leaves when they open, and one not seen yet waits until they're gone.
 
-[Settings](screens/11-settings.jpg), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
+Settings ([light](calm/settings-light.jpg), [dark](calm/settings-dark.jpg)), [Location](screens/11-location.jpg) (reached only from Settings, off by default).
 
 ### Field trips
 [Plan](screens/12-trip-plan.jpg), [private reason](screens/12-trip-plan-private.jpg), [your week](screens/12-trip-week.jpg), [camera](screens/12-trip-camera.jpg), [post](screens/12-trip-camera-post.jpg), [what friends see](screens/12-trip-friend-view.jpg), [yearbook page](screens/12-trip-yearbook.jpg).

@@ -4,7 +4,7 @@ import XCTest
 /// runs one look, on a freshly installed app; light and dark are two jobs). It goes on after a screen it
 /// couldn't open, and fails at the end; the names say where each picture is from.
 ///
-/// The switches in Me → Settings → Debug settings ("Look at every state") are set for one launch at a time.
+/// The switches in Me → Settings → More → Debug settings ("Look at every state") are set for one launch at a time.
 final class ScreenTourTests: XCTestCase {
     // The script sets the phone's look before each: setting it from here (XCUIDevice.appearance) did nothing.
     @MainActor func testTour_light() { tour("light", isDark: false) }
@@ -100,7 +100,7 @@ final class ScreenTourTests: XCTestCase {
         t.screenshot("bet-sits-out")
     }
 
-    /// Settings → Your Crews as someone who made the Crew sees it, with its questions; then being taken out of one.
+    /// Settings → More → Your Crews as someone who made the Crew sees it, with its questions; then being taken out of one.
     /// Only looked at: nothing is left or removed.
     @MainActor
     private func yourCrews(_ t: TendanceApp) {
@@ -444,25 +444,32 @@ final class ScreenTourTests: XCTestCase {
     private func settings(_ t: TendanceApp) {
         t.scrollToTop()
         t.tap(t.element("me.settings"), "the Settings button on Me")
-        t.see(t.reading("Class reminders"), "Settings")
+        t.see(t.reading("Reminders"), "Settings")
         t.screenshot("settings")
-        t.tap(t.element("settings.season"), "Season")
+
+        t.tap(t.element("settings.more"), "More, in Settings")
+        t.see(t.element("settings.version"), "the version, on More")
+        t.screenshot("settings-more")
+        XCTAssertFalse(t.reading("Debug settings").exists, "The test screens should be out of the way")
+        t.see(t.element("settings.version"), "the version").press(forDuration: 3)
+        t.see(t.reading("Debug settings", as: .button), "the test screens, after holding the version")
+        t.screenshot("settings-test-screens")
+        t.see(t.element("settings.version"), "the version").press(forDuration: 3)
+        t.seeGone(t.reading("Debug settings"), "the test screens, after holding the version again")
+
+        t.tap(t.element("settings.crews"), "Join or start a Crew")
+        t.see(t.app.navigationBars["Your Crews"], "Your Crews, from More")
+        t.tap(t.element("settings.season"), "Season, on Your Crews")
         t.see(t.app.navigationBars["Season"], "the season's page")
         t.screenshot("season")
         t.scrollToEnd()
         t.screenshot("season-end")
         t.back(from: "the season's page")
-        t.see(t.reading("Class reminders"), "Settings again")
-        t.scrollToEnd()
-        t.screenshot("settings-end")
-        XCTAssertFalse(t.reading("Debug settings").exists, "The test screens should be out of the way")
-        t.see(t.element("settings.version"), "the version").press(forDuration: 3)
-        t.scrollToEnd()
-        t.see(t.reading("Debug settings", as: .button), "the test screens, after holding the version")
-        t.screenshot("settings-test-screens")
-        t.see(t.element("settings.version"), "the version").press(forDuration: 3)
-        t.seeGone(t.reading("Debug settings"), "the test screens, after holding the version again")
-        t.scrollToTop()
+        t.see(t.app.navigationBars["Your Crews"], "Your Crews again")
+        t.back(from: "Your Crews")
+        t.see(t.element("settings.version"), "More again")
+        t.tap(t.button("Back"), "Back to Settings")
+        t.see(t.reading("Reminders"), "Settings again")
         t.tap(t.reading("Timetable", as: .button), "Timetable")
         t.see(t.app.navigationBars["Timetable"], "the timetable")
         t.screenshot("timetable-empty")
@@ -478,27 +485,14 @@ final class ScreenTourTests: XCTestCase {
         if screenshot.exists { screenshot.tap() }
         if pickNewestPhoto(t), t.reading("We found").waitForExistence(timeout: 60) {
             t.screenshot("timetable-import-check")
-            // The room in the picture looks like a course code, so it asks.
-            if t.reading("Which one is the class?").exists { t.tap(t.button("STAT 230"), "STAT 230") }
-            t.tap(t.button("Every 2 weeks"), "every 2 weeks, for the lab")
-            t.see(t.reading("Next one is on"), "which week the lab is on")
-            t.screenshot("timetable-import-check-lab")
-            let setLastDay = t.see(t.button("Last day: set the day"), "Last day: set the day")
-            Thread.sleep(forTimeInterval: 2)   // surely done scrolling
-            print("Set the day is at \(setLastDay.frame)")
-            setLastDay.tap()
-            if !t.button("Use this day").waitForExistence(timeout: 5) {
-                t.screenshot("set-the-day-did-nothing")
-                XCTFail("Tapping Set the day did nothing the first time")
-                setLastDay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let card = t.element("check.question")
+            if t.see(card, "the first question about the timetable").exists {
+                // Nothing is saved while something is open: it goes to the question.
+                t.tap(t.button("Looks right"), "Looks right, with a question open")
+                t.see(t.reading("Answer the question first."), "that the question comes first")
+                answerTheCheck(t, card)
+                t.see(t.button("Undo"), "Undo, for the last answer")
             }
-            t.see(t.button("Use this day"), "Use this day")
-            t.screenshot("timetable-import-check-last-day")
-            let nextMonth = t.button("Next Month")
-            if nextMonth.exists, nextMonth.isHittable { nextMonth.tap() }
-            let day = t.app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS ' 15'")).firstMatch
-            if day.waitForExistence(timeout: 3), day.isHittable { day.tap() }
-            t.tap(t.button("Use this day"), "Use this day")
             t.screenshot("timetable-import-check-done")
             t.tap(t.button("Looks right"), "Looks right")
         } else {
@@ -560,6 +554,75 @@ final class ScreenTourTests: XCTestCase {
         t.tap(t.button("On Friday"), "On Friday, in the menu")
         t.see(t.button("Friday: same as the other days"), "a time of its own for Friday")
         t.screenshot("timetable-different-day")
+    }
+
+    /// Answers the questions of the check one by one, until none is left. Which ones come depends on what was read.
+    @MainActor
+    private func answerTheCheck(_ t: TendanceApp, _ card: XCUIElement) {
+        for _ in 0..<20 {
+            guard card.waitForExistence(timeout: 3) else { return }
+            let title = card.staticTexts.firstMatch.label
+            print("The check asks: \(title)")
+            if title == "When is your term?" {
+                setTheLastDay(t, card)
+            } else if title == "Which one is the class?" {
+                // The room in the picture looks like a course code.
+                press(t, card.buttons["STAT 230"], "STAT 230")
+            } else if title.hasSuffix("every week?") {
+                t.screenshot("timetable-import-check-question")
+                press(t, card.buttons["Every other"], "Every other, for the lab")
+            } else if title.hasPrefix("When is the next ") {
+                t.screenshot("timetable-import-check-lab")
+                press(t, card.buttons.firstMatch, "the first of the two weeks")
+            } else if title.hasSuffix(" right?") || title.hasSuffix(" a class?") {
+                press(t, card.buttons["Yes"], "Yes, to “\(title)”")
+            } else if title.hasSuffix(" one class?") {
+                press(t, card.buttons["One class"], "One class")
+            } else if title.hasPrefix("How long ") {
+                press(t, card.buttons["50 min"], "50 min")
+            } else if title.hasPrefix("We left ") || title.hasPrefix("When is ") {
+                let leave = card.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Leave '")).firstMatch
+                press(t, leave, "Leave it out")
+            } else {
+                t.screenshot("FAILED-timetable-question")
+                return XCTFail("The check asks something this test doesn't know: “\(title)”")
+            }
+            // The next one fades in over it.
+            t.seeGone(card.staticTexts[title], "the question “\(title)”, after answering it")
+        }
+        XCTFail("The check keeps asking")
+    }
+
+    /// The last question: the day is picked on a calendar, and the days are confirmed after that.
+    @MainActor
+    private func setTheLastDay(_ t: TendanceApp, _ card: XCUIElement) {
+        let setLastDay = t.see(t.button("Last day: set the day"), "Last day: set the day")
+        Thread.sleep(forTimeInterval: 2)   // surely done scrolling
+        print("Set the day is at \(setLastDay.frame)")
+        press(t, setLastDay, "Last day: set the day")
+        if !t.button("Use this day").waitForExistence(timeout: 5) {
+            t.screenshot("set-the-day-did-nothing")
+            XCTFail("Tapping Set the day did nothing the first time")
+            setLastDay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        t.see(t.button("Use this day"), "Use this day")
+        t.screenshot("timetable-import-check-last-day")
+        let nextMonth = t.button("Next Month")
+        if nextMonth.exists, nextMonth.isHittable { nextMonth.tap() }
+        let day = t.app.datePickers.buttons.matching(NSPredicate(format: "label CONTAINS ' 15'")).firstMatch
+        if day.waitForExistence(timeout: 3), day.isHittable { day.tap() }
+        press(t, t.button("Use this day"), "Use this day")
+        // Only one of the two days may be asked about.
+        let both = card.buttons["Use these days"]
+        press(t, both.waitForExistence(timeout: 5) ? both : card.buttons["Use this day"], "the days of the term")
+    }
+
+    /// A button in the card of the check. "Looks right" floats over the end of the page: a bit further down then.
+    @MainActor
+    private func press(_ t: TendanceApp, _ button: XCUIElement, _ what: String) {
+        t.see(button, what)
+        if button.exists, !button.isHittable { t.scroll(down: true) }
+        t.tap(button, what)
     }
 
     /// The system's photo picker is another process, but its pictures are in the tree. The phone's own

@@ -19,7 +19,7 @@ import ClassSync
 /// - "Take my picture" on the joining screens takes a green stand-in at once.
 /// - `-uitest-crews` puts a made-up server behind the joining screens, for their pictures (that build has no
 ///   Firebase): every code leads to Lab Rats, except ZZZZZZ, and two friends join a Crew just started.
-/// - `-uitest-crew-page` puts two made-up Crews on Settings → Your Crews (`CircleView.madeUp`), and
+/// - `-uitest-crew-page` puts two made-up Crews on Settings → More → Your Crews (`CircleView.madeUp`), and
 ///   `-uitest-removed` says that I was taken out of one. Both only for their pictures.
 /// - Test classes count (`DataFlags.countTestClasses`; off by default in the app).
 /// - `-uitest-class-in-progress` adds a test class that is on right now (`applyLaunchState`).

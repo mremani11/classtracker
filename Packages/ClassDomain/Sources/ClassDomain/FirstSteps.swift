@@ -114,7 +114,7 @@ public enum Unlocks {
         sessions.contains { $0.memberID == memberID && $0.scoringState(at: now).isCounted }
     }
 
-    /// "Season" in Settings: a season is a stretch of classes, so not before there are any. One that is set stays, and one
+    /// "Season" on "Your Crews": a season is a stretch of classes, so not before there are any. One that is set stays, and one
     /// that was suggested or comes on Monday (`hasChange`) shows it too: this is the only place to answer.
     ///
     /// - Parameter classCount: my classes; nil when the timetable can't be opened, as they could be there.
@@ -122,7 +122,7 @@ public enum Unlocks {
         classCount != 0 || hasSeason || hasResults || hasChange
     }
 
-    /// The test screens in Settings: asked for, or something in them is still on. That changes what the app shows,
+    /// The test screens in Settings → More: asked for, or something in them is still on. That changes what the app shows,
     /// so there has to be a way to turn it off.
     ///
     /// - Parameter isFakeByHand: fake data was chosen; not when it's only there because I'm in no Crew.

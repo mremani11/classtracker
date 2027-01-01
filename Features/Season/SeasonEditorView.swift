@@ -2,7 +2,7 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Set, change or remove the scoring season: a name and a date range. This page, in Settings, is its only place:
+/// Set, change or remove the scoring season: a name and a date range. This page, from "Your Crews", is its only place:
 /// what runs now, what comes on Monday, a change that waits for an answer, and the form for a new one. The Board
 /// (a change that waits for my OK) and Home ("New season") open it too.
 ///
