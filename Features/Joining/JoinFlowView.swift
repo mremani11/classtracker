@@ -3,14 +3,14 @@ import UIKit
 import ClassDomain
 import ClassSync
 
-/// The way into a Crew (docs/design/README.md, "Welcome, invite and join"). Which screen is up is
+/// The way into a Crew (docs/design/README.md, "Welcome, invite and join"). Which page is up is
 /// `JoinFlow`'s business. The first time it's the whole app (`SetupView`); from inside the app it's a full
 /// screen cover, without the welcome.
 struct JoinFlowView: View {
     var onDone: () -> Void
 
     @State private var model: JoinFlowModel
-    @State private var addingClasses = false
+    @State private var adding: TimetableImportFlow.Start?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -30,8 +30,8 @@ struct JoinFlowView: View {
             .background(Theme.background)
             .calmAnimation(model.flow.step, reduceMotion: reduceMotion)
             .tendanceTheme()
-            .fullScreenCover(isPresented: $addingClasses, onDismiss: { Task { await model.timetableClosed() } }) {
-                TimetableImportFlow { addingClasses = false }
+            .fullScreenCover(item: $adding, onDismiss: { model.timetableClosed() }) { start in
+                TimetableImportFlow(start: start) { adding = nil }
             }
             .onChange(of: model.flow.step, initial: true) { _, step in
                 if step == .finished { onDone() }
@@ -59,14 +59,10 @@ struct JoinFlowView: View {
     @ViewBuilder
     private var page: some View {
         switch model.flow.step {
-        case .welcome: WelcomePage(model: model, lookAround: onDone).transition(.opacity)
-        case .nameCrew: NameCrewPage(model: model, close: close).transition(.opacity)
-        case .code: CodePage(model: model, close: close).transition(.opacity)
-        case .you: YouPage(model: model).transition(.opacity)
-        case .seats: SaveSeatsPage(model: model, goOn: goOn, later: later).transition(.opacity)
-        case .youAreIn: YouAreInPage(model: model, goOn: goOn, later: later).transition(.opacity)
-        case .reminders: RemindersPage(onDone: { model.finish() }).transition(.opacity)
-        case .finished: Color.clear
+        case .welcome, .nameCrew, .code: StartPage(model: model, close: close, lookAround: onDone).transition(.opacity)
+        case .youAreIn: AlreadyInPage(model: model).transition(.opacity)
+        case .classes: ClassesPage(model: model, add: { adding = $0 }).transition(.opacity)
+        case .you, .seats, .reminders, .finished: Color.clear   // the first three: older versions only
         }
     }
 
@@ -80,117 +76,178 @@ struct JoinFlowView: View {
             }
         }
     }
-
-    /// Straight into the app: Home asks for the classes until they're there.
-    private func later() { Task { await model.timetableClosed() } }
-
-    private func goOn() {
-        if !model.hasClasses {
-            addingClasses = true
-        } else if model.flow.isFirstTime {
-            Task { await model.timetableClosed() }   // added before the app was closed: the reminders are still to ask
-        } else {
-            model.finish()
-        }
-    }
 }
 
-// MARK: - Welcome
+// MARK: - Page 1
 
-private struct WelcomePage: View {
+/// Who I am and which Crew. Both ways in lead on from here: tapping one opens its field on this page.
+private struct StartPage: View {
     var model: JoinFlowModel
+    /// Back to the two ways in, or out of a screen opened inside the app.
+    var close: () -> Void
     var lookAround: () -> Void
 
+    private enum Field: Hashable { case me, crew, code }
+
+    @State private var crewName = ""
+    @State private var code = ""
+    /// Says more about the code that was typed.
+    @State private var hint: String?
+    @FocusState private var typingMe: Bool
+    @FocusState private var typingCrew: Bool
+    @FocusState private var typingCode: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var step: JoinFlow.Step { model.flow.step }
+
     var body: some View {
-        JoinPage(problem: model.problem) {
-            WelcomeSeats().padding(.top, 25)
-            Spacer(minLength: 32)
-            JoinTitle(text: "Welcome to Tendance", size: 42)
-                .accessibilityIdentifier("welcome.title")
-            JoinText(text: model.actions.isConnected ? "Go to class with your friends."
-                     : "Go to class with your friends. You can’t join a Crew in this version, so the friends inside are made up.")
-                .padding(.top, 10)
-                .padding(.bottom, 16)
-        } buttons: {
+        ScrollViewReader { scroll in
+            JoinPage(back: step == .welcome ? nil : close, backLabel: model.flow.canGoBack ? "Back" : "Close", holdsTop: true,
+                     problem: model.problem ?? hint) {
+                if model.flow.isFirstTime { welcome }
+                if model.asksMyName, model.actions.isConnected { myName.padding(.top, model.flow.isFirstTime ? 0 : 8) }
+                switch step {
+                case .nameCrew: nameCrew.padding(.top, sectionGap).id(Field.crew)
+                case .code: typeCode.padding(.top, sectionGap).id(Field.code)
+                default: EmptyView()
+                }
+            } buttons: {
+                buttons
+            }
+            .onChange(of: step) { _, new in
+                hint = nil
+                let field: Field? = new == .nameCrew ? .crew : new == .code ? .code : nil
+                guard let field else { return }
+                // The field opens under what's already there: bring it into view and start typing.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    guard model.flow.step == new else { return }
+                    if field == .crew { typingCrew = true } else { typingCode = true }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { scroll.scrollTo(field, anchor: .bottom) }
+                }
+            }
+        }
+        .onAppear {
+            if crewName.isEmpty { crewName = model.flow.crewName }
+            if code.isEmpty { code = model.flow.inviteCode }
+        }
+        .onChange(of: crewName) { _, new in
+            if step == .nameCrew { model.typing(new) }
+        }
+        .onChange(of: code) { _, new in
+            model.say(nil)
+            hint = nil
+            if InviteCode.normalize(new) != nil { typingCode = false }
+        }
+        .onChange(of: model.nameRequests) { _, _ in typingMe = true }
+    }
+
+    private var sectionGap: CGFloat { model.flow.isFirstTime || model.asksMyName ? 26 : 0 }
+    /// Under the welcome it's a part of the page, inside the app the page's title.
+    private var sectionTitle: CGFloat { model.flow.isFirstTime ? 28 : 38 }
+
+    @ViewBuilder
+    private var welcome: some View {
+        WelcomeSeats()
+        Spacer(minLength: 24)
+        JoinTitle(text: "Welcome to Tendance", size: 42)
+            .accessibilityIdentifier("welcome.title")
+        JoinText(text: model.actions.isConnected ? "Go to class with your friends."
+                 : "Go to class with your friends. You can’t join a Crew in this version, so the friends inside are made up.")
+            .padding(.top, 10)
+            .padding(.bottom, 20)
+    }
+
+    private var myName: some View {
+        @Bindable var model = model
+        return TextField("", text: $model.me, prompt: Text("Your first name").foregroundStyle(Theme.inkMute))
+            .font(.figtree(size: 17, .semibold, relativeTo: .body))
+            .foregroundStyle(Theme.ink)
+            .textContentType(.givenName)
+            .textInputAutocapitalization(.words)
+            .autocorrectionDisabled()
+            .submitLabel(.done)
+            .focused($typingMe)
+            .disabled(model.isBusy)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { typingMe = true }
+            .accessibilityLabel("Your first name")
+            .accessibilityIdentifier("crews.name")
+    }
+
+    private var nameCrew: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            JoinTitle(text: "Name your crew", size: sectionTitle)
+            JoinField(label: "Whatever your group chat is called", placeholder: "Lab Rats", size: 34,
+                      id: "crews.newCrewName", text: $crewName, focus: $typingCrew)
+                .padding(.top, 12)
+        }
+    }
+
+    private var typeCode: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            JoinTitle(text: "Type your code", size: sectionTitle)
+            JoinText(text: "Six letters and numbers, from the friend who invited you.").padding(.top, 6)
+            CodeField(code: $code, focus: $typingCode) { hint = Self.lookAlikes }
+                .padding(.top, 18)
+        }
+    }
+
+    // MARK: Buttons
+
+    @ViewBuilder
+    private var buttons: some View {
+        switch step {
+        case .nameCrew:
+            JoinButton(title: model.canTryAgain ? "Try again" : "Next", id: "crews.create", isBusy: model.isBusy) {
+                stopTyping()
+                model.name(crewName)
+            }
+        case .code:
+            if InviteCode.normalize(code) != nil {
+                JoinButton(title: model.canTryAgain ? "Try again" : "Find my seat", id: "crews.join", isBusy: model.isBusy) {
+                    stopTyping()
+                    model.find(code)
+                }
+            } else {
+                raisedButton("Paste it", id: "join.paste", action: paste)
+            }
+        default:
             if model.actions.isConnected {
-                JoinButton(title: CrewInvite.startCrew, id: "welcome.start") { model.choose(.start) }
-                Button { model.choose(.code) } label: { QuietButtonLabel(title: CrewInvite.haveCode) }
-                    .buttonStyle(.pressable)
-                    .accessibilityIdentifier("welcome.code")
+                JoinButton(title: CrewInvite.haveCode, id: "welcome.code") { choose(.code) }
+                raisedButton(CrewInvite.startCrew, id: "welcome.start") { choose(.start) }
             } else {
                 JoinButton(title: "Look around", id: "setup.continue", action: lookAround)
             }
         }
     }
-}
 
-// MARK: - Name your crew
-
-private struct NameCrewPage: View {
-    var model: JoinFlowModel
-    var close: () -> Void
-
-    @State private var name = ""
-    @FocusState private var typing: Bool
-
-    var body: some View {
-        JoinPage(back: close, backLabel: model.flow.canGoBack ? "Back" : "Close", problem: model.problem) {
-            JoinTitle(text: "Name your crew")
-            JoinField(label: "Whatever your group chat is called", placeholder: "Lab Rats", size: 44,
-                      id: "crews.newCrewName", text: $name, focus: $typing)
-                .padding(.top, 28)
-        } buttons: {
-            JoinButton(title: "Next", id: "crews.create", isBusy: model.isBusy) {
-                typing = false
-                model.name(name)
-            }
+    private func raisedButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.figtree(size: 16, .bold, relativeTo: .body))
+                .foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Theme.raised, in: Capsule())
+                .contentShape(Capsule())
         }
-        .onAppear { if name.isEmpty { name = model.flow.crewName } }
-        .onChange(of: name) { _, new in model.typing(new) }
+        .buttonStyle(.pressable)
+        .accessibilityIdentifier(id)
     }
-}
 
-// MARK: - The code
+    private func choose(_ way: JoinFlow.Way) {
+        stopTyping()
+        model.choose(way)
+    }
 
-private struct CodePage: View {
-    var model: JoinFlowModel
-    var close: () -> Void
-
-    @State private var code = ""
-    @State private var hint: String?
-    @FocusState private var typing: Bool
-
-    var body: some View {
-        JoinPage(back: close, backLabel: model.flow.canGoBack ? "Back" : "Close", problem: model.problem ?? hint) {
-            JoinTitle(text: "Type your code")
-            JoinText(text: "Six letters and numbers, from the friend who invited you.").padding(.top, 8)
-            CodeField(code: $code, focus: $typing) { hint = Self.lookAlikes }
-                .padding(.top, 28)
-        } buttons: {
-            if InviteCode.normalize(code) != nil {
-                JoinButton(title: "Find my seat", id: "crews.join", isBusy: model.isBusy) {
-                    typing = false
-                    model.find(code)
-                }
-            } else {
-                Button(action: paste) {
-                    Text("Paste it")
-                        .font(.figtree(size: 16, .bold, relativeTo: .body))
-                        .foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Theme.raised, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityIdentifier("join.paste")
-            }
-        }
-        .onAppear { if code.isEmpty { code = model.flow.inviteCode } }
-        .onChange(of: code) { _, new in
-            model.say(nil)
-            hint = nil
-            if InviteCode.normalize(new) != nil { typing = false }
-        }
+    private func stopTyping() {
+        typingMe = false
+        typingCrew = false
+        typingCode = false
     }
 
     private static let lookAlikes = "Codes never have the letters I, L or O, or the numbers 0 and 1."
@@ -198,12 +255,11 @@ private struct CodePage: View {
     /// Only ever on a tap: the app never looks at what was copied by itself.
     private func paste() {
         model.say(nil)
+        hint = nil
         if let found = UIPasteboard.general.string.flatMap(InviteCode.find) {
-            hint = nil
-            typing = false
+            typingCode = false
             code = found
         } else {
-            hint = nil
             model.say("There’s no code in what you copied. You can type it instead.")
         }
     }

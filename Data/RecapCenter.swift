@@ -156,7 +156,7 @@ final class RecapCenter {
         change { seen = $0.close(watched: watched && FakePreview.home != .recap) }   // the made-up state stays
         if let seen {
             remember(seen)
-            BadgeCenter.shared.sawTheRecap()
+            BadgeCenter.shared.sawAFullScreen()
         }
         BadgeCenter.shared.lookAgain()
     }
@@ -166,7 +166,7 @@ final class RecapCenter {
         guard FakePreview.home != .recap else { return }   // the made-up state stays
         change { $0.watched(card) }
         remember(card)
-        BadgeCenter.shared.sawTheRecap()
+        BadgeCenter.shared.sawAFullScreen()
     }
 
     private func remember(_ card: RecapTurn.Card) { defaults.set(card.recap.interval.start, forKey: key(card.crewID)) }

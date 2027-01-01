@@ -37,6 +37,7 @@ extension ScreenTurn {
     @MainActor static var current: ScreenTurn {
         let camera = PhotoRouter.shared
         return ScreenTurn(recap: RecapCenter.shared.turn.holdsTheScreen(at: .now), camera: camera.isOpening || camera.cameraRequest != nil,
-                          stories: TabRouter.shared.stories != nil, other: ScreenCloser.isAnythingOpen)
+                          stories: TabRouter.shared.stories != nil, other: ScreenCloser.isAnythingOpen,
+                          question: AlertsQuestion.shared.turn.holdsTheScreen)
     }
 }

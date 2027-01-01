@@ -20,6 +20,8 @@ final class ScreenTourTests: XCTestCase {
         open(t, home: "newPhoto", settings: ["debug.countTestClasses": "<false/>"])
         t.skipSetup()
         t.closeNewBadgeIfShown(wait: 10)
+        joining(t)   // while there are no classes yet: with classes there is no page 2
+        open(t, home: "newPhoto", settings: ["debug.countTestClasses": "<false/>"])
         homeScreens(t)
         swiping(t)
         stories(t)
@@ -56,7 +58,6 @@ final class ScreenTourTests: XCTestCase {
         yourCrews(t)
         firstDay(t)
         camera(t)
-        joining(t)
     }
 
     /// A class missed because there was no photo and no answer. It takes a day to become one, so not every week has
@@ -157,7 +158,7 @@ final class ScreenTourTests: XCTestCase {
         t.tapAway(t.button("Close"), "Close, on the timetable screens")
     }
 
-    /// Welcome, invite and join, with a made-up server behind them. For one launch at a time setup isn't done.
+    /// The first start, with a made-up server behind it. For one launch at a time setup isn't done.
     @MainActor
     private func joining(_ t: TendanceApp) {
         func openWelcome() {
@@ -166,6 +167,13 @@ final class ScreenTourTests: XCTestCase {
         }
         openWelcome()
         t.screenshot("join-welcome")
+        t.seeTakesSlowTaps(t.element("crews.name"), "the name field")
+        t.tap(t.element("welcome.code"), "I have a code, without a name")
+        t.see(t.app.keyboards.firstMatch, above: false, "the keyboard, for my name")
+        XCTAssertFalse(t.element("crews.joinCode").exists, "My name comes first")
+        t.screenshot("join-welcome-name-first")
+        t.type("Ana\n", into: t.element("crews.name"), "the name field")
+        t.screenshot("join-welcome-name")
         t.tap(t.element("welcome.code"), "I have a code")
         t.see(t.element("join.paste"), "Paste it")
         t.screenshot("join-code-empty")
@@ -176,42 +184,31 @@ final class ScreenTourTests: XCTestCase {
         t.type("K7M4QX", into: t.element("crews.joinCode"), "the code field")
         t.see(t.element("crews.join"), "Find my seat")
         t.screenshot("join-code")
-        t.tap(t.element("crews.join"), "Find my seat")
-        t.see(t.element("crews.name"), "Who's sitting here")
-        t.screenshot("join-your-picture")
-        t.tapAway(t.element("join.takePicture"), "Take my picture")
-        t.see(.person, atLeast: 0.02)
-        Thread.sleep(forTimeInterval: 1)   // it drops in
-        t.screenshot("join-your-picture-taken")
-        t.type("Ana", into: t.element("crews.name"), hold: TendanceApp.slowTap, "the name field")
-        t.screenshot("join-your-picture-typing")
-        t.element("crews.name").typeText("\n")
-        t.seeTakesSlowTaps(t.element("crews.name"), "the name field")
-        t.seeTakesTapsAround(t.element("crews.name"), "the name field")
-        t.tapAway(t.element("join.sitDown"), "Sit down")
-        t.see(t.element("join.youAreIn"), "You're in")
+        t.tapAway(t.element("crews.join"), "Find my seat")
+        t.see(t.element("classes.title"), "When are your classes?")
         Thread.sleep(forTimeInterval: 1)
-        t.screenshot("join-you-are-in")
+        t.screenshot("join-classes")
 
-        openWelcome()
-        t.tap(t.element("welcome.start"), "Start a crew")
+        t.tap(t.element("classes.screenshot"), "Use a screenshot")
+        t.see(t.reading("Bring in your timetable"), "the ways to bring in a timetable")
+        t.tapAway(t.button("Close"), "Close, on the timetable screens")
+        t.tap(t.element("classes.typeIn"), "Type them in")
+        t.see(t.app.textFields.firstMatch, above: false, "the class editor")
+        Thread.sleep(forTimeInterval: 1)
+        t.screenshot("join-classes-type-in")
+
+        openWelcome()   // nobody is really in that Crew, so it goes on at the welcome
+        t.type("Ana\n", into: t.element("crews.name"), "the name field")
+        t.tap(t.element("welcome.start"), "Start a Crew")
         t.see(t.element("crews.newCrewName"), "Name your crew")
+        Thread.sleep(forTimeInterval: 1)
         t.screenshot("join-name-crew")
         t.type("Lab Rats\n", into: t.element("crews.newCrewName"), "the Crew name field")
-        // The app has a picture now, and the stand-in server a name: straight to the seats.
+        t.screenshot("join-name-crew-typed")
         t.tapAway(t.element("crews.create"), "Next")
-        t.see(t.element("join.seats"), "the seats")
-        t.screenshot("join-save-seats")
-        t.tap(t.element("join.sendInvite"), "Send the invite")
-        Thread.sleep(forTimeInterval: 4)
-        t.screenshot("join-send-invite")
-        openWelcome()   // it goes on at the welcome: nobody is really in that Crew
-        t.tap(t.element("welcome.start"), "Start a crew")
-        t.type("Lab Rats\n", into: t.element("crews.newCrewName"), "the Crew name field")
-        t.tapAway(t.element("crews.create"), "Next")
-        t.tap(t.element("join.copyCode"), "the code, to copy it")
-        t.see(t.reading("3 seats taken"), "two friends who joined")
-        t.screenshot("join-save-seats-sent")
+        t.see(t.element("classes.title"), "When are your classes?, after starting a Crew")
+        t.tapAway(t.element("classes.later"), "Do this later")
+        t.see(t.element("tab.home"), above: false, "the tab bar after the first start")
     }
 
     /// Starts the app again with these switches.
@@ -504,10 +501,6 @@ final class ScreenTourTests: XCTestCase {
             t.tap(t.button("Use this day"), "Use this day")
             t.screenshot("timetable-import-check-done")
             t.tap(t.button("Looks right"), "Looks right")
-            // The first classes: now the question about reminders.
-            t.see(t.element("reminders.turnOn"), "Turn on reminders, after the first classes")
-            t.screenshot("reminders")
-            t.tapAway(t.element("reminders.notNow"), "Not now, for the reminders")
         } else {
             t.screenshot("FAILED-timetable-from-a-screenshot")
             XCTFail("No classes from the screenshot")
@@ -749,5 +742,10 @@ final class ScreenTourTests: XCTestCase {
         t.seeGone(t.element("photo.post"), "Post to Crews, though every Crew has it")
         t.screenshot("me-photo-posted-later")
         t.tap(t.button("Close"), "the photo's close button")
+        // The first photo was sent: now, and not before, the question about class alerts.
+        t.see(t.element("reminders.turnOn"), "Turn on reminders, after the first photo was sent")
+        Thread.sleep(forTimeInterval: 1)   // it slides in
+        t.screenshot("reminders")
+        t.tapAway(t.element("reminders.notNow"), "Not now, for the reminders")
     }
 }

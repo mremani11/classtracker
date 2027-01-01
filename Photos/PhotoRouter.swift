@@ -20,9 +20,10 @@ final class PhotoRouter: ObservableObject {
     private let closeScreens: @MainActor () async -> Void
 
     init(closeScreens: @escaping @MainActor () async -> Void = {
-        // First: closed by the camera, neither the badge nor the recap has been seen.
+        // First: closed by the camera, neither the badge, the recap nor the question about alerts has been seen.
         BadgeCenter.shared.standAside()
         RecapCenter.shared.interrupted()
+        AlertsQuestion.shared.standAside()
         await ScreenCloser.closeAll()
         TabRouter.shared.stories = nil
     }) {
