@@ -228,6 +228,12 @@ final class ScreenTourTests: XCTestCase {
         t.see(t.app.navigationBars["Debug"], "Debug settings, opened")
         t.scrollToEnd()
         t.tap(t.button("Show setup again"), "Show setup again")
+        if !t.element("welcome.title").waitForExistence(timeout: 15) {
+            t.screenshot("FAILED-show-setup-again")
+            XCTFail("Show setup again didn't bring the welcome")
+            // It can be saved as not done now, with the tab bar still there: on from the welcome, so it gets done again.
+            t.launch(madeUpCrews: true, settings: ["debug.fakeHomeState": "newPhoto"])
+        }
         t.see(t.element("welcome.title"), "the welcome, after Show setup again")
     }
 
