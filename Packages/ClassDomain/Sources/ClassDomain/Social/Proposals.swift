@@ -261,9 +261,12 @@ public enum Proposals {
     ///
     /// Who had to accept is worked out from who is in the Crew now, so whoever left or sat out since is never waited
     /// for, and neither is whoever joined or signed later:
-    /// - with people in the bet at the time: each of them who still is;
-    /// - with nobody: for the Agreement the proposer; for a season every member of then who is still here. When one
-    ///   of those who accepted a season isn't here any more, that can't be told, and the season stays.
+    /// - with people in the bet well before (`noticeTime`): each of them who still is;
+    /// - with nobody that long: for the Agreement the proposer. For a season someone who signed around then, because
+    ///   the phone that closed it may have known of no other signature (`Bet.voters`); or else every member of then
+    ///   who is still here. When one of those who accepted a season isn't here any more, that can't be told, and the
+    ///   season stays. It also stays when everyone in the bet today accepted it: two last acceptances at once are
+    ///   settled by who is in the bet now, also when they signed long after.
     /// - Parameters:
     ///   - members: the current members. One whose `joinedAt` isn't known is never waited for.
     ///   - signatures: everyone's. Only pass them once they are loaded.
@@ -290,7 +293,13 @@ public enum Proposals {
         if !inTheBet.isEmpty { return inTheBet.isSubset(of: accepted) }
         switch p.subject {
         case .agreement: return accepted.contains(p.proposerID)
-        case .season: return !accepted.isEmpty && (!accepted.isSubset(of: present) || present.isSubset(of: accepted))
+        case .season:
+            guard !accepted.isEmpty else { return false }
+            if !accepted.isSubset(of: present) || present.isSubset(of: accepted) { return true }
+            let around = closedAt.addingTimeInterval(noticeTime)
+            if signatures.contains(where: { $0.signedAt < around && accepted.contains($0.memberID) }) { return true }
+            let signers = Bet.signers(signatures, memberIDs: members.map(\.id))
+            return !signers.isEmpty && signers.allSatisfy(accepted.contains)
         }
     }
 }

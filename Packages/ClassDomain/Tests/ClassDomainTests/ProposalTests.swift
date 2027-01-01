@@ -221,6 +221,76 @@ final class ProposalTests: XCTestCase {
         XCTAssertTrue(holds(agreed(["alex"]), crew, signed: [signature("alex"), signature("sam", thursday.adding(hours: 24))]))
     }
 
+    func testASeasonAgreedRightAfterSigningHolds() {
+        let crew = ["alex", "sam", "riley"].map { member($0) }
+        // Alex signs the first bet and proposes the season five minutes later: only Alex is asked.
+        let alex = signature("alex", thursday.addingTimeInterval(-300))
+        XCTAssertTrue(holds(agreed(["alex"], season: true), crew, signed: [alex]))
+        XCTAssertTrue(holds(agreed(["alex"], season: true), crew, signed: [alex, signature("sam", thursday.adding(hours: 48))]),
+                      "sam signed later")
+        // Alex and Sam sign and accept the same evening. Riley hasn't signed.
+        let both = [signature("alex", thursday.adding(hours: -3)), signature("sam", thursday.adding(hours: -1))]
+        XCTAssertTrue(holds(agreed(["alex", "sam"], season: true), crew, signed: both))
+        XCTAssertTrue(holds(agreed(["alex", "sam"], season: true), crew, signed: both + [signature("riley", thursday.adding(hours: 72))]))
+        XCTAssertTrue(holds(agreed(["alex"], season: true), crew, signed: [signature("alex", thursday.adding(hours: 1))]),
+                      "the clock of the phone that closed it is behind")
+
+        // Nobody who accepted it had signed, or others were in the bet for longer.
+        XCTAssertFalse(holds(agreed(["riley"], season: true), crew, signed: both))
+        XCTAssertFalse(holds(agreed(["alex"], season: true), crew, signed: [alex, signature("sam", thursday.adding(hours: -25))]))
+        XCTAssertFalse(holds(agreed(["alex"], season: true), crew,
+                             signed: ["alex", "sam"].map { signature($0, thursday.adding(hours: 72)) }), "both signed long after")
+    }
+
+    /// Everything the app closes as agreed holds, whenever people joined and signed, and whether or not the phone
+    /// that closed it had heard of the last day.
+    func testWhatTheAppAgreesAlwaysHolds() throws {
+        let joins: [Double] = [-72, -1]
+        let signs: [Double?] = [nil, -72, -3, -0.1]
+        let ids = ["alex", "sam", "riley"]
+        let settled = thursday.addingTimeInterval(-Proposals.noticeTime)
+        var checked = 0
+        for size in 1...ids.count {
+            let people = Array(ids.prefix(size))
+            let options = joins.count * signs.count
+            var combinations = 1
+            for _ in people { combinations *= options }
+            for combination in 0..<combinations {
+                var crew: [Member] = [], bet: [AgreementSignature] = []
+                var rest = combination
+                for id in people {
+                    let option = rest % options
+                    rest /= options
+                    crew.append(member(id, joined: thursday.adding(hours: joins[option % joins.count])))
+                    if let signed = signs[option / joins.count] { bet.append(signature(id, thursday.adding(hours: signed))) }
+                }
+                for proposer in people {
+                    for change in [SettingProposal.Change.agreement(text: "New bet"), .season(nil)] {
+                        for knowsLastDay in [true, false] {
+                            // What the closing phone knows: its own things always.
+                            let known = crew.filter { knowsLastDay || $0.id == proposer || $0.joinedAt! < settled }.map(\.id)
+                            let signed = bet.filter { knowsLastDay || $0.memberID == proposer || $0.signedAt < settled }
+                            let voters = Bet.voters(for: change.subject, proposerID: proposer, memberIDs: known, signatures: signed)
+                            var p = try Proposals.propose(id: "p", change: change, by: proposer, memberIDs: known, voters: voters,
+                                                          existing: [], at: thursday, calendar: newYork)[0]
+                            for voter in voters where p.isOpen {
+                                p = try Proposals.accept(p, by: voter, memberIDs: known, voters: voters, at: thursday, calendar: newYork)
+                            }
+                            XCTAssertEqual(p.outcome, .agreed)
+                            // The first Agreement is signed in the same step.
+                            var after = bet
+                            if change.subject == .agreement, signed.isEmpty { after.append(signature(proposer, thursday)) }
+                            XCTAssertEqual(Proposals.confirmed([p], members: crew, signatures: after), [p],
+                                           "\(change.subject) by \(proposer), \(crew.map(\.joinedAt)), \(after.map(\.signedAt))")
+                            checked += 1
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(checked, (8 + 64 * 2 + 512 * 3) * 4)
+    }
+
     func testBetsFromBeforeTheCheckStayAsTheyAre() {
         let crew = ["alex", "sam"].map { member($0) }, bet = ["alex", "sam"].map { signature($0) }
         XCTAssertEqual(Proposals.checkedSince, at(2026, 12, 31, 19))
