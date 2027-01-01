@@ -1,7 +1,7 @@
 # Now
 
 Where the work stands. The VP overwrites this file, never adds to it. 60 lines at most.
-Lasting things belong in the other log files. Updated: 31 Dec 2026.
+Lasting things belong in the other log files. Updated: 1 Jan 2027.
 
 ## Goal
 
@@ -13,11 +13,11 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Open pull requests
 
-- #72, step two. Quality's first review: not ready, because Home had no way to another Crew's photos when its own has none (D65). Fixed, with a test of the live recap rule. Quality's second look: ready. Merge needs all seven checks green on the last commit. If you read this on `main`, it is merged.
+- None. #72, step two, is merged; all seven checks were green. Nobody has looked at its pictures yet.
 
 ## Next step
 
-1. After the merge: give the owner the new app file (`ClassTracker-ipa` of the build run), what to tap, and the choices below.
+1. The owner has the app file of step two (build run 53035227258) and tries it on the phone. The wording stays (D70).
 2. P37, step three, waits for the owner's yes. Friends stay on the 30 December file until after the 4 January recap, unless the owner wants otherwise.
 3. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 4. After that, no extras until four weeks of real use (D47).
@@ -40,4 +40,4 @@ Lasting things belong in the other log files. Updated: 31 Dec 2026.
 
 ## Questions for the owner
 
-- None that block the work. To choose after the merge: is the corner button on Home fine (D67), is it fine that badges wait until Wednesday behind an unopened recap (D68), and the wording of step two's new texts.
+- None that block the work. Still open: is the corner button on Home fine (D67), and is it fine that badges wait until Wednesday behind an unopened recap (D68).
