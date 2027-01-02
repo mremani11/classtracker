@@ -725,7 +725,7 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertEqual(question.turn.state, .up)
         question.cameUp()
         question.standAside()   // the camera
-        question.answered()     // SwiftUI says the sheet is gone
+        question.answered()     // its sheet says it's gone
         XCTAssertFalse(saved.bool(forKey: AlertsQuestion.askedKey), "not an answer")
         question.look(ScreenTurn())
         question.cameUp()

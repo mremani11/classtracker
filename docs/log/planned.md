@@ -24,6 +24,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P42 | A class that is in the picture twice, once with days and once without, stays one class when the day is filled in | It now leaves two classes with the same name; nothing is lost | S | `joinedByDay` runs only once, at the start of the check |
 | P43 | "Use this day" scrolls into view by itself when the calendar opens in the timetable check | It can sit under the "Looks right" bar | S | |
 | P44 | A test on the real screens: the camera cuts a badge short, a photo is sent, the alerts question is answered, no full-screen badge, next opening the badge | Each part is tested, never together | S | The Quality Chair |
+| P45 | Opening Stories puts the alerts question aside too, as it does a badge | Both can want the screen in the same moment | S | The App Chair; `AlertsMoment`, `MainTabView` |
+| P46 | Test whether a full-screen badge, the weekly recap and "You're no longer in …" still come after iOS refused to show them once; fix them if not | The alerts question stayed away after one refusal. Not proven for these three | S | The App Chair; `NewBadgeView.swift:41`, `MainTabView.swift:110`, `RemovedNotice.swift:28` |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it

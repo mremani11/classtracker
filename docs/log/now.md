@@ -12,15 +12,15 @@ Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless th
 ## Running Chairs
 
 P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6i9z`:
-- On 6d62694 everything passed, both picture runs and two phones too, except the unit test `testABadgeThatIsJustComingUpMakesWayForStories`, which fails on #78 alone as well.
-- Now in: #78's follow-up (27fa2ea; its unit tests passed once, repeated runs 53219327939 still going), without its temporary repeat file; and the App Chair's fix for the alerts question (da09165, not run before).
-- Full run on this head, and a Quality review of both fixes. Then merge. If `testOneThatNeverAppearedComesLater` fails at "in vain", the test's way is wrong; at "after all", the fix isn't enough.
+- On 83708c7 886 of 887 unit tests passed, #78's badge fix too. `testOneThatNeverAppearedComesLater` failed at "after all". Its pictures and two-phone jobs were cancelled by the next push; they passed on 6d62694.
+- Now in: the App Chair's new alerts question, shown through UIKit (5603c3e, b8610d0). Never compiled before this push. Quality said yes to 5603c3e; b8610d0 closes its two gaps and is being reviewed.
+- Full run on this head. Then merge.
 - Nobody has looked at the pictures: GitHub's file storage is blocked from the cloud session.
 - About 20 new texts, each with two alternatives, to show the owner.
 
 ## Open pull requests
 
-- #76, and #78 (another session's). Next free decision is D79, next plan P45.
+- #76, and #78 (another session's). Next free decision is D79, next plan P47.
 
 ## Next step
 
@@ -51,6 +51,7 @@ P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6
 - 30 Dec: picture runs failed on a different step each time (swipe, calendar question, photo picker), and a unit test on a fixed 0.4 s wait. The same code passed on later runs. GitHub's Macs look slow; likely the cause, not proven for every step. #69 repaired the first two, P35 is the rest.
 - Picture test for #56: once the app never settled for 35 minutes. Cause unknown, not seen since. If it returns, suspect the app.
 - Dark pictures of #73 failed twice: the simulator didn't answer, then a tap on a cancelled class on Me did nothing on a very busy Mac (load 120). The same code passed in #75. If that tap fails again, suspect the app.
+- The alerts question as a SwiftUI `.sheet`: after iOS refused it once, it didn't come back when its state was switched off and on (job 164831803461). Exact reason unknown. Now shown through UIKit, a new sheet for each try.
 
 ## Questions for the owner
 

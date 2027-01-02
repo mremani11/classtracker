@@ -12,6 +12,8 @@ final class AlertsQuestion {
     static let askedKey = "alerts.asked"
 
     private(set) var turn = AlertsTurn()
+    /// The last one shown. Kept here, so that it's still known when the pages under it are made again.
+    @ObservationIgnored weak var sheet: AlertsSheetController?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let canAsk: @MainActor () async -> Bool
@@ -27,22 +29,32 @@ final class AlertsQuestion {
         turn.checked(canAsk: await canAsk())
     }
 
-    /// Comes up if nothing else is on screen; one that never appeared comes the next time.
+    /// Comes up if nothing else is on screen; one that never appeared, or went with its window, comes the next time.
     func look(_ screen: ScreenTurn? = nil) {
-        guard turn.needsALook else { return }   // nothing to redraw
-        _ = turn.comeUp(on: screen ?? .current)
+        if turn.isSeen, sheet?.isThere != true { return standAside() }
+        let screen = screen ?? .current
+        change { $0.comeUp(on: screen) }
     }
 
     /// It's on screen.
-    func cameUp() { turn.cameUp() }
+    func cameUp() { change { $0.cameUp() } }
 
     /// Something more urgent closes it.
-    func standAside() { turn.interrupted() }
+    func standAside() { change { $0.interrupted() } }
 
     /// A button, or swiped away. It was this opening's one full screen that nobody asked for (`OpeningTurn`).
     func answered() {
-        guard turn.answered() else { return }
+        guard change({ $0.answered() }) else { return }
         defaults.set(true, forKey: Self.askedKey)
         BadgeCenter.shared.sawAFullScreen()
+    }
+
+    /// Redraws only when something is really different.
+    @discardableResult
+    private func change<Result>(_ edit: (inout AlertsTurn) -> Result) -> Result {
+        var next = turn
+        let result = edit(&next)
+        if next != turn { turn = next }
+        return result
     }
 }
