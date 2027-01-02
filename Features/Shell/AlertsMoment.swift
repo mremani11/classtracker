@@ -13,7 +13,7 @@ private struct AlertsMoment: ViewModifier {
     let question: AlertsQuestion
 
     @Environment(\.scenePhase) private var scenePhase
-    @State var sheet = AlertsSheet()
+    @State var place = AlertsPlace()
 
     private struct Look: Equatable {
         var isOpenQuestion: Bool
@@ -33,52 +33,65 @@ private struct AlertsMoment: ViewModifier {
                     if !Task.isCancelled { question.look() }
                 }
             }
-            .background { SheetAnchor(sheet: sheet) }
+            .background { PlaceAnchor(place: place) }
             .onChange(of: question.turn.state == .up, initial: true) { _, isUp in
                 guard isUp else {
-                    sheet.hide()
+                    question.sheet?.close()
                     return
                 }
                 // After this redraw: a screen I opened in the same moment goes first.
-                Task { if question.turn.state == .up { sheet.show(question) } }
+                Task { if question.turn.state == .up { place.show(question) } }
             }
     }
 }
 
-/// The question's sheet, shown with UIKit. With SwiftUI's `.sheet` it didn't come any more once UIKit had refused it, as
+/// Shows the question's sheet, with UIKit. With SwiftUI's `.sheet` it didn't come any more once UIKit had refused it, as
 /// it does while something else is coming up. Here every time is a new one.
 @MainActor
-private final class AlertsSheet {
+private final class AlertsPlace {
     /// A view in the window it belongs to.
     weak var anchor: UIView?
-    private weak var shown: AlertsSheetController?
 
     /// Nothing happens if something else is open. Whether it's there, the sheet says itself (`AlertsQuestion.cameUp`).
     func show(_ question: AlertsQuestion) {
-        guard let root = anchor?.window?.rootViewController, root.presentedViewController == nil else { return }
+        guard let window = anchor?.window, let root = window.rootViewController, root.presentedViewController == nil,
+              question.sheet?.isThere != true else { return }
         let sheet = AlertsSheetController(rootView: AnyView(EmptyView()))
         sheet.rootView = AnyView(RemindersPage { [weak sheet] in
             question.answered()
             sheet?.close()
         }.tendanceTheme())
         sheet.comesUp = { question.cameUp() }
-        sheet.isGone = { question.answered() }   // swiped away; does nothing if it was answered or put aside before
-        shown = sheet
+        // Swiped away; does nothing if it was answered or put aside before.
+        sheet.isGone = { [weak sheet] in if question.sheet === sheet { question.answered() } }
+        sheet.window = window
+        sheet.root = root
+        question.sheet = sheet
         root.present(sheet, animated: true)
     }
-
-    func hide() { shown?.close() }
 }
 
-private final class AlertsSheetController: UIHostingController<AnyView> {
+final class AlertsSheetController: UIHostingController<AnyView> {
     var comesUp: @MainActor () -> Void = {}
     var isGone: @MainActor () -> Void = {}
+    /// Where it was shown.
+    weak var window: UIWindow?
+    weak var root: UIViewController?
     private var isClosing = false
+
+    /// iOS can throw the window away in the background, and the sheet with it: that's no answer.
+    private var hasItsWindow: Bool {
+        guard let window, let root else { return false }
+        return window.windowScene != nil && window.rootViewController === root
+    }
+    /// It's on screen, or on its way up or down.
+    var isThere: Bool { (presentingViewController != nil || isBeingDismissed) && hasItsWindow }
 
     func close() {
         guard !isClosing else { return }
         isClosing = true
         Task {
+            defer { isClosing = false }   // if it didn't work, the next tap tries again
             for _ in 0..<80 {
                 guard let presenter = presentingViewController else { return }
                 // UIKit ignores this while it's still coming up: asked again below.
@@ -95,18 +108,18 @@ private final class AlertsSheetController: UIHostingController<AnyView> {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if isBeingDismissed { isGone() }
+        if isBeingDismissed, hasItsWindow { isGone() }
     }
 }
 
 /// Tells the sheet which window it's in.
-private struct SheetAnchor: UIViewRepresentable {
-    let sheet: AlertsSheet
+private struct PlaceAnchor: UIViewRepresentable {
+    let place: AlertsPlace
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
-        sheet.anchor = view
+        place.anchor = view
         return view
     }
 

@@ -12,6 +12,8 @@ final class AlertsQuestion {
     static let askedKey = "alerts.asked"
 
     private(set) var turn = AlertsTurn()
+    /// The last one shown. Kept here, so that it's still known when the pages under it are made again.
+    @ObservationIgnored weak var sheet: AlertsSheetController?
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let canAsk: @MainActor () async -> Bool
@@ -27,8 +29,9 @@ final class AlertsQuestion {
         turn.checked(canAsk: await canAsk())
     }
 
-    /// Comes up if nothing else is on screen; one that never appeared comes the next time.
+    /// Comes up if nothing else is on screen; one that never appeared, or went with its window, comes the next time.
     func look(_ screen: ScreenTurn? = nil) {
+        if turn.isSeen, sheet?.isThere != true { return standAside() }
         let screen = screen ?? .current
         change { $0.comeUp(on: screen) }
     }

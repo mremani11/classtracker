@@ -116,12 +116,30 @@ final class AlertsQuestionTests: XCTestCase {
         XCTAssertEqual(timesPutAside, 1)
     }
 
-    /// While I read it, it's one and the same sheet. My answer closes it and is remembered.
+    /// iOS threw the window away while I hadn't answered, and in the new one something else is open first.
+    func testOneThatWentWithItsWindowComesInTheNext() async throws {
+        await question.photoSent()
+        _ = try show()
+        try await until("it comes") { self.isOnScreen }
+        window?.isHidden = true
+        window?.rootViewController = nil
+        let root = try show(), other = UIViewController()
+        root.present(other, animated: false)
+        try await until("it waits again") { self.question.turn.state == .waiting }
+        XCTAssertFalse(isAsked, "not an answer")
+        XCTAssertTrue(root.presentedViewController === other, whatIs)
+        other.dismiss(animated: false)
+        try await until("it comes") { self.isOnScreen && self.open !== other }
+    }
+
+    /// While I read it, it's one and the same sheet, also when the pages under it are made again. My answer
+    /// closes it and is remembered.
     func testItStaysUntilItIsAnswered() async throws {
         await question.photoSent()
         let root = try show()
         try await until("it comes") { self.isOnScreen }
         let sheet = open
+        root.rootView = AnyView(page.id("again"))
         try await Task.sleep(for: .seconds(2))   // it would look a few times
         XCTAssertTrue(isOnScreen && open === sheet, whatIs)
         XCTAssertEqual(root.asked, 1)
