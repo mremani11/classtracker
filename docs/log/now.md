@@ -1,7 +1,7 @@
 # Now
 
 Where the work stands. The VP overwrites this file, never adds to it. 60 lines at most.
-Lasting things belong in the other log files. Updated: 1 Jan 2027.
+Lasting things belong in the other log files. Updated: 2 Jan 2027.
 
 ## Goal
 
@@ -9,17 +9,16 @@ The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on t
 
 ## Running Chairs
 
-- Quality (continued): looks at the second round of #78.
+- None.
 
 ## Open pull requests
 
-- #78, from the App Chair: Head `aca5c96`. Its second round: the test for a badge making way for Stories used a width left over from the test before it, and the app had a small gap when Stories are open before the tabs are first drawn. Both fixed, 0 of 24 whole runs failed. Merge when Quality says READY and the checks are green. A badge put aside just as it came up could stay away until the app was opened again. The weak spot is real and its new test proves it (old code 10 of 10 failed, new 0 of 20), but it is probably rare on a phone: `testAMonday` failed often mostly because of its own timing (24 of 80, now 0 of 120).
 - #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has to take in `main`: one conflict with #75 in `ScreenTourTests.swift`, and the log files by hand. Its alerts question (`Features/Shell/AlertsMoment.swift`) seems to have the same weak spot as #78, from reading, not tested; the owner is asked to pass that on.
 
 ## Next step
 
-1. Merge #78 (`main`'s unit tests are red only for that), then a new app file the same day, checked. One file together with #76 if that lands soon.
-2. When #76 and the badge fix need no more tests: make the repo private.
+1. #78 is merged (`main` at `bec6433`). Download its app file from `main`'s run 53237672369 the same day, check it, give it to the owner as `Tendance-Jan-2.ipa`.
+2. When #76 needs no more tests: make the repo private.
 3. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
 4. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
 5. After that, no extras until four weeks of real use (D47).

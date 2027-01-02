@@ -46,6 +46,7 @@ What's in the app. How the log is kept: [README](README.md). Behaviour in detail
 | **First day** | Empty Home shows one next step; badges, yearbook and season wait until they are useful; test screens hidden | 2026-12-28 | #55 |
 | **Badges** | Badge shelf, wear up to 3, put one on a photo | 2026-12-22 | #23 |
 | | Earn the same badge again, with a count | 2026-12-26 | #42 |
+| | A badge that was put aside just as it came up comes back in the same opening, once nothing else is on screen; it also makes way for Stories that were open first | 2027-01-02 | #78 |
 | **Timetable** | Import from a screenshot or calendars; every 2 weeks; exact days | 2026-12-22 | #22 |
 | | Another time on some days; clearer Google Calendar help | 2026-12-24 | #38 |
 | | Breaks by dates: classes are off, streaks wait | 2026-12-28 | #56 |
