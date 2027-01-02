@@ -12,15 +12,16 @@ Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless th
 ## Running Chairs
 
 P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6i9z`:
-- All Chairs are done. On 22d5fc6 two phones and both picture runs passed; only `testAMonday` failed, a real badge fault that `main` has too.
-- Its fix (#78) is merged into #76, so one full run covers both. Merging #76 brings #78 along.
+- On 6d62694 (with #78 as of 0d1eb28) everything passed, both picture runs and two phones too, except the unit test `testABadgeThatIsJustComingUpMakesWayForStories`. It fails on #78 alone as well.
+- #78 has a follow-up fix (27fa2ea), its unit tests passed, repeated runs are going. It comes into #76 after that.
+- App Chair (new): can the alerts question after the first photo get stuck unseen and hold back badges? Same weak spot as #78. Files: `AlertsMoment.swift`, `AlertsQuestion.swift`, their tests.
+- Then one Quality review of both, one full run, merge.
 - Nobody has looked at the pictures: GitHub's file storage is blocked from the cloud session.
 - About 20 new texts, each with two alternatives, to show the owner.
 
 ## Open pull requests
 
-- #76, and #78 (another session's; may be merged first). Next free decision is D79, next plan P44.
-- #73, #74, #75 and #77 are merged (1 Jan).
+- #76, and #78 (another session's). Next free decision is D79, next plan P45.
 
 ## Next step
 

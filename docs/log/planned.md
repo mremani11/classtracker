@@ -23,6 +23,7 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P41 | Say so when a photo is refused for good after posting. Now it silently goes back to "Saved on this iPhone" | Older gap, found while building P36: nobody is told | S | Wording the owner picks; the Data Chair helps |
 | P42 | A class that is in the picture twice, once with days and once without, stays one class when the day is filled in | It now leaves two classes with the same name; nothing is lost | S | `joinedByDay` runs only once, at the start of the check |
 | P43 | "Use this day" scrolls into view by itself when the calendar opens in the timetable check | It can sit under the "Looks right" bar | S | |
+| P44 | A test on the real screens: the camera cuts a badge short, a photo is sent, the alerts question is answered, no full-screen badge, next opening the badge | Each part is tested, never together | S | The Quality Chair |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it
