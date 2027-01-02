@@ -9,10 +9,13 @@ public struct AlertsTurn: Sendable, Hashable {
         case checking
         /// It comes up as soon as nothing else is on screen.
         case waiting
+        /// It was asked for. Whether it really is on screen: `isSeen`.
         case up
     }
 
     public private(set) var state: State = .idle
+    /// It's really on screen. If something else opens in the same moment it may never get there.
+    public private(set) var isSeen = false
 
     public init() {}
 
@@ -30,24 +33,46 @@ public struct AlertsTurn: Sendable, Hashable {
         state = canAsk ? .waiting : .idle
     }
 
-    /// Returns whether it comes up now.
+    /// Returns whether it comes up now. One that was asked for but isn't there, with nothing else on screen, waits
+    /// again and comes the next time.
     public mutating func comeUp(on screen: ScreenTurn) -> Bool {
-        guard state == .waiting, screen.isFreeForTheQuestion else { return false }
+        guard needsALook, screen.isFreeForTheQuestion else { return false }
+        guard state == .waiting else {
+            interrupted()
+            return false
+        }
         state = .up
         return true
     }
 
-    /// The camera closed it: that's no answer, so it comes again after.
-    public mutating func interrupted() {
-        if state == .up { state = .waiting }
+    /// It's on screen.
+    public mutating func cameUp() {
+        if state == .up { isSeen = true }
     }
 
-    /// I answered, or put it away. Returns whether that is news, to remember for good.
+    /// The camera closed it: that's no answer, so it comes again after.
+    public mutating func interrupted() {
+        guard state == .up else { return }
+        state = .waiting
+        isSeen = false
+    }
+
+    /// I answered, or put it away. Returns whether that is news, to remember for good. One I never saw has no answer.
     public mutating func answered() -> Bool {
-        guard state == .up else { return false }
+        guard state == .up, isSeen else {
+            interrupted()
+            return false
+        }
         state = .idle
+        isSeen = false
         return true
     }
+
+    /// It waits for its turn, or was asked for and isn't there yet.
+    public var needsALook: Bool { state == .waiting || (state == .up && !isSeen) }
+
+    /// From waiting until it's answered. All that time something may still put it back to waiting.
+    public var isOpenQuestion: Bool { state == .waiting || state == .up }
 
     /// Whether a new badge has to wait for it.
     public var holdsTheScreen: Bool { state != .idle }

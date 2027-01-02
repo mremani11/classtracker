@@ -723,10 +723,12 @@ final class JoinFlowModelTests: XCTestCase {
         XCTAssertEqual(question.turn.state, .waiting)
         question.look(ScreenTurn())
         XCTAssertEqual(question.turn.state, .up)
+        question.cameUp()
         question.standAside()   // the camera
         question.answered()     // SwiftUI says the sheet is gone
         XCTAssertFalse(saved.bool(forKey: AlertsQuestion.askedKey), "not an answer")
         question.look(ScreenTurn())
+        question.cameUp()
         question.answered()
         XCTAssertTrue(saved.bool(forKey: AlertsQuestion.askedKey))
         await question.photoSent()

@@ -27,8 +27,14 @@ final class AlertsQuestion {
         turn.checked(canAsk: await canAsk())
     }
 
-    /// Comes up if nothing else is on screen.
-    func look(_ screen: ScreenTurn? = nil) { _ = turn.comeUp(on: screen ?? .current) }
+    /// Comes up if nothing else is on screen; one that never appeared comes the next time.
+    func look(_ screen: ScreenTurn? = nil) {
+        guard turn.needsALook else { return }   // nothing to redraw
+        _ = turn.comeUp(on: screen ?? .current)
+    }
+
+    /// It's on screen.
+    func cameUp() { turn.cameUp() }
 
     /// Something more urgent closes it.
     func standAside() { turn.interrupted() }
