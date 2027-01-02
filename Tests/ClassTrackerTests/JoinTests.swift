@@ -56,6 +56,7 @@ final class JoinTests: XCTestCase {
 
     private func show(_ screen: some View) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        Swiping.shared.width = 0   // the last test's: only this window says that it's laid out
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: screen.tendanceTheme().environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
@@ -241,6 +242,23 @@ final class JoinTests: XCTestCase {
         XCTAssertFalse(isRemembered(badge), "not seen")
         try await aMoment()
         XCTAssertNotNil(TabRouter.shared.stories)
+        XCTAssertNil(open, "nor does its cover come after all")
+        TabRouter.shared.stories = nil
+        try await until("it comes after them") { self.badges.showing == [badge] && self.open != nil }
+    }
+
+    /// Nothing changes for the tabs then: Stories were open the first time they're drawn.
+    func testABadgeMakesWayForStoriesThatWereOpenFirst() async throws {
+        let badge = earnABadge()
+        badges.look()
+        XCTAssertEqual(badges.showing, [badge])
+        TabRouter.shared.openStories()
+        try show(MainTabView().cameraRouting())
+        try await until("it makes way") { self.badges.showing.isEmpty && self.open == nil }
+        XCTAssertTrue(badges.isDue)
+        XCTAssertFalse(isRemembered(badge), "not seen")
+        try await until("Stories fill the screen") { Swiping.shared.landed != nil }
+        try await aMoment()
         XCTAssertNil(open, "nor does its cover come after all")
         TabRouter.shared.stories = nil
         try await until("it comes after them") { self.badges.showing == [badge] && self.open != nil }

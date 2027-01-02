@@ -92,8 +92,9 @@ struct MainTabView: View {
         .onChange(of: router.tab) { _, _ in swiping.screenChanged() }
         // The first time only when Stories are open already: nothing has changed then, and it would end a drag.
         .onChange(of: router.stories?.id, initial: true) { old, new in if old != new || new != nil { swiping.screenChanged() } }
-        // The card of a badge leaves when they come; one I haven't seen comes after.
-        .onChange(of: router.stories?.id) { _, id in if id != nil { BadgeCenter.shared.standAside() } }
+        // The card of a badge leaves when they come, also when they're open before the first drawing; one I haven't
+        // seen comes after.
+        .onChange(of: router.stories?.id, initial: true) { _, id in if id != nil { BadgeCenter.shared.standAside() } }
         .onChange(of: swiping.isBarAway) { _, _ in AccessibilityNotification.ScreenChanged().post() }
         .onChange(of: swiping.isMovingTabs) { _, moving in
             if moving { made.formUnion(TabRouter.Tab.allCases) }
