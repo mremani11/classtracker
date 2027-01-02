@@ -29,20 +29,29 @@ final class AlertsQuestion {
 
     /// Comes up if nothing else is on screen; one that never appeared comes the next time.
     func look(_ screen: ScreenTurn? = nil) {
-        guard turn.needsALook else { return }   // nothing to redraw
-        _ = turn.comeUp(on: screen ?? .current)
+        let screen = screen ?? .current
+        change { $0.comeUp(on: screen) }
     }
 
     /// It's on screen.
-    func cameUp() { turn.cameUp() }
+    func cameUp() { change { $0.cameUp() } }
 
     /// Something more urgent closes it.
-    func standAside() { turn.interrupted() }
+    func standAside() { change { $0.interrupted() } }
 
     /// A button, or swiped away. It was this opening's one full screen that nobody asked for (`OpeningTurn`).
     func answered() {
-        guard turn.answered() else { return }
+        guard change({ $0.answered() }) else { return }
         defaults.set(true, forKey: Self.askedKey)
         BadgeCenter.shared.sawAFullScreen()
+    }
+
+    /// Redraws only when something is really different.
+    @discardableResult
+    private func change<Result>(_ edit: (inout AlertsTurn) -> Result) -> Result {
+        var next = turn
+        let result = edit(&next)
+        if next != turn { turn = next }
+        return result
     }
 }
