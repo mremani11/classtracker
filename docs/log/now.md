@@ -13,7 +13,7 @@ The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on t
 
 ## Open pull requests
 
-- #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has to take in `main`: one conflict with #75 in `ScreenTourTests.swift`, and the log files by hand. Its alerts question (`Features/Shell/AlertsMoment.swift`) seems to have the same weak spot as #78, from reading, not tested; the owner is asked to pass that on.
+- #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has taken in `main` with #78, and fixed the same weak spot in its alerts question (seen in its code at `21eeb8a`).
 
 ## Next step
 
