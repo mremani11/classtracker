@@ -1,7 +1,7 @@
 # Now
 
 Where the work stands. The VP overwrites this file, never adds to it. 60 lines at most.
-Lasting things belong in the other log files. Updated: 1 Jan 2027.
+Lasting things belong in the other log files. Updated: 2 Jan 2027.
 
 ## Goal
 
@@ -12,10 +12,9 @@ Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless th
 ## Running Chairs
 
 P37, step three of the calmer app (D75), all in #76 on `claude/funny-davinci-oh6i9z`:
-- On 6d62694 (with #78 as of 0d1eb28) everything passed, both picture runs and two phones too, except the unit test `testABadgeThatIsJustComingUpMakesWayForStories`. It fails on #78 alone as well.
-- #78 has a follow-up fix (27fa2ea), its unit tests passed, repeated runs are going. It comes into #76 after that.
-- App Chair (new): can the alerts question after the first photo get stuck unseen and hold back badges? Same weak spot as #78. Files: `AlertsMoment.swift`, `AlertsQuestion.swift`, their tests.
-- Then one Quality review of both, one full run, merge.
+- On 6d62694 everything passed, both picture runs and two phones too, except the unit test `testABadgeThatIsJustComingUpMakesWayForStories`, which fails on #78 alone as well.
+- Now in: #78's follow-up (27fa2ea; its unit tests passed once, repeated runs 53219327939 still going), without its temporary repeat file; and the App Chair's fix for the alerts question (da09165, not run before).
+- Full run on this head, and a Quality review of both fixes. Then merge. If `testOneThatNeverAppearedComesLater` fails at "in vain", the test's way is wrong; at "after all", the fix isn't enough.
 - Nobody has looked at the pictures: GitHub's file storage is blocked from the cloud session.
 - About 20 new texts, each with two alternatives, to show the owner.
 

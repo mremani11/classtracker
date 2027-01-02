@@ -63,7 +63,7 @@ Nothing at the moment.
 | | The Firestore rules give everything a type and a size; pictures from a Crew are shrunk while opening; test classes never reach a Crew (D72) | 2027-01-01 | #75 |
 | **Testing** | Two simulated phones, pictures of every screen, update over the old version | 2026-12-23 | #18, #41, #46, #50, #57. Light and dark pictures run separately since #56 |
 | **Calmer app, step three** | First start in two pages: your name with a code or a new Crew, then your classes. The picture is in Settings, and Home asks for invites only once there are classes (P37, D75, D78) | 2027-01-01 | #76 |
-| | The iPhone asks about alerts once, after the first photo was sent (P37, D78) | 2027-01-01 | #76 |
+| | The iPhone asks about alerts once, after the first photo was sent. If something else opens in that moment it comes later, and only a question that was really on screen counts as answered (P37, D78) | 2027-01-01 | #76 |
 | | Checking a timetable: one question at a time, only where the app isn't sure. All classes are in a list below, nothing is saved while a question is open, and every answer can be undone (P37) | 2027-01-01 | #76 |
 | | A class found without a day is asked about. Before, it disappeared without a word | 2027-01-01 | #76 |
 | | Settings has five rows and "More". Songs are switched there; everything about a Crew, its season too, is on "Your Crews" (P37) | 2027-01-01 | #76 |
