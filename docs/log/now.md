@@ -5,7 +5,7 @@ Lasting things belong in the other log files. Updated: 2 Jan 2027.
 
 ## Goal
 
-The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on their phone, after pasting `firebase/firestore.rules`. Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless the owner wants otherwise.
+The owner puts `Tendance-Jan-2.ipa` (`main` at `bec6433`: #73, #74, #75 and #78; all unit tests passed) on their phone, after pasting `firebase/firestore.rules`. Friends stay on `Tendance-Dec-30.ipa` until after the 4 January recap, unless the owner wants otherwise.
 
 ## Running Chairs
 
@@ -17,7 +17,7 @@ The owner puts `Tendance-Jan-1.ipa` (`main` at `e835009`: #73, #74 and #75) on t
 
 ## Next step
 
-1. #78 is merged (`main` at `bec6433`). Download its app file from `main`'s run 53237672369 the same day, check it, give it to the owner as `Tendance-Jan-2.ipa`.
+1. Wait for the owner: rules pasted, app installed, what they notice.
 2. When #76 needs no more tests: make the repo private.
 3. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
 4. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
