@@ -13,16 +13,18 @@ private struct AlertsMoment: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
 
     private struct Look: Equatable {
-        var isWaiting: Bool
+        var isOpenQuestion: Bool
         var isActive: Bool
     }
 
     func body(content: Content) -> some View {
-        let look = Look(isWaiting: question.turn.state == .waiting, isActive: scenePhase == .active)
+        let look = Look(isOpenQuestion: question.turn.isOpenQuestion, isActive: scenePhase == .active)
         content
             .task(id: look) {
-                guard look.isWaiting, look.isActive else { return }
-                while !Task.isCancelled, question.turn.state == .waiting {
+                guard look.isOpenQuestion, look.isActive else { return }
+                // Until it's answered, not until it's up: it can be put aside before the screen redraws, which then
+                // sees no difference and wouldn't start this again.
+                while !Task.isCancelled, question.turn.isOpenQuestion {
                     // Not in the same moment as the camera leaves, and again while something else is on screen.
                     try? await Task.sleep(for: .seconds(0.6))
                     if !Task.isCancelled { question.look() }
@@ -30,7 +32,7 @@ private struct AlertsMoment: ViewModifier {
             }
             .background {
                 Color.clear.sheet(isPresented: Binding(get: { question.turn.state == .up }, set: { if !$0 { question.answered() } })) {
-                    RemindersPage { question.answered() }.tendanceTheme()
+                    RemindersPage { question.answered() }.tendanceTheme().onAppear { question.cameUp() }
                 }
             }
     }

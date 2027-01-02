@@ -57,7 +57,7 @@ final class AlertsQuestionTests: XCTestCase {
         self.window = window
     }
 
-    private var isOnScreen: Bool { question.turn.state == .up && window?.rootViewController?.presentedViewController != nil }
+    private var isOnScreen: Bool { question.turn.isSeen && window?.rootViewController?.presentedViewController != nil }
 
     /// As long as it takes: how fast the simulator is proves nothing.
     private func until(_ what: String, line: UInt = #line, _ condition: () -> Bool) async throws {
