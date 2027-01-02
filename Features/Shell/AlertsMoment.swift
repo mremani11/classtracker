@@ -3,13 +3,14 @@ import ClassDomain
 
 extension View {
     /// Apply once, over the pages: the question about class alerts, after the first photo was sent.
-    func asksAboutAlerts() -> some View { modifier(AlertsMoment()) }
+    /// - Parameter question: another one for tests.
+    func asksAboutAlerts(_ question: AlertsQuestion? = nil) -> some View { modifier(AlertsMoment(question: question ?? .shared)) }
 }
 
 private struct AlertsMoment: ViewModifier {
-    @Environment(\.scenePhase) private var scenePhase
+    let question: AlertsQuestion
 
-    private var question: AlertsQuestion { AlertsQuestion.shared }
+    @Environment(\.scenePhase) private var scenePhase
 
     private struct Look: Equatable {
         var isWaiting: Bool
