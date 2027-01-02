@@ -58,7 +58,7 @@ final class UpdateTests: XCTestCase {
         new.see(new.reading(Self.className, as: .button), "the class from the old app on Me")
         new.screenshot("me")
         new.tap(new.element("me.settings"), "the Settings button on Me")
-        new.see(new.reading("Class reminders"), "Settings")
+        new.see(new.reading("Reminders"), "Settings")
         new.screenshot("settings")
         new.tap(new.reading("Timetable", as: .button), "Timetable")
         new.see(new.reading(Self.className), "the class from the old app in the timetable")

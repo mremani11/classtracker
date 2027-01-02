@@ -13,18 +13,21 @@ The owner puts `Tendance-Jan-2.ipa` (`main` at `bec6433`: #73, #74, #75 and #78;
 
 ## Open pull requests
 
-- #76, step three of the calmer app, from the owner's other session, which reviews and merges it. It uses D74 and D75; here D76 and D77 are taken, so next is D78. It has taken in `main` with #78, and fixed the same weak spot in its alerts question (seen in its code at `21eeb8a`).
+- None. #76, step three of the calmer app (D75), merged on 2 January after every check passed on `21eeb8a`. What came after that commit is log only. Next free decision is D79, next plan P47.
 
 ## Next step
 
-1. Wait for the owner: rules pasted, app installed, what they notice.
-2. When #76 needs no more tests: make the repo private.
-3. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
-4. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P41.
-5. After that, no extras until four weeks of real use (D47).
+1. `main`'s Build after #76: see that it says `Firebase config: included` and offers the app (kept 1 day). It is newer than `Tendance-Jan-2.ipa`; the rules are the same.
+2. Show the owner where step three differs from the drawings, and its new texts with two alternatives each.
+3. Wait for the owner: rules pasted, app installed, what they notice.
+4. Make the repo private once no more tests are needed.
+5. See the first nights of the new nightly: runs when `main` is new, skips a second night on the same commit.
+6. Small round: light-phone picture of the withdraw and decline questions on the bet page ("Not now" may be hard to read; `ProposalCard.swift:78`, `BetPaper.swift:149`), P30, P33, P34, P35, P38 to P46.
+7. After that, no extras until four weeks of real use (D47).
 
 ## Only a real phone can show
 
+- Step three: the alerts question after the camera closes (tap, swipe, half swipe), real calendar and screenshot import, "Paste it" on a small phone with large text, VoiceOver on the first page, updating halfway through the old first start. Nobody has looked at its test pictures.
 - Step two: the feel of page swipes and of dragging photos down, VoiceOver after photos close, song sound with the silent switch, tapping an alert while photos or the camera are open, a real Sunday to Monday on a slow connection, updating with real badges.
 - Calmer app: camera from Home's button, VoiceOver order, Reduce Motion, tab swipes on a busy phone, pulling the Crew list, the signing line with notifications off, updating with real data, a photo that arrives while empty Stories are open.
 - Changing a Crew's code, and joining with the new one.
@@ -42,6 +45,7 @@ The owner puts `Tendance-Jan-2.ipa` (`main` at `bec6433`: #73, #74, #75 and #78;
 - 30 Dec: picture runs failed on a different step each time (swipe, calendar question, photo picker), and a unit test on a fixed 0.4 s wait. The same code passed on later runs. GitHub's Macs look slow; likely the cause, not proven for every step. #69 repaired the first two, P35 is the rest.
 - Picture test for #56: once the app never settled for 35 minutes. Cause unknown, not seen since. If it returns, suspect the app.
 - Dark pictures of #73 failed twice: the simulator didn't answer, then a tap on a cancelled class on Me did nothing on a very busy Mac (load 120). The same code passed in #75. If that tap fails again, suspect the app.
+- The alerts question as a SwiftUI `.sheet`: after iOS refused it once, it didn't come back when its state was switched off and on (job 164831803461). Exact reason unknown. Now shown through UIKit, a new sheet for each try.
 
 ## Questions for the owner
 

@@ -48,7 +48,7 @@ struct NameAndPhotoView: View {
             .cardRows()
         }
         .themedList()
-        .navigationTitle("Name and photo")
+        .navigationTitle("Name and picture")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }

@@ -1369,4 +1369,208 @@ final class ImportReviewTests: XCTestCase {
         review.setTerm(end: date(2027, 1, 16))
         XCTAssertEqual(try XCTUnwrap(review.plan()).inserts.map { classDays($0.entry) }, [[jan(4), jan(6), jan(11), jan(13)], [jan(8), jan(15)]])
     }
+
+    // MARK: One question at a time
+
+    /// Nothing unsure is saved, and without a question nothing is in the way of saving.
+    private func assertAsksWhatItNeeds(_ review: ImportReview, file: StaticString = #filePath, line: UInt = #line) {
+        if review.questions.isEmpty { XCTAssertNil(review.firstProblem, file: file, line: line) }
+        if review.firstProblem != nil { XCTAssertFalse(review.questions.isEmpty, file: file, line: line) }
+    }
+
+    func testNothingIsAskedWhenItsAllSure() {
+        var c = bio()
+        (c.firstDay, c.lastDay) = (jan(4), day(4, 9))
+        let review = review([c])
+        XCTAssertEqual(review.questions, [])
+        XCTAssertNotNil(review.plan())
+        XCTAssertEqual(self.review([]).questions, [], "nothing found, nothing to ask")
+    }
+
+    func testThePictureAsksHowOftenThenTheTerm() throws {
+        var lab = bio([5], 870, end: 980, recurrence: nil)
+        (lab.id, lab.name) = ("lab", "CHEM 110 Lab")
+        var review = review([bio(), lab])
+        let id = try XCTUnwrap(review.items.first { $0.draft.name == "CHEM 110 Lab" }?.id)
+        XCTAssertEqual(review.questions, [.howOften(id), .term(first: true, last: true)])
+        XCTAssertEqual(ImportReview.classCount(review.questions), 1)
+
+        // A picture shows one week: which one is next has to be asked too.
+        review.setHowOften(id, .everyTwoWeeks)
+        XCTAssertEqual(review.questions.first, .howOften(id))
+        let item = try XCTUnwrap(review.item(id))
+        XCTAssertTrue(review.asksWhichWeek(item))
+        XCTAssertEqual(review.weekChoices(item), [jan(7), jan(14)])
+        review.setNextDay(id, jan(14))
+        XCTAssertEqual(review.questions, [.term(first: true, last: true)])
+        XCTAssertEqual(ImportReview.classCount(review.questions), 0)
+
+        // The days of the term are only right once they are confirmed.
+        review.setTerm(end: date(2027, 4, 9))
+        XCTAssertEqual(review.questions, [.term(first: true, last: true)])
+        review.settle(.term(first: true, last: true))
+        XCTAssertEqual(review.questions, [])
+        let plan = try XCTUnwrap(review.plan())
+        let saved = try XCTUnwrap(plan.inserts.first { $0.entry.name == "CHEM 110 Lab" })
+        XCTAssertEqual(classDays(saved.entry, days: 28), [jan(14), jan(28)])
+        review.askTermAgain()
+        XCTAssertEqual(review.questions, [.term(first: true, last: true)])
+    }
+
+    func testAClassSeenOnADayNeedsOneAnswerForEveryOther() throws {
+        var lab = bio([5], 870, end: 980, recurrence: nil)
+        (lab.seenDays, lab.firstDay, lab.lastDay) = ([jan(7), jan(21)], jan(7), day(4, 9))
+        var review = review([lab], looked: jan(4)...jan(31))
+        let item = review.items[0]
+        XCTAssertEqual(review.questions, [.howOften(item.id)])
+        XCTAssertEqual(review.howOftenDoubt(item), .thisMonth(times: 2))
+        review.setHowOften(item.id, .everyTwoWeeks)
+        XCTAssertEqual(review.questions, [])
+        XCTAssertEqual(classDays(try XCTUnwrap(review.plan()).inserts[0].entry, days: 28), [jan(7), jan(21)])
+    }
+
+    func testTheExactDaysAreAnAnswer() {
+        var review = review([bio([5], recurrence: nil)])
+        review.setDays(review.items[0].id, [])
+        XCTAssertEqual(review.questions.first, .howOften(review.items[0].id), "no day is no answer")
+        review.setDays(review.items[0].id, [jan(7), jan(28)])
+        XCTAssertEqual(review.questions, [], "and it needs no term")
+        XCTAssertNotNil(review.plan())
+    }
+
+    func testTheSameDoubtIsOneQuestion() throws {
+        var a = bio(), b = bio([3], 700, end: 750), c = bio([5], 800, end: 850)
+        (b.name, c.name) = ("ECON 101", "ARTH 210")
+        (a.notes, b.notes, c.notes) = ([.amOrPm], [.amOrPm], [.tookAsRoom("HIST 140")])
+        var review = review([a, b, c])
+        let checks = review.questions.filter { if case .check = $0 { return true } else { return false } }
+        XCTAssertEqual(checks.map { Set($0.itemIDs) }, [["1", "2"], ["3"]])
+        XCTAssertEqual(ImportReview.classCount(review.questions), 3)
+        review.confirm(["1", "2"])
+        XCTAssertEqual(review.questions, [.check(["3"]), .term(first: true, last: true)])
+        let changed = try XCTUnwrap(review.item("3")).draft
+        review.update("3", to: changed)
+        XCTAssertEqual(review.questions, [.term(first: true, last: true)], "changing it by hand is an answer too")
+    }
+
+    func testIsItAClassIsAsked() {
+        var c = bio()
+        c.notes = [.maybeNotAClass]
+        var review = review([c])
+        XCTAssertEqual(review.questions.first, .isClass(review.items[0].id))
+        review.confirmClass(review.items[0].id)
+        XCTAssertEqual(review.questions, [.term(first: true, last: true)])
+    }
+
+    func testWhatCouldntBeReadIsAskedAndTheEndOnlyOnce() {
+        var nameless = bio(), noDay = bio([], 700, end: 750), noEnd = bio([5], 800, end: nil), noEndToo = bio([6], 800, end: nil)
+        // In the order of the week, the one without a day last.
+        (nameless.name, noDay.name, noEnd.name, noEndToo.name) = ("", "ECON 101", "ARTH 210", "HIST 140")
+        var review = review([nameless, noDay, noEnd, noEndToo])
+        XCTAssertEqual(Set(review.questions), [.gap("1"), .gap("4"), .length(review.withoutEnd.map(\.id)), .term(first: true, last: true)])
+        XCTAssertEqual(Set(review.withoutEnd.map(\.id)), ["2", "3"])
+        assertAsksWhatItNeeds(review)
+        review.setLength(50)
+        XCTAssertEqual(Set(review.questions), [.gap("1"), .gap("4"), .term(first: true, last: true)])
+    }
+
+    func testAClassWithoutADayIsNeverDropped() throws {
+        var econ = bio([], 700, end: 750)
+        econ.name = "ECON 101"
+        // A new one, one that's saved already, and a second time of a class that's saved already.
+        let cases: [(noDay: ImportedClass, saved: [TimetableEntry])] = [(econ, []), (bio([], 700, end: 750), [existing()]), (bio([]), [existing()])]
+        for (noDay, known) in cases {
+            for others in [[], [bio()]] {
+                var review = review(others + [noDay], known)
+                review.setTerm(end: date(2027, 4, 9))
+                let item = try XCTUnwrap(review.items.first { $0.draft.weekdays.isEmpty })
+                XCTAssertTrue(review.questions.contains(.gap(item.id)))
+                XCTAssertEqual(review.problem(item), "Pick at least one weekday.")
+                XCTAssertNil(review.plan(), "nothing is saved while its day is missing")
+                review.change(item.id) { $0.draft.weekdays = [3] }
+                XCTAssertFalse(review.questions.contains(.gap(item.id)))
+            }
+        }
+    }
+
+    /// A saved class with a change still to come is compared as a whole. What has no day would add nothing to
+    /// that, and count as already there.
+    func testAClassWithoutADayIsAskedAboutNextToAComingChange() throws {
+        var review = review([bio([])], [changingInFebruary()])
+        let item = try XCTUnwrap(review.items.first)
+        XCTAssertEqual(item.existingID, "bio", "it belongs to the saved one")
+        XCTAssertFalse(item.isSkipped, "not counted as already there")
+        XCTAssertFalse(review.isTogether(item))
+        XCTAssertTrue(review.questions.contains(.gap(item.id)))
+        XCTAssertEqual(review.problem(item), "Pick at least one weekday.")
+        XCTAssertNil(review.plan(), "nothing is saved while its day is missing")
+        review.change(item.id) { $0.draft.weekdays = [5] }
+        XCTAssertFalse(review.questions.contains(.gap(item.id)))
+        XCTAssertTrue(review.isTogether(try XCTUnwrap(review.item(item.id))), "with its day it's compared like any other")
+    }
+
+    func testTheSavedClassIsAskedAboutUntilItsDecided() {
+        var review = review([bio([2, 4], 600, end: 650)], [existing()])
+        let id = review.items[0].id
+        XCTAssertEqual(review.questions.first, .have(id))
+        review.change(id) { $0.decision = .skip }
+        XCTAssertEqual(review.questions, [], "ours stays, so the term isn't needed")
+        XCTAssertEqual(review.plan()?.isEmpty, true)
+    }
+
+    func testAClashIsAskedAbout() {
+        var other = bio()
+        other.name = "ECON 101"
+        var review = review([other], [existing()])
+        let id = review.items[0].id
+        XCTAssertEqual(review.questions.first, .clash(id))
+        review.change(id) { $0.keepsClash = true }
+        XCTAssertFalse(review.questions.contains(.clash(id)))
+        assertAsksWhatItNeeds(review)
+    }
+
+    func testCancelledDaysAreAskedAboutBeforeTheCrewsSeeThem() throws {
+        for marks in [true, false] {
+            var c = bio()
+            (c.firstDay, c.lastDay, c.cancelledDays) = (jan(4), day(4, 9), [jan(11)])
+            var review = review([c])
+            let question = ImportReview.Question.cancelled(review.items[0].id, [jan(11)])
+            XCTAssertEqual(review.questions, [question])
+            review.markDays(question, marks)
+            XCTAssertEqual(review.questions, [])
+            XCTAssertEqual(try XCTUnwrap(review.plan()).marks.map(\.day), marks ? [jan(11)] : [])
+        }
+    }
+
+    func testWhatWasLeftOutAndNotPlacedIsNeverDroppedWithoutAWord() {
+        var exam = bio(), dropped = bio([6])
+        (exam.id, exam.name, exam.notes) = ("exam", "MATH exam", [.notAClass])
+        (dropped.id, dropped.name, dropped.notes) = ("dropped", "ARTH 210", [.cancelled])
+        var result = TimetableImportResult(classes: [], lookedAt: nil)
+        (result.leftOut, result.unplaced) = ([exam, dropped], ["PHYS 1", "PHYS 2"])
+        var review = ImportReview(result: result, existing: [], now: now, calendar: calendar)
+        XCTAssertEqual(review.questions, [.leftOut(["out-exam", "out-dropped"]), .unplaced(["PHYS 1", "PHYS 2"])])
+        XCTAssertEqual(ImportReview.classCount(review.questions), 0)
+        review.addLeftOut("out-dropped")
+        XCTAssertTrue(review.questions.contains(.leftOut(["out-exam"])))
+        review.settle(.leftOut(["out-exam"]))
+        review.settle(.unplaced(["PHYS 1"]))
+        XCTAssertTrue(review.questions.contains(.unplaced(["PHYS 2"])))
+        XCTAssertFalse(review.questions.contains { if case .leftOut = $0 { return true } else { return false } })
+        XCTAssertEqual(review.leftOut.map(\.id), ["out-exam"], "it can still be added")
+        var draft = ClassDraft(now: now, calendar: calendar)
+        (draft.name, draft.weekdays) = ("PHYS 2", [3])
+        review.addUnplaced("PHYS 2", as: draft, lastDay: nil)
+        XCTAssertEqual(review.unplaced, ["PHYS 1"])
+        XCTAssertEqual(review.items.count, 2)
+    }
+
+    func testAClassThatStartsAfterTheTermGetsAQuestion() {
+        var late = bio()
+        late.firstDay = day(3, 1)
+        var review = review([late])
+        review.setTerm(end: date(2027, 2, 1))
+        XCTAssertNotNil(review.firstProblem)
+        XCTAssertEqual(review.questions.first, .gap(review.items[0].id))
+    }
 }

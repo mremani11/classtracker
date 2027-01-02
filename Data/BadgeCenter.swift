@@ -99,8 +99,8 @@ final class BadgeCenter {
         opening.openedAgain()
     }
 
-    /// I watched the recap: no badge comes straight after it.
-    func sawTheRecap() { opening.sawAFullScreen() }
+    /// I watched the recap or answered the question about alerts: no badge comes straight after it.
+    func sawAFullScreen() { opening.sawAFullScreen() }
 
     /// Real and fake badges are remembered apart.
     static func key(fake: Bool) -> String { fake ? "badges.seen.v1.fake" : "badges.seen.v1" }

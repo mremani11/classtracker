@@ -3,8 +3,9 @@ import SwiftData
 import UIKit
 import ClassDomain
 
-/// "We found 5 classes" (docs/design/screens/09-timetable-2-check.jpg): always shown before anything is
-/// saved. Edit, remove or add; answer what couldn't be read; then "Looks right".
+/// "We found 5 classes": always shown before anything is saved. Where the app isn't sure it asks, one question at a
+/// time (`ImportReview.questions`); the rest is a list to tap and change. "Looks right" saves, and only when nothing
+/// is open any more.
 struct ImportCheckView: View {
     let result: TimetableImportResult
     /// The screenshot it was read from. Kept in memory while this screen is there, and nowhere else.
@@ -12,13 +13,23 @@ struct ImportCheckView: View {
     var onDone: () -> Void
 
     @Environment(\.modelContext) private var context
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var review: ImportReview?
+    /// As it was before each answer, for "Undo". The first is as it was found.
+    @State private var history: [ImportReview] = []
     /// As it was found, to know if there are answers to lose.
     @State private var original: ImportReview?
     @State private var editing: Editing?
+    /// The class whose exact days are picked on the month calendar.
+    @State private var pickingDays: String?
+    /// "Looks right" was tapped with a question open.
+    @State private var remindsOfQuestion = false
     /// "Looks right" was tapped: a second tap does nothing.
     @State private var saving = false
     @State private var failure: Failure?
+    @AccessibilityFocusState private var focus: Spot?
+
+    private enum Spot: Hashable { case question, save }
 
     fileprivate enum Failure: Identifiable {
         case notSaved
@@ -35,12 +46,14 @@ struct ImportCheckView: View {
         /// Nil = nobody knows yet.
         var lastDay: Date?
         var isNew: Bool
+        /// A name we saw without a day or time.
+        var unplaced: String?
     }
 
     var body: some View {
         Group {
             if let review {
-                content(review)
+                content(review, review.questions)
             } else {
                 Color.clear
             }
@@ -48,6 +61,13 @@ struct ImportCheckView: View {
         .background(Theme.background)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !history.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Undo", action: undo).accessibilityHint("Takes back your last answer or change")
+                }
+            }
+        }
         .asksBeforeLeaving(review != original, what: "These classes aren’t in your timetable yet.")
         .onAppear {
             guard review == nil else { return }
@@ -56,11 +76,22 @@ struct ImportCheckView: View {
                                   followed: FollowedMoveStore.all())
             original = review
         }
+        .navigationDestination(item: $pickingDays) { id in
+            ExactDaysView(draft: daysBinding(id)).plainBack()
+        }
         .sheet(item: $editing) { target in
             ImportClassEditor(draft: target.draft, lastDay: target.lastDay, isNew: target.isNew) { draft, lastDay in
-                if target.isNew { review?.add(draft, lastDay: lastDay) } else { review?.update(target.id, to: draft, lastDay: lastDay) }
+                answer { review in
+                    if let name = target.unplaced {
+                        review.addUnplaced(name, as: draft, lastDay: lastDay)
+                    } else if target.isNew {
+                        review.add(draft, lastDay: lastDay)
+                    } else {
+                        review.update(target.id, to: draft, lastDay: lastDay)
+                    }
+                }
             } onRemove: {
-                review?.remove(target.id)
+                answer { $0.remove(target.id) }
             }
         }
         .questions {
@@ -80,62 +111,95 @@ struct ImportCheckView: View {
             .mapValues { Set($0.map { CalendarDay($0.scheduledStart, calendar: .current) }) }
     }
 
-    private func content(_ review: ImportReview) -> some View {
-        // Classes with a question get a card of their own under the list, as drawn.
-        let rows = review.items.enumerated().filter { !review.asksHowOften($0.element) }
-        let questions = review.items.enumerated().filter { review.asksHowOften($0.element) }
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title(review.items.count))
-                    .titleFont(size: 36, relativeTo: .largeTitle)
-                    .padding(.horizontal, 4)
-                    .accessibilityAddTraits(.isHeader)
-
-                if let picture { PictureCheckCard(picture: picture) }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(rows, id: \.element.id) { index, item in
-                        ImportRow(item: item, index: index, lastDay: review.rowLastDay(item), problem: review.problem(item)) { edit(item) }
-                        details(item, review)
+    private func content(_ review: ImportReview, _ questions: [ImportReview.Question]) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Self.title(review.items.count))
+                            .titleFont(size: 36, relativeTo: .largeTitle)
+                            .accessibilityAddTraits(.isHeader)
+                        if let text = Self.subtitle(ImportReview.classCount(questions)) {
+                            Text(text).font(.figtree(.body)).foregroundStyle(Theme.inkSoft)
+                        }
                     }
+                    .padding(.horizontal, 4)
+
+                    if let picture { PictureCheckCard(picture: picture) }
+
+                    if let question = questions.first {
+                        card(question, review)
+                            .id(question)
+                            .transition(.opacity)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("check.question")
+                    }
+
+                    if !review.items.isEmpty { list(review) }
+                    leftOutList(review, questions)
+                    if questions.isEmpty, review.needsTermStart || review.needsTermEnd { termRow(review) }
+
+                    Button {
+                        editing = Editing(id: "new", draft: newDraft(review), lastDay: review.termEnd, isNew: true)
+                    } label: {
+                        Label("Add a class", systemImage: "plus")
+                            .font(.figtree(size: 16, .bold, relativeTo: .body))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .foregroundStyle(Theme.accentLine)
+                    .padding(.horizontal, 4)
                 }
-                .padding(.horizontal, 4)
-
-                ForEach(questions, id: \.element.id) { _, item in
-                    HowOftenCard(item: item, lastDay: review.rowLastDay(item), draft: draftBinding(item.id)) { edit(item) }
-                    details(item, review).padding(.horizontal, 4)
-                }
-
-                if !review.withoutEnd.isEmpty {
-                    LengthCard(names: review.withoutEnd.map(\.draft.name)) { self.review?.setLength($0) }
-                }
-
-                if !review.leftOut.isEmpty { leftOutCard(review.leftOut) }
-                if !review.unplaced.isEmpty { unplacedNote(review.unplaced) }
-
-                Button {
-                    editing = Editing(id: "new", draft: newDraft(review), lastDay: review.termEnd, isNew: true)
-                } label: {
-                    Label("Add a class", systemImage: "plus")
-                        .font(.figtree(size: 16, .bold, relativeTo: .body))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .foregroundStyle(Theme.accentLine)
-                .padding(.horizontal, 4)
-
-                if review.needsTermStart || review.needsTermEnd { term(review) }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
+                .calmAnimation(questions.first, reduceMotion: reduceMotion)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                footer(review, questions) {
+                    guard let question = questions.first else { return save(review) }
+                    remindsOfQuestion = true
+                    Haptics.warning()
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { scroll.scrollTo(question, anchor: .center) }
+                    focus = .question
+                }
+            }
+            .onChange(of: questions.first) { old, next in
+                // Asked again from the end of the list: the card is above, out of sight.
+                if old == nil, let next { withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { scroll.scrollTo(next, anchor: .center) } }
+                // VoiceOver goes on with the next question, not at the top of the page.
+                if !history.isEmpty { focus = next == nil ? .save : .question }
+            }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer(review) }
     }
 
-    private func title(_ count: Int) -> String {
+    private static func title(_ count: Int) -> String {
         count == 0 ? "We found no classes" : count == 1 ? "We found 1 class" : "We found \(count) classes"
+    }
+
+    /// Nil when we're sure of all of them.
+    private static func subtitle(_ count: Int) -> String? {
+        count == 0 ? nil : count == 1 ? "One needs a look" : "\(count) need a look"
+    }
+
+    // MARK: Answers
+
+    /// Each answer can be taken back.
+    private func answer(_ change: (inout ImportReview) -> Void) {
+        guard let before = review else { return }
+        var after = before
+        change(&after)
+        guard after != before else { return }
+        history.append(before)
+        review = after
+        remindsOfQuestion = false
+    }
+
+    private func undo() {
+        guard let before = history.popLast() else { return }
+        review = before
+        remindsOfQuestion = false
     }
 
     private func edit(_ item: ImportReview.Item) {
@@ -149,58 +213,208 @@ struct ImportCheckView: View {
         return draft
     }
 
-    private func draftBinding(_ id: String) -> Binding<ClassDraft> {
+    /// The month calendar writes the days first, then that they are all there is.
+    private func daysBinding(_ id: String) -> Binding<ClassDraft> {
         Binding(
-            get: { review?.items.first { $0.id == id }?.draft ?? ClassDraft() },
-            set: { review?.answer(id, with: $0) }
+            get: { review?.item(id)?.draft ?? ClassDraft() },
+            set: { draft in
+                let now = review?.item(id)?.draft
+                if draft.dates != now?.dates || draft.howOften != now?.howOften { answer { $0.setDays(id, draft.dates) } }
+            }
         )
     }
 
-    // MARK: Under a class
+    // MARK: The question
 
-    /// The questions about it, and the days it isn't on.
     @ViewBuilder
-    private func details(_ item: ImportReview.Item, _ review: ImportReview) -> some View {
-        if review.canKeepApart(item) {
-            JoinedNote(text: "\(item.draft.name) has different times: \(ClassText.summary(item.draft, showsEnd: true)). We took it as one class.") {
-                self.review?.keepApart(item.id)
+    private func card(_ question: ImportReview.Question, _ review: ImportReview) -> some View {
+        switch question {
+        case .isClass(let id):
+            if let item = review.item(id) {
+                ask("Is \(item.label) a class?", ClassText.summary(item.draft, showsEnd: true)) {
+                    AnswerButtons([.init("Yes") { answer { $0.confirmClass(id) } },
+                                   .init("No, remove it") { answer { $0.remove(id) } }])
+                }
             }
-        }
-        if !item.nameChoices.isEmpty {
-            NameCard(choices: item.nameChoices) { self.review?.chooseName(item.id, $0) } onAll: { self.review?.chooseAllNames(item.id) }
-        }
-        if review.asksLastDay(item) {
-            QuestionCard("When is the last \(item.draft.name.isEmpty ? "one" : item.draft.name)?", "Your calendar doesn’t say.") {
-                DayQuestion(title: "Last day", date: nil, earliest: item.draft.termStart) { self.review?.setLastDay(item.id, $0) }
+        case .name(let id):
+            if let item = review.item(id) {
+                ask("Which one is the class?", "\(ClassText.summary(item.draft, showsEnd: true)). The other one is probably the room.") {
+                    let names: [Answer] = item.nameChoices.map { name in Answer(name) { answer { $0.chooseName(id, name) } } }
+                    let all = Answer("They’re all classes") { answer { $0.chooseAllNames(id) } }
+                    AnswerButtons(names + [all], stacked: true, hasMain: false)
+                }
             }
-        }
-        if let old = review.savedPeriod(for: item) { difference(item, old, review) }
-        if !item.isSkipped, let other = review.clashingClass(for: item) {
-            QuestionCard("You already have \(other.name) then", "Yours: \(ClassText.summary(ClassDraft(entry: other), showsEnd: true))") {
-                ChoicePill(title: "It’s the same class", selected: false, wraps: true) { change(item) { $0.sameAs = other.id } }
-                ChoicePill(title: "Keep both", selected: item.keepsClash, wraps: true) { change(item) { $0.keepsClash = true } }
+        case .gap(let id):
+            if let item = review.item(id), let problem = review.gap(item) ?? review.problem(item) {
+                ask(item.draft.name.isEmpty ? Self.plain(problem) : "\(item.draft.name): \(problem.prefix(1).lowercased())\(Self.plain(problem).dropFirst())",
+                    ClassText.summary(item.draft, showsEnd: true)) {
+                    AnswerButtons([.init("Change it") { edit(item) }, .init("Remove it") { answer { $0.remove(id) } }])
+                }
             }
-        }
-        if !item.isSkipped, let other = review.item(item.sameTimeAs) {
-            QuestionCard("At the same time as \(other.draft.name.isEmpty ? "another one" : other.draft.name)", "You can only be in one of them. Is it the same class?") {
-                ChoicePill(title: "Remove this one", selected: false, wraps: true) { self.review?.remove(item.id) }
-                ChoicePill(title: "Keep both", selected: item.keepsSameTime, wraps: true) { change(item) { $0.keepsSameTime = true } }
+        case .apart(let id):
+            if let item = review.item(id) {
+                ask("Is \(item.label) one class?", "It has different times: \(ClassText.summary(item.draft, showsEnd: true)).") {
+                    AnswerButtons([.init("One class") { answer { $0.settle(question) } },
+                                   .init("Keep them apart") { answer { $0.keepApart(id) } }])
+                }
             }
-        }
-        ForEach(review.moves(item), id: \.self) { move in moveCard(item, move) }
-        ForEach(review.takenBack(item), id: \.self) { back in takenBackCard(item, back) }
-        let off = review.offDays(item)
-        if !off.cancelled.isEmpty {
-            NotOnSwitch(text: "Cancelled in your calendar: \(ClassText.dates(off.cancelled)). Mark as not on",
-                        isOn: Binding(get: { self.review?.item(item.id)?.marksCancelled ?? true }, set: { on in change(item) { $0.marksCancelled = on } }))
-        }
-        if !off.missing.isEmpty {
-            NotOnSwitch(text: "Not in your calendar on \(ClassText.dates(off.missing)). Mark as not on",
-                        isOn: Binding(get: { self.review?.item(item.id)?.marksMissing ?? false }, set: { on in change(item) { $0.marksMissing = on } }))
+        case .howOften(let id):
+            if let item = review.item(id) { howOften(item, review) }
+        case .length(let ids):
+            lengthCard(ids, review)
+        case .have(let id):
+            if let item = review.item(id), let old = review.savedPeriod(for: item) ?? review.existingClass(for: item) { difference(item, old, review) }
+        case .check(let ids):
+            checkCard(ids.compactMap { review.item($0) })
+        case .lastDay(let id):
+            if let item = review.item(id) {
+                ask("When is the last \(item.draft.name.isEmpty ? "one" : item.draft.name)?", "Your calendar doesn’t say.") {
+                    DayQuestion(title: "Last day", date: nil, earliest: item.draft.termStart) { day in answer { $0.setLastDay(id, day) } }
+                }
+            }
+        case .clash(let id):
+            if let item = review.item(id), let other = review.clashingClass(for: item) {
+                ask("\(item.capitalLabel) is at the same time as \(other.name)", """
+                    You already have \(other.name): \(ClassText.summary(ClassDraft(entry: other), showsEnd: true))
+                    Found: \(ClassText.summary(item.draft, showsEnd: true))
+                    """) {
+                    AnswerButtons([.init("It’s the same class") { change(id) { $0.sameAs = other.id } },
+                                   .init("Keep both") { change(id) { $0.keepsClash = true } }], hasMain: false)
+                }
+            }
+        case .sameTime(let id):
+            if let item = review.item(id), let other = review.item(item.sameTimeAs) {
+                ask("\(item.capitalLabel) is at the same time as \(other.draft.name.isEmpty ? "another one" : other.draft.name)",
+                    "You can only be in one of them. Is it the same class?") {
+                    AnswerButtons([.init("Remove \(item.draft.name.isEmpty ? "this one" : item.draft.name)") { answer { $0.remove(id) } },
+                                   .init("Keep both") { change(id) { $0.keepsSameTime = true } }], hasMain: false)
+                }
+            }
+        case .move(let id, let imported):
+            if let item = review.item(id), let move = review.moves(item).first(where: { $0.move == imported }) { moveCard(item, move) }
+        case .takenBack(let id, let link):
+            if let item = review.item(id), let back = review.takenBack(item).first(where: { $0.link == link }) { takenBackCard(item, back) }
+        case .cancelled(let id, let days):
+            if let item = review.item(id) { notOnCard(question, item, days, "Cancelled in your calendar: \(ClassText.dates(days)).") }
+        case .missing(let id, let days):
+            if let item = review.item(id) { notOnCard(question, item, days, "Not in your calendar on \(ClassText.dates(days)).") }
+        case .leftOut(let ids):
+            ask("We left \(ids.count == 1 ? "this" : "these") out", nil) {
+                ForEach(review.leftOut.filter { ids.contains($0.id) }) { leftOutRow($0) }
+                AnswerButtons([.init(ids.count == 1 ? "Leave it out" : "Leave them out") { answer { $0.settle(question) } }])
+            }
+        case .unplaced(let names):
+            if let name = names.first {
+                ask("When is \(name)?", "We saw it, but no day or time.") {
+                    AnswerButtons([.init("Add it") {
+                        var draft = newDraft(review)
+                        draft.name = name
+                        editing = Editing(id: "new", draft: draft, lastDay: review.termEnd, isNew: true, unplaced: name)
+                    }, .init("Leave it out") { answer { $0.settle(.unplaced([name])) } }])
+                }
+            }
+        case .term:
+            termCard(question, review)
         }
     }
 
-    private func change(_ item: ImportReview.Item, _ body: (inout ImportReview.Item) -> Void) { review?.change(item.id, body) }
+    private func ask<Content: View>(_ title: String, _ text: String?, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.figtree(size: 18, .semibold, relativeTo: .headline))
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($focus, equals: .question)
+            if let text {
+                Text(text)
+                    .font(.figtree(.subheadline))
+                    .foregroundStyle(Theme.inkSoft)
+                    .padding(.top, 2)
+            }
+            VStack(alignment: .leading, spacing: 8) { content() }.padding(.top, 12)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
+    }
+
+    private func change(_ id: String, _ body: (inout ImportReview.Item) -> Void) { answer { $0.change(id, body) } }
+
+    /// Without the full stop: it's a title here.
+    private static func plain(_ text: String) -> String { text.hasSuffix(".") ? String(text.dropLast()) : text }
+
+    /// "Is CHEM 110 Lab every week?", and for a class every other week that we never saw on a day: which week.
+    @ViewBuilder
+    private func howOften(_ item: ImportReview.Item, _ review: ImportReview) -> some View {
+        let id = item.id, doubt = review.howOftenDoubt(item)
+        if review.asksWhichWeek(item) {
+            ask("When is the next \(item.draft.name.isEmpty ? "one" : item.draft.name)?",
+                doubt == .saysEveryOther ? "Your timetable says every other week." : "Every other week.") {
+                AnswerButtons(review.weekChoices(item).map { day in Answer(ClassText.day(day)) { answer { $0.setNextDay(id, day) } } }, hasMain: false)
+                link("Every week") { answer { $0.setHowOften(id, .weekly) } }
+                link("Pick the exact days") { pickingDays = id }
+            }
+        } else {
+            ask("Is \(item.label) every week?", Self.reason(doubt)) {
+                let usual: [Answer] = [.init("Every week") { answer { $0.setHowOften(id, .weekly) } },
+                                       .init("Every other") { answer { $0.setHowOften(id, .everyTwoWeeks) } }]
+                if item.isLone, let day = item.source.seenDays.first {
+                    AnswerButtons([Answer("Only that day") { answer { $0.setDays(id, [day]) } }] + usual, stacked: true)
+                } else {
+                    AnswerButtons(usual)
+                }
+                link("Pick the exact days") { pickingDays = id }
+            }
+        }
+    }
+
+    private static func reason(_ doubt: HowOftenDoubt) -> String {
+        switch doubt {
+        case .saysEveryOther: return "Your timetable says every other week."
+        case .saysSomeWeeks: return "Your timetable says it’s only in some weeks."
+        case .thisMonth(let times): return "It’s in your calendar \(times == 1 ? "once" : times == 2 ? "twice" : "\(times) times") this month."
+        case .seen(let days): return "We \(days.count == 1 ? "only " : "")saw it on \(ClassText.dates(days))."
+        case .notSaid: return "Your picture doesn’t say."
+        }
+    }
+
+    /// "How long are your classes?" when the timetable only shows when they start.
+    private func lengthCard(_ ids: [String], _ review: ImportReview) -> some View {
+        let one = ids.count == 1 ? review.item(ids.first) : nil
+        let text = one.map { "We couldn’t see when \($0.draft.name.isEmpty ? "it" : $0.draft.name) ends. Pick a length, or tap it in the list to set its end." }
+            ?? "We couldn’t see when \(ids.count) of them end. Pick a length for all of them, or tap one in the list to set its own."
+        let lengths: [(minutes: Int, label: String)] = [(50, "50 min"), (60, "1 hour"), (75, "1 h 15"), (90, "1 h 30"), (120, "2 hours")]
+        return ask(one == nil ? "How long are your classes?" : "How long is \(one?.label ?? "it")?", text) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                ForEach(lengths, id: \.minutes) { length in
+                    ChoicePill(title: length.label, selected: false) { answer { $0.setLength(length.minutes) } }
+                }
+            }
+        }
+    }
+
+    /// What was read but could be wrong. Several classes with the same doubt are one question.
+    @ViewBuilder
+    private func checkCard(_ items: [ImportReview.Item]) -> some View {
+        let ids = items.map(\.id)
+        let messages = (items.first?.notes ?? []).filter(\.needsCheck).map { "\($0.message)." }.joined(separator: "\n")
+        if items.count == 1, let item = items.first {
+            ask("Is \(item.label) right?", item.checkText + "\n" + messages) {
+                AnswerButtons([.init("Yes") { answer { $0.confirm(ids) } }, .init("Change it") { edit(item) }])
+            }
+        } else {
+            ask("Are these right?", messages) {
+                VStack(spacing: 0) {
+                    ForEach(items) { item in
+                        ListRow(title: item.title, value: "", detail: item.checkText, showsLine: item.id != ids.last) { edit(item) }
+                    }
+                }
+                AnswerButtons([.init("Yes") { answer { $0.confirm(ids) } }])
+            }
+        }
+    }
 
     /// The class with all its times, as it is and as the calendar has it, and what goes.
     private static func timelines(_ item: ImportReview.Item, _ review: ImportReview) -> String? {
@@ -213,31 +427,25 @@ struct ImportCheckView: View {
     /// "You already have BIO 201", at another time or until another day.
     @ViewBuilder
     private func difference(_ item: ImportReview.Item, _ old: TimetableEntry, _ review: ImportReview) -> some View {
-        switch item.match {
-        case .differs:
-            QuestionCard("You already have \(old.name)", Self.timelines(item, review) ?? """
-                Yours: \(ClassText.summary(ClassDraft(entry: old), showsEnd: true))
-                Found\(review.startsLater(item).map { " from \(ClassText.date($0))" } ?? ""): \(ClassText.summary(item.draft, showsEnd: true))
-                """) {
-                if review.canChange(item) {
-                    ChoicePill(title: "Change mine", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
-                }
-                // The same class with the same days: a second one would only be there twice.
-                if review.canKeepBoth(item) {
-                    ChoicePill(title: "Keep both", selected: item.decision == .keepBoth, wraps: true) { change(item) { $0.decision = .keepBoth } }
-                }
-                ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
-            }
-        case .otherDates:
-            QuestionCard("You already have \(old.name)", """
+        let leave = Answer("Leave mine as it is") { change(item.id) { $0.decision = .skip } }
+        let replace: () -> Void = { change(item.id) { $0.decision = .replace } }
+        if case .otherDates = item.match {
+            ask("You already have \(old.name)", """
                 Yours: \(ClassText.term(old.termStart, old.termEnd))
                 \(review.foundDates(item))
                 """) {
-                ChoicePill(title: "Change my dates", selected: item.decision == .replace, wraps: true) { change(item) { $0.decision = .replace } }
-                ChoicePill(title: "Leave mine as it is", selected: item.decision == .skip, wraps: true) { change(item) { $0.decision = .skip } }
+                AnswerButtons([.init("Change my dates", replace), leave], stacked: true, hasMain: false)
             }
-        case .new, .duplicate:
-            EmptyView()
+        } else {
+            ask("You already have \(old.name)", Self.timelines(item, review) ?? """
+                Yours: \(ClassText.summary(ClassDraft(entry: old), showsEnd: true))
+                Found\(review.startsLater(item).map { " from \(ClassText.date($0))" } ?? ""): \(ClassText.summary(item.draft, showsEnd: true))
+                """) {
+                // Not "Keep both" for the same class with the same days: a second one would only be there twice.
+                let both = Answer("Keep both") { change(item.id) { $0.decision = .keepBoth } }
+                let answers: [Answer?] = [review.canChange(item) ? Answer("Change mine", replace) : nil, review.canKeepBoth(item) ? both : nil, leave]
+                AnswerButtons(answers.compactMap { $0 }, stacked: true, hasMain: false)
+            }
         }
     }
 
@@ -245,17 +453,16 @@ struct ImportCheckView: View {
     private func moveCard(_ item: ImportReview.Item, _ move: ImportReview.Move) -> some View {
         let m = move.move
         func time(_ start: Int, _ end: Int?) -> String { end.map { ClassText.timeRange(start, $0) } ?? ClassText.time(start) }
-        let answer = item.follows[m]
         let name = item.draft.name.isEmpty ? "a class" : item.draft.name
         var text = "From \(Self.day(m.from)) to \(Self.day(m.to)), \(time(m.startMinute, m.endMinute))."
         if let before = move.replaces { text += "\nYou have it on \(Self.day(before.to)), \(time(before.startMinute, before.endMinute)) now. That one goes." }
         if let before = move.alsoOn { text += "\nYou also had it on \(Self.day(before)). That stays as it was." }
         if move.needsMark { text += "\nYour Crews will see “Not on” for \(Self.day(m.from))." }
-        return QuestionCard("Your calendar moved \(name)\(move.replaces == nil ? "" : " again")", text) {
-            ChoicePill(title: "Move it", selected: answer == true, wraps: true) { change(item) { $0.follows[m] = true } }
-            ChoicePill(title: move.alsoOn != nil ? "Leave it as it is" : "Leave it on \(Self.day(move.replaces?.to ?? m.from))", selected: answer == false, wraps: true) {
-                change(item) { $0.follows[m] = false }
-            }
+        return ask("Your calendar moved \(name)\(move.replaces == nil ? "" : " again")", text) {
+            AnswerButtons([.init("Move it") { change(item.id) { $0.follows[m] = true } },
+                           .init(move.alsoOn != nil ? "Leave it as it is" : "Leave it on \(Self.day(move.replaces?.to ?? m.from))") {
+                               change(item.id) { $0.follows[m] = false }
+                           }], stacked: true)
         }
     }
 
@@ -264,7 +471,6 @@ struct ImportCheckView: View {
     /// The calendar took back a move that was followed before: the day added for it goes, if the user agrees.
     private func takenBackCard(_ item: ImportReview.Item, _ back: ImportReview.TakenBack) -> some View {
         let link = back.link, name = item.draft.name, to = Self.day(link.to), from = Self.day(link.from)
-        let answer = item.takesBack[link]
         let title: String, text: String, yes: String
         switch back.reason {
         case .putBack:
@@ -280,80 +486,131 @@ struct ImportCheckView: View {
             text = "You have it there because your calendar had moved it from \(from)."
             yes = "Remove \(to)"
         }
-        return QuestionCard(title, text) {
-            ChoicePill(title: yes, selected: answer == true, wraps: true) { change(item) { $0.takesBack[link] = true } }
-            ChoicePill(title: "Keep it on \(to)", selected: answer == false, wraps: true) { change(item) { $0.takesBack[link] = false } }
+        return ask(title, text) {
+            AnswerButtons([.init(yes) { change(item.id) { $0.takesBack[link] = true } },
+                           .init("Keep it on \(to)") { change(item.id) { $0.takesBack[link] = false } }], stacked: true)
         }
     }
 
-    /// What we saw and don't take for a class: never dropped without a word.
-    private func leftOutCard(_ all: [ImportReview.LeftOut]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("We left these out").titleFont(size: 20, relativeTo: .title3).accessibilityAddTraits(.isHeader)
-            ForEach(all) { out in
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(out.imported.name.isEmpty ? "No name" : out.imported.name).font(.figtree(.body, .semibold))
-                        Text(ClassText.summary(ClassDraft(imported: out.imported, termStart: .now, termEnd: .now, calendar: .current), showsEnd: true))
-                            .font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
-                        Text(out.reason).font(.figtree(.subheadline)).foregroundStyle(Theme.inkSoft)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                    if out.canAdd {
-                        Button("Add") { review?.addLeftOut(out.id) }
-                            .font(.figtree(size: 16, .bold, relativeTo: .body))
-                            .foregroundStyle(Theme.accentLine)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                            .buttonStyle(.pressable)
-                            .accessibilityLabel("Add \(out.imported.name)")
-                    }
-                }
-            }
+    /// Marks days "Not on", and says that others will see it.
+    private func notOnCard(_ question: ImportReview.Question, _ item: ImportReview.Item, _ days: [CalendarDay], _ why: String) -> some View {
+        ask("Mark \(item.label) as not on?",
+            "\(why)\n\(days.count == 1 ? "That day" : "Those days") won’t count for or against you. Your Crews will see “Not on”.") {
+            AnswerButtons([.init("Mark as not on") { answer { $0.markDays(question, true) } },
+                           .init("Leave it on") { answer { $0.markDays(question, false) } }])
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
     }
 
-    private func unplacedNote(_ names: [String]) -> some View {
-        Label {
-            Text("We also saw \(names.joined(separator: ", ")), but no day or time. Add \(names.count == 1 ? "it" : "them") yourself if you need \(names.count == 1 ? "it" : "them").")
-        } icon: {
-            Image(systemName: "questionmark.circle")
-        }
-        .font(.figtree(.subheadline))
-        .foregroundStyle(Theme.inkSoft)
-        .padding(.horizontal, 4)
-    }
-
-    private func term(_ review: ImportReview) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Your term").titleFont(size: 20, relativeTo: .title3).accessibilityAddTraits(.isHeader)
+    private func termCard(_ question: ImportReview.Question, _ review: ImportReview) -> some View {
+        ask("When is your term?", nil) {
             if review.needsTermStart {
-                DayRow(title: "First day", date: Binding(get: { self.review?.termStart ?? .now }, set: { self.review?.setTerm(start: $0) }))
+                DayRow(title: "First day", date: Binding(get: { self.review?.termStart ?? .now }, set: { day in answer { $0.setTerm(start: day) } }))
                 Text("Counting starts on this day. Change it if classes start later.")
                     .font(.figtree(.subheadline))
                     .foregroundStyle(Theme.inkMute)
                     .padding(.bottom, 6)
             }
             if review.needsTermEnd {
-                DayQuestion(title: "Last day", date: review.termEnd, earliest: review.termStart) { self.review?.setTerm(end: $0) }
+                DayQuestion(title: "Last day", date: review.termEnd, earliest: review.termStart) { day in answer { $0.setTerm(end: day) } }
                 Text(review.termEndIsFromClasses ? "The same last day as the classes you have. Check it."
                      : "After this day, classes stop counting.")
                     .font(.figtree(.subheadline))
                     .foregroundStyle(Theme.inkMute)
             }
+            if let problem = review.termProblem, review.termEnd != nil {
+                Text(problem).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.accentLine)
+            }
+            if review.termProblem == nil {
+                AnswerButtons([.init(review.needsTermStart && review.needsTermEnd ? "Use these days" : "Use this day") { answer { $0.settle(question) } }])
+            }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func link(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.figtree(size: 16, .bold, relativeTo: .body))
+            .foregroundStyle(Theme.accentLine)
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .buttonStyle(.pressable)
+    }
+
+    // MARK: The list
+
+    /// Every class, also the one that is asked about: a tap changes or removes it.
+    private func list(_ review: ImportReview) -> some View {
+        VStack(spacing: 0) {
+            ForEach(review.items) { item in
+                // The times of a picture can be read wrong, so they are there to compare. A calendar knows them.
+                ListRow(title: item.title, value: item.daysText, detail: item.skippedText ?? (review.lookedAt == nil ? item.timesText : nil),
+                        showsLine: item.id != review.items.last?.id) { edit(item) }
+                    .opacity(item.isSkipped ? 0.7 : 1)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 4)
         .cardBackground()
     }
 
-    private func footer(_ review: ImportReview) -> some View {
-        let problem = review.firstProblem
-        let nothingToAdd = problem == nil && !review.items.isEmpty && review.plan()?.isEmpty == true
+    /// What we saw and don't take for a class: never dropped without a word.
+    @ViewBuilder
+    private func leftOutList(_ review: ImportReview, _ questions: [ImportReview.Question]) -> some View {
+        let asked = questions.reduce(into: Set<String>()) { ids, question in
+            if case .leftOut(let some) = question { ids.formUnion(some) }
+        }
+        let rest = review.leftOut.filter { !asked.contains($0.id) }
+        if !rest.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("We left \(rest.count == 1 ? "this" : "these") out")
+                    .font(.figtree(size: 18, .semibold, relativeTo: .headline))
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(rest) { leftOutRow($0) }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardBackground()
+        }
+    }
+
+    private func leftOutRow(_ out: ImportReview.LeftOut) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(out.imported.name.isEmpty ? "No name" : out.imported.name).font(.figtree(.body, .semibold))
+                Text(ClassText.summary(ClassDraft(imported: out.imported, termStart: .now, termEnd: .now, calendar: .current), showsEnd: true))
+                    .font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
+                Text(out.reason).font(.figtree(.subheadline)).foregroundStyle(Theme.inkSoft)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if out.canAdd {
+                Button("Add") { answer { $0.addLeftOut(out.id) } }
+                    .font(.figtree(size: 16, .bold, relativeTo: .body))
+                    .foregroundStyle(Theme.accentLine)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel("Add \(out.imported.name)")
+            }
+        }
+    }
+
+    /// The days of the term once they are given, to change them again.
+    private func termRow(_ review: ImportReview) -> some View {
+        let text = !review.needsTermStart ? review.termEnd.map { "Until \(ClassText.date($0))" } ?? ""
+            : ClassText.term(review.termStart, review.needsTermEnd ? review.termEnd : nil)
+        return ListRow(title: "Your term", value: text, showsLine: false) { answer { $0.askTermAgain() } }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 4)
+            .cardBackground()
+    }
+
+    // MARK: Saving
+
+    private func footer(_ review: ImportReview, _ questions: [ImportReview.Question], onTap: @escaping () -> Void) -> some View {
+        let problem = questions.isEmpty ? review.firstProblem : remindsOfQuestion ? "Answer the question first." : nil
+        let nothingToAdd = questions.isEmpty && !review.items.isEmpty && review.plan()?.isEmpty == true
         return VStack(spacing: 8) {
             if let problem {
                 Text(problem)
@@ -363,9 +620,10 @@ struct ImportCheckView: View {
             } else if nothingToAdd {
                 Text("Nothing changes in your timetable.").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
             }
-            Button(nothingToAdd ? "Done" : "Looks right") { save(review) }
+            Button(nothingToAdd ? "Done" : "Looks right", action: onTap)
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(problem != nil || review.items.isEmpty || saving)
+                .disabled((questions.isEmpty && problem != nil) || review.items.isEmpty || saving)
+                .accessibilityFocused($focus, equals: .save)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -418,255 +676,134 @@ private extension ImportCheckView.Failure {
 
 // MARK: - Parts
 
-/// One class: colour, name, when, what to check, and a pencil.
-private struct ImportRow: View {
-    var item: ImportReview.Item
-    var index: Int
-    var lastDay: Date?
-    var problem: String?
-    var onEdit: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            ClassStripe(index: index)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .titleFont(size: 20, relativeTo: .title3)
-                Text(ClassText.summary(item.draft, showsEnd: true))
-                    .font(.figtree(.subheadline))
-                    .foregroundStyle(Theme.inkMute)
-                OwnDates(item: item, lastDay: lastDay)
-                if item.isSkipped {
-                    note("checkmark.circle", item.decision == .skip ? "We’ll leave yours as it is" : item.partOf != nil ? "Part of the change to this class" : "Already in your timetable")
-                } else {
-                    ImportNotes(item: item, problem: problem)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            EditButton(name: item.draft.name, action: onEdit)
-        }
-        .frame(minHeight: 62)
-        .opacity(item.isSkipped ? 0.7 : 1)
-    }
-
-    private func note(_ symbol: String, _ text: String) -> some View {
-        Label(text, systemImage: symbol).font(.figtree(.subheadline, .semibold)).foregroundStyle(Theme.inkSoft)
-    }
-}
-
 private extension ImportReview.Item {
     var title: String {
         if !draft.name.isEmpty { return draft.name }
         return nameChoices.isEmpty ? "No name yet" : nameChoices.joined(separator: " or ") + "?"
     }
-}
 
-/// "Jan 11 to Apr 9", for a class with dates of its own.
-private struct OwnDates: View {
-    var item: ImportReview.Item
-    var lastDay: Date?
+    /// In a question: "Is CHEM 110 Lab every week?"
+    var label: String { draft.name.isEmpty ? "this class" : draft.name }
+    var capitalLabel: String { draft.name.isEmpty ? "This class" : draft.name }
 
-    var body: some View {
-        if (item.hasOwnStart || item.hasOwnEnd) && item.draft.howOften != .exactDays {
-            // Today, when nothing says when it starts, isn't its first day.
-            Text(item.hasOwnStart ? ClassText.term(item.draft.termStart, lastDay) : "Until \(ClassText.date(item.draft.termEnd))")
-                .font(.figtree(.subheadline))
-                .foregroundStyle(Theme.inkMute)
-        }
+    /// "Mon, Wed", "Thu every 2 weeks", "Jan 7, 21".
+    var daysText: String {
+        if draft.howOften == .exactDays { return draft.dates.isEmpty ? "No days yet" : ClassText.dates(draft.dates) }
+        return draft.weekdays.isEmpty ? "No day yet" : ClassText.days(draft.weekdays) + (draft.howOften == .everyTwoWeeks ? " every 2 weeks" : "")
+    }
+
+    /// "9:00 to 9:50", or "Tue, 8:30 to 9:20 · Fri, 9:30 to 10:20".
+    var timesText: String {
+        let slots = draft.times.slots(for: draft.meetingWeekdays())
+        guard slots.count <= 1 else { return ClassText.summary(draft, showsEnd: true) }
+        guard let start = slots.first?.startMinute ?? draft.startMinute else { return "No time yet" }
+        guard let end = slots.isEmpty ? draft.endMinute : slots[0].endMinute else { return "\(ClassText.time(start)), no end yet" }
+        return ClassText.timeRange(start, end)
+    }
+
+    /// What there is to look at when something could be wrong: with its dates, when those are the question.
+    var checkText: String {
+        let dates = notes.contains(.ownDates) && draft.howOften != .exactDays && (hasOwnStart || hasOwnEnd)
+        let term = hasOwnStart ? ClassText.term(draft.termStart, hasOwnEnd ? draft.termEnd : nil) : "Until \(ClassText.date(draft.termEnd))"
+        return ClassText.summary(draft, showsEnd: true) + (dates ? "\n\(term)" : "")
+    }
+
+    /// Why it won't be added.
+    var skippedText: String? {
+        guard isSkipped else { return nil }
+        return decision == .skip ? "We’ll leave yours as it is" : partOf != nil ? "Part of the change to this class" : "Already in your timetable"
     }
 }
 
-/// What's missing and what to check, each with a sign, not only a colour.
-private struct ImportNotes: View {
-    var item: ImportReview.Item
-    var problem: String?
-
-    var body: some View {
-        // The other questions have a card of their own under the row.
-        if let problem, item.nameChoices.isEmpty, item.draft.problem() != nil {
-            Label(problem, systemImage: "exclamationmark.circle.fill")
-                .font(.figtree(.subheadline, .semibold))
-                .foregroundStyle(Theme.accentLine)
-        }
-        ForEach(item.notes, id: \.self) { note in
-            Label(note.message, systemImage: "eye")
-                .font(.figtree(.subheadline))
-                .foregroundStyle(Theme.inkSoft)
-        }
-    }
-}
-
-private struct EditButton: View {
-    var name: String
+/// One answer to a question.
+private struct Answer {
+    var title: String
     var action: () -> Void
+
+    init(_ title: String, _ action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+}
+
+/// Two beside each other when the words fit, else one under the other. The likely answer is filled; where none is
+/// (`hasMain` false) they all look the same.
+private struct AnswerButtons: View {
+    var answers: [Answer]
+    var stacked: Bool
+    var hasMain: Bool
+
+    init(_ answers: [Answer], stacked: Bool = false, hasMain: Bool = true) {
+        self.answers = answers
+        self.stacked = stacked
+        self.hasMain = hasMain
+    }
+
+    var body: some View {
+        if stacked || answers.count > 2 {
+            VStack(spacing: 8) { buttons }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { buttons }
+                VStack(spacing: 8) { buttons }
+            }
+        }
+    }
+
+    private var buttons: some View {
+        ForEach(answers.indices, id: \.self) { n in
+            let isMain = hasMain && n == 0
+            Button(answers[n].title, action: answers[n].action)
+                .buttonStyle(PillButtonStyle(fill: isMain ? Theme.accent : Theme.raised, text: isMain ? Theme.onAccent : Theme.ink, height: 46))
+        }
+    }
+}
+
+/// "BIO 201    Mon, Wed ›": 56 pt high, a tap opens it. With very large text the value goes under the name.
+private struct ListRow: View {
+    var title: String
+    var value: String
+    var detail: String?
+    var showsLine: Bool
+    var action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "pencil")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Theme.inkSoft)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    layout {
+                        Text(title)
+                            .font(.figtree(size: 17, .medium, relativeTo: .body))
+                            .foregroundStyle(Theme.ink)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !value.isEmpty {
+                            Text(value)
+                                .font(.figtree(.subheadline))
+                                .foregroundStyle(Theme.inkMute)
+                                .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                        }
+                    }
+                    if let detail {
+                        Text(detail)
+                            .font(.figtree(.subheadline))
+                            .foregroundStyle(Theme.inkMute)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                SVGIcon.chevronRight.stroked(size: 17, lineWidth: 2).foregroundStyle(Theme.inkMute)
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .accessibilityLabel(name.isEmpty ? "Edit this class" : "Edit \(name)")
-    }
-}
-
-/// "How often is BIO lab?"
-private struct HowOftenCard: View {
-    var item: ImportReview.Item
-    var lastDay: Date?
-    @Binding var draft: ClassDraft
-    var onEdit: () -> Void
-
-    @State private var pickingDays = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("How often is \(draft.name.isEmpty ? "this class" : draft.name)?")
-                        .titleFont(size: 23, relativeTo: .title2)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(when).font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute)
-                    OwnDates(item: item, lastDay: lastDay)
-                    if item.isSkipped {
-                        Label(item.decision == .skip ? "We’ll leave yours as it is" : item.partOf != nil ? "Part of the change to this class" : "Already in your timetable", systemImage: "checkmark.circle")
-                            .font(.figtree(.subheadline, .semibold))
-                            .foregroundStyle(Theme.inkSoft)
-                    }
-                    ForEach(item.notes, id: \.self) { note in
-                        Label(note.message, systemImage: "eye").font(.figtree(.subheadline)).foregroundStyle(Theme.inkSoft)
-                    }
-                }
-                Spacer(minLength: 0)
-                EditButton(name: draft.name, action: onEdit)
-                    .padding(.trailing, -10)
-                    .padding(.top, -8)
-            }
-            if item.isLone, let day = item.source.seenDays.first {
-                Text("We only saw it on \(ClassText.dates([day])).").font(.figtree(.subheadline)).foregroundStyle(Theme.inkMute).padding(.top, 10)
-                ChoicePill(title: "Only that day", selected: draft.howOften == .exactDays && draft.dates == [day], wraps: true) {
-                    draft.howOften = .exactDays
-                    draft.dates = [day]
-                }
-                .padding(.top, 8)
-            }
-            HowOftenPicker(selection: $draft.howOften)
-                .padding(.top, 14)
-            if draft.howOften == .everyTwoWeeks {
-                NextWeekRow(draft: $draft).padding(.top, 8)
-            }
-            Button {
-                pickingDays = true
-            } label: {
-                Text(draft.howOften == .exactDays ? "On \(ClassText.dates(draft.dates))" : "Pick the exact days")
-                    .font(.figtree(size: 16, .bold, relativeTo: .body))
-                    .foregroundStyle(Theme.accentLine)
-                    .multilineTextAlignment(.leading)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityHint("Opens a month calendar")
-            .padding(.top, 4)
-            .padding(.bottom, -8)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .navigationDestination(isPresented: $pickingDays) {
-            ExactDaysView(draft: $draft).plainBack()
-        }
-    }
-
-    /// "Thursday, 14:30 to 16:30".
-    private var when: String {
-        let slots = draft.times.slots(for: draft.weekdays)
-        if slots.count > 1 {
-            var weekly = draft
-            weekly.howOften = .weekly
-            return ClassText.summary(weekly, showsEnd: true)
-        }
-        let days = draft.weekdays.isEmpty ? "No day yet" : ClassText.longDays(draft.weekdays)
-        guard let start = slots.first?.startMinute ?? draft.startMinute else { return days }
-        guard let end = slots.isEmpty ? draft.endMinute : slots[0].endMinute else { return "\(days), \(ClassText.time(start)), no end yet" }
-        return "\(days), \(ClassText.timeRange(start, end))"
-    }
-}
-
-/// "How long are your classes?" when the timetable only shows when they start.
-private struct LengthCard: View {
-    var names: [String]
-    var onPick: (Int) -> Void
-
-    private static let lengths: [(minutes: Int, label: String)] = [
-        (50, "50 min"), (60, "1 hour"), (75, "1 h 15"), (90, "1 h 30"), (120, "2 hours"),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("How long are your classes?")
-                .titleFont(size: 23, relativeTo: .title2)
-                .accessibilityAddTraits(.isHeader)
-            Text("We couldn’t see when \(names.count == 1 && !names[0].isEmpty ? names[0] + " ends" : "\(names.count) of them end"). Pick a length for \(names.count == 1 ? "it" : "all of them"), or tap the pencil to set one by hand.")
-                .font(.figtree(.subheadline))
-                .foregroundStyle(Theme.inkMute)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                ForEach(Self.lengths, id: \.minutes) { length in
-                    ChoicePill(title: length.label, selected: false) { onPick(length.minutes) }
-                }
-            }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-    }
-}
-
-/// A question with a few answers. Nothing is saved before it's answered.
-private struct QuestionCard<Answers: View>: View {
-    var title: String
-    var text: String
-    var answers: Answers
-
-    init(_ title: String, _ text: String, @ViewBuilder answers: () -> Answers) {
-        self.title = title
-        self.text = text
-        self.answers = answers()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .titleFont(size: 20, relativeTo: .title3)
-                .accessibilityAddTraits(.isHeader)
-            Text(text)
-                .font(.figtree(.subheadline))
-                .foregroundStyle(Theme.inkMute)
-            VStack(spacing: 8) { answers }
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
-        .padding(.bottom, 8)
-    }
-}
-
-/// "Which one is the class?": two codes that look the same, one of them the room.
-private struct NameCard: View {
-    var choices: [String]
-    var onPick: (String) -> Void
-    var onAll: () -> Void
-
-    var body: some View {
-        QuestionCard("Which one is the class?", "The other one is probably the room.") {
-            ForEach(choices, id: \.self) { name in
-                ChoicePill(title: name, selected: false, wraps: true) { onPick(name) }
-            }
-            ChoicePill(title: "They’re all classes", selected: false, wraps: true, action: onAll)
+        .accessibilityHint("Change it")
+        .overlay(alignment: .bottom) {
+            if showsLine { Rectangle().fill(Theme.line).frame(height: 1) }
         }
     }
 }
@@ -689,7 +826,10 @@ private struct DayQuestion: View {
                 if picking {
                     DatePicker(title, selection: $picked, in: earliest..., displayedComponents: .date)
                         .datePickerStyle(.graphical)
-                    Button("Use this day") { onPick(picked) }
+                    Button("Use this day") {
+                        picking = false   // after "Undo" it asks again
+                        onPick(picked)
+                    }
                         .font(.figtree(size: 16, .bold, relativeTo: .body))
                         .foregroundStyle(Theme.accentLine)
                         .frame(minHeight: 44)
@@ -724,45 +864,6 @@ private struct DayQuestion: View {
         .contentShape(Rectangle())
         .buttonStyle(.pressable)
         .accessibilityLabel("\(title): set the day")
-    }
-}
-
-/// One name at several times: taken as one class, which a lecture and its lab aren't.
-private struct JoinedNote: View {
-    var text: String
-    var onKeepApart: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(text).font(.figtree(.subheadline)).foregroundStyle(Theme.inkSoft)
-            Button("Keep them apart", action: onKeepApart)
-                .font(.figtree(size: 16, .bold, relativeTo: .body))
-                .foregroundStyle(Theme.accentLine)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .buttonStyle(.pressable)
-        }
-        .padding(.leading, 28)
-    }
-}
-
-/// Marks days "Not on", and says that others will see it.
-private struct NotOnSwitch: View {
-    var text: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: $isOn) {
-                Text(text).font(.figtree(.subheadline)).foregroundStyle(Theme.inkSoft)
-            }
-            .accessibilityHint("Your Crews will see Not on")
-            Text("Those days won’t count for or against you. Your Crews will see “Not on”.")
-                .font(.figtree(.footnote))
-                .foregroundStyle(Theme.inkMute)
-        }
-        .padding(.leading, 28)
-        .padding(.bottom, 8)
     }
 }
 

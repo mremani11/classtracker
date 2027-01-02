@@ -16,10 +16,10 @@ import ClassSync
 /// - The camera is a stand-in (`CameraSources.make`): a teal "room" and a pink "selfie" instead of a
 ///   capture session (simulators have no camera), and no permission question. The tests look for those
 ///   two colours on the screen, to know the pictures really are there.
-/// - "Take my picture" on the joining screens takes a green stand-in at once.
+/// - "Take a photo" on the page "Name and picture" takes a green stand-in at once.
 /// - `-uitest-crews` puts a made-up server behind the joining screens, for their pictures (that build has no
 ///   Firebase): every code leads to Lab Rats, except ZZZZZZ, and two friends join a Crew just started.
-/// - `-uitest-crew-page` puts two made-up Crews on Settings → Your Crews (`CircleView.madeUp`), and
+/// - `-uitest-crew-page` puts two made-up Crews on Settings → More → Your Crews (`CircleView.madeUp`), and
 ///   `-uitest-removed` says that I was taken out of one. Both only for their pictures.
 /// - Test classes count (`DataFlags.countTestClasses`; off by default in the app) and go to the Crew
 ///   (`DataFlags.sendsTestClasses`; only possible here).
@@ -81,11 +81,14 @@ enum UITestHooks {
                           myID: "me")
     }
 
-    /// Nothing of it is saved, except my picture.
+    /// What I typed on the welcome, until the app closes.
+    @MainActor private static var madeUpName = ""
+
+    /// Nothing of it is saved.
     @MainActor
     private static var madeUpCrews: CrewActions {
         let labRats = CrewMembership(groupID: "made-up", groupName: "Lab Rats", inviteCode: "K7M4QX")
-        return CrewActions(isConnected: true, myID: { "me" }, myName: { "Ana" }, saveName: { _ in },
+        return CrewActions(isConnected: true, myID: { "me" }, myName: { madeUpName }, saveName: { madeUpName = $0 },
                            find: { code in
                                if InviteCode.normalize(code) == "ZZZZZZ" { throw CircleError.codeNotFound }
                                return nil

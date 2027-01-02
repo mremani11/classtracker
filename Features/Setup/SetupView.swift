@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The first time: the welcome and getting into a Crew (`JoinFlowView`). Notifications come after the
-/// timetable, and location isn't part of it at all (Settings → Location, off by default).
+/// The first time: two pages (`JoinFlowView`). No iPhone question is part of it: the camera's comes at the
+/// first photo, the one about alerts after it (`AlertsQuestion`), the calendar's only for an import from it.
 struct SetupView: View {
     static let doneKey = "setup.done"
 

@@ -8,10 +8,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 
 | # | What | Why | Size | Waiting for |
 |---|---|---|---|---|
-| P37 | Calmer app, step three: shorter first start, one question at a time when checking a timetable, a shorter Settings list | First-day work. Would replace P27 | L | The owner's yes after step two (D64) |
 | P3 | "You can miss 2 more" per course, only for yourself | Useful without a Crew | M | The four weeks of D47, and a design |
 | P26 | Stop sending minutes in class to friends' phones: nothing shows or scores them any more | Privacy | S | Everyone on the new version |
-| P27 | Shorter setup: ask for the picture later, reminders at the end of the import, invite after adding classes | First-day work | M | The four weeks of D47 |
 | P4 | Small known faults, below | | S | A free Chair |
 | P30 | Write "Crew" with a capital everywhere on screen | It is mixed now, in at least 11 places | S | A free Chair |
 | P31 | Try on a real phone: does leaving the building complete a class after iOS closed the app? | Only a phone can show it | S | The owner, with the app file of 29 December |
@@ -23,6 +21,11 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 | P39 | "Your photos are here" starts at your oldest photo not watched yet, not the newest | The older ones are only a tap back | S | A free Chair |
 | P40 | Pictures of the new Stories card at the largest text size and on a small iPhone | Not covered yet | S | The Quality Chair |
 | P41 | Say so when a photo is refused for good after posting. Now it silently goes back to "Saved on this iPhone" | Older gap, found while building P36: nobody is told | S | Wording the owner picks; the Data Chair helps |
+| P42 | A class that is in the picture twice, once with days and once without, stays one class when the day is filled in | It now leaves two classes with the same name; nothing is lost | S | `joinedByDay` runs only once, at the start of the check |
+| P43 | "Use this day" scrolls into view by itself when the calendar opens in the timetable check | It can sit under the "Looks right" bar | S | |
+| P44 | A test on the real screens: the camera cuts a badge short, a photo is sent, the alerts question is answered, no full-screen badge, next opening the badge | Each part is tested, never together | S | The Quality Chair |
+| P45 | Opening Stories puts the alerts question aside too, as it does a badge | Both can want the screen in the same moment | S | The App Chair; `AlertsMoment`, `MainTabView` |
+| P46 | Test whether a full-screen badge, the weekly recap and "You're no longer in …" still come after iOS refused to show them once; fix them if not | The alerts question stayed away after one refusal. Not proven for these three | S | The App Chair; `NewBadgeView.swift:41`, `MainTabView.swift:110`, `RemovedNotice.swift:28` |
 | P29 | "Breaks" row in Settings that opens the timetable | Easier to find | S | A free Chair |
 
 ## Before people you don't know use it
@@ -92,6 +95,8 @@ In the order we'd do it. When something starts, it moves to "Being built now" in
 - A season agreed while one phone was offline for more than a day can be dropped, if someone in the bet hadn't accepted it. It can be proposed again.
 - Votes and signatures made offline are lost when they reach the server more than a week late, or when the phone's clock is over two days ahead.
 - Stories that are open and empty can miss a photo from a phone whose clock is ahead, until reopened.
+- Going back in the first start can leave an empty Crew behind on the server.
+- At the largest text on a small phone, an error under "Paste it" could push the field out of view while the keyboard is up. Not confirmed.
 
 ## Ideas we said no to
 

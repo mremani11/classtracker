@@ -61,12 +61,11 @@ struct PersonDot: View {
     var body: some View { Avatar(image: picture, size: side) }
 }
 
-/// The dot drops in from the top and lands with one small bounce, in about 0.7 s, with a light tap, or
-/// the one for something that worked when I'm in. With Reduce Motion it's simply there.
+/// The dot drops in from the top and lands with one small bounce, in about 0.7 s, with a light tap. With Reduce
+/// Motion it's simply there.
 private struct DropsIn: ViewModifier {
     /// A new value: it drops again. Nil: nothing to drop.
     var trigger: Int?
-    var isIn: Bool
 
     private static let fall = 0.434, up = 0.112, down = 0.154
 
@@ -95,15 +94,14 @@ private struct DropsIn: ViewModifier {
                     try? await Task.sleep(for: .seconds(Self.fall))
                     guard !Task.isCancelled else { return }
                 }
-                if isIn { Haptics.success() } else { Haptics.tap() }
+                Haptics.tap()
             }
     }
 }
 
 extension View {
     /// `trigger`: change it to drop the view in (again); nil shows it without moving.
-    /// `isIn`: it lands because I'm in a Crew now.
-    func dropsIn(_ trigger: Int?, isIn: Bool = false) -> some View { modifier(DropsIn(trigger: trigger, isIn: isIn)) }
+    func dropsIn(_ trigger: Int?) -> some View { modifier(DropsIn(trigger: trigger)) }
 }
 
 /// The big seat with my picture landing in it.
@@ -111,68 +109,13 @@ struct MySeat: View {
     var picture: UIImage?
     var drop: Int?
     var width: CGFloat
-    /// On "You're in".
-    var isIn = false
 
     var body: some View {
         Seat(bar: SeatLook.mine) { side in
-            PersonDot(picture: picture, side: side).dropsIn(drop, isIn: isIn)
+            PersonDot(picture: picture, side: side).dropsIn(drop)
         }
         .frame(width: width)
         .accessibilityHidden(true)
-    }
-}
-
-/// The first 20 seats of a Crew, filling as people join.
-struct SeatGrid: View {
-    var seats: [String]
-    var members: [Member]
-    var me: String?
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 5)
-
-    var body: some View {
-        LazyVGrid(columns: columns, spacing: 20) {
-            ForEach(0..<Seats.shown, id: \.self) { i in seat(i) }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        .accessibilityIdentifier("join.seats")
-    }
-
-    private var spoken: String {
-        let names = seats.compactMap { id in id == me ? "you" : members.first { $0.id == id }?.displayName }
-        guard !names.isEmpty else { return "Seats" }
-        return (names.count == 1 ? "1 seat taken: " : "\(names.count) seats taken: ") + names.joined(separator: ", ")
-    }
-
-    @ViewBuilder
-    private func seat(_ i: Int) -> some View {
-        if i < seats.count {
-            Seat(bar: seats[i] == me ? SeatLook.mine : SeatLook.others) { side in
-                SeatedMember(member: members.first { $0.id == seats[i] }, isMe: seats[i] == me, side: side)
-            }
-            .transition(.opacity)
-        } else {
-            Seat(bar: SeatLook.free) { _ in FreeDot(color: SeatLook.freeRing) }
-        }
-    }
-}
-
-private struct SeatedMember: View {
-    var member: Member?
-    var isMe: Bool
-    var side: CGFloat
-
-    var body: some View {
-        let data = isMe ? (ProfilePictureStore.shared.data ?? member?.profilePicture) : member?.profilePicture
-        if let member, let picture = ProfilePictureCache.shared.image(for: member.id, data: data) {
-            PersonDot(picture: picture, side: side)
-        } else if let member {
-            PersonSilhouette(memberID: member.id).clipShape(Circle())
-        } else {
-            PersonDot(picture: nil, side: side)
-        }
     }
 }
 

@@ -283,7 +283,7 @@ jobs:
       ${{ !cancelled() && (github.event_name != 'schedule' || needs.nightly.outputs.run == 'true')
       && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[screenshots]')) }}
     runs-on: macos-26
-    timeout-minutes: 60   # one look with its build is 22 to 30 minutes; more on a slow machine or with more steps
+    timeout-minutes: 75   # one look with its build: 22 to 30 minutes, about 50 on a slow machine; each step that fails adds about one
     strategy:
       fail-fast: false   # the other look goes on
       matrix:

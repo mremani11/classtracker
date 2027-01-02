@@ -2,9 +2,9 @@ import SwiftUI
 import ClassDomain
 import ClassSync
 
-/// Me → Settings → "Join or start a Crew", or one of my Crews: the Crews I'm in (tap one to show it), the one
-/// on screen's invite code, members and leave button, and the way into another Crew (`JoinFlowView`, up to
-/// `CrewList.maxCrews`). My name and picture are in Settings → Name and photo.
+/// "Start or join a Crew" in the list of Crews (Home and Crew), and in Settings → More: the Crews I'm in (tap one to
+/// show it), the one on screen's invite code, members, season and leave button, and the way into another Crew
+/// (`JoinFlowView`, up to `CrewList.maxCrews`). My name and picture are in Settings → Name and picture.
 struct CircleView: View {
     /// Made-up Crews to show here instead of mine, for the pictures of this page: that build has no Firebase
     /// (`UITestHooks`). Nil in the app.
@@ -44,12 +44,15 @@ struct CircleView: View {
             switch status {
             case .notSetUp:
                 notSetUpSection
+                CrewSeasonSection()
             case .notInCircle:
                 joinSection
+                CrewSeasonSection()
             case .inCircle(let membership):
                 if crews.crews.count > 1 { crewsSection }
                 circleSection(membership)
                 membersSection
+                CrewSeasonSection()
                 leaveSection
                 if crews.isFull { fullSection } else { joinSection }
             }

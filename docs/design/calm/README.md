@@ -2,7 +2,7 @@
 
 Chosen by the owner on 31 December 2026, because the app felt overwhelming on a phone (D60 to D64). Where these pictures and `../screens` differ, these count. Every picture is there in dark and light. `source.html` holds the drawings behind them, for sizes, icons and wording. Names, photos and scores are made up; the drawn classrooms stand for real photos.
 
-It is built in three steps. Steps one and two are built (D66). **Step three is not approved.**
+It is built in three steps. Steps one and two are built (D66). Step three was approved on 1 January 2027 and is being built (D75).
 
 ## Step one: take things away
 
@@ -25,6 +25,6 @@ It is built in three steps. Steps one and two are built (D66). **Step three is n
 - Sunday's messages come one at a time (`home-sunday`): the recap first, then at most one new badge each time the app opens.
 - Not in the pictures: a small pill in the corner of Home's frame that opens the photos, only when nothing else on Home does, and in a Crew without photos only when another Crew has something to offer. With the camera or the recap in the frame there was no other way to them.
 
-## Step three, not approved yet
+## Step three
 
-The shorter first start with the name and code on the first page, a timetable check with one question at a time, and the shorter Settings list. **They are drawn, but not built.**
+The shorter first start with the name and code on the first page, a timetable check with one question at a time, and the shorter Settings list. Being built; `features.md` says when it is done.

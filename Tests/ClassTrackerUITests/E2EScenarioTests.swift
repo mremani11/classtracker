@@ -3,12 +3,12 @@ import XCTest
 /// The two-phone story (scripts/e2e/run-scenario.sh runs one test per phase, in this order, on
 /// simulator A or B; each simulator keeps its app state between phases):
 ///
-/// 1. A: fresh install → welcome → starts "Lab Rats" → her picture and name → seats; then "Roomies" from Settings,
+/// 1. A: fresh install → welcome → her name → starts "Lab Rats" → classes later; then "Roomies" from Settings,
 ///    where the app knows her already.
-/// 2. B: fresh install → welcome → a wrong code, then A's invite code (from the script) → name Ben, no picture →
+/// 2. B: fresh install → welcome → name Ben → a wrong code, then A's invite code (from the script) → classes later →
 ///    he's in Lab Rats.
 /// 3. A: a class is on (test hook) → Snap → photo with a selfie → caption → posts to Lab Rats only.
-///    Then writes the Crew's first bet and signs it with a finger.
+///    The app asks about class alerts once: not now. Then writes the Crew's first bet and signs it with a finger.
 /// 4. B: sees A's photo on Home and in Stories, reacts and comments; sees on the Crew page that A went, though A's app
 ///    hasn't been open since step 3; sees A's signature and signs.
 /// 5. A: sees B's reaction, comment and signature; in Roomies there is no photo, but the Crew page
@@ -43,8 +43,9 @@ final class E2EScenarioTests: XCTestCase {
         a.launch()
         a.see(a.element("welcome.title"), "the welcome")
         a.screenshot("welcome")
-        a.tapAway(a.element("welcome.start"), "Start a crew")
-        a.startCrew(E2E.crewA, me: E2E.studentA)
+        a.type(E2E.studentA + "\n", into: a.element("crews.name"), "the name field")
+        a.tapAway(a.element("welcome.start"), "Start a Crew")
+        a.startCrew(E2E.crewA)
         a.see(a.element("tab.home"), above: false, "the tab bar after the welcome")
         a.closeNewBadgeIfShown(wait: 10)
 
@@ -52,7 +53,7 @@ final class E2EScenarioTests: XCTestCase {
         XCTAssertFalse(a.element("home.empty").exists, "Home must be gone while Me is on screen, for VoiceOver too")
         a.seeCrewShown(E2E.crewA)
         a.screenshot("invite-code-\(E2E.crewA)")
-        a.tap(a.element("crews.start"), "Start a crew, on Your Crews")
+        a.tap(a.element("crews.start"), "Start a Crew, on Your Crews")
         a.startCrew(E2E.crewB)
         a.seeCrewShown(E2E.crewB)
         a.screenshot("created-\(E2E.crewB)")
@@ -60,7 +61,7 @@ final class E2EScenarioTests: XCTestCase {
         a.openTab("Home")
         a.see(a.element("home.empty"), "Home without photos")
         a.see(a.element("home.step"), "the button for the next step on an empty Home")
-        XCTAssertEqual(a.element("home.step").label, "Add my classes", "Both invites are sent, so what's next is the classes")
+        XCTAssertEqual(a.element("home.step").label, "Add my classes", "The classes come first, the invite after them")
         a.screenshot("home-two-new-crews")
     }
 
@@ -72,8 +73,9 @@ final class E2EScenarioTests: XCTestCase {
         let code = try XCTUnwrap(E2E.inviteCode, "The script passes Lab Rats' code as TEST_RUNNER_E2E_INVITE_CODE")
         let b = TendanceApp(self, step: "2-B")
         b.launch()
+        b.type(E2E.studentB + "\n", into: b.element("crews.name"), "the name field")
         b.tapAway(b.element("welcome.code"), "I have a code")
-        b.see(b.element("join.paste"), "Paste it")
+        b.seeOnKeyboard(b.element("join.paste"), under: b.element("crews.joinCode"), "Paste it")
         b.screenshot("code-empty")
 
         b.typeCode("ZZZZZZ")
@@ -82,14 +84,8 @@ final class E2EScenarioTests: XCTestCase {
         b.type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6), into: b.element("crews.joinCode"), "the invite code field")
 
         b.typeCode(code)
-        b.arrive(at: b.element("crews.name"), after: b.element("crews.join"), "Who's sitting here")
-        b.type(E2E.studentB + "\n", into: b.element("crews.name"), "the name field")
-        b.screenshot("no-picture")
-        let skip = b.element("join.skipPicture")
-        b.tap(skip, "Not now, instead of a picture")
-        b.arrive(at: b.element("join.youAreIn"), after: skip, "You're in")
-        b.see(b.reading(E2E.crewA), "Lab Rats, on You're in")
-        b.screenshot("you-are-in")
+        b.arrive(at: b.element("classes.title"), after: b.element("crews.join"), "When are your classes?")
+        b.screenshot("classes")
         b.leaveTimetableForLater()
         b.see(b.element("tab.home"), above: false, "the tab bar after the welcome")
         b.closeNewBadgeIfShown(wait: 10)
@@ -124,6 +120,10 @@ final class E2EScenarioTests: XCTestCase {
         a.screenshot("post-to-lab-rats-only")
         a.tap(a.element("camera.post"), "Post photo")
         a.seeGone(a.element("camera.post"), "the post screen (Post didn't finish)")
+        a.see(a.element("reminders.turnOn"), timeout: 60, "the question about class alerts, after the first photo")
+        Thread.sleep(forTimeInterval: 1)   // it slides in
+        a.screenshot("alerts-question")
+        a.tapAway(a.element("reminders.notNow"), "Not now, for class alerts")
         a.seeGone(a.element("home.camera"), "the camera on Home, now that the class has its photo")
 
         a.pickCrew(E2E.crewA)

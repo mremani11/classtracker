@@ -145,29 +145,17 @@ enum FirstStepWords {
 
 // MARK: - Adding classes from Home or Me
 
-/// The timetable screens over everything, then once the question about reminders, as after joining.
+/// The timetable screens over everything. Alerts are asked about after the first photo (`AlertsQuestion`).
 private struct AddsClasses: ViewModifier {
     @Binding var isPresented: Bool
-    @State private var askingForReminders = false
 
     func body(content: Content) -> some View {
         content
             .background {
-                Color.clear.fullScreenCover(isPresented: $isPresented, onDismiss: closed) {
+                Color.clear.fullScreenCover(isPresented: $isPresented, onDismiss: { AppDataModel.shared.reload() }) {
                     TimetableImportFlow { isPresented = false }
                 }
             }
-            .background {
-                Color.clear.sheet(isPresented: $askingForReminders) {
-                    RemindersPage { askingForReminders = false }.tendanceTheme()
-                }
-            }
-    }
-
-    private func closed() {
-        AppDataModel.shared.reload()
-        guard Reminders.hasClasses() else { return }
-        Task { if await Reminders.canAsk() { askingForReminders = true } }
     }
 }
 

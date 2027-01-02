@@ -287,6 +287,7 @@ struct PhotoPostView: View {
             posted = next.posted
             if !result.posted.isEmpty {
                 onPosted()
+                Task { await AlertsQuestion.shared.photoSent() }   // comes up once this is closed
                 if !social.isFake { ClassPhotoChoice.posted(record) }
             }
             if let message = result.failure {

@@ -9,12 +9,29 @@ import ClassDomain
 /// saved before the user says it looks right. Show it full screen; `onClose` is called when it's done or
 /// dismissed.
 struct TimetableImportFlow: View {
+    /// What it opens on.
+    enum Start: String, Identifiable {
+        /// All the ways in, with the screenshot on top.
+        case everything
+        /// Every calendar on this iPhone. Asks for them, as its button said so.
+        case calendars
+        case typeIn
+
+        var id: String { rawValue }
+    }
+
+    var start = Start.everything
     var onClose: () -> Void
 
     var body: some View {
         TimetableGate(onClose: onClose) {
             NavigationStack {
-                ImportStartView(onClose: onClose)
+                // The arrow of the last two leaves: there is no page under them.
+                switch start {
+                case .everything: ImportStartView(onClose: onClose)
+                case .calendars: CalendarImportView(account: nil, onDone: onClose).plainBack()
+                case .typeIn: ClassEditorView(existing: nil, onSaved: onClose).plainBack()
+                }
             }
         }
         .tendanceTheme()

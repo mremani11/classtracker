@@ -265,6 +265,26 @@ final class TendanceApp {
         button.tap()
     }
 
+    /// While I type in `field`, a page's own button sits right on top of the keyboard: all of both can be seen, and a
+    /// finger reaches them. Not for `see`: that leaves room for the row of suggestions, which these fields don't
+    /// have, and it scrolls, while this button never moves with the page.
+    func seeOnKeyboard(_ button: XCUIElement, under field: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 30), "No keyboard under \(what)", file: file, line: line)
+        func isRight() -> Bool {
+            guard button.exists, field.exists, keyboard.exists, keyboard.frame.height > 0 else { return false }
+            return isInView(button, coveredFrom: keyboard.frame.minY) && isInView(field, coveredFrom: button.frame.minY)
+                && button.isHittable && field.isHittable
+        }
+        // The keyboard and the page may still be moving.
+        for _ in 0..<15 where !isRight() { Thread.sleep(forTimeInterval: 1) }
+        guard !isRight() else { return }
+        screenshot("FAILED-\(what)")
+        func place(_ element: XCUIElement) -> String { element.exists ? "\(element.frame), \(element.isHittable ? "" : "not ")reachable" : "not there" }
+        XCTFail("Can't see \(what) and its field above the keyboard. Button: \(place(button)). Field: \(place(field)). Keyboard: \(place(keyboard))",
+                file: file, line: line)
+    }
+
     /// Taps the field and types (`focus`).
     func type(_ text: String, into field: XCUIElement, hold: TimeInterval? = nil, _ what: String,
               file: StaticString = #filePath, line: UInt = #line) {
@@ -375,11 +395,19 @@ final class TendanceApp {
 
     // MARK: Screenshots
 
+    /// GitHub refuses all the pictures of a run when one name has a colon, a question mark or a quote in it. So only
+    /// plain letters, digits, "-", "_" and "." stay. The number in front keeps every name its own.
+    private static func fileName(_ name: String) -> String {
+        String(name.prefix(150).map { (c: Character) -> Character in
+            let isPlain = c.isASCII && (c.isLetter || c.isNumber)
+            return isPlain || "-_.".contains(c) ? c : "-"
+        })
+    }
+
     /// Kept in the result bundle (always) and, in CI, written as a PNG next to the others.
     func screenshot(_ name: String) {
         shots += 1
-        let fileName = String(format: "%@-%02d-%@", step, shots, name)
-            .replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "/", with: "-")
+        let fileName = Self.fileName(String(format: "%@-%02d-%@", step, shots, name))
         let shot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = fileName
@@ -584,42 +612,26 @@ final class TendanceApp {
         return row
     }
 
-    // MARK: Me → Settings → Your Crews
+    // MARK: Me → Settings → More → Your Crews
 
     func openYourCrews() {
         openTab("Me")
         tap(element("me.settings"), "the Settings button on Me")
+        tap(element("settings.more"), "More, in Settings")
         tap(element("settings.crews"), "Join or start a Crew")
         XCTAssertTrue(app.navigationBars["Your Crews"].waitForExistence(timeout: 15), "The Your Crews screen didn't open")
     }
 
     // MARK: Joining
 
-    /// From "Name your crew" to its seats. `me`: my name, when the app doesn't know me yet; then I take my
-    /// picture too.
-    func startCrew(_ name: String, me: String? = nil) {
+    /// From "Name your crew" to Home, or back to where it was opened.
+    func startCrew(_ name: String) {
         type(name + "\n", into: element("crews.newCrewName"), "the Crew name field")
         screenshot("name-\(name)")
         let next = element("crews.create")
         tap(next, "Next, after the Crew's name")
-        if let me {
-            see(element("crews.name"), "the name field on Who's sitting here")
-            screenshot("your-picture")
-            tapAway(element("join.takePicture"), "Take my picture")
-            see(.person, atLeast: 0.02)
-            type(me + "\n", into: element("crews.name"), hold: Self.slowTap, "the name field")
-            screenshot("your-picture-taken")
-            let done = element("join.sitDown")
-            tap(done, "Looks good")
-            arrive(at: element("join.seats"), after: done, "\(name)'s seats")
-        } else {
-            arrive(at: element("join.seats"), after: next, "\(name)'s seats")
-        }
-        see(reading("1 seat taken: you"), "me in the first seat")
-        screenshot("save-seats-\(name)")
-        tap(element("join.copyCode"), "the code, to copy it")
-        see(element("join.sent"), "Seats fill up as people join")
-        screenshot("save-seats-sent-\(name)")
+        arrive(at: element("classes.title"), after: next, "When are your classes?, for \(name)")
+        screenshot("classes-\(name)")
         leaveTimetableForLater()
     }
 
@@ -629,11 +641,9 @@ final class TendanceApp {
         tap(element("crews.join"), "Find my seat")
     }
 
-    /// "Add my classes", and closes the timetable screens again.
+    /// Past "When are your classes?".
     func leaveTimetableForLater() {
-        tap(element("join.addClasses"), "Add my classes")
-        see(reading("Bring in your timetable"), "the ways to bring in a timetable")
-        tapAway(button("Close"), "Close, on the timetable screens")
+        tapAway(element("classes.later"), "Do this later")
     }
 
     /// After a button that asks the server: the next screen, or the error that says what went wrong.

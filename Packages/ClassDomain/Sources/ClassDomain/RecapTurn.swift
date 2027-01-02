@@ -102,15 +102,19 @@ public struct ScreenTurn: Sendable, Hashable {
     public var stories: Bool
     /// Anything else over the tabs: a photo, a sheet, a question.
     public var other: Bool
+    /// The question about alerts is open, or waits for its turn (`AlertsTurn`).
+    public var question: Bool
 
-    public init(recap: Bool = false, camera: Bool = false, stories: Bool = false, other: Bool = false) {
+    public init(recap: Bool = false, camera: Bool = false, stories: Bool = false, other: Bool = false, question: Bool = false) {
         self.recap = recap
         self.camera = camera
         self.stories = stories
         self.other = other
+        self.question = question
     }
 
-    public var isFreeForABadge: Bool { !recap && !camera && !stories && !other }
+    public var isFreeForABadge: Bool { isFreeForTheQuestion && !question }
+    public var isFreeForTheQuestion: Bool { !recap && !camera && !stories && !other }
 
     /// How long something may take to come up. If it isn't there by then it never will be (two things
     /// were asked for at the same moment), and nothing waits for it any longer.
@@ -122,7 +126,8 @@ public struct ScreenTurn: Sendable, Hashable {
 /// What may come up by itself in one opening of the app (from opening it until it goes to the background). Pure.
 ///
 /// - Last week's recap goes first. As long as it waits on top of Home, or its data is still coming in, no badge comes up.
-/// - After that at most one full screen that nobody asked for: the first new badge. A recap I watched was that one.
+/// - After that at most one full screen that nobody asked for: the first new badge. A recap I watched was that one,
+///   and so was the question about alerts.
 /// - The next badge comes in the next opening (`BadgeShelf.NewOnes.later`). The small card for badges I had already
 ///   isn't a full screen, so it only waits for the recap.
 public struct OpeningTurn: Sendable, Hashable {
@@ -134,7 +139,7 @@ public struct OpeningTurn: Sendable, Hashable {
     /// The app was opened again.
     public mutating func openedAgain() { hadItsFullScreen = false }
 
-    /// I watched the recap, or closed a new badge. One that something else closed hasn't been seen.
+    /// I watched the recap, answered the question about alerts, or closed a new badge. One that something else closed hasn't been seen.
     public mutating func sawAFullScreen() { hadItsFullScreen = true }
 
     /// How many new badges may come up full screen now; nil: the recap goes first, so not even the small card.

@@ -69,7 +69,7 @@ College students and their close friends: groups of about 3 to 12 people who alr
 
 ## Timetable
 
-- Import it from a **screenshot, Google Calendar, Apple Calendar or Outlook**, or type it in. The user checks the result before it's saved.
+- Import it from a **screenshot, Google Calendar, Apple Calendar or Outlook**, or type it in. The user checks the result before it's saved. The check asks one question at a time, only where the app isn't sure. Every class is in a list below it; a tap changes or removes it. Each answer can be undone. "Looks right" saves nothing while a question is open: it goes to the question.
 - Labs can run every week or every 2 weeks. For awkward schedules, tap the exact days on a month calendar; the time is filled in from the timetable.
 - A class can have a **different time (and room) on some of its days**: 8:30 on Tuesdays, 9:30 on Fridays. It stays one class.
 - A class that gets **new times later in the term** stays one class too. After importing again, "Change mine" changes it from that day on; its streak, room, photos, results and "Not on this week" marks stay.
@@ -223,11 +223,11 @@ Votes, the bet and the season are never a screen of their own: they're questions
 
 Things come in when they're useful: percentage and streaks from the first class that counts (a miss too), badges once you have one or one is at least half way (and two classes in), the yearbook when a season is finished. A week without classes says when the next one is; only someone without a timetable is asked for one.
 
-**Settings.** A plain list. Location is one line, off by default. "Season" comes in with your first class, or when a friend proposes one. It is the only place for seasons: the current one, changing it, and answering a proposal. Home and the Crew page say when one waits for your OK, and lead there; "Badges" opens your badges at any time. When the app has to be refreshed in SideStore, one line on top says so (a notification comes too, and Home says it when notifications are off). Hold the version at the bottom for two seconds to show or hide the test screens. They stay in sight while fake data was switched on by hand, test classes count, or a test class is saved.
+**Settings.** One card: Name and picture, Timetable, Reminders, Location (off by default), Songs (sound in Stories, a tap switches it). "More" has the rest: Badges, joining or starting a Crew, one line when the app has to be refreshed in SideStore (a notification comes too, and Home says it when notifications are off), and the version. A location problem stands on top of Settings. Hold the version for two seconds to show or hide the test screens; they stay in sight while fake data was switched on by hand, test classes count, or a test class is saved. Everything about a Crew is on "Your Crews" (the Crew's name on Home, "..." on Crew, or Settings, More). "Season" is there: it comes in with your first class, or when a friend proposes one. Home and the Crew page say when one waits for your OK, and lead there.
 
 **Outside the app.** Lock Screen card when a class starts, a widget with the latest photo, and widgets for who made it today and your rank.
 
-**Welcome, invite and join.** The first page says "Welcome to Tendance. Go to class with your friends." (D63); with an invite, "Jo saved you a seat." The logo is an empty seat, and your picture completes it. Order: welcome → take a seat or start a Crew → your picture and name → timetable. One link invites everyone; nobody types a friend's name.
+**Welcome, invite and join.** The first start is two pages (D75). Page 1 says "Welcome to Tendance. Go to class with your friends." (D63), asks for your first name and has two ways in, "I have a code" and "Start a Crew"; typing the code or naming the Crew opens on the same page. Page 2 asks "When are your classes?": from your calendar, typed in, from a screenshot, or "Do this later". Somebody who has a name already isn't asked for it, and somebody with classes never sees page 2. Your picture is in Settings, and Home asks you to invite someone once you have classes. The iPhone's own questions come when they're needed: the calendar when you pick it, the camera at your first photo, class alerts once, after your first photo was sent. Until then there are no alerts, unless you turn them on in Settings. One link invites everyone; nobody types a friend's name.
 
 ## Reference apps to look at
 

@@ -116,6 +116,7 @@ struct MainTabView: View {
                 .onAppear { recaps.cameUp() }
             }
         }
+        .asksAboutAlerts()
         .newBadgeMoments()
         .saysSongNotices()
         .saysRemovals()

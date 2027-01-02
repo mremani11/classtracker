@@ -144,6 +144,7 @@ final class ScreenRenderTests: XCTestCase {
         router.select(.me)
         try shoot("me-week") { MainTabView() }
         try shoot("settings") { NavigationStack { SettingsView() } }
+        try shoot("settings-more") { NavigationStack { MoreSettingsView() } }
         try shoot("season") { NavigationStack { SeasonEditorView() } }
         try shoot("buttons-off") {
             VStack(spacing: 16) {
@@ -232,13 +233,47 @@ final class ScreenRenderTests: XCTestCase {
         try shoot("class-changes-later-large", dark: false) { editor.environment(\.dynamicTypeSize, .accessibility3) }
     }
 
+    /// The check after an import: nothing unsure, and a lab that was on the calendar twice this month.
+    func testTheCheckAfterAnImport() throws {
+        let calendar = Calendar.current, today = CalendarDay(.now, calendar: calendar)
+        func day(_ n: Int) -> CalendarDay { CalendarDay(year: today.year, month: today.month, day: n) }
+        let far = CalendarDay(try XCTUnwrap(calendar.date(byAdding: .day, value: 90, to: .now)), calendar: calendar)
+        var bio = ImportedClass(id: "1", name: "BIO 201", weekdays: [2, 4], startMinute: 540, endMinute: 590)
+        (bio.firstDay, bio.lastDay) = (today, far)
+        // The 8th and the 22nd are on the same weekday in every month.
+        let weekday = try XCTUnwrap(day(8).weekday(in: calendar))
+        var lab = ImportedClass(id: "2", name: "CHEM 110 Lab", weekdays: [weekday], startMinute: 870, endMinute: 980, recurrence: nil)
+        (lab.seenDays, lab.firstDay, lab.lastDay) = ([day(8), day(22)], day(8), far)
+
+        let sure = TimetableImportResult(classes: [bio], lookedAt: day(1)...far)
+        let asks = TimetableImportResult(classes: [bio, lab], lookedAt: day(1)...far)
+        XCTAssertEqual(ImportReview(result: sure, existing: []).questions, [])
+        let review = ImportReview(result: asks, existing: [])
+        XCTAssertEqual(review.questions.first, .howOften("2"))
+        let found = try XCTUnwrap(review.item("2"))
+        XCTAssertEqual(review.howOftenDoubt(found), .thisMonth(times: 2))
+
+        let container = try ModelContainer(for: TimetableClass.self, TimetablePlace.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        for (name, result) in [("import-check-sure", sure), ("import-check-question", asks)] {
+            let page = NavigationStack { ImportCheckView(result: result, onDone: {}) }.modelContainer(container)
+            try shoot(name) { page }
+            try shoot(name + "-large", dark: false) { page.environment(\.dynamicTypeSize, .accessibility3) }
+        }
+    }
+
     /// The joining screens, up to the largest text.
-    func testJoining() throws {
-        for flow in JoinFlowModelTests.everyScreen() {
+    func testJoining() async throws {
+        for flow in try await JoinFlowModelTests.everyScreen() {
             let name = "join-\(flow.flow.step.rawValue)"
             try shoot(name) { JoinFlowView(model: flow, onDone: {}) }
             try shoot(name + "-large", dark: false) { JoinFlowView(model: flow, onDone: {}).environment(\.dynamicTypeSize, .accessibility5) }
         }
+    }
+
+    /// After the first photo was sent.
+    func testTheQuestionAboutAlerts() throws {
+        try shoot("alerts-question") { RemindersPage {}.tendanceTheme() }
+        try shoot("alerts-question-large", dark: false) { RemindersPage {}.tendanceTheme().environment(\.dynamicTypeSize, .accessibility5) }
     }
 
     /// The server's setup is off: what it says, and the way to try again.
@@ -476,6 +511,7 @@ final class ScreenRenderTests: XCTestCase {
         let photo = try XCTUnwrap(CrewScreens.photos(CrewScreens.crews(now: .now)).last)
         try shoot("largest-comments", dark: true, light: false) { CommentsScreen(photo: photo).dynamicTypeSize(.accessibility5) }
         try shoot("largest-settings", dark: true, light: false) { NavigationStack { SettingsView() }.dynamicTypeSize(.accessibility5) }
+        try shoot("largest-settings-more", dark: true, light: false) { NavigationStack { MoreSettingsView() }.dynamicTypeSize(.accessibility5) }
     }
 
     /// The page is exactly as wide as the screen: nothing in it pushes past the margins.

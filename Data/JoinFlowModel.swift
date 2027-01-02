@@ -1,11 +1,10 @@
 import Foundation
 import Observation
-import UIKit
 import UserNotifications
 import ClassDomain
 import ClassSync
 
-/// The joining screens' state: which one is up (`JoinFlow` decides), and what the server said.
+/// The joining pages' state: which one is up (`JoinFlow` decides), and what the server said.
 @MainActor
 @Observable
 final class JoinFlowModel {
@@ -24,10 +23,14 @@ final class JoinFlowModel {
     private(set) var twin: CrewMembership?
     /// It didn't work out, but sending the same again can help. Until another screen is up.
     private(set) var canTryAgain = false
-    /// My picture as taken just now, sharper than the small one that is saved.
-    private(set) var largePicture: UIImage?
-    /// Goes up with every new picture: the dot drops in again.
-    private(set) var pictures = 0
+    /// The name on page 1. Filled in already for somebody who has one.
+    var me = "" {
+        didSet { if me != oldValue { problem = nil } }
+    }
+    /// Somebody who already has a name doesn't get asked. Stays as it was when the page opened.
+    let asksMyName: Bool
+    /// Goes up when a button was tapped without my name: the cursor goes to its field.
+    private(set) var nameRequests = 0
 
     let actions: CrewActions
     /// This screen asked the server for a Crew. One that turns up later is then the one being made here.
@@ -39,34 +42,29 @@ final class JoinFlowModel {
     @ObservationIgnored private let foundEarlier: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let hasClassesNow: @MainActor () -> Bool
-    @ObservationIgnored private let canAskForReminders: @MainActor () async -> Bool
-    @ObservationIgnored private let picture: @MainActor () -> Data?
 
     /// `way`: from inside the app; nil the first time.
     init(_ way: JoinFlow.Way?, crews: CrewList? = nil, actions: CrewActions? = nil, defaults: UserDefaults = .standard,
-         picture: @escaping @MainActor () -> Data? = { ProfilePictureStore.shared.data },
-         hasClasses: @escaping @MainActor () -> Bool = { Reminders.hasClasses() },
-         canAskForReminders: @escaping @MainActor () async -> Bool = { await Reminders.canAsk() }) {
+         hasClasses: @escaping @MainActor () -> Bool = { Reminders.hasClasses() }) {
         let actions = actions ?? CrewActions.make()
         self.actions = actions
         foundEarlier = actions.finished()?.groupID
         self.defaults = defaults
-        self.picture = picture
         self.hasClassesNow = hasClasses
-        self.canAskForReminders = canAskForReminders
+        let start: JoinFlow
         if let way {
-            flow = JoinFlow(way)
+            start = JoinFlow(way)
         } else {
             let saved = SavedJSON.read(JoinFlow.self, key: Self.progressKey, from: defaults)
-            flow = JoinFlow.resuming(saved, crews: crews ?? SyncProvider.shared.crews)
+            start = JoinFlow.resuming(saved, crews: crews ?? SyncProvider.shared.crews, hasClasses: hasClasses())
         }
+        flow = start
+        let known = actions.myName()
+        asksMyName = CircleNames.displayName(known) == nil
+        me = asksMyName ? start.myName ?? known : known
     }
 
     var hasClasses: Bool { hasClassesNow() }
-    var hasPicture: Bool { picture() != nil }
-    /// Then the picture and name screen is skipped.
-    private var knowsMe: Bool { hasPicture && CircleNames.displayName(actions.myName()) != nil }
-
     /// The app is in front again: perhaps the Crew whose answer was lost got there after all.
     func goOn() async {
         guard isWaitingForCrew, !isBusy, twin == nil else { return }
@@ -82,7 +80,7 @@ final class JoinFlowModel {
     /// By itself, so not while something is on its way or a question is open: `enter` picks the Crew up then.
     private func goOn(with crew: CrewMembership) {
         guard isWaitingForCrew, !isBusy, twin == nil, !hasUnsentName(for: crew) else { return }
-        change { $0.entered(crew) }
+        change { $0.entered(crew, hasClasses: hasClasses) }
     }
 
     /// Something else was typed than what was sent. Then nothing moves by itself: the button does, and takes it
@@ -92,8 +90,7 @@ final class JoinFlowModel {
         let field = flow.step == .nameCrew ? typed.map { CircleNames.groupName($0) ?? "" } : nil
         let name = field ?? flow.crewName
         if name != crew.groupName, !(name.isEmpty && flow.crewName.isEmpty) { return true }
-        guard flow.step == .you, let typed else { return false }
-        return CircleNames.displayName(typed) ?? "" != actions.myName()
+        return asksMyName && CircleNames.displayName(me) ?? "" != actions.myName()
     }
 
     private var foundCrew: CrewMembership? {
@@ -106,7 +103,10 @@ final class JoinFlowModel {
 
     // MARK: Buttons
 
-    func choose(_ way: JoinFlow.Way) { change { $0.choose(way) } }
+    func choose(_ way: JoinFlow.Way) {
+        guard knowsMe() else { return }
+        change { $0.choose(way, me: me) }
+    }
 
     func back() {
         guard !isBusy else { return }
@@ -114,44 +114,48 @@ final class JoinFlowModel {
     }
 
     func name(_ raw: String) {
-        switch change({ $0.name(raw, knowsMe: knowsMe) }) {
+        guard !isBusy, knowsMe() else { return }
+        var same = flow
+        if hasNewName, same.name(raw, me: me, hasClasses: hasClasses) == .moved {
+            return send {
+                try await self.saveMyName()
+                self.change { $0.name(raw, me: self.me, hasClasses: self.hasClasses) }
+            }
+        }
+        switch change({ $0.name(raw, me: me, hasClasses: hasClasses) }) {
         case .invalid:
             fail(Self.isEmpty(raw) ? "Give your crew a name first." : "Crew names have up to \(CircleNames.maxGroupName) characters.")
         case .moved: break
-        case .enter: send { try await self.enter() }
-        }
-    }
-
-    func find(_ code: String) {
-        send {
-            if let mine = try await self.actions.find(code) {
-                self.change { $0.entered(mine, wasIn: true) }
-            } else if self.change({ $0.found(code, knowsMe: self.knowsMe) }) == .enter {
+        case .enter:
+            send {
+                try await self.saveMyName()
                 try await self.enter()
             }
         }
     }
 
-    func sitDown(as name: String) {
-        guard flow.sitDown(as: name) == .enter else {
-            fail(Self.isEmpty(name) ? "Type your name first." : "Names have up to \(CircleNames.maxDisplayName) characters.")
-            return
+    func find(_ code: String) {
+        guard !isBusy, knowsMe() else { return }
+        var same = flow
+        if same.isIn(code, hasClasses: hasClasses) {
+            guard hasNewName else {
+                change { $0.isIn(code, hasClasses: hasClasses) }
+                return
+            }
+            return send {
+                try await self.saveMyName()
+                self.change { $0.isIn(code, hasClasses: self.hasClasses) }
+            }
         }
         send {
-            if CircleNames.displayName(name) != self.actions.myName() { try await self.actions.saveName(name) }
-            try await self.enter()
+            if let mine = try await self.actions.find(code) {
+                try await self.saveMyName()
+                self.change { $0.entered(mine, wasIn: true, hasClasses: self.hasClasses) }
+            } else if self.change({ $0.found(code, me: self.me) }) == .enter {
+                try await self.saveMyName()
+                try await self.enter()
+            }
         }
-    }
-
-    func use(_ image: UIImage?) {
-        guard let image, let jpeg = ProfilePicture.make(from: image) else {
-            fail("That picture couldn’t be used. Try another one.")
-            return
-        }
-        problem = nil
-        largePicture = ProfilePicture.large(from: image)
-        SocialModel.shared.setProfilePicture(jpeg)
-        pictures += 1
     }
 
     func say(_ words: String?) {
@@ -162,7 +166,7 @@ final class JoinFlowModel {
     func open(_ crew: CrewMembership) {
         twin = nil
         actions.show(crew)
-        change { $0.entered(crew) }
+        change { $0.entered(crew, wasIn: true, hasClasses: hasClasses) }
     }
 
     /// A second Crew with the same name.
@@ -174,19 +178,17 @@ final class JoinFlowModel {
 
     func forgetTwin() { twin = nil }
 
-    /// The name in this screen's field changed.
+    /// The Crew's name in its field changed.
     func typing(_ name: String) {
         typed = name
         problem = nil
     }
 
-    func inviteSent() { change { $0.inviteSent() } }
+    /// The import or the class editor closed.
+    func timetableClosed() { change { $0.afterTimetable(hasClasses: hasClasses) } }
 
-    /// The timetable screens closed; or "Done", when my classes are in already.
-    func timetableClosed() async {
-        let ask = await canAskForReminders()
-        change { $0.afterTimetable(hasClasses: hasClasses, canAskForReminders: ask) }
-    }
+    /// On from "You're already in".
+    func goOnFromMyCrew() { change { $0.goOn(hasClasses: hasClasses) } }
 
     func finish() { change { $0.finish() } }
 
@@ -197,15 +199,43 @@ final class JoinFlowModel {
         failures += 1
     }
 
+    /// My name can be used. Without one the cursor goes to its field.
+    private func knowsMe() -> Bool {
+        if CircleNames.displayName(me) != nil { return true }
+        if Self.isEmpty(me) {
+            problem = nil
+            nameRequests += 1
+        } else {
+            fail("Names have up to \(CircleNames.maxDisplayName) characters.")
+        }
+        return false
+    }
+
+    /// Typed here, and my Crews don't have it yet.
+    private var hasNewName: Bool { CircleNames.displayName(me) != actions.myName() }
+
+    /// Before the Crew gets me, so nobody is in it without a name. Also before going on with one I'm in.
+    private func saveMyName() async throws {
+        if hasNewName { try await actions.saveName(me) }
+    }
+
     private func enter() async throws {
-        if flow.way == .code {
+        if let mine = flow.crewToRename {
+            // Another Crew of mine can have that name.
+            if nameForAnother != flow.crewName, let other = actions.named(flow.crewName, mine.groupID) {
+                twin = other
+                return
+            }
+            let named = actions.rename(mine, flow.crewName)
+            change { $0.entered(named, hasClasses: hasClasses) }
+        } else if flow.way == .code {
             let crew = try await actions.join(flow.inviteCode)
-            change { $0.entered(crew) }
+            change { $0.entered(crew, hasClasses: hasClasses) }
         } else {
             // It got there between the last try and this one: never a second Crew.
             let found = isWaitingForCrew ? foundCrew : nil
             if let found, found.groupName == flow.crewName {
-                change { $0.entered(found) }
+                change { $0.entered(found, hasClasses: hasClasses) }
                 return
             }
             if nameForAnother != flow.crewName, let mine = actions.named(flow.crewName, found?.groupID) {
@@ -214,12 +244,12 @@ final class JoinFlowModel {
             }
             if let found {
                 let named = actions.rename(found, flow.crewName)
-                change { $0.entered(named) }
+                change { $0.entered(named, hasClasses: hasClasses) }
                 return
             }
             hasSentCrew = true
             let crew = try await actions.create(flow.crewName)
-            change { $0.entered(crew) }
+            change { $0.entered(crew, hasClasses: hasClasses) }
         }
     }
 
@@ -280,7 +310,9 @@ enum Reminders {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
     }
 
+    @MainActor
     static func ask() async {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        ClassReminders.reschedule()   // the classes are in already
     }
 }
